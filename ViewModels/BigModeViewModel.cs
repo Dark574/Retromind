@@ -608,8 +608,6 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             "--quiet"
         ];
 
-        _libVlc = new LibVLC(enableDebugLogs: false, vlcOptions);
-
         // Secondary channel uses an isolated LibVLC instance to avoid cross-player interference.
         string[] secondaryVlcOptions =
         [
@@ -619,8 +617,6 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             "--quiet"
         ];
 
-        _secondaryLibVlc = new LibVLC(enableDebugLogs: false, secondaryVlcOptions);
-        
         // Video surfaces for callback rendering – main channel (A/B crossfade)
         _videoSurfaceA = new LibVlcVideoSurface(report => OnVideoSurfaceError(0, report), 0);
         _videoSurfaceA.FrameReady += OnMainVideoFrameReadyA;
@@ -631,29 +627,23 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
         // Second video channel
         _secondaryVideoSurface = new LibVlcVideoSurface(report => OnVideoSurfaceError(2, report), 2);
         
-        _mediaPlayerA = CreateMediaPlayerForSurface(_videoSurfaceA, index: 0);
-        _mediaPlayerB = CreateMediaPlayerForSurface(_videoSurfaceB, index: 1);
-        MediaPlayer = _mediaPlayerA;
-        
-        // Second player for background videos
-        _secondaryPlayer = new MediaPlayer(_secondaryLibVlc)
+        try
         {
-            Volume = 0,  // Wallpaper without sound
-            Scale = 0f
-        };
-        
-        _secondaryPlayer.SetVideoFormatCallbacks(
-            _secondaryVideoSurface.VideoFormat,
-            _secondaryVideoSurface.VideoCleanup);
+            _libVlc = new LibVLC(enableDebugLogs: false, vlcOptions);
+            _secondaryLibVlc = new LibVLC(enableDebugLogs: false, secondaryVlcOptions);
 
-        _secondaryPlayer.SetVideoCallbacks(
-            _secondaryVideoSurface.VideoLock,
-            _secondaryVideoSurface.VideoUnlock,
-            _secondaryVideoSurface.VideoDisplay);
-
-        var secondaryPlayer = _secondaryPlayer;
-        secondaryPlayer.EndReached += (_, _) => OnSecondaryBackgroundEndReached(secondaryPlayer);
-        secondaryPlayer.EncounteredError += (_, _) => OnVideoEncounteredError(2, secondaryPlayer);
+            _mediaPlayerA = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceA, index: 0);
+            _mediaPlayerB = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceB, index: 1);
+            _secondaryPlayer = CreateMediaPlayerForSurface(_secondaryLibVlc, _secondaryVideoSurface, index: 2);
+            MediaPlayer = _mediaPlayerA;
+        }
+        catch
+        {
+            // No host is published yet. Release any players whose creation
+            // completed before setup failed.
+            StartVideoTeardown();
+            throw;
+        }
 
         ForceExitCommand = new AsyncRelayCommand(HardExitBigMode);
 
@@ -732,27 +722,25 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             item.SetActiveAsset(type, selected.RelativePath);
     }
 
-    private MediaPlayer CreateMediaPlayerForSurface(LibVlcVideoSurface surface, int index)
+    private MediaPlayer CreateMediaPlayerForSurface(LibVLC libVlc, LibVlcVideoSurface surface, int index)
     {
-        var player = new MediaPlayer(_libVlc)
+        var player = new VlcPreviewPlayer(libVlc);
+        try
         {
-            Volume = 100,
-            Scale = 0f // 0 = scale to fill the control
-        };
-
-        player.SetVideoFormatCallbacks(
-            surface.VideoFormat,
-            surface.VideoCleanup);
-
-        player.SetVideoCallbacks(
-            surface.VideoLock,
-            surface.VideoUnlock,
-            surface.VideoDisplay);
-
-        player.EndReached += (_, _) => OnPreviewEndReached(index, player);
-        player.EncounteredError += (_, _) => OnVideoEncounteredError(index, player);
-
-        return player;
+            player.Volume = index == 2 ? 0 : 100;
+            player.Scale = 0f; // Scale to fill the control.
+            player.SetVideoFormatCallbacks(surface.VideoFormat, surface.VideoCleanup);
+            player.SetVideoCallbacks(surface.VideoLock, surface.VideoUnlock, surface.VideoDisplay);
+            player.AttachEvents(
+                index == 2 ? () => OnSecondaryBackgroundEndReached(player) : () => OnPreviewEndReached(index, player),
+                () => OnVideoEncounteredError(index, player));
+            return player;
+        }
+        catch
+        {
+            ReleaseVideoPlayer(index, player, null, "OnSetupFailure", disposePlayer: true);
+            throw;
+        }
     }
 
     /// <summary>

@@ -708,15 +708,22 @@ public partial class BigModeViewModel
     }
 
     private bool ReleaseVideoPlayer(int index, MediaPlayer? player, Media? media,
-        string context, bool disposePlayer = false) =>
-        VlcPlayerCleanup.Release(
-            player == null ? null : player.Stop,
-            player != null && (media != null || disposePlayer) ? () => player.Media = null : null,
-            player != null && disposePlayer ? player.Dispose : null,
-            media,
-            (operation, ex) => _ = ReportVideoIssueAsync(
-                operation == "Stop" ? "Video.StopFailed" : "Video.ResourceCleanupFailed",
-                operation + context, index, ex));
+        string context, bool disposePlayer = false)
+    {
+        void Report(string operation, Exception ex) => _ = ReportVideoIssueAsync(
+            operation == "Stop" ? "Video.StopFailed" : "Video.ResourceCleanupFailed",
+            operation + context, index, ex);
+
+        var events = disposePlayer ? player as VlcPreviewPlayer : null;
+        events?.DisableEvents();
+
+        var nativePlayer = player is { NativeReference: var handle } && handle != IntPtr.Zero ? player : null;
+        return VlcPlayerCleanup.Release(
+            nativePlayer == null ? null : nativePlayer.Stop,
+            nativePlayer != null && (media != null || disposePlayer) ? () => nativePlayer.Media = null : null,
+            nativePlayer != null && disposePlayer ? nativePlayer.Dispose : null,
+            media, Report, events == null ? null : () => events.DetachEvents(Report));
+    }
 
     private int GetInactivePreviewIndex()
     {
@@ -738,7 +745,7 @@ public partial class BigModeViewModel
     {
         var player = GetMediaPlayer(index);
 
-        if (forceRecreate && player is not null)
+        if (player is not null && (forceRecreate || player is VlcPreviewPlayer { EventsDisabled: true }))
         {
             ExpectVideoStop(index);
             if (!ReleaseVideoPlayer(index, player, TakePreviewMedia(index), "RecreatedPlayer", disposePlayer: true))
@@ -750,7 +757,7 @@ public partial class BigModeViewModel
 
         if (player is null)
         {
-            player = CreateMediaPlayerForSurface(GetSurface(index), index);
+            player = CreateMediaPlayerForSurface(_libVlc, GetSurface(index), index);
             SetMediaPlayer(index, player);
         }
         else

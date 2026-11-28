@@ -1729,12 +1729,233 @@ In einem früheren Testlauf fehlte den handgebauten Test-Controls
 ein Avalonia-Namescope. Der Fixture-Aufbau wurde korrigiert.
 Etappe 5a.1 ist auf Grundlage dieser Messungen abgenommen.
 
-Der LibVLCSharp-Event-Befund bleibt Etappe 5a.2. Systemtheme-Cache,
+Etappe 5a.2 behandelt den separaten LibVLCSharp-Event-Befund. Systemtheme-Cache,
 XAML-Loader und Desktop-Overlay werden hier nicht umgebaut. Die feste
 Decode-Breite von 300 Pixeln gilt weiter. Probequellen, Einzeldaten
 und Auswertung bleiben lokal in `benchmarks/stage5a1/` und
 `.build-work/stage5a1-final/`. Die Benchmarkdateien fehlen in
 den ausgewerteten MSBuild-Items und im Git-Index.
+
+### Etappe 5a.2 – Lebensdauer der LibVLCSharp-Events
+
+Retromind abonniert je einmal `EndReached` und `EncounteredError`
+am Hauptplayer A, Hauptplayer B und Hintergrundplayer. Das gilt
+auch für den im AppImage nach AttractMode neu erzeugten Hauptplayer.
+Die Frame-, Format- und Puffer-Callbacks sind davon getrennte
+Registrierungen. Im Player-Abbau wird kein `Stopped`-Event abonniert.
+
+Die Anwendung bindet LibVLCSharp **3.10.2** ein. Im QHD-Vergleich
+kam LibVLC **3.0.24 Vetinari** aus dem entpackten AppImage zum Einsatz.
+LibVLCSharp legt pro erfolgreich abonniertem Eventtyp einen
+`EventTypeManager` mit starkem `GCHandle` an. Es gibt dieses Handle
+nach der letzten regulären Abmeldung frei. Die Player-Freigabe
+gibt das Wrapper-eigene Handle frei. Die separaten Handles für
+Eventtypen werden dabei nicht freigegeben.
+[EventManager 3.10.2](https://raw.githubusercontent.com/videolan/libvlcsharp/3.10.2/src/LibVLCSharp/Shared/Events/EventManager.cs)
+und [MediaPlayer.Dispose 3.10.2](https://github.com/videolan/libvlcsharp/blob/3.10.2/src/LibVLCSharp/Shared/MediaPlayer.cs#L2151-L2165).
+
+Player-Erzeugung, endgültige Ausmusterung und Teilinitialisierung
+verwenden jetzt denselben Event-Lebenszyklus. Der Owner trennt
+beim endgültigen Ausmustern die Rückrufziele, versucht `Stop`,
+meldet beide zuvor registrierten Delegates einzeln ab, hängt das
+Medium ab und versucht `Dispose`. Die App-eigene Medienreferenz
+wird wie bisher separat freigegeben. Jeder Schritt wird nach
+einem Fehler weiter versucht. Die Abmeldung läuft bei gültiger
+nativer Player-Referenz und höchstens einmal pro Registrierung.
+LibVLC synchronisiert Eventzustellung und Abmeldung am nativen
+Eventmanager. Retromind meldet ausschließlich über den jeweiligen
+Owner außerhalb der Event-Callbacks ab. Die bestehenden Player-,
+Generations- und Stop-Guards gelten auch für Callbacks, die vor
+Beginn des Abbaus bereits eingereiht wurden. Normales Stoppen und
+erneutes Abspielen behalten die Registrierung. Der vollständige
+Abbau läuft weiterhin auf dem vorhandenen Worker.
+[Native Eventzustellung und Abmeldung in LibVLC 3.0.24](https://github.com/videolan/vlc/blob/3.0.24/lib/event.c).
+
+#### Getrennte Heap-Diagnose
+
+In der Baseline `d949f1d` zeigt SOS folgende Haltekette für
+ausgediente Objekte.
+
+```text
+starkes GCHandle
+  → LibVLCSharp EventTypeManager
+  → Action<IntPtr> → MediaPlayerEventManager
+  → EventHandler<EventArgs> → Retromind-Closure
+    → MediaPlayer (NativeReference = 0)
+    → BigModeViewModel → RequestClose
+      → DesktopBigModeSession.Presentation → BigModeHostView
+```
+
+Die Zahlen stammen aus separaten Prozessen mit diagnostischer
+GC nach vollständig abgeschlossenem Abbau. Die Zahl der noch
+lebenden Wrapper und die native Referenz wurden per SOS ermittelt.
+
+| Geschlossene Sitzungen | Hosts / VMs / Presentations je Typ A → B | Wrapper mit nativer Referenz A → B | Wrapper mit Referenz null A → B | EventTypeManager mit starkem Handle A → B | Starke Handles insgesamt A → B |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 → 1 | 0 → 0 | 3 → 0 | 6 → 0 | 88 → 83 |
+| 5 | 5 → 1 | 0 → 0 | 15 → 0 | 30 → 0 | 113 → 84 |
+| 10 | 10 → 2 | 0 → 0 | 30 → 0 | 60 → 0 | 138 → 84 |
+| 20 | 20 → 1 | 0 → 0 | 60 → 0 | 120 → 0 | 199 → 79 |
+
+Es gab in beiden Builds genau einen `DesktopBigModeSession`-Owner
+des laufenden Desktopfensters. Die verbliebenen Hosts im Kandidaten
+wurden stichprobenartig über den Avalonia-Dispatcher, einen
+`DispatcherTimer` aus `ListBoxBehaviors` und den noch referenzierten
+Visualbaum gehalten. Über den Host waren auch das VM und die
+Presentation erreichbar. Diese Kette enthält keine VLC-Wrapper
+oder VLC-Event-Handles. Die gesamte Haltekette zu den ausgedienten
+VLC-Playern wurde über `gcroot` in der Baseline belegt. Im Kandidaten
+waren deren Heap-Typen an den geschlossenen Messpunkten leer.
+Ein zusätzlicher Kandidatenlauf mit drei vollständigen Zyklen
+und rund 4,8 s Desktop-Ruhe vor der Diagnose-GC enthielt auch
+keine Hosts, BigMode-VMs oder Presentations mehr.
+
+Die nachfolgende Diagnose lief jeweils innerhalb **einer** aktiven
+Prism-Sitzung. Die erste Theme-Aktivierung erzeugte einen Hauptplayer
+neu. Jeder der sechs anschließenden Spins erzeugte einen weiteren
+Hauptplayer über den AppImage-Workaround. Bei jeder Wiederaufnahme
+war ein neuer zur Auswahl passender Frame verfügbar.
+
+| AttractMode-Punkt | Native Player A → B | Alte Wrapper A → B | EventTypeManager mit starkem Handle A → B | Starke Handles insgesamt A → B |
+| --- | ---: | ---: | ---: | ---: |
+| Vor dem ersten Spin | 3 → 3 | 1 → 0 | 8 → 6 | 97 → 95 |
+| Nach Spin 3 | 3 → 3 | 4 → 0 | 14 → 6 | 101 → 96 |
+| Nach Spin 6 | 3 → 3 | 7 → 0 | 20 → 6 | 107 → 93 |
+
+Es gab jeweils einen Host, ein VM, einen Desktop-Owner und eine
+Presentation. In der Baseline verlief `gcroot` auch bei den alten
+Wrappern über ein starkes `EventTypeManager`-Handle. Sechs Handles
+im Kandidaten gehören zu den drei noch aktiven Playern. Native
+Ressourcenzähler und WeakReferences allein hätten diese Unterscheidung
+zwischen nutzbaren Playern und gehaltenen Wrappern nicht bewiesen.
+
+#### Regulärer QHD-Vergleich
+
+A ist `d949f1d`, B der Event-Fix. Beide Release-Kopien liefen
+mit derselben schlanken Messsteuerung in frischen Prozessen.
+Je Szenario wechselte die Reihenfolge paarweise A/B, B/A, A/B,
+B/A, A/B. Die Bibliotheken, Einstellungen und portablen Pfade
+waren pro Prozess isoliert. Der virtuelle KWin-Compositor lief
+mit 2.560 × 1.440 Pixeln bei 100 %. Die Anwendung lief unter
+XWayland mit der AppImage-VLC-Laufzeit und Softwaredekodierung.
+Die getrennten Heap-Läufe gingen nicht in diese Werte ein.
+
+Ohne Video wurden fünf Sitzungen geöffnet und geschlossen. Die
+Videoreihen wechselten in drei Sitzungen je viermal auf passende
+Vorschaubilder. Die zweite Sitzung spielte in Arcade zusätzlich
+das Hintergrundvideo ab. Nach dem Abbau begann das Wiederöffnen
+am nächsten Steuerpunkt. Die Attract-Reihe löste in einer
+Prism-Sitzung vier Spins gezielt aus. Die Spin-Routine behielt
+ihre Zufallsauswahl und alle Titel verwendeten dieselben
+1080p-Inhalte. Alle Video-Szenarien verwendeten H.264 mit AAC.
+
+Der Speicher-Sampler las etwa alle 100 ms `smaps_rollup`.
+Der Desktop-Ruhepunkt lag zwei Sekunden nach dem letzten
+abgeschlossenen Abbau. Erstframe bedeutet neuer Frame der
+zur Auswahl gehörenden Ressource im ViewModel. Rückkehr
+bedeutet Desktop-Frame-Callback nach vollständig abgebautem
+BigMode. Beide Zeitpunkte wurden von einem Dispatcher-Sampler
+mit etwa 32 ms Intervall beobachtet. Die UI-Intervalle messen
+dessen Reaktionszeit und geben keine Display-Frametimes an.
+
+Die Tabelle zeigt pro Szenario die Mediane aus fünf Prozessen je
+Build. Die Videozeiten sind zuerst pro Prozess über die dort
+beobachteten Ereignisse aggregiert.
+
+| Szenario | PSS-Spitze MiB A → B | PSS Desktop MiB A → B | CPU s A → B | Erstframe ms A → B | Rückkehr ms A → B | UI-P95 ms A → B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ohne Video | 376,5 → 360,3 | 376,5 → 360,3 | 5,7 → 5,6 | – | 102,3 → 106,2 | 34,1 → 35,3 |
+| 1080p | 1.270,9 → 1.216,8 | 1.001,2 → 925,5 | 16,4 → 16,0 | 300,8 → 297,5 | 89,2 → 86,0 | 42,0 → 38,8 |
+| 4K | 2.956,4 → 2.994,8 | 1.957,7 → 1.752,8 | 24,3 → 24,5 | 340,1 → 339,6 | 118,9 → 123,2 | 45,6 → 43,0 |
+| 720p/1080p/4K gemischt | 1.739,8 → 1.794,2 | 1.219,7 → 1.257,7 | 17,9 → 17,7 | 312,4 → 306,5 | 81,7 → 91,9 | 38,4 → 38,3 |
+| AttractMode 1080p | 768,6 → 740,0 | 589,1 → 560,6 | 11,5 → 11,6 | 594,1 → 596,9 | 90,7 → 96,0 | 34,1 → 34,1 |
+
+Beim schnellen Wiederöffnen lagen die Mediane je nach Szenario
+zwischen 472 und 497 ms in A und zwischen 477 und 486 ms in B.
+Die gemischte Reihe hatte den größten Anstieg des Rückkehrmedians
+mit 10,2 ms bei wechselndem Vorzeichen der Paarunterschiede.
+In AttractMode erzeugte jeder der vier Spins in allen zehn Läufen
+genau einen Hauptplayer neu und präsentierte einen passenden Frame.
+Die Zeit vom Spin-Aufruf bis zum Frame lag bei 2,77 → 2,93 s
+und umfasst die zufällige Animationsdauer.
+
+Alle 50 Prozesse hatten nach abgeschlossenem Abbau null gültige
+native Player-Referenzen. Die Anzahl erfolgreich registrierter
+und noch nicht explizit abgemeldeter Events betrug im Kandidaten
+durchgängig null. In A waren es 30 ohne Video, 26 je Videoreihe
+und 16 im AttractMode. Im Kandidaten waren am Ruhepunkt noch
+0–5 auf natürliche GC wartende Player-Wrapper über WeakReferences
+beobachtbar. Die getrennte Heap-Diagnose belegt die fehlende
+dauerhafte VLC-Wurzel.
+
+Während des Betriebs meldeten beide Builds an den Videopunkten
+bis zu drei App-eigene VLC-Medienreferenzen und drei Callback-
+Puffer. Die jeweils größte beobachtete Pixelmenge lag bei
+24,0 MiB in 1080p, 71,8 MiB in 4K und 43,5 MiB im Mix.
+VLC-/FFmpeg-interne Puffer und GPU-Speicher sind in diesen
+Zählern nicht enthalten. Die Mediane der natürlichen Gen-2-
+Sammlungen pro Szenario waren 2 → 2, 5 → 5, 7 → 8, 7 → 7
+und 2 → 2. Die Einzelwerte für Gen 0–2, UI-P99 und Spitzen,
+Öffnen und Wiedereinstieg liegen in den lokalen Ergebnisdaten.
+
+In der Reihe ohne Video war die PSS in allen fünf Paaren um
+7–36 MiB niedriger. Bei Video streute die PSS erheblich.
+Beispielsweise reichten die 4K-Spitzen von 2.854 bis 3.263 MiB
+in A und von 2.537 bis 3.247 MiB in B. Die gepaarten
+4K-Spitzendifferenzen lagen zwischen −402 und +291 MiB.
+Im Auflösungsmix stiegen die Mediane, die gepaarten Deltas
+wechselten die Richtung. Ein allgemeiner PSS-Vorteil lässt
+sich für Videowiedergabe aus diesen Daten nicht ableiten.
+Die beseitigte dauerhafte VLC-Event-Haltekette ist eine
+bestätigte Speicherleckkorrektur. Etappe 5a.2 ist auf Grundlage
+der Heap-Diagnosen, Funktionsproben und Vergleichsmessungen
+zur Übernahme abgenommen.
+
+#### Regressionen und verbleibende Grenzen
+
+Die ergänzten Tests decken Delegate-Identität, teilweise Registrierung,
+genau einmalige Abmeldung, bereits freigegebene native Referenzen,
+Stop-/Abmelde-/Media-Detach-Fehler, den separaten Medienbesitz und
+`EncounteredError` am aktiven gegenüber einem ersetzten Player ab.
+Die bestehende Suite prüft unter anderem Generationen, verzögerte
+Callbacks, Navigation, gemeinsame Medien und BigMode-Sitzungswechsel.
+Der Release-Build bestand ohne Warnungen oder Fehler. Die vollständige
+Suite bestand mit **2.610 Tests**, ohne Fehler oder übersprungene Fälle.
+
+Im separaten Funktionslauf spielten Vorschau und Hintergrundvideo
+auf beiden Builds mindestens zweimal bis zum Ende. Die Vorschau
+wechselte im A/B-Pfad 0 → 1 → 0. Beide Builds behielten einen
+gemeinsamen Knoten-Fallback ohne neue Frame-Revision bei. Eine
+beschädigte und eine fehlende Datei blendeten die Vorschau aus,
+danach startete das gewählte gültige Medium. Die konkret verwendete
+beschädigte Datei löste in keinem Build ein natives
+`EncounteredError` aus. Die Zustellung an den aktuellen Player
+und die Ablehnung eines alten Players wurden deshalb zusätzlich
+direkt im Regressionstest geprüft.
+
+In beiden Audio-Stichproben war nach der Schleifen-Wiederaufnahme
+ein ungemuteter laufender PulseAudio-Stream mit 48 kHz und Stereo
+vorhanden. Bei den A/B-Übergängen überlappten zwei laufende Streams
+und gingen wieder in einen Stream über. Das misst den Audio-Pfad
+und die Überlappung. Eine Bewertung von hörbarem Übergang oder
+sichtbarem Flackern auf physischer Ausgabe steht aus, ebenso
+die Abnahme unter nativem Wayland. Der frühere native
+Absturzbefund wurde in dieser Reihe nicht reproduziert und
+bleibt offen. Der AppImage-Audio-Workaround bleibt unverändert.
+
+Die Benchmarkskripte, Build- und Medien-Hashes und kompakten
+Ergebnisdaten bleiben lokal unter `benchmarks/stage5a2/`.
+Vollständige SOS-Root-Transkripte und Rohmessungen liegen
+unter `.build-work/stage5a2/runs/`. Geprüft wurden die
+MSBuild-Items, der Git-Index und die tatsächliche Release-Publish-
+Ausgabe. Benchmarkquellen oder -daten fehlen in allen drei.
+Die AppImage-Paketierungsregeln aus Etappe 3b gelten weiter.
+Eine neue AppImage-Datei wurde für diese Messung nicht gebaut.
+
+Der vorübergehende DispatcherTimer-Befund in `ListBoxBehaviors`
+bleibt dokumentiert. Der zusätzliche Desktop-Ruhelauf zeigte
+keine alten Sitzungsobjekte mehr. Für diesen Befund ist daher
+vorerst keine Produktivänderung vorgesehen.
 
 ## Etappe 5b – Desktop-Präsentation während BigMode
 

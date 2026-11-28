@@ -95,6 +95,32 @@ public sealed class BigModeVideoDiagnosticsTests
         Assert.Single(errors.Reports);
     }
 
+    [Fact]
+    public async Task EncounteredError_ReportsForTheCurrentPlayerOnly()
+    {
+        var errors = new RecordingErrorService();
+        var vm = CreateShell(errors);
+        var previous = NativeShell<MediaPlayer>();
+        var current = NativeShell<MediaPlayer>();
+        SetField(vm, "_mediaPlayerB", current);
+        Begin(vm, 1, "current.mp4", 42);
+
+        var subscription = new VlcPlayerEventSubscription(
+            () => Invoke(vm, "OnVideoEncounteredError", 1, current));
+        EventHandler<EventArgs>? handler = null;
+        subscription.Attach(registered => handler = registered);
+        Assert.NotNull(handler);
+
+        Invoke(vm, "OnVideoEncounteredError", 1, previous);
+        Assert.Empty(errors.Reports);
+        handler(current, EventArgs.Empty);
+        await errors.FirstReport.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var report = Assert.Single(errors.Reports);
+        Assert.Equal("EncounteredError", report.Context!["Operation"]);
+        Assert.Equal("current.mp4", report.Context["VideoPath"]);
+    }
+
     [Theory]
     [InlineData("Video.StopFailed", "StopPreview")]
     [InlineData("Video.ResourceCleanupFailed", "DisposePreviewMedia")]

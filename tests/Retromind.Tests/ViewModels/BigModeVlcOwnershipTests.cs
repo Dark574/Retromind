@@ -10,6 +10,119 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class BigModeVlcOwnershipTests
 {
+    [Fact]
+    public void FinalRetirement_MutesCallbacksAndRemovesTheExactDelegateOnce()
+    {
+        var received = 0;
+        var subscription = new VlcPlayerEventSubscription(() => received++);
+        EventHandler<EventArgs>? registered = null;
+        subscription.Attach(handler => registered = handler);
+        Assert.NotNull(registered);
+        registered(null, EventArgs.Empty);
+
+        subscription.Disable();
+        var removed = 0;
+        subscription.Detach(handler =>
+        {
+            Assert.Same(registered, handler);
+            removed++;
+            handler(null, EventArgs.Empty);
+        });
+        subscription.Detach(_ => throw new InvalidOperationException("Already unregistered."));
+        registered(null, EventArgs.Empty);
+
+        Assert.Equal(1, received);
+        Assert.Equal(1, removed);
+    }
+
+    [Fact]
+    public void PartialSetup_MutesAnUnconfirmedRegistrationAndOnlyRemovesTheSuccessfulOne()
+    {
+        var first = new VlcPlayerEventSubscription(() => throw new InvalidOperationException("Retired."));
+        var second = new VlcPlayerEventSubscription(() => throw new InvalidOperationException("Retired."));
+        EventHandler<EventArgs>? firstHandler = null;
+        EventHandler<EventArgs>? secondHandler = null;
+        first.Attach(handler => firstHandler = handler);
+        Assert.Throws<IOException>(() => second.Attach(handler =>
+        {
+            secondHandler = handler;
+            throw new IOException();
+        }));
+
+        first.Disable();
+        second.Disable();
+        first.Detach(handler => Assert.Same(firstHandler, handler));
+        second.Detach(_ => throw new InvalidOperationException("Native registration did not succeed."));
+        Assert.NotNull(firstHandler);
+        Assert.NotNull(secondHandler);
+        firstHandler(null, EventArgs.Empty);
+        secondHandler(null, EventArgs.Empty);
+    }
+
+    [Fact]
+    public void Retirement_ContinuesAfterStopAndFirstEventRemovalFail()
+    {
+        var steps = new List<string>();
+        var errors = new List<string>();
+        void Report(string operation, Exception _) => errors.Add(operation);
+        var end = new VlcPlayerEventSubscription(() => throw new InvalidOperationException("Retired."));
+        var error = new VlcPlayerEventSubscription(() => throw new InvalidOperationException("Retired."));
+        end.Attach(_ => { });
+        error.Attach(_ => { });
+        end.Disable();
+        error.Disable();
+
+        var quiescent = VlcPlayerCleanup.Release(
+            () => { steps.Add("stop"); throw new IOException(); },
+            () => { steps.Add("detach media"); throw new IOException(); },
+            () => steps.Add("dispose player"),
+            new OwnedReference(() => steps.Add("release media")), Report,
+            detachEvents: () =>
+            {
+                VlcPlayerCleanup.Try(() => end.Detach(_ =>
+                {
+                    steps.Add("remove end");
+                    throw new IOException();
+                }), "DetachEndReached", Report);
+                VlcPlayerCleanup.Try(() => error.Detach(_ => steps.Add("remove error")),
+                    "DetachEncounteredError", Report);
+            });
+
+        end.Detach(_ => throw new InvalidOperationException("Removal was already attempted."));
+        Assert.True(quiescent);
+        Assert.Equal(["stop", "remove end", "remove error", "detach media", "dispose player", "release media"], steps);
+        Assert.Equal(["Stop", "DetachEndReached", "Detach"], errors);
+    }
+
+    [Fact]
+    public void EventRemovalAlone_DoesNotMakeTheSurfaceSafeToRelease()
+    {
+        static void Fail() => throw new IOException();
+        var eventsRemoved = false;
+        var quiescent = VlcPlayerCleanup.Release(Fail, Fail, Fail, null, (_, _) => { },
+            detachEvents: () => eventsRemoved = true);
+
+        Assert.True(eventsRemoved);
+        Assert.False(quiescent);
+    }
+
+    [Fact]
+    public async Task AlreadyReleasedPlayer_SkipsNativeCleanupAndReleasesTheRemainingOwnedMedia() =>
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            using var fixture = new BigModeNavigationFixture([new MediaNode("Games")]);
+            var player = (VlcPreviewPlayer)RuntimeHelpers.GetUninitializedObject(typeof(VlcPreviewPlayer));
+            var media = MediaReference.Create(new IntPtr(1));
+            var release = typeof(BigModeViewModel).GetMethod("ReleaseVideoPlayer",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            Assert.Equal(IntPtr.Zero, player.NativeReference);
+            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, media, "Test", true])!);
+            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, null, "Test", true])!);
+            Assert.True(player.EventsDisabled);
+            Assert.Equal(1, media.DisposeCount);
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
