@@ -1558,3 +1558,218 @@ Etappe 3b auf.
   Benchmark- oder Testquellen im App-Projekt. Der Git-Index enthält keine
   Benchmarkdateien. Etappe 4a wurde auf Grundlage dieser Messungen zur Übernahme
   freigegeben. Der HDD-Kaltstartvergleich steht weiterhin aus.
+
+## Etappe 4b – Adaptive Cover-Dekodierauflösung
+
+Die Untersuchung ist abgeschlossen. Die Desktop-Bibliothek und Suche behalten
+die feste Decode-Breite von 300 Pixeln. Produktiv wurde keine adaptive Variante
+übernommen. Die lokalen Versuchsbuilds verglichen QHD bei 100 % und 4K
+bei 100 %, 150 % und 200 % mit 640 synthetischen Titeln und je zwei
+Prozessen pro Hauptvariante. Bei 4K und 100 % fiel die mediane PSS-Spitze
+mit adaptiver Wiederverwendung von 695 auf 535 MiB. Gleichzeitig stiegen
+die Decode-Abschlüsse von rund 3.029 auf 4.271, der kumulierte Aufwand
+für temporäre Pixelpuffer von 6.009 auf 7.920 MiB und die größten
+Callback-Abstände unter Sliderlast. Kleine Schrift und feine Muster
+waren bei niedrigeren Stufen sichtbar weicher.
+
+Eine künftige Variante muss die gesamte Layoutgeometrie unverändert
+lassen und mindestens die bisherige visuelle Qualität erreichen.
+Zusätzliche Schärfe, insbesondere bei HiDPI, ist zulässig. Pixelidentität
+ist kein Abnahmekriterium. Die bisherige Untersuchung belegte stabile
+Kachel- und innere Bildrechtecke an den Kontrollpunkten der entkoppelten
+Variante. Der wechselnde Scrollbereich nach einer Fensterverkleinerung
+und die geringere Schärfe bei niedrigen Stufen bleiben offene Befunde.
+
+Versuchsdaten, Quellbild-Hashes, Vergleichsbilder und Implementierungsvorschlag
+bleiben lokal unter `benchmarks/cover-decode/`. Die Buildkopien und
+Rohdaten liegen unter `.build-work/cover-decode/`.
+
+## Etappe 5a – Theme-Wechsel und XAML-Ressourcen
+
+Diagnose auf Basis `4b13d3b` mit synthetischen Bildprofilen bei QHD
+und 100 % unter virtuellem KWin/XWayland. Vergleich je zweimal mit
+frischen Prozessen und wechselnder Reihenfolge. Das Bild-only-Fixture
+ließ die Videoframepuffer unbelegt. Die Proben erfassen Bildflächen,
+WeakReferences, natürliche GC, SRE-Typen und JIT getrennt von
+prozessweiter PSS. Aus diesen Beständen lässt sich keine vollständige,
+additive native Speicheraufteilung bilden.
+
+| 52 Wechsel bzw. Leerlauf | PSS vor der Phase, MiB | PSS danach, MiB | PSS nach Desktop-Ruhe, MiB | Neue SRE-Typen |
+|---|---:|---:|---:|---:|
+| Root, Referenz | 329 | 785 | 795 | 312 |
+| Root, Factory-Probe | 340 | 788 | 784 | 12 |
+| System, Referenz | 340 | 449 | 458 | 324 |
+| System, Factory-Probe | 349 | 454 | 416 | 12 |
+| Leerlauf ohne Theme-Wechsel | 337 | 343 | 352 | 0 |
+
+Der Root-Wechsel ist der größere Befund. Die bisherigen Root-Views
+hielten nach dem Detach in beiden Referenzläufen noch 105–109
+Bild-Leases mit etwa 138–149 MiB uncached Pixeln. Alle 55 erzeugten
+Root-Instanzen blieben zum Kontrollzeitpunkt als WeakReference-Ziele
+sichtbar, obwohl während der Wechsel drei natürliche Gen-2-Sammlungen
+stattfanden. Beim Systemwechsel blieben drei nie angehängte Cache-
+Prototypen mit zusammen 88 beobachteten Controls und ohne Bild-Leases.
+Die Systemansichten selbst gaben beim Detach die beobachteten Leases
+frei. Schnelle Auswahlwechsel konnten bis zu zehn alte und neue
+Systemansichten überlappen lassen. Nach den Fades blieb eine angehängt.
+
+Die Factory-Probe erzeugt pro Einsatz weiterhin eine frische View.
+Sie senkte die kumulierte Parse-/Build-Zeit bei Root-Wechseln von
+3,73 auf 0,25 Sekunden und die Befehlslatenz im Median von 131 auf
+61 ms. Der nachgewiesene Gewinn liegt vor allem in weniger
+Kompilierung, Managed-Allokation und JIT-Code. Im separaten
+PerfMap-Vergleich über 26 Root-Wechsel entstanden rund 2,02 MiB
+benannter nativer XAML-Builder-Code, mit Wiederverwendung 0,16 MiB.
+Die größere Root-PSS und die Bild-Leases blieben mit Factory
+bestehen. Die Reflexionsprobe auf interne Avalonia-Methoden dient
+der Diagnose. Eine dauerhafte Lösung braucht eine unterstützte
+Schnittstelle oder eine separate Abwägung für unveränderte
+ausgelieferte Themes mit Runtime-Fallback.
+
+Der zusätzliche A/B-Versuch mit 26 Root-Wechseln bestätigte
+954 Bildzuweisungen an bereits abgehängte Theme-Images in der
+Referenz. Unterbinden dieser Aufträge führte von 688 auf 503 MiB
+mediane PSS nach Desktop-Ruhe. Lösen des DataContext am endgültig
+abgehängten Root führte auf 473 MiB. In beiden Proben verblieben
+null abgehängte Bitmap-Leases am Ruhepunkt. Beim Lösen des
+DataContext waren noch 1–4 Root-Instanzen als WeakReference-Ziele
+sichtbar, gegenüber 28–29 in der Referenz. Der erste
+Umsetzungsvorschlag ist deshalb ein expliziter Ausmusterungspunkt
+für alte Root-Views im Host mit unverändertem Übergangsablauf.
+
+Ein separater Heap-Dump nach abgeschlossenem Abbau zeigte
+starke LibVLCSharp-Event-Handles bis zum alten BigMode-VM und
+über den Close-Delegate zum Host. Die drei zugehörigen
+Player-Wrapper hatten bereits `NativeReference == 0`. Dieser
+verwaltete Lebenszyklusbefund bleibt ein eigener Korrektheitspunkt.
+Sein separater PSS-Anteil bleibt unbeziffert.
+
+### Etappe 5a.1 – Ausmusterung alter Root-Themes
+
+Bei der Installation eines Root-Themes löst der Host den lokalen
+DataContext des vorherigen Roots erst nach der Ablösung im Presenter.
+Der bisherige Root darf dann weder aktueller Inhalt sein noch einen
+visuellen oder logischen Parent haben oder angehängt sein. Die Prüfung
+läuft synchron und erzeugt keinen verspäteten Auftrag. Temporäres
+Reparenting behält die Bindings. Beim endgültigen Sitzungsende bleibt
+der bestehende asynchrone VLC-Abbau die Grenze. Nach dem Entfernen
+des Overlays setzt der Host den DataContext des abgehängten
+letzten Roots lokal auf null, damit der Root den Host-Context
+auch innerhalb des abgehängten Baums nicht wieder erbt. Der
+interne Baum behält seine geerbte Decode-Spur. Ausstehende
+View-Ready- und Systemtransition-Callbacks werden generationstreu
+ungültig. [Theme-Host](../Views/BigModeHostView.axaml.cs#L614) ·
+[BigMode-Sitzung](../ViewModels/DesktopBigModeSession.cs#L92)
+
+Die System-Kontrolle fand drei erneut erzeugte Leases beim Schließen
+in der ersten Fassung. Das zusätzliche Entfernen des Presenter-Inhalts
+löste die geerbte Decode-Spur in bereits abgehängten Systemansichten
+erneut. Die korrigierte Fassung hält die interne Presenter-Anordnung
+des abgehängten Hosts. Ihre gepaarten Vergleiche liefen bei QHD und
+100 % in virtuellem KWin/XWayland in abwechselnder Reihenfolge mit
+je fünf frischen Prozessen pro Build und Szenario. Die erste Reihe
+bleibt getrennt als Vorversuch erhalten. PSS und Wechselzeit sind Mediane.
+
+| Wechsel | PSS am Wechselende vorher → nachher, MiB | PSS nach Desktop-Ruhe vorher → nachher, MiB | Wechselzeit vorher → nachher, ms |
+|---|---:|---:|---:|
+| 26 | 671,9 → 459,1 | 676,6 → 461,0 | 142,7 → 128,6 |
+| 52 | 801,2 → 501,8 | 811,5 → 518,0 | 128,9 → 127,4 |
+
+Der Kandidat hielt nach der Desktop-Rückkehr in allen zehn Root-Läufen
+null ausgemusterte Bild-Leases. Die Referenz hielt bis zu 57 nach 26
+Wechseln und 109 nach 52 Wechseln. Die aktive Navigator-Ansicht hielt
+an den Kontrollpunkten vorher und nachher fünf Bild-Leases. Nach
+52 Wechseln lagen die lebenden Root-WeakReferences am Desktop im
+Median bei 54 und sieben. Die natürlichen Gen-2-Sammlungen lagen bei
+vier und fünf. WeakReferences allein belegen keine GC-Root-Kette.
+
+Die übrigen 198 bzw. 381 Zuweisungen entstehen synchron beim
+Aushängen und dem Wechsel der geerbten Decode-Spur. Die Referenz
+erzeugte danach weitere 756 bzw. 2.825 URL-Zuweisungen an ausgemusterte
+Roots. Nach der DataContext-Korrektur wurden in den Root-Reihen keine
+nachträglichen Anfragen oder Zuweisungen beobachtet. Die kurzzeitige
+Zuweisungsfläche lag bei 36,3 bzw. 69,5 MiB über den gesamten Ablauf
+einschließlich Cache-Treffern. Diese Summen sind keine PSS-Werte.
+Eine weitere Sperre im allgemeinen Bildlader wurde deshalb nicht
+eingeführt. [Decode-Spur](../Helpers/AsyncImageHelper.cs#L142)
+
+In der System-Kontrolle blieben in allen fünf Kandidatenprozessen
+nach Schließen null abgehängte Root- oder System-Leases. Die
+mediane PSS nach Desktop-Ruhe lag bei 429,3 → 380,3 MiB.
+In beiden Builds blieb nach dem schnellen Auswahlburst eine
+aktive Systemansicht mit drei Cache-Einträgen.
+
+Die Videoreihe bestätigte in je fünf Prozessen 15
+Vorschau-Einstiege nach Root-Wechsel und je fünf Attract-Durchläufe.
+Die Zeit bis zum ersten gemeldeten passenden Frame lag im Median
+bei 480,2 → 464,3 ms. PSS am Desktop-Ruhepunkt lag bei
+756,5 → 633,3 MiB. Direkt nach den Wechseln lag der Median
+bei 614,9 → 637,6 MiB mit überlappenden Spannen und
+unterschiedlicher Richtung je Paar. An den Ruhepunkten hielt
+der Kandidat in allen fünf Läufen null abgehängte Root-Leases.
+Die Videoreihe verwendet H.264 mit synthetischer AAC-Spur.
+Physische Audioabnahme und Desktop-Ausgabe unter nativem Wayland
+bleiben offen.
+
+Die Leerlauf- und Wiederöffnungsreihe umfasste je fünf frische
+Prozesse mit je fünf Öffnen-/Schließen-Zyklen. Die mediane
+PSS nach Zyklus fünf lag bei 359,1 → 357,5 MiB. Die mediane
+Rückkehrzeit bis zum ersten gemeldeten Desktop-Frame-Callback
+lag bei 19,6 → 18,2 ms. Zu diesem Zeitpunkt waren in beiden
+Builds im Median fünf Root-WeakReferences lebend und null
+abgehängte Bild-Leases. Die beobachteten System- und Videorahmen
+und die gespeicherten Prism-/Arcade-Bilder geben Stichproben der
+Darstellung. Sie erlauben keine vollständige Bewertung jedes
+ausgegebenen Übergangsframes.
+
+Der korrigierte Release-Build bestand ohne Warnungen und
+Fehler. Die gezielte Reihe bestand mit 16 Tests, die vollständige
+Suite mit 2.604 Tests, null Fehlern und null übersprungenen Fällen.
+In einem früheren Testlauf fehlte den handgebauten Test-Controls
+ein Avalonia-Namescope. Der Fixture-Aufbau wurde korrigiert.
+Etappe 5a.1 ist auf Grundlage dieser Messungen abgenommen.
+
+Der LibVLCSharp-Event-Befund bleibt Etappe 5a.2. Systemtheme-Cache,
+XAML-Loader und Desktop-Overlay werden hier nicht umgebaut. Die feste
+Decode-Breite von 300 Pixeln gilt weiter. Probequellen, Einzeldaten
+und Auswertung bleiben lokal in `benchmarks/stage5a1/` und
+`.build-work/stage5a1-final/`. Die Benchmarkdateien fehlen in
+den ausgewerteten MSBuild-Items und im Git-Index.
+
+## Etappe 5b – Desktop-Präsentation während BigMode
+
+Bei 640 Titeln hielt der abgedeckte Desktop 2.328 Visuals und
+118 Bild-Leases auf rund 53,8 MiB. Rund 7,9 MiB gehörten zum
+uncached Wallpaper. Cachefähige Bitmaps blieben größtenteils auch
+nach Detach im gemeinsamen LRU. Vom normalen Desktopfenster
+(1.900 × 1.040 DIP) ins QHD-Vollbild wurden bereits beim Öffnen
+109 Desktop-Lane-Decodes ausgelöst. In den beobachteten statischen
+Ruhephasen gab es danach keine weiteren Desktop-Bild-Decodes oder
+Aufzeichnungen. Drei kontrollierte Änderungen der verdeckten
+Desktopauswahl lösten drei Wallpaper-Decodes und rund 240
+Bildaufzeichnungen aus. Ausblenden halbierte ungefähr die
+Aufzeichnungen, ließ die Decodes aber laufen.
+
+Wallpaper-Detach gab 7,9 MiB Bildflächen frei. Im ersten Zyklus
+lag die mediane PSS bei 421 statt 429 MiB, bei unterschiedlichen
+Ausgangswerten. Im zweiten Zyklus lag sie mit 487 gegenüber
+486 MiB auf demselben Niveau. Das Wallpaper fehlte beim frühen
+Rückkehrpunkt und wurde neu geladen. Vollständiger Detach
+entfernte die Leases, störte aber den Desktop-Inhaltswechsel
+und die Rückkehr. Die Scrollposition stand nach Rückkehr
+reproduzierbar bei 748 statt 2.820 DIP. Die Titel-ID wurde
+wiederhergestellt. Beim frühen Kontrollpunkt standen nur 36
+von 47 sichtbaren Covern bereit.
+
+Der Desktop sollte vorerst angehängt bleiben. Bei nachgewiesener
+verdeckter Last ist der kleinste nächste Versuch, Wallpaper-Updates
+bei bestehender Lease bis zur abgeschlossenen Auswahlsynchronisierung
+zusammenzufassen. Eine getrennte Messung soll den Einmalaufwand
+der Fenstergrößenänderung vom üblichen maximierten Einstieg
+abgrenzen. Suche, echte Downloads, Video, physische Monitore
+und natives Wayland wurden in dieser Reihe nicht abgenommen.
+
+Messreihen, exakte Definitionen und Quellpfade, die getrennte
+Teilbewertung und Umsetzungsvorschläge liegen lokal unter
+`benchmarks/stage5/`. Beide Teilbereiche bleiben Diagnosen
+ohne Änderungen am Produktivcode.

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Retromind.Helpers.Video;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -26,6 +28,7 @@ public sealed class DesktopBigModeSessionTests
         DesktopBigModeSession? session = null;
         Task? closing = null;
         Task? shutdown = null;
+        Control? firstRoot = null;
 
         try
         {
@@ -58,6 +61,7 @@ public sealed class DesktopBigModeSessionTests
                     });
                 session.ContentChanged += () => transitions.Add(session.Content != null ? "attach" : "detach");
                 session.Open(_ => first.Vm);
+                firstRoot = (Control)session.Content!.FindControl<ContentPresenter>("ThemePresenter")!.Content!;
                 first.Session.ActivateSelected();
                 Assert.NotNull(first.Vm.SelectedItem);
                 first.Get<System.Collections.ObjectModel.ObservableCollection<MediaNode>>("_rootNodes")[0].Items.Clear();
@@ -73,6 +77,7 @@ public sealed class DesktopBigModeSessionTests
                 Assert.False(first.Vm.VideoTeardown.IsCompleted);
                 Assert.NotNull(session!.Content);
                 Assert.Null(session.ActiveViewModel);
+                Assert.Same(first.Vm, firstRoot!.DataContext);
                 Assert.Equal(["attach"], transitions);
                 session.Open(_ => throw new InvalidOperationException("Duplicate session"));
                 shutdown = session.ShutdownAsync();
@@ -85,6 +90,7 @@ public sealed class DesktopBigModeSessionTests
 
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
+                Assert.Null(firstRoot!.DataContext);
                 second = CreateNavigation();
                 session!.Open(_ => second.Vm);
                 Assert.Same(second.Vm, session.ActiveViewModel);

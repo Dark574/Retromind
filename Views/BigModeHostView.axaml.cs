@@ -613,6 +613,49 @@ public partial class BigModeHostView : UserControl
 
     public void SetThemeContent(Control themeRoot, Theme theme)
     {
+        var previousRoot = _themePresenter.Content as Control;
+        try
+        {
+            InstallThemeContent(themeRoot, theme);
+        }
+        finally
+        {
+            ReleaseRetiredRoot(previousRoot);
+        }
+    }
+
+    internal void RetireThemeContent()
+    {
+        ++_viewReadyGeneration;
+        ++_systemLayoutTransitionGeneration;
+        // The overlay is off the visual tree. Keep its internal ancestry
+        // intact: removing the presenter child here changes inherited decode
+        // options on descendants whose detach handlers already ran.
+        if (_themePresenter.Content is Control root && !root.IsAttachedToVisualTree() &&
+            (root.GetVisualParent() is not { } parent || ReferenceEquals(parent, _themePresenter)))
+        {
+            root.DataContext = null;
+        }
+
+        _activeTheme = null;
+        _systemLayoutHost = null;
+    }
+
+    private void ReleaseRetiredRoot(Control? root)
+    {
+        // ContentPresenter removes the previous child synchronously. Check
+        // ownership after the change so reparented or reused roots keep their context.
+        if (root != null &&
+            !ReferenceEquals(_themePresenter.Content, root) &&
+            root.Parent == null && root.GetVisualParent() == null &&
+            !root.IsAttachedToVisualTree())
+        {
+            root.ClearValue(DataContextProperty);
+        }
+    }
+
+    private void InstallThemeContent(Control themeRoot, Theme theme)
+    {
         var viewReadyGeneration = ++_viewReadyGeneration;
         UnhookThemeTuning();
         _activeTheme = theme;

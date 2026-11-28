@@ -120,7 +120,14 @@ internal sealed class DesktopBigModeSession
         }
 
         _presentation = null;
-        ContentChanged?.Invoke();
+        try
+        {
+            ContentChanged?.Invoke();
+        }
+        finally
+        {
+            presentation.Host.RetireThemeContent();
+        }
         if (!restoreDesktop)
             return;
 

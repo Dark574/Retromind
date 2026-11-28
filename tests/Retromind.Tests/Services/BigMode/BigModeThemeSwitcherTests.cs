@@ -55,6 +55,7 @@ public sealed class BigModeThemeSwitcherTests
             Assert.IsNotType<BigModeMediaPreviewView>(systemSlot.Content);
             fixture.Vm.SelectNextCommand.Execute(null);
             Assert.Same(outgoingPreview, systemSlot.Content);
+            Assert.Same(fixture.Vm, oldTheme.View.DataContext);
             Assert.Empty(loaded);
             Assert.True(projectionsWhileGated >= 3);
         });
@@ -67,6 +68,7 @@ public sealed class BigModeThemeSwitcherTests
         {
             Assert.Equal(["Default/theme.axaml"], loaded);
             Assert.NotSame(oldTheme!.View, Presenter(host!).Content);
+            Assert.Null(oldTheme.View.DataContext);
             Assert.Equal(1, Presentation(host!).Opacity);
             Assert.True(Presentation(host!).IsHitTestVisible);
             Assert.False(host!.FindControl<Border>("ThemeSwapBackdrop")!.IsVisible);
@@ -161,7 +163,58 @@ public sealed class BigModeThemeSwitcherTests
             Assert.Equal(0, loads);
             Assert.Same(old!.View, Presenter(host!).Content);
             Assert.Equal(0, Presentation(host!).Opacity);
-            host!.DataContext = null;
+            Assert.Same(fixture!.Vm, old.View.DataContext);
+            host!.RetireThemeContent();
+            Assert.Null(old.View.DataContext);
+            host.DataContext = null;
+            fixture!.Dispose();
+        });
+    }
+
+    [Fact]
+    public async Task FailedLoad_LeavesTheOutgoingRootLiveUntilASuccessfulRetry()
+    {
+        BigModeNavigationFixture? fixture = null;
+        BigModeThemeSwitcher? switcher = null;
+        var prepare = NewCompletion();
+        var failure = new InvalidOperationException("Failed theme load");
+        BigModeHostView? host = null;
+        Theme? outgoing = null;
+        Task? swap = null;
+        var shouldFail = true;
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            fixture = new BigModeNavigationFixture([new MediaNode("Node") { Items = [new("Media")] }]);
+            host = CreateHost(fixture.Vm);
+            outgoing = Load("System/theme.axaml");
+            host.SetThemeContent(outgoing.View, outgoing);
+            switcher = new BigModeThemeSwitcher(fixture.Vm, host, "System/theme.axaml", Resolve,
+                path => shouldFail ? throw failure : Load(path), () => prepare.Task);
+            fixture.Session.ActivateSelected();
+            swap = switcher.RefreshAsync();
+        });
+
+        prepare.SetResult();
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(
+            () => swap!.WaitAsync(TimeSpan.FromSeconds(5))));
+
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            Assert.Same(outgoing!.View, Presenter(host!).Content);
+            Assert.Same(fixture!.Vm, outgoing.View.DataContext);
+            Assert.Equal(1, Presentation(host!).Opacity);
+
+            shouldFail = false;
+            swap = switcher!.RefreshAsync();
+        });
+        await swap!.WaitAsync(TimeSpan.FromSeconds(5));
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            Assert.Null(outgoing!.View.DataContext);
+            Assert.NotSame(outgoing.View, Presenter(host!).Content);
+            switcher!.Dispose();
+            host!.RetireThemeContent();
+            host.DataContext = null;
             fixture!.Dispose();
         });
     }
