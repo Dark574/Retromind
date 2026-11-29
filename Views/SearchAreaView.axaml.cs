@@ -90,8 +90,7 @@ public partial class SearchAreaView : UserControl
         if (DataContext is not SearchAreaViewModel { IsMultiSelectMode: false } vm)
             return;
 
-        // The Border's DataContext is the bound item (MediaItem).
-        if (sender is not Control { DataContext: MediaItem item })
+        if (sender is not CoverGridTile { AllowsDoubleTap: true, DataContext: MediaItem item })
             return;
 
         // Keep selection in sync (useful for the detail panel on the right).

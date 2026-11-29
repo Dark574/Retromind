@@ -22,6 +22,7 @@ public partial class MediaAreaView : UserControl
     private MediaAreaViewModel? _currentViewModel;
     private ListBox? _mediaList;
     private readonly MediaItemContextMenuController? _itemMenu;
+    private Control? _dragSource;
     private MediaItem? _draggedItem;
     private Point? _dragStartPoint;
     private PointerPressedEventArgs? _dragStartPressedEvent;
@@ -56,9 +57,13 @@ public partial class MediaAreaView : UserControl
     // transfers the double click to the view model
     private void OnItemDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is MediaAreaViewModel { IsMultiSelectMode: false } vm)
-            if (vm.DoubleClickCommand.CanExecute(null))
-                vm.DoubleClickCommand.Execute(null);
+        if (sender is CoverGridTile { AllowsDoubleTap: true, DataContext: MediaItem item } &&
+            DataContext is MediaAreaViewModel { IsMultiSelectMode: false } vm &&
+            ReferenceEquals(vm.SelectedMediaItem, item) &&
+            vm.DoubleClickCommand.CanExecute(null))
+        {
+            vm.DoubleClickCommand.Execute(null);
+        }
     }
 
     private void OnItemPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -66,7 +71,7 @@ public partial class MediaAreaView : UserControl
         if (DataContext is not MediaAreaViewModel vm)
             return;
 
-        if (sender is not Control { DataContext: MediaItem item })
+        if (sender is not Control { DataContext: MediaItem item } tile)
             return;
 
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
@@ -93,6 +98,10 @@ public partial class MediaAreaView : UserControl
         vm.SelectedMediaItem = item;
         _mediaList?.Focus();
 
+        ResetItemDragState();
+        _dragSource = tile;
+        tile.DataContextChanged += OnDragSourceRecycled;
+        tile.DetachedFromVisualTree += OnDragSourceRecycled;
         _draggedItem = item;
         _dragStartPoint = e.GetPosition(this);
         _dragStartPressedEvent = e;
@@ -156,8 +165,21 @@ public partial class MediaAreaView : UserControl
             ResetItemDragState();
     }
 
+    private void OnDragSourceRecycled(object? sender, EventArgs e)
+    {
+        if (!_dragInProgress)
+            ResetItemDragState();
+    }
+
     private void ResetItemDragState()
     {
+        if (_dragSource is { } source)
+        {
+            source.DataContextChanged -= OnDragSourceRecycled;
+            source.DetachedFromVisualTree -= OnDragSourceRecycled;
+            _dragSource = null;
+        }
+
         _draggedItem = null;
         _dragStartPoint = null;
         _dragStartPressedEvent = null;

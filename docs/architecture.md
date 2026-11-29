@@ -75,6 +75,13 @@ Main window is a layered shell:
   both paths share the same confirmation and move transaction, while inherited launch settings are resolved
   from the new parent without copying node defaults onto the item
 
+The desktop library and search use the same cover grid container lifecycle. Avalonia's
+`VirtualizingStackPanel` virtualizes the existing row projections, and each recyclable
+row keeps its tile controls. Before the row enters the framework pool, the grid clears
+the row and tile data contexts. This releases the current image lease and any active item
+menu scope while the tile may still be attached. Each view owns its own tile template
+and input handling. The view models keep their existing selection and row projections.
+
 ## Persistence model
 Persisted app/library data is portable under `AppPaths.DataRoot` (AppImage directory or app base directory).
 Secrets that use the shared host credential abstraction (currently scraper credentials, the GOG refresh token,
