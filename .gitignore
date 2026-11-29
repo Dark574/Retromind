@@ -40,8 +40,8 @@ docker-build.log
 # Python tooling caches
 __pycache__/
 
-# Local benchmark sources and results
+# Local benchmarks, analysis, and measurement workspaces
 /benchmarks/
-
-# Local dependency and update-planning inventory
+/docs/*-analysis-*.md
+/docs/*-performance-phase*.md
 /docs/COMPONENTS.md

@@ -7,7 +7,9 @@
 dist
 benchmarks
 tests
-docs
+docs/*-analysis-*.md
+docs/*-performance-phase*.md
+docs/COMPONENTS.md
 AGENTS.md
 **/[Bb]in
 **/[Oo]bj
