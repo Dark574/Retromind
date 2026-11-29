@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Skia;
+using Retromind.Helpers;
 
 namespace Retromind.Tests.TestInfrastructure;
 
@@ -11,6 +13,7 @@ internal static class AvaloniaRenderingSetup
     internal static void Initialize()
     {
         SkiaPlatform.Initialize();
+        LinuxSkiaPngDecoder.Configure(AppBuilder.Configure<Application>().UseSkia());
         AvaloniaTestDispatcher.EnsureStarted();
     }
 }

@@ -133,6 +133,7 @@ internal sealed class Program
 
         return builder
             .WithInterFont()
+            .AfterPlatformServicesSetup(LinuxSkiaPngDecoder.Configure)
             // Only log errors (suppress most binding warnings like "Value is null")
             .LogToTrace(Avalonia.Logging.LogEventLevel.Error)
             .AfterSetup(builder => 

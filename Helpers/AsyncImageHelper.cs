@@ -425,7 +425,8 @@ public partial class AsyncImageHelper : AvaloniaObject
         }
     }
 
-    private static Bitmap DecodeBitmap(Stream stream, int? decodeWidth)
+    private static Bitmap DecodeBitmap(Stream stream, int? decodeWidth, bool tryPngHalf,
+        CancellationToken cancellationToken)
     {
         stream.Position = 0;
         // SKCodec.Info parses metadata without requesting pixels. Explicitly leave the caller's stream open.
@@ -442,9 +443,15 @@ public partial class AsyncImageHelper : AvaloniaObject
                 var targetHeight = (long)info.Height * decodeWidth.Value / info.Width;
                 ValidateImageDimensions(decodeWidth.Value, targetHeight);
             }
+
+            if (tryPngHalf && LinuxSkiaPngDecoder.TryDecodeHalf(codec, info, cancellationToken) is { } bitmap)
+                return bitmap;
         }
 
+        // Leave the non-owning Codec scope first, then rewind even if it attempted to decode pixels.
         stream.Position = 0;
+        if (tryPngHalf)
+            cancellationToken.ThrowIfCancellationRequested();
         if (decodeWidth is > 0)
         {
             return Bitmap.DecodeToWidth(stream, decodeWidth.Value);
@@ -462,9 +469,10 @@ public partial class AsyncImageHelper : AvaloniaObject
     private static Bitmap? DecodeBitmapUnlessCancelled(
         Stream stream,
         int? decodeWidth,
+        bool tryPngHalf,
         CancellationToken cancellationToken)
     {
-        var bitmap = DecodeBitmap(stream, decodeWidth);
+        var bitmap = DecodeBitmap(stream, decodeWidth, tryPngHalf, cancellationToken);
         if (!cancellationToken.IsCancellationRequested)
             return bitmap;
 
@@ -483,7 +491,9 @@ public partial class AsyncImageHelper : AvaloniaObject
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return DecodeBitmapUnlessCancelled(stream, decodeWidth, cancellationToken);
+            var tryPngHalf = !useSerialDecode && decodeWidth == LinuxSkiaPngDecoder.CoverWidth &&
+                             stream is FileStream && LinuxSkiaPngDecoder.IsAvailable;
+            return DecodeBitmapUnlessCancelled(stream, decodeWidth, tryPngHalf, cancellationToken);
         }
         finally
         {
