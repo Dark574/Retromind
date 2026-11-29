@@ -141,7 +141,6 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly TaskCompletionSource<bool> _loadDataTcs =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private int _pendingBigModeEntry;
     private readonly DesktopBigModeSession _bigModeSession;
 
     // ensure Cleanup() is executed at most once (Exit + Closing can both fire)
@@ -930,6 +929,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public async Task<bool> FlushAndCleanupAsync()
     {
+        _bigModeSession.PrepareForShutdown();
         _closingDownloads = true;
         if (_downloadsReady)
             await _downloads.StopAsync();

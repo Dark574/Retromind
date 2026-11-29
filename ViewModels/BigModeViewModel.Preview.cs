@@ -708,11 +708,14 @@ public partial class BigModeViewModel
     }
 
     private bool ReleaseVideoPlayer(int index, MediaPlayer? player, Media? media,
-        string context, bool disposePlayer = false)
+        string context, bool disposePlayer = false, Action? cleanupFailed = null)
     {
-        void Report(string operation, Exception ex) => _ = ReportVideoIssueAsync(
-            operation == "Stop" ? "Video.StopFailed" : "Video.ResourceCleanupFailed",
-            operation + context, index, ex);
+        void Report(string operation, Exception ex)
+        {
+            cleanupFailed?.Invoke();
+            _ = ReportVideoIssueAsync(operation == "Stop" ? "Video.StopFailed" : "Video.ResourceCleanupFailed",
+                operation + context, index, ex);
+        }
 
         var events = disposePlayer ? player as VlcPreviewPlayer : null;
         events?.DisableEvents();

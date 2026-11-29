@@ -100,7 +100,7 @@ public sealed class DesktopLaunchWorkflowTests
             SetField("_currentSettings", settings);
             SetField("_desktopContent", _content);
             SetField("_bigModeSession", new DesktopBigModeSession(settings, () => null,
-                _ => Task.FromResult<LaunchResult?>(null), () => Task.CompletedTask));
+                _ => Task.FromResult<LaunchResult?>(null), () => Task.FromResult(true)));
             SetField("_audioService", Audio);
             SetField("_errorService", Errors);
             SetField("_launchLogService", Logs);

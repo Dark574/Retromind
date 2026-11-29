@@ -27,7 +27,6 @@ public sealed class DesktopBigModeSessionTests
         BigModeNavigationFixture? second = null;
         DesktopBigModeSession? session = null;
         Task? closing = null;
-        Task? shutdown = null;
         Control? firstRoot = null;
 
         try
@@ -57,10 +56,10 @@ public sealed class DesktopBigModeSessionTests
                     {
                         Assert.True(first.Vm.VideoTeardown.IsCompletedSuccessfully);
                         transitions.Add("sync desktop");
-                        return Task.CompletedTask;
+                        return Task.FromResult(true);
                     });
                 session.ContentChanged += () => transitions.Add(session.Content != null ? "attach" : "detach");
-                session.Open(_ => first.Vm);
+                Assert.True(session.OpenAsync(_ => first.Vm).IsCompletedSuccessfully);
                 firstRoot = (Control)session.Content!.FindControl<ContentPresenter>("ThemePresenter")!.Content!;
                 first.Session.ActivateSelected();
                 Assert.NotNull(first.Vm.SelectedItem);
@@ -79,20 +78,18 @@ public sealed class DesktopBigModeSessionTests
                 Assert.Null(session.ActiveViewModel);
                 Assert.Same(first.Vm, firstRoot!.DataContext);
                 Assert.Equal(["attach"], transitions);
-                session.Open(_ => throw new InvalidOperationException("Duplicate session"));
-                shutdown = session.ShutdownAsync();
-                Assert.False(shutdown.IsCompleted);
+                Assert.True(session.OpenAsync(_ => throw new InvalidOperationException("Duplicate session")).IsCompletedSuccessfully);
             });
 
             allowFree.SetResult();
-            await Task.WhenAll(closing!, shutdown!).WaitAsync(TestTimeout);
+            await closing!.WaitAsync(TestTimeout);
             Assert.Equal(["attach", "detach", "sync desktop"], transitions);
 
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
                 Assert.Null(firstRoot!.DataContext);
                 second = CreateNavigation();
-                session!.Open(_ => second.Vm);
+                Assert.True(session!.OpenAsync(_ => second.Vm).IsCompletedSuccessfully);
                 Assert.Same(second.Vm, session.ActiveViewModel);
             });
             await session!.ShutdownAsync().WaitAsync(TestTimeout);
@@ -136,9 +133,9 @@ public sealed class DesktopBigModeSessionTests
                         Assert.Same(item, launchedItem);
                         return gameResult.Task;
                     },
-                    () => Task.CompletedTask,
+                    () => Task.FromResult(true),
                     restoreGameFocus: view => focusedHost = view);
-                session.Open(_ => fixture.Vm);
+                Assert.True(session.OpenAsync(_ => fixture.Vm).IsCompletedSuccessfully);
                 host = session.Content;
                 playing = fixture.Get<Func<MediaItem, Task>>("RequestPlay")(item);
                 Assert.NotNull(host);
@@ -167,6 +164,175 @@ public sealed class DesktopBigModeSessionTests
                     DisposeFixtureIfNeeded(fixture);
                 });
             }
+        }
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("failed-sync")]
+    [InlineData("failed-video")]
+    [InlineData("shutdown")]
+    public async Task TrimRequiresFullSuccessfulDesktopReturn(string outcome)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        var clock = new ManualSearchTimeProvider();
+        var calls = 0;
+        Func<Task>? worker = null;
+        var trim = new DesktopHeapTrim(() => calls++, clock, run =>
+        {
+            worker = run;
+            return Task.CompletedTask;
+        });
+        var synchronizing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishSync = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BigModeNavigationFixture? fixture = null;
+        DesktopBigModeSession? session = null;
+        Task? closing = null;
+        Control? retiredTheme = null;
+
+        try
+        {
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                fixture = CreateNavigation();
+                if (outcome == "failed-video")
+                {
+                    var surface = new LibVlcVideoSurface(null, 0, Marshal.AllocHGlobal, pointer =>
+                    {
+                        Marshal.FreeHGlobal(pointer);
+                        throw new InvalidOperationException("Synthetic teardown failure.");
+                    });
+                    var chroma = Marshal.AllocHGlobal(4);
+                    try
+                    {
+                        IntPtr opaque = IntPtr.Zero;
+                        uint width = 16, height = 16, pitch = 0, lines = 0;
+                        Assert.Equal(1U, surface.VideoFormat(ref opaque, chroma, ref width, ref height, ref pitch, ref lines));
+                    }
+                    finally { Marshal.FreeHGlobal(chroma); }
+                    fixture.Set("_videoSurfaceA", surface);
+                }
+                session = new DesktopBigModeSession(fixture.Settings, () => null,
+                    _ => throw new InvalidOperationException("Unexpected launch"),
+                    () =>
+                    {
+                        Assert.Null(retiredTheme!.DataContext);
+                        synchronizing.SetResult();
+                        return finishSync.Task;
+                    }, heapTrim: trim);
+                Assert.True(session.OpenAsync(_ => fixture.Vm).IsCompletedSuccessfully);
+                retiredTheme = (Control)session.Content!.FindControl<ContentPresenter>("ThemePresenter")!.Content!;
+                closing = outcome == "shutdown" ? session.ShutdownAsync() : fixture.CallAsync("RequestBigModeCloseAsync");
+            });
+
+            if (outcome != "shutdown")
+            {
+                await synchronizing.Task.WaitAsync(TestTimeout);
+                clock.Advance(3000);
+                Assert.Null(worker);
+                finishSync.SetResult(outcome != "failed-sync");
+            }
+            await closing!.WaitAsync(TestTimeout);
+            Assert.Null(session!.Content);
+            if (outcome == "success")
+            {
+                Assert.NotNull(worker);
+                clock.Advance(3000);
+                await worker().WaitAsync(TestTimeout);
+                Assert.Equal(1, calls);
+            }
+            else
+            {
+                Assert.Null(worker);
+                Assert.Equal(0, calls);
+            }
+        }
+        finally
+        {
+            finishSync.TrySetResult(false);
+            if (session != null)
+                await session.ShutdownAsync().WaitAsync(TestTimeout);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunningTrimKeepsDispatcherResponsiveAndOpeningIsCoalesced(bool shutDown)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        using var allowTrim = new ManualResetEventSlim();
+        var trimStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clock = new ManualSearchTimeProvider();
+        var ranOnUi = true;
+        var trim = new DesktopHeapTrim(() =>
+        {
+            ranOnUi = UiThreadHelper.CheckAccess();
+            trimStarted.SetResult();
+            if (!allowTrim.Wait(TestTimeout))
+                throw new TimeoutException();
+        }, clock);
+        DesktopBigModeSession? session = null;
+        BigModeNavigationFixture? second = null;
+        Task? closing = null;
+        Task? opening = null;
+        Task? shutdown = null;
+        var created = 0;
+
+        try
+        {
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                var first = CreateNavigation();
+                session = new DesktopBigModeSession(first.Settings, () => null, _ => Task.FromResult<LaunchResult?>(null),
+                    () => Task.FromResult(true), heapTrim: trim);
+                Assert.True(session.OpenAsync(_ => first.Vm).IsCompletedSuccessfully);
+                closing = first.CallAsync("RequestBigModeCloseAsync");
+            });
+            await closing!.WaitAsync(TestTimeout);
+            clock.Advance(3000);
+            await trimStarted.Task.WaitAsync(TestTimeout);
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                opening = session!.OpenAsync(_ =>
+                {
+                    created++;
+                    second = CreateNavigation();
+                    return second.Vm;
+                });
+                Assert.False(opening.IsCompleted);
+                Assert.True(session.OpenAsync(_ => throw new InvalidOperationException("Opening was duplicated."))
+                    .IsCompletedSuccessfully);
+                if (shutDown)
+                {
+                    shutdown = session.ShutdownAsync();
+                    Assert.False(shutdown.IsCompleted);
+                }
+            }).WaitAsync(TestTimeout);
+            await AvaloniaTestDispatcher.InvokeAsync(_ => Assert.Null(session!.Content)).WaitAsync(TestTimeout);
+            Assert.False(ranOnUi);
+            Assert.Equal(0, created);
+
+            allowTrim.Set();
+            await opening!.WaitAsync(TestTimeout);
+            if (shutDown)
+            {
+                await shutdown!.WaitAsync(TestTimeout);
+                Assert.Equal(0, created);
+            }
+            else
+            {
+                Assert.Equal(1, created);
+                Assert.Same(second!.Vm, session!.ActiveViewModel);
+            }
+        }
+        finally
+        {
+            allowTrim.Set();
+            if (session != null)
+                await session.ShutdownAsync().WaitAsync(TestTimeout);
         }
     }
 

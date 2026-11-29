@@ -197,7 +197,7 @@ public partial class MainWindowViewModel
         SaveSearchTermCommand = new RelayCommand<string?>(SaveSearchTerm);
         RemoveSavedSearchTermCommand = new RelayCommand<string?>(RemoveSavedSearchTerm);
         
-        EnterBigModeCommand = new RelayCommand(EnterBigMode, () => !_libraryLoadFailed);
+        EnterBigModeCommand = new AsyncRelayCommand(EnterBigModeAsync, () => !_libraryLoadFailed);
         
         AddManualToMediaCommand = new AsyncRelayCommand<MediaItem?>(AddManualToMediaAsync);
     }
@@ -423,61 +423,29 @@ public partial class MainWindowViewModel
 
     // --- Basic Actions ---
 
-    private void EnterBigMode()
+    private async Task EnterBigModeAsync()
     {
         Debug.WriteLine("[CoreApp] EnterBigMode requested.");
 
-        if (!_loadDataTcs.Task.IsCompleted)
-        {
-            if (Interlocked.Exchange(ref _pendingBigModeEntry, 1) == 1)
-                return;
-
-            _ = EnterBigModeAfterLoadAsync();
-            return;
-        }
-
-        EnterBigModeCore();
-    }
-
-    private async Task EnterBigModeAfterLoadAsync()
-    {
         try
         {
             await _loadDataTcs.Task.ConfigureAwait(false);
         }
         catch
         {
-            // best-effort: still attempt to enter BigMode
+            // Best-effort: still attempt to enter BigMode.
         }
 
-        await UiThreadHelper.InvokeAsync(() =>
-        {
-            Interlocked.Exchange(ref _pendingBigModeEntry, 0);
-            EnterBigModeCore();
-        });
+        await UiThreadHelper.InvokeAsync(EnterBigModeCoreAsync);
     }
 
-    private void EnterBigModeCore()
+    private Task EnterBigModeCoreAsync()
     {
-        if (_libraryLoadFailed || _bigModeSession.IsOpen)
-            return;
+        if (_libraryLoadFailed)
+            return Task.CompletedTask;
 
-        Debug.WriteLine("[CoreApp] EnterBigMode starting.");
-
-        // Stop music immediately to avoid overlap and to keep the UI responsive.
-        _audioService.StopMusic();
-
-        // Direct BigMode startup and desktop views without an active media item
-        // begin on Home. An explicit CoreApp item selection keeps the established
-        // behavior and opens at that exact library position.
-        var startOnHome = _currentSettings.EnableBigModeHomeScreen &&
-                          (App.Current?.IsBigModeOnly == true || GetCurrentSelectedItem() == null);
-
-        // Ensure we have a valid node selection once the library is loaded.
-        if (SelectedNode == null)
-            SelectedNode = FindFirstVisibleNode();
-
-        _bigModeSession.Open(initialTheme => new BigModeViewModel(
+        var startOnHome = false;
+        return _bigModeSession.OpenAsync(initialTheme => new BigModeViewModel(
             RootItems,
             _currentSettings,
             initialTheme,
@@ -490,9 +458,19 @@ public partial class MainWindowViewModel
             IsParentalFilterActive,
             startOnHome,
             _gogAchievementsProgressService,
-            _storeAchievementImageCacheService));
+            _storeAchievementImageCacheService),
+            prepare: () =>
+            {
+                Debug.WriteLine("[CoreApp] EnterBigMode starting.");
+                _audioService.StopMusic();
+
+                // Direct startup or a desktop view without an active item begins on Home.
+                startOnHome = _currentSettings.EnableBigModeHomeScreen &&
+                              (App.Current?.IsBigModeOnly == true || GetCurrentSelectedItem() == null);
+                SelectedNode ??= FindFirstVisibleNode();
+            });
     }
-    
+
     private bool _synchronizingSelectionFromBigMode;
 
     private void UpdateBigModeStateFromCoreSelection(MediaNode node, MediaItem? selectedItem)
@@ -503,12 +481,12 @@ public partial class MainWindowViewModel
         SaveSettingsOnly();
     }
     
-    public async Task SyncSelectionFromBigModeAsync()
+    internal async Task<bool> SyncSelectionFromBigModeAsync()
     {
         _synchronizingSelectionFromBigMode = true;
         try
         {
-            if (RootItems.Count == 0) return;
+            if (RootItems.Count == 0) return true;
 
             // 1) Determine target node: prefer explicit last selected node, then item id fallback, then BigMode path.
             var targetNodeId = _currentSettings.LastSelectedNodeId;
@@ -535,7 +513,7 @@ public partial class MainWindowViewModel
             }
 
             if (node == null)
-                return;
+                return false;
 
             // Capture the intended item selection BEFORE UpdateContent may overwrite settings.
             var desiredItemId = _currentSettings.LastSelectedMediaId;
@@ -557,26 +535,28 @@ public partial class MainWindowViewModel
 
             // 3) Wait until the grid (SelectedNodeContent) is actually there.
             if (!await AwaitCurrentContentUpdateAsync())
-                return;
+                return false;
 
             // 4) Select item in the grid if we have a concrete item id.
             // Do not rely on LastBigModeWasItemView alone; some themes can end up desyncing it.
             if (string.IsNullOrWhiteSpace(desiredItemId))
-                return;
+                return true;
 
-            await UiThreadHelper.InvokeAsync(() =>
+            return await UiThreadHelper.InvokeAsync(() =>
             {
                 if (!ReferenceEquals(SelectedNode, node) || _desktopContent.MediaArea is not { } mediaVm)
-                    return;
+                    return false;
 
                 var item = mediaVm.Node?.Items?.FirstOrDefault(i => i.Id == desiredItemId);
                 if (item != null)
                     mediaVm.SelectedMediaItem = item;
+                return item != null;
             });
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"[CoreApp] SyncSelectionFromBigModeAsync failed: {ex}");
+            return false;
         }
         finally
         {

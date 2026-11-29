@@ -16,22 +16,28 @@ internal sealed class DesktopBigModeSession
     private readonly AppSettings _settings;
     private readonly Func<Window?> _getWindow;
     private readonly Func<MediaItem, Task<LaunchResult?>> _playMedia;
-    private readonly Func<Task> _syncDesktopSelection;
+    private readonly Func<Task<bool>> _syncDesktopSelection;
     private readonly Action<BigModeHostView> _restoreGameFocus;
+    private readonly DesktopHeapTrim _heapTrim;
     private Presentation? _presentation;
+    private Task _closeTask = Task.CompletedTask;
+    private bool _opening;
+    private bool _shutdownRequested;
 
     internal DesktopBigModeSession(
         AppSettings settings,
         Func<Window?> getWindow,
         Func<MediaItem, Task<LaunchResult?>> playMedia,
-        Func<Task> syncDesktopSelection,
-        Action<BigModeHostView>? restoreGameFocus = null)
+        Func<Task<bool>> syncDesktopSelection,
+        Action<BigModeHostView>? restoreGameFocus = null,
+        DesktopHeapTrim? heapTrim = null)
     {
         _settings = settings;
         _getWindow = getWindow;
         _playMedia = playMedia;
         _syncDesktopSelection = syncDesktopSelection;
         _restoreGameFocus = restoreGameFocus ?? RestoreGameFocus;
+        _heapTrim = heapTrim ?? new DesktopHeapTrim(GlibcHeapTrim.Operation);
     }
 
     internal BigModeHostView? Content => _presentation?.Host;
@@ -39,11 +45,30 @@ internal sealed class DesktopBigModeSession
     internal BigModeViewModel? ActiveViewModel => _presentation is { IsClosing: false } open ? open.ViewModel : null;
     internal event Action? ContentChanged;
 
-    internal void Open(Func<Theme, BigModeViewModel> createViewModel)
+    internal async Task OpenAsync(Func<Theme, BigModeViewModel> createViewModel, Action? prepare = null)
     {
-        if (IsOpen)
+        if (IsOpen || _opening || _shutdownRequested)
             return;
 
+        _opening = true;
+        try
+        {
+            var (generation, runningTrim) = _heapTrim.BeginSession();
+            await runningTrim;
+            if (_shutdownRequested)
+                return;
+
+            prepare?.Invoke();
+            OpenCore(createViewModel, generation);
+        }
+        finally
+        {
+            _opening = false;
+        }
+    }
+
+    private void OpenCore(Func<Theme, BigModeViewModel> createViewModel, long generation)
+    {
         var window = _getWindow();
         var previousWindowState = window?.WindowState ?? WindowState.Maximized;
         if (window != null && previousWindowState != WindowState.FullScreen)
@@ -63,7 +88,7 @@ internal sealed class DesktopBigModeSession
         var themeSwitcher = new BigModeThemeSwitcher(
             viewModel, host, initialThemePath, GetEffectiveThemePath, ThemeLoader.LoadTheme,
             viewModel.PrepareForThemeSwapAsync);
-        var presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher);
+        var presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher, generation);
 
         viewModel.RequestPlay += item => PlayAsync(presentation, item);
         viewModel.RequestApplicationExit += () => UiThreadHelper.InvokeAsync(() => _getWindow()?.Close());
@@ -80,10 +105,29 @@ internal sealed class DesktopBigModeSession
         viewModel.InvalidatePreviewCaches(stopCurrentPreview: false);
     }
 
-    internal Task ShutdownAsync() => UiThreadHelper.InvokeAsync(() =>
-        _presentation is { } presentation
-            ? CloseOnUiThread(presentation, restoreDesktop: false)
-            : Task.CompletedTask);
+    internal void PrepareForShutdown()
+    {
+        _shutdownRequested = true;
+        _ = _heapTrim.CancelAndGetRunning();
+    }
+
+    internal void ResumeAfterCancelledShutdown() => _shutdownRequested = false;
+
+    internal Task ShutdownAsync() => UiThreadHelper.InvokeAsync(async () =>
+    {
+        _shutdownRequested = true;
+        var runningTrim = _heapTrim.CancelAndGetRunning();
+        try
+        {
+            await (_presentation is { } presentation
+                ? CloseOnUiThread(presentation, restoreDesktop: false)
+                : _closeTask);
+        }
+        finally
+        {
+            await runningTrim;
+        }
+    });
 
     private Task CloseOnUiThread(Presentation presentation, bool restoreDesktop)
     {
@@ -93,13 +137,14 @@ internal sealed class DesktopBigModeSession
             return presentation.CloseTask;
 
         presentation.IsClosing = true;
-        return presentation.CloseTask = FinishCloseAsync(presentation, restoreDesktop);
+        return _closeTask = presentation.CloseTask = FinishCloseAsync(presentation, restoreDesktop);
     }
 
     private async Task FinishCloseAsync(Presentation presentation, bool restoreDesktop)
     {
         var viewModel = presentation.ViewModel;
         presentation.ThemeSwitcher.Dispose();
+        var teardownSucceeded = false;
 
         try
         {
@@ -113,6 +158,7 @@ internal sealed class DesktopBigModeSession
             {
                 await viewModel.DisposeAsync();
             }
+            teardownSucceeded = viewModel.VideoTeardownSucceeded;
         }
         catch (Exception ex)
         {
@@ -138,7 +184,9 @@ internal sealed class DesktopBigModeSession
 
         try
         {
-            await _syncDesktopSelection();
+            var synchronized = await _syncDesktopSelection();
+            if (synchronized && teardownSucceeded && !_shutdownRequested && _presentation == null)
+                _ = _heapTrim.Schedule(presentation.Generation);
         }
         catch (Exception ex)
         {
@@ -220,7 +268,7 @@ internal sealed class DesktopBigModeSession
     }
 
     private sealed record Presentation(BigModeViewModel ViewModel, BigModeHostView Host,
-        WindowState PreviousWindowState, BigModeThemeSwitcher ThemeSwitcher)
+        WindowState PreviousWindowState, BigModeThemeSwitcher ThemeSwitcher, long Generation)
     {
         internal bool IsClosing { get; set; }
         internal Task CloseTask { get; set; } = Task.CompletedTask;

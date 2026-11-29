@@ -63,6 +63,7 @@ public partial class MainWindowViewModel
 
     internal void ResumeDownloadsAfterCancelledClose()
     {
+        _bigModeSession.ResumeAfterCancelledShutdown();
         _closingDownloads = false;
         if (_downloadsReady && !_metadataBackups.RequiresRestart)
             _downloads.Start();

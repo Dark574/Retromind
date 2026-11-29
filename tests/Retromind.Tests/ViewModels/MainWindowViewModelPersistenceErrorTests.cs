@@ -105,6 +105,8 @@ public sealed class MainWindowViewModelPersistenceErrorTests
         SetField(vm, "_libraryTracker", tracker);
         SetField(vm, "_persistence", persistence);
         SetField(vm, "_metadataBackups", metadataBackups);
+        SetField(vm, "_bigModeSession", new DesktopBigModeSession(settings, () => null,
+            _ => Task.FromResult<LaunchResult?>(null), () => Task.FromResult(true)));
 
         try
         {

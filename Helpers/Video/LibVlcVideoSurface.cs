@@ -19,6 +19,7 @@ public sealed class LibVlcVideoSurface : IVideoSurface, IFrameCopySource
     private readonly Action<IntPtr> _free;
     private IntPtr _allocation;
     private IntPtr _buffer;
+    private bool _bufferReleaseFailed;
     private bool _disposed;
 
     internal const uint MaximumFrameDimension = 16_384;
@@ -192,20 +193,26 @@ public sealed class LibVlcVideoSurface : IVideoSurface, IFrameCopySource
         }
     }
 
-    public void Dispose()
+    public void Dispose() => TryDispose();
+
+    internal bool TryDispose()
     {
         try
         {
             lock (_sync)
             {
-                if (_disposed) return;
-                _disposed = true;
-                FreeBufferLocked();
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    FreeBufferLocked();
+                }
+                return !_bufferReleaseFailed;
             }
         }
         catch (Exception ex)
         {
             ReportFailure("Video.ResourceCleanupFailed", "DisposeSurface", ex);
+            return false;
         }
     }
 
@@ -244,8 +251,15 @@ public sealed class LibVlcVideoSurface : IVideoSurface, IFrameCopySource
         _buffer = IntPtr.Zero;
         Width = 0;
         Height = 0;
-        if (allocation != IntPtr.Zero)
-            _free(allocation);
+        if (allocation == IntPtr.Zero)
+            return;
+
+        try { _free(allocation); }
+        catch
+        {
+            _bufferReleaseFailed = true;
+            throw;
+        }
     }
 
     private void ReleaseBuffer(string operation)

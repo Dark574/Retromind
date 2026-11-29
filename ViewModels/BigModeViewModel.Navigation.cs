@@ -9,6 +9,7 @@ public partial class BigModeViewModel
 {
     private Task? _videoTeardown;
     internal Task VideoTeardown => _videoTeardown ?? Task.CompletedTask;
+    internal bool VideoTeardownSucceeded { get; private set; }
 
     internal async Task DisposeAsync()
     {
@@ -92,34 +93,39 @@ public partial class BigModeViewModel
 
         _videoTeardown = Task.Run(() =>
         {
-            var secondaryStopped = ReleaseVideoPlayer(2, secondaryPlayer, secondaryMedia, "SecondaryOnDispose", disposePlayer: true);
-            var mainAStopped = ReleaseVideoPlayer(0, mainPlayerA, mainMediaA, "PreviewOnDispose", disposePlayer: true);
-            var mainBStopped = ReleaseVideoPlayer(1, mainPlayerB, mainMediaB, "PreviewOnDispose", disposePlayer: true);
+            var succeeded = true;
+            void RecordFailure() => succeeded = false;
+            var secondaryStopped = ReleaseVideoPlayer(2, secondaryPlayer, secondaryMedia, "SecondaryOnDispose",
+                disposePlayer: true, cleanupFailed: RecordFailure);
+            var mainAStopped = ReleaseVideoPlayer(0, mainPlayerA, mainMediaA, "PreviewOnDispose",
+                disposePlayer: true, cleanupFailed: RecordFailure);
+            var mainBStopped = ReleaseVideoPlayer(1, mainPlayerB, mainMediaB, "PreviewOnDispose",
+                disposePlayer: true, cleanupFailed: RecordFailure);
 
             // If every native operation on a player failed, its callbacks may
             // still use the frame buffer. Leave that buffer to VLC's cleanup.
-            if (mainAStopped)
-                _videoSurfaceA.Dispose();
-            if (mainBStopped)
-                _videoSurfaceB.Dispose();
-            if (secondaryStopped)
-                _secondaryVideoSurface?.Dispose();
+            succeeded &= mainAStopped && _videoSurfaceA.TryDispose();
+            succeeded &= mainBStopped && _videoSurfaceB.TryDispose();
+            succeeded &= secondaryStopped && (_secondaryVideoSurface?.TryDispose() ?? true);
 
-            DisposeVlcInstance(_libVlc, 0);
-            DisposeVlcInstance(_secondaryLibVlc, 2);
+            succeeded &= DisposeVlcInstance(_libVlc, 0);
+            succeeded &= DisposeVlcInstance(_secondaryLibVlc, 2);
+            VideoTeardownSucceeded = succeeded;
         });
         MediaPlayer = null;
     }
 
-    private void DisposeVlcInstance(IDisposable? instance, int index)
+    private bool DisposeVlcInstance(IDisposable? instance, int index)
     {
         try
         {
             instance?.Dispose();
+            return true;
         }
         catch (Exception ex)
         {
             _ = ReportVideoIssueAsync("Video.ResourceCleanupFailed", "DisposeLibVlc", index, ex);
+            return false;
         }
     }
 }

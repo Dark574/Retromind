@@ -28,8 +28,8 @@ public sealed class BigModeReviewRegressionTests
         using var fixture = new BigModeNavigationFixture(Library()); fixture.Session.ActivateSelected();
         using var controller = new GamepadService(fixture.Settings, loadSdl: false);
         ManagedCursorFactory.EnsureRegistered();
-        var session = new DesktopBigModeSession(fixture.Settings, () => null, _ => Task.FromResult<LaunchResult?>(null), () => Task.CompletedTask);
-        session.Open(_ => fixture.Vm);
+        var session = new DesktopBigModeSession(fixture.Settings, () => null, _ => Task.FromResult<LaunchResult?>(null), () => Task.FromResult(true));
+        await session.OpenAsync(_ => fixture.Vm);
         var shell = (MainWindowViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainWindowViewModel));
         SetShell(shell, "_gamepadService", controller); SetShell(shell, "_bigModeSession", session);
         if (nativeText)

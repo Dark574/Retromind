@@ -117,8 +117,8 @@ public sealed class BigModeVlcOwnershipTests
                 BindingFlags.NonPublic | BindingFlags.Instance)!;
 
             Assert.Equal(IntPtr.Zero, player.NativeReference);
-            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, media, "Test", true])!);
-            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, null, "Test", true])!);
+            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, media, "Test", true, null])!);
+            Assert.True((bool)release.Invoke(fixture.Vm, [0, player, null, "Test", true, null])!);
             Assert.True(player.EventsDisabled);
             Assert.Equal(1, media.DisposeCount);
         });
