@@ -59,7 +59,7 @@ internal sealed class DesktopBigModeSession
                 return;
 
             prepare?.Invoke();
-            OpenCore(createViewModel, generation);
+            await OpenCoreAsync(createViewModel, generation);
         }
         finally
         {
@@ -67,42 +67,85 @@ internal sealed class DesktopBigModeSession
         }
     }
 
-    private void OpenCore(Func<Theme, BigModeViewModel> createViewModel, long generation)
+    private async Task OpenCoreAsync(Func<Theme, BigModeViewModel> createViewModel, long generation)
     {
         var window = _getWindow();
         var previousWindowState = window?.WindowState ?? WindowState.Maximized;
-        if (window != null && previousWindowState != WindowState.FullScreen)
-            window.WindowState = WindowState.FullScreen;
+        BigModeViewModel? viewModel = null;
+        BigModeHostView? host = null;
+        Presentation? presentation = null;
 
-        // BigMode opens at the virtual root, with its own theme setting.
-        var initialThemePath = GetEffectiveThemePath(null);
-        var initialTheme = ThemeLoader.LoadTheme(initialThemePath);
-        var viewModel = createViewModel(initialTheme);
-        var host = new BigModeHostView
+        try
         {
-            DataContext = viewModel,
-            Focusable = true,
-            Opacity = 0,
-            IsHitTestVisible = false
-        };
-        var themeSwitcher = new BigModeThemeSwitcher(
-            viewModel, host, initialThemePath, GetEffectiveThemePath, ThemeLoader.LoadTheme,
-            viewModel.PrepareForThemeSwapAsync);
-        var presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher, generation);
+            if (window != null && previousWindowState != WindowState.FullScreen)
+                window.WindowState = WindowState.FullScreen;
 
-        viewModel.RequestPlay += item => PlayAsync(presentation, item);
-        viewModel.RequestApplicationExit += () => UiThreadHelper.InvokeAsync(() => _getWindow()?.Close());
+            // BigMode opens at the virtual root, with its own theme setting.
+            var initialThemePath = GetEffectiveThemePath(null);
+            var initialTheme = ThemeLoader.LoadTheme(initialThemePath);
+            viewModel = createViewModel(initialTheme);
+            host = new BigModeHostView
+            {
+                Focusable = true,
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            host.DataContext = viewModel;
+            var themeSwitcher = new BigModeThemeSwitcher(
+                viewModel, host, initialThemePath, GetEffectiveThemePath, ThemeLoader.LoadTheme,
+                viewModel.PrepareForThemeSwapAsync);
+            presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher, generation);
+            var opened = presentation;
 
-        // Attach the host while hidden so fullscreen sizing and layout can settle before it is revealed.
-        _presentation = presentation;
-        ContentChanged?.Invoke();
-        host.SetThemeContent(initialTheme.View, initialTheme);
-        host.RevealAfterInitialLayout();
+            viewModel.RequestPlay += item => PlayAsync(opened, item);
+            viewModel.RequestApplicationExit += () => UiThreadHelper.InvokeAsync(() => _getWindow()?.Close());
 
-        themeSwitcher.Refresh();
-        viewModel.RequestClose += () => UiThreadHelper.InvokeAsync(() => CloseOnUiThread(presentation, restoreDesktop: true));
+            // Attach the host while hidden so fullscreen sizing and layout can settle before it is revealed.
+            _presentation = opened;
+            ContentChanged?.Invoke();
+            host.SetThemeContent(initialTheme.View, initialTheme);
+            host.RevealAfterInitialLayout();
 
-        viewModel.InvalidatePreviewCaches(stopCurrentPreview: false);
+            themeSwitcher.Refresh();
+            viewModel.RequestClose += () => UiThreadHelper.InvokeAsync(() => CloseOnUiThread(opened, restoreDesktop: true));
+
+            viewModel.InvalidatePreviewCaches(stopCurrentPreview: false);
+        }
+        catch
+        {
+            try
+            {
+                if (presentation != null && ReferenceEquals(_presentation, presentation))
+                {
+                    // Use the normal retirement path for a host that was already published.
+                    await CloseOnUiThread(presentation, restoreDesktop: false);
+                }
+                else
+                {
+                    presentation?.ThemeSwitcher.Dispose();
+                    try
+                    {
+                        if (viewModel != null)
+                            await viewModel.DisposeAsync();
+                    }
+                    finally
+                    {
+                        host?.RetireThemeContent();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[CoreApp] BigMode rollback failed: {ex}");
+            }
+            finally
+            {
+                if (window is { WindowState: WindowState.FullScreen } && previousWindowState != WindowState.FullScreen)
+                    window.WindowState = previousWindowState;
+            }
+
+            throw;
+        }
     }
 
     internal void PrepareForShutdown()

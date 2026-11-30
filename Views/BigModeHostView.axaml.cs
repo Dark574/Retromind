@@ -626,6 +626,7 @@ public partial class BigModeHostView : UserControl
 
     internal void RetireThemeContent()
     {
+        _homeView.RetireWallpaper();
         ++_viewReadyGeneration;
         ++_systemLayoutTransitionGeneration;
         // The overlay is off the visual tree. Keep its internal ancestry

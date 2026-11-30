@@ -775,9 +775,15 @@ public partial class AsyncImageHelper : AvaloniaObject
         _ = LoadImageAsync(image, url, width, disableCache, useSerialDecode);
     }
 
+    private static readonly AttachedProperty<bool> RetainLeaseOnDetachProperty =
+        AvaloniaProperty.RegisterAttached<AsyncImageHelper, Image, bool>("RetainLeaseOnDetach");
+
+    internal static void RetainLeaseOnDetach(Image image) =>
+        image.SetValue(RetainLeaseOnDetachProperty, true);
+
     private static void OnImageDetached(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
     {
-        if (sender is Image image)
+        if (sender is Image image && !image.GetValue(RetainLeaseOnDetachProperty))
             ResetImage(image);
     }
 

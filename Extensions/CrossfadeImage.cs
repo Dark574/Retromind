@@ -56,6 +56,7 @@ public class CrossfadeImage : Grid
     private string? _currentUrl;
     private CancellationTokenSource? _loadDelayCts;
     private bool _resumeLoadOnAttach;
+    private bool _keepHomeSlots;
     private bool _isCurrentImageReady = true;
     private static readonly TimeSpan LoadHoldDelay = TimeSpan.FromMilliseconds(140);
 
@@ -298,13 +299,27 @@ public class CrossfadeImage : Grid
         });
     }
 
+    internal void KeepHomeSlotsForSession()
+    {
+        _keepHomeSlots = true;
+        foreach (var image in new[] { _imageA, _imageB })
+        {
+            AsyncImageHelper.RetainLeaseOnDetach(image);
+            // Home already uses this inherited lane. Keep it while the parent is temporarily absent.
+            image.SetValue(AsyncImageHelper.UseSerialDecodeProperty, true);
+        }
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _resumeLoadOnAttach = !string.IsNullOrWhiteSpace(Url);
-        _loadDelayCts?.Cancel();
-        _loadDelayCts?.Dispose();
-        _loadDelayCts = null;
-        ++_loadGeneration;
+        if (!_keepHomeSlots)
+        {
+            _resumeLoadOnAttach = !string.IsNullOrWhiteSpace(Url);
+            _loadDelayCts?.Cancel();
+            _loadDelayCts?.Dispose();
+            _loadDelayCts = null;
+            ++_loadGeneration;
+        }
         base.OnDetachedFromVisualTree(e);
     }
 

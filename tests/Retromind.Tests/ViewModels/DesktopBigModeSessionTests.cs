@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Retromind.Extensions;
 using Retromind.Helpers.Video;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -102,6 +103,70 @@ public sealed class DesktopBigModeSessionTests
             if (session != null)
                 await session.ShutdownAsync().WaitAsync(TestTimeout);
             foreach (var fixture in new[] { first, second })
+                if (fixture != null)
+                    await AvaloniaTestDispatcher.InvokeAsync(_ => DisposeFixtureIfNeeded(fixture));
+        }
+    }
+
+    [Fact]
+    public async Task FailedPresentationRetiresHomeAndAllowsAnotherSession()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        BigModeNavigationFixture? first = null;
+        BigModeNavigationFixture? next = null;
+        DesktopBigModeSession? session = null;
+        CrossfadeImage? backdrop = null;
+        Task? opening = null;
+        var failure = new InvalidOperationException("Presentation failed after publication.");
+
+        try
+        {
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                first = CreateNavigation();
+                var item = new MediaItem("Home entry");
+                item.SetTransientAssetPreview(AssetType.Wallpaper, temp.GetPath("pending.png"));
+                first.Vm.SelectedHomeEntry = new BigModeHomeEntryViewModel { Title = item.Title, Item = item };
+                first.Vm.IsHomeActive = true;
+                session = new DesktopBigModeSession(first.Settings, () => null,
+                    _ => throw new InvalidOperationException("Unexpected launch"),
+                    () => throw new InvalidOperationException("Failed initialization cannot schedule Trim."));
+                session.ContentChanged += RejectFirstPresentation;
+                opening = session.OpenAsync(_ => first.Vm);
+
+                void RejectFirstPresentation()
+                {
+                    if (session.Content is not { } host)
+                        return;
+                    session.ContentChanged -= RejectFirstPresentation;
+                    backdrop = host.FindControl<BigModeHomeView>("HomeView")!.FindControl<CrossfadeImage>("HomeBackdrop");
+                    Assert.Equal(item.PrimaryWallpaperPath, backdrop!.Url);
+                    throw failure;
+                }
+            });
+            Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(
+                () => opening!.WaitAsync(TestTimeout)));
+
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                Assert.Null(session!.Content);
+                Assert.True(first!.Vm.VideoTeardown.IsCompletedSuccessfully);
+                Assert.Null(backdrop!.Url);
+                first.Vm.IsHomeActive = false;
+                first.Vm.IsHomeActive = true;
+                Assert.Null(backdrop.Url);
+
+                next = CreateNavigation();
+                Assert.True(session.OpenAsync(_ => next.Vm).IsCompletedSuccessfully);
+                Assert.Same(next.Vm, session.ActiveViewModel);
+            });
+        }
+        finally
+        {
+            if (session != null)
+                await session.ShutdownAsync().WaitAsync(TestTimeout);
+            foreach (var fixture in new[] { first, next })
                 if (fixture != null)
                     await AvaloniaTestDispatcher.InvokeAsync(_ => DisposeFixtureIfNeeded(fixture));
         }

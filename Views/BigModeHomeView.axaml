@@ -81,14 +81,13 @@
     </UserControl.Styles>
 
     <Grid>
-        <ext:CrossfadeImage Url="{Binding ActiveWallpaperPath}"
+        <ext:CrossfadeImage x:Name="HomeBackdrop"
                             DecodeWidth="1920"
                             DisableCache="True"
                             Stretch="UniformToFill"
                             Opacity="0.30"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            IsVisible="{Binding ActiveWallpaperPath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}"
                             IsHitTestVisible="False" />
 
         <Grid Margin="54,30"
