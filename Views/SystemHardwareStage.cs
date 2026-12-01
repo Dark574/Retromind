@@ -25,6 +25,19 @@ internal sealed class SystemHardwareStage : Viewbox
         };
         Child = surface;
 
+        foreach (var layer in resources.Frame ?? [])
+        {
+            var frameLayer = new Border
+            {
+                Background = layer.Fill is { } fill ? new SolidColorBrush(fill) : null,
+                BorderBrush = layer.Stroke is { } stroke ? new SolidColorBrush(stroke) : null,
+                BorderThickness = new Thickness(layer.StrokeThickness),
+                CornerRadius = new CornerRadius(layer.Bounds.Radius),
+                ZIndex = -2
+            };
+            Place(surface, frameLayer, layer.Bounds);
+        }
+
         var opening = resources.Screen;
         var screen = new Grid
         {
@@ -70,6 +83,7 @@ internal sealed class SystemHardwareStage : Viewbox
         // This image is configured before insertion under the host's inherited
         // decode settings. Use the same serial lane from its first request.
         AsyncImageHelper.SetUseSerialDecode(image, true);
+        AsyncImageHelper.UseSystemPreviewCacheBudget(image);
         AsyncImageHelper.SetDecodeWidth(image, Math.Min(width, 1600));
         image.AttachedToVisualTree += StartImageLoad;
         return image;

@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Name": "Commodore Amiga",
+  "Surface": { "Width": 1842, "Height": 1190 },
+  "Screen": { "X": 743, "Y": 247, "Width": 788, "Height": 581 },
+  "VideoStretch": "Uniform",
+  "Accent": "#F29A3F",
+  "Ambient": "#204F89",
+  "LegacyLayoutSha256": "0e23cbcb8c571aead66c3f1503cdfdb93e7a1aa8ee7f5526ec0f269399b267d8",
+  "Hardware": [
+    {
+      "Path": "Images/amiga-1084-monitor-frame.png",
+      "Bounds": { "X": 440, "Y": 0, "Width": 1402, "Height": 1122 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/amiga-500-keyboard.png",
+      "Bounds": { "X": 0, "Y": 665, "Width": 780, "Height": 520 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

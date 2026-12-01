@@ -1,0 +1,17 @@
+{
+  "Version": 1,
+  "Name": "Arcade (MAME)",
+  "Surface": { "Width": 1024, "Height": 1536 },
+  "Screen": { "X": 224, "Y": 320, "Width": 576, "Height": 400 },
+  "VideoStretch": "Uniform",
+  "Accent": "#29CBDB",
+  "Ambient": "#1B4F59",
+  "LegacyLayoutSha256": "a81491322a1d2d8d452739d4c3cfda93c38a577f480cef426fd615ba232d81cf",
+  "Hardware": [
+    {
+      "Path": "Images/arcade-cabinet-frame.png",
+      "Bounds": { "X": 0, "Y": 0, "Width": 1024, "Height": 1536 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

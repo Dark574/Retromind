@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Name": "Super Nintendo Entertainment System",
+  "Surface": { "Width": 2156, "Height": 1100 },
+  "Screen": { "X": 932, "Y": 111, "Width": 911, "Height": 652 },
+  "VideoStretch": "UniformToFill",
+  "Accent": "#A899D7",
+  "Ambient": "#4D3B66",
+  "LegacyLayoutSha256": "fb443e0a98c1a6de6cccb755be5c8539791ab7eaa90958680723d4d6f3ba44c8",
+  "Hardware": [
+    {
+      "Path": "Images/snes-inspired-crt-frame.png",
+      "Bounds": { "X": 620, "Y": 0, "Width": 1536, "Height": 1024 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/snes-inspired-console-controllers.png",
+      "Bounds": { "X": 0, "Y": 450, "Width": 940, "Height": 627 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

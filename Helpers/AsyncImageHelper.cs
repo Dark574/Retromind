@@ -30,6 +30,7 @@ public partial class AsyncImageHelper : AvaloniaObject
 
     private const int MaxCacheSize = 200;
     internal const long MaxCacheBytes = 128L * 1024 * 1024;
+    internal const long MaxSystemPreviewCacheBytes = 16L * 1024 * 1024;
 
     private const int DesktopDecodeConcurrency = 4;
     internal const int MaximumHttpImageBytes = 32 * 1024 * 1024;
@@ -66,12 +67,13 @@ public partial class AsyncImageHelper : AvaloniaObject
     }
 
     // --- Cache State ---
-    private static readonly Dictionary<string, (Bitmap Bitmap, LinkedListNode<string> Node, long Bytes)> Cache = new();
+    private static readonly Dictionary<string, (Bitmap Bitmap, LinkedListNode<string> Node, long Bytes, bool IsSystemPreview)> Cache = new();
     private static readonly Dictionary<string, int> CacheRefCounts = new(StringComparer.Ordinal);
     private static readonly HashSet<string> InvalidatedKeys = new(StringComparer.Ordinal);
     private static readonly LinkedList<string> LruList = new();
     private static readonly object CacheLock = new();
     private static long _cachedBitmapBytes;
+    private static long _cachedSystemPreviewBytes;
 
     internal static (int Count, long Bytes) GetCacheUsage()
     {
@@ -181,6 +183,11 @@ public partial class AsyncImageHelper : AvaloniaObject
     public static void SetUseSerialDecode(AvaloniaObject element, bool value) =>
         element.SetValue(UseSerialDecodeProperty, value);
 
+    private static readonly AttachedProperty<bool> UseSystemPreviewCacheBudgetProperty =
+        AvaloniaProperty.RegisterAttached<AsyncImageHelper, Image, bool>("UseSystemPreviewCacheBudget");
+
+    internal static void UseSystemPreviewCacheBudget(Image image) => image.SetValue(UseSystemPreviewCacheBudgetProperty, true);
+
     public static readonly AttachedProperty<bool> IsLoadedProperty =
         AvaloniaProperty.RegisterAttached<AsyncImageHelper, Image, bool>("IsLoaded");
 
@@ -234,7 +241,8 @@ public partial class AsyncImageHelper : AvaloniaObject
             var token = cts.Token;
             var lease = disableCache
                 ? await LoadUncachedAsync(url, decodeWidth, useSerialDecode, token).ConfigureAwait(false)
-                : await AcquireBitmapAsync(url, decodeWidth, useSerialDecode, token).ConfigureAwait(false);
+                : await AcquireBitmapAsync(url, decodeWidth, useSerialDecode, token,
+                    systemPreview: image.GetValue(UseSystemPreviewCacheBudgetProperty)).ConfigureAwait(false);
             if (lease == null) return;
             if (token.IsCancellationRequested)
             {
@@ -602,7 +610,7 @@ public partial class AsyncImageHelper : AvaloniaObject
         }
     }
     
-    private static CacheAddResult AddToCache(string key, Bitmap bitmap)
+    private static CacheAddResult AddToCache(string key, Bitmap bitmap, bool systemPreview)
     {
         lock (CacheLock)
         {
@@ -624,8 +632,16 @@ public partial class AsyncImageHelper : AvaloniaObject
             // Decoded pixel storage, excluding GPU textures, codec temporaries and
             // control-owned results. Pinned entries count against both hard limits.
             var bytes = checked((long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4);
-            if (bytes > MaxCacheBytes)
+            if (bytes > (systemPreview ? MaxSystemPreviewCacheBytes : MaxCacheBytes))
                 return new CacheAddResult(bitmap, IsCached: false, AssignmentLease: null);
+
+            // Use the same LRU and leases, but bound the working set of system
+            // previews so browsing a collection cannot crowd out its artwork.
+            while (systemPreview && _cachedSystemPreviewBytes > MaxSystemPreviewCacheBytes - bytes)
+            {
+                if (!TryEvictOne(systemPreviewsOnly: true))
+                    return new CacheAddResult(bitmap, IsCached: false, AssignmentLease: null);
+            }
 
             while (Cache.Count >= MaxCacheSize || _cachedBitmapBytes > MaxCacheBytes - bytes)
             {
@@ -636,8 +652,10 @@ public partial class AsyncImageHelper : AvaloniaObject
             InvalidatedKeys.Remove(key);
 
             var node = LruList.AddLast(key);
-            Cache[key] = (bitmap, node, bytes);
+            Cache[key] = (bitmap, node, bytes, systemPreview);
             _cachedBitmapBytes += bytes;
+            if (systemPreview)
+                _cachedSystemPreviewBytes += bytes;
             IncrementCacheRef(key);
             return new CacheAddResult(
                 bitmap,
@@ -707,7 +725,7 @@ public partial class AsyncImageHelper : AvaloniaObject
         }
     }
 
-    private static bool TryEvictOne()
+    private static bool TryEvictOne(bool systemPreviewsOnly = false)
     {
         var node = LruList.First;
         while (node != null)
@@ -721,13 +739,14 @@ public partial class AsyncImageHelper : AvaloniaObject
                 continue;
             }
 
-            if (Cache.TryGetValue(key, out var entry))
+            if (!Cache.TryGetValue(key, out var entry))
+                LruList.Remove(node);
+            else if (!systemPreviewsOnly || entry.IsSystemPreview)
             {
                 RemoveCacheEntry(key);
                 return true;
             }
 
-            LruList.Remove(node);
             node = next;
         }
 
@@ -741,6 +760,8 @@ public partial class AsyncImageHelper : AvaloniaObject
         LruList.Remove(entry.Node);
         InvalidatedKeys.Remove(key);
         _cachedBitmapBytes -= entry.Bytes;
+        if (entry.IsSystemPreview)
+            _cachedSystemPreviewBytes -= entry.Bytes;
         entry.Bitmap.Dispose();
     }
 

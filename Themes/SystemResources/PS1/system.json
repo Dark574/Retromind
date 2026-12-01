@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Name": "PlayStation 1",
+  "Surface": { "Width": 2160, "Height": 1190 },
+  "Screen": { "X": 950, "Y": 164, "Width": 1045, "Height": 770 },
+  "VideoStretch": "UniformToFill",
+  "Accent": "#79A4EF",
+  "Ambient": "#293F66",
+  "LegacyLayoutSha256": "0895fe56d25aca287df29a9a9701b600b8647a78ca8ed48f75e08c5f8ccd929c",
+  "Hardware": [
+    {
+      "Path": "Images/ps1-inspired-crt-frame.png",
+      "Bounds": { "X": 800, "Y": 0, "Width": 1337, "Height": 1176 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/ps1-inspired-console-controllers.png",
+      "Bounds": { "X": 0, "Y": 502, "Width": 1000, "Height": 667 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

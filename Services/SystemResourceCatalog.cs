@@ -11,7 +11,8 @@ namespace Retromind.Services;
 internal sealed record SystemResources(
     string Name, SystemSceneSize Surface, SystemSceneRect Screen, Stretch VideoStretch,
     Color Accent, Color Ambient, IReadOnlyList<SystemHardwareImage> Hardware,
-    string? Logo = null, string? Background = null, string? Description = null)
+    string? Logo = null, string? Background = null, string? Description = null,
+    IReadOnlyList<SystemFrameLayer>? Frame = null)
 {
     internal static SystemResources Default { get; } = new(
         string.Empty, new(1440, 810), new(0, 0, 1440, 810), Stretch.Uniform,
@@ -21,6 +22,7 @@ internal sealed record SystemResources(
 internal sealed record SystemSceneSize(int Width, int Height);
 internal sealed record SystemSceneRect(int X, int Y, int Width, int Height, int Radius = 0);
 internal sealed record SystemHardwareImage(string Path, SystemSceneRect Bounds, bool InFrontOfScreen);
+internal sealed record SystemFrameLayer(SystemSceneRect Bounds, Color? Fill, Color? Stroke, int StrokeThickness);
 
 internal static class SystemResourceCatalog
 {
@@ -33,9 +35,10 @@ internal static class SystemResourceCatalog
     private sealed record Definition(
         int Version, string? Name, SystemSceneSize? Surface, SystemSceneRect? Screen,
         string? VideoStretch, string? Accent, string? Ambient, Layer?[]? Hardware,
-        string? Logo, string? Background, string? Description, string? LegacyLayoutSha256);
+        string? Logo, string? Background, string? Description, string? LegacyLayoutSha256, FrameLayer?[]? Frame);
 
     private sealed record Layer(string? Path, SystemSceneRect? Bounds, bool InFrontOfScreen);
+    private sealed record FrameLayer(SystemSceneRect? Bounds, string? Fill, string? Stroke, int StrokeThickness);
 
     internal static bool IsId(string? id) =>
         !string.IsNullOrWhiteSpace(id) && id is not "." and not ".." &&
@@ -67,7 +70,7 @@ internal static class SystemResourceCatalog
                 stretch is not (Stretch.Uniform or Stretch.UniformToFill or Stretch.Fill) ||
                 !Color.TryParse(definition.Accent, out var accent) ||
                 !Color.TryParse(definition.Ambient, out var ambient) ||
-                definition.Hardware?.Length > MaxLayers ||
+                (definition.Hardware?.Length ?? 0) + (definition.Frame?.Length ?? 0) > MaxLayers ||
                 IsCustomizedLayout(themesRoot, id, definition.LegacyLayoutSha256))
                 return null;
 
@@ -80,15 +83,39 @@ internal static class SystemResourceCatalog
                 hardware.Add(new(path, bounds, layer.InFrontOfScreen));
             }
 
+            var frame = new List<SystemFrameLayer>();
+            foreach (var layer in definition.Frame ?? [])
+            {
+                if (layer is not { Bounds: { } bounds } || !Fits(bounds, surface) ||
+                    !TryParseOptionalColor(layer.Fill, out var fill) ||
+                    !TryParseOptionalColor(layer.Stroke, out var stroke) ||
+                    (fill is null && stroke is null) ||
+                    layer.StrokeThickness < 0 || layer.StrokeThickness > Math.Min(bounds.Width, bounds.Height) / 2 ||
+                    (stroke is null) != (layer.StrokeThickness == 0))
+                    return null;
+                frame.Add(new(bounds, fill, stroke, layer.StrokeThickness));
+            }
+
             return new(definition.Name ?? id, surface, screen, stretch, accent, ambient, hardware,
                 ResolveAsset(definition.Logo, resourceRoot, themesRoot, legacyRoot),
                 ResolveAsset(definition.Background, resourceRoot, themesRoot, legacyRoot),
-                definition.Description);
+                definition.Description, frame);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return null;
         }
+    }
+
+    private static bool TryParseOptionalColor(string? value, out Color? color)
+    {
+        color = null;
+        if (value is null)
+            return true;
+        if (!Color.TryParse(value, out var parsed))
+            return false;
+        color = parsed;
+        return true;
     }
 
     private static bool Fits(SystemSceneRect bounds, SystemSceneSize surface) =>

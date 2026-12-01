@@ -1,0 +1,48 @@
+{
+  "Version": 1,
+  "Name": "PlayStation 2",
+  "Surface": { "Width": 2215, "Height": 970 },
+  "Screen": { "X": 150, "Y": 86, "Width": 1152, "Height": 648 },
+  "VideoStretch": "UniformToFill",
+  "Accent": "#789AFF",
+  "Ambient": "#1C2D70",
+  "LegacyLayoutSha256": "751b57b7f02a829989f45573df3494099afff91ea1bf67739ef634776fc45f6a",
+  "Hardware": [
+    {
+      "Path": "Images/ps2-inspired-console-controller.png",
+      "Bounds": { "X": 1060, "Y": 170, "Width": 1155, "Height": 770 },
+      "InFrontOfScreen": true
+    }
+  ],
+  "Frame": [
+    {
+      "Bounds": { "X": 78, "Y": 36, "Width": 1300, "Height": 790, "Radius": 28 },
+      "Fill": "#B0040712",
+      "Stroke": "#7038A8FF",
+      "StrokeThickness": 2
+    },
+    {
+      "Bounds": { "X": 104, "Y": 62, "Width": 1248, "Height": 738, "Radius": 18 },
+      "Fill": "#02030A",
+      "Stroke": "#C03568FF",
+      "StrokeThickness": 4
+    },
+    {
+      "Bounds": { "X": 134, "Y": 70, "Width": 1184, "Height": 680, "Radius": 10 },
+      "Stroke": "#8838A8FF",
+      "StrokeThickness": 2
+    },
+    {
+      "Bounds": { "X": 88, "Y": 118, "Width": 8, "Height": 260 },
+      "Fill": "#3568FF"
+    },
+    {
+      "Bounds": { "X": 88, "Y": 394, "Width": 8, "Height": 96 },
+      "Fill": "#38A8FF"
+    },
+    {
+      "Bounds": { "X": 1360, "Y": 476, "Width": 8, "Height": 238 },
+      "Fill": "#3568FF"
+    }
+  ]
+}

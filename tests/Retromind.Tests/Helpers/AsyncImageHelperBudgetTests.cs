@@ -88,4 +88,47 @@ public sealed partial class AsyncImageHelperTests
             foreach (var source in sources) AsyncImageHelper.InvalidateCache(source);
         }
     }
+
+    [Fact]
+    public async Task SystemPreviewBudget_KeepsPinnedAndGeneralImagesWhileReplacingOlderPreviews()
+    {
+        const int side = 1024;
+        var previews = Enumerable.Range(0, (int)(AsyncImageHelper.MaxSystemPreviewCacheBytes / (side * side * 4L)) + 1)
+            .Select(_ => UniqueUrl()).ToArray();
+        var general = UniqueUrl();
+        var encoded = CreatePng(side, side);
+        var requests = 0;
+        using var client = new HttpClient(new StubHandler((_, _) =>
+        {
+            requests++;
+            return Task.FromResult(Response(new TrackingStream(encoded)));
+        }));
+
+        try
+        {
+            using (var loaded = await AsyncImageHelper.AcquireBitmapAsync(general, null, false, default, client))
+                Assert.NotNull(loaded);
+            using var pinned = await AsyncImageHelper.AcquireBitmapAsync(previews[0], null, true, default, client, systemPreview: true);
+            foreach (var source in previews.Skip(1))
+            {
+                using var loaded = await AsyncImageHelper.AcquireBitmapAsync(source, null, true, default, client, systemPreview: true);
+                Assert.NotNull(loaded);
+            }
+
+            Assert.Equal(previews.Length + 1, requests);
+            using var generalHit = await AsyncImageHelper.AcquireBitmapAsync(general, null, false, default, client);
+            using var pinnedHit = await AsyncImageHelper.AcquireBitmapAsync(previews[0], null, true, default, client, systemPreview: true);
+            Assert.Equal(previews.Length + 1, requests);
+            Assert.NotNull(generalHit);
+            Assert.Same(pinned!.Bitmap, pinnedHit!.Bitmap);
+            using var reloaded = await AsyncImageHelper.AcquireBitmapAsync(previews[1], null, true, default, client, systemPreview: true);
+            Assert.NotNull(reloaded);
+            Assert.Equal(previews.Length + 2, requests);
+        }
+        finally
+        {
+            foreach (var source in previews) AsyncImageHelper.InvalidateCache(source);
+            AsyncImageHelper.InvalidateCache(general);
+        }
+    }
 }

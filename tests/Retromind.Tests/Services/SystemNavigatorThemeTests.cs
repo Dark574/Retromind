@@ -25,8 +25,9 @@ public sealed class SystemNavigatorThemeTests
         {
             var c64 = new MediaNode("C64") { SystemPreviewThemeId = "C64" };
             var gba = new MediaNode("GBA") { SystemPreviewThemeId = "GBA" };
-            var fallback = new MediaNode("Unknown") { SystemPreviewThemeId = "Missing" };
-            using var fixture = new BigModeNavigationFixture([c64, gba, fallback], NavigationPresentation.NodeBrowser);
+            var nodes = new[] { "Amiga", "MAME", "MegaDrive", "PC", "PS1", "PS2", "SNES", "Default", "Missing" }
+                .Select(id => new MediaNode(id) { SystemPreviewThemeId = id });
+            using var fixture = new BigModeNavigationFixture([c64, gba, .. nodes], NavigationPresentation.NodeBrowser);
             AppPaths.EnsurePortableThemes();
             var theme = ThemeLoader.LoadTheme("System/theme.axaml");
             Assert.Equal("System Navigator", theme.Name);
@@ -50,13 +51,13 @@ public sealed class SystemNavigatorThemeTests
                 Assert.Same(video, next.Stage.VideoSlot.Child);
                 Assert.Null(initial.Stage.VideoSlot.Child);
 
-                for (var i = 0; i < 30; i++)
+                for (var i = 0; i < 44; i++)
                 {
-                    fixture.Session.TrySelect(i % 3);
+                    fixture.Session.TrySelect(i % 11);
                     Assert.Same(stack, layout.Content);
                     Assert.Equal(2, stack.Children.Count);
                     Assert.IsType<SystemPreviewView>(stack.Children[0]);
-                    Assert.IsType<SystemPreviewView>(stack.Children[1]);
+                    Assert.Same(video, Assert.IsType<SystemPreviewView>(stack.Children[1]).Stage.VideoSlot.Child);
                 }
 
                 Assert.Same(video, ((SystemPreviewView)stack.Children[^1]).Stage.VideoSlot.Child);
@@ -95,6 +96,38 @@ public sealed class SystemNavigatorThemeTests
             Assert.Equal(472, aperture.Bounds.Height);
             Assert.Equal(15, Assert.IsType<RectangleGeometry>(aperture.Clip).RadiusX);
             Assert.True(Assert.Single(surface.Children.OfType<Image>()).ZIndex < aperture.ZIndex);
+        });
+
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    [InlineData(3840, 2160)]
+    public async Task ConvertedStagesUseReferenceClipsAndKeepPortalLayersBehindVideo(int width, int height) =>
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            foreach (var id in new[] { "Amiga", "MAME", "MegaDrive", "PC", "PS1", "PS2", "SNES" })
+            {
+                var resources = Assert.IsType<SystemResources>(
+                    SystemResourceCatalog.Load(Path.Combine(AppContext.BaseDirectory, "Themes"), id));
+                var stage = new SystemHardwareStage(resources, artwork: null);
+                var viewport = new Size(width, height);
+                stage.Measure(viewport);
+                stage.Arrange(new Rect(viewport));
+
+                var canvas = Assert.IsType<Canvas>(stage.Child);
+                var aperture = Assert.IsType<Grid>(stage.VideoSlot.Parent);
+                var screen = resources.Screen;
+                var clip = Assert.IsType<RectangleGeometry>(aperture.Clip);
+                Assert.Equal(new Rect(0, 0, screen.Width, screen.Height), clip.Rect);
+                Assert.Equal(screen.X, Canvas.GetLeft(aperture));
+                Assert.Equal(screen.Y, Canvas.GetTop(aperture));
+                Assert.Equal(screen.Width, stage.VideoSlot.Bounds.Width);
+                Assert.Equal(screen.Height, stage.VideoSlot.Bounds.Height);
+                var layers = canvas.Children.OfType<Border>().ToArray();
+                Assert.Equal(id == "PS2" ? 6 : 0, layers.Length);
+                Assert.All(layers, layer => Assert.True(layer.ZIndex < aperture.ZIndex));
+                Assert.All(canvas.Children.OfType<Image>(), image => Assert.True(image.ZIndex > aperture.ZIndex));
+            }
         });
 
     [Fact]

@@ -1,0 +1,27 @@
+{
+  "Version": 1,
+  "Name": "PC Games",
+  "Surface": { "Width": 1792, "Height": 1300 },
+  "Screen": { "X": 19, "Y": 20, "Width": 1120, "Height": 630 },
+  "VideoStretch": "Uniform",
+  "Accent": "#25C8D8",
+  "Ambient": "#19495B",
+  "LegacyLayoutSha256": "f52aa980cddc7d658f47e4ed8525d30f7aec498169e885ab94c07f75db0585c1",
+  "Hardware": [
+    {
+      "Path": "Images/pc-modern-monitor-frame.png",
+      "Bounds": { "X": 0, "Y": 0, "Width": 1158, "Height": 913 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/pc-modern-keyboard-mouse.png",
+      "Bounds": { "X": 140, "Y": 930, "Width": 1050, "Height": 367 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/pc-modern-tower.png",
+      "Bounds": { "X": 1212, "Y": 260, "Width": 580, "Height": 911 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

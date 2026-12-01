@@ -45,7 +45,7 @@ public partial class AsyncImageHelper
 
     internal static async Task<BitmapLease?> AcquireBitmapAsync(
         string source, int? decodeWidth, bool useSerialDecode, CancellationToken cancellationToken,
-        HttpClient? httpClient = null, IErrorService? errorService = null)
+        HttpClient? httpClient = null, IErrorService? errorService = null, bool systemPreview = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var key = decodeWidth.HasValue ? $"{source}_{decodeWidth}" : source;
@@ -65,7 +65,7 @@ public partial class AsyncImageHelper
                 var created = request;
                 SharedLoads[key] = request;
                 request.Task = Task.Run(() => LoadSharedAsync(
-                    created, predecessor, key, source, decodeWidth, useSerialDecode, httpClient, errorService));
+                    created, predecessor, key, source, decodeWidth, useSerialDecode, httpClient, errorService, systemPreview));
             }
             request.Consumers++;
         }
@@ -84,7 +84,7 @@ public partial class AsyncImageHelper
 
     private static async Task<SharedBitmap?> LoadSharedAsync(
         SharedLoad request, Task<SharedBitmap?>? predecessor, string key, string source,
-        int? decodeWidth, bool useSerialDecode, HttpClient? httpClient, IErrorService? errorService)
+        int? decodeWidth, bool useSerialDecode, HttpClient? httpClient, IErrorService? errorService, bool systemPreview)
     {
         if (predecessor != null)
             await predecessor.ConfigureAwait(false);
@@ -104,7 +104,7 @@ public partial class AsyncImageHelper
             if (request.Invalidated)
                 return new SharedBitmap(bitmap, bitmap.Dispose);
 
-            var result = AddToCache(key, bitmap);
+            var result = AddToCache(key, bitmap, systemPreview);
             return result.AssignmentLease is { } lease
                 ? new SharedBitmap(result.Bitmap, lease.Dispose)
                 : new SharedBitmap(result.Bitmap, result.Bitmap.Dispose);

@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Name": "Sega Mega Drive",
+  "Surface": { "Width": 2156, "Height": 1060 },
+  "Screen": { "X": 905, "Y": 154, "Width": 967, "Height": 678 },
+  "VideoStretch": "UniformToFill",
+  "Accent": "#F36B72",
+  "Ambient": "#552932",
+  "LegacyLayoutSha256": "235bd343b3226c4f4301241bd130acf6f225c3f03cf9efa3518490c969949179",
+  "Hardware": [
+    {
+      "Path": "Images/mega-drive-inspired-crt-frame.png",
+      "Bounds": { "X": 620, "Y": 0, "Width": 1536, "Height": 1024 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/mega-drive-inspired-console-controllers.png",
+      "Bounds": { "X": 40, "Y": 440, "Width": 900, "Height": 600 },
+      "InFrontOfScreen": true
+    }
+  ]
+}
