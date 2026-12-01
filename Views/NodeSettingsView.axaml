@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
+        xmlns:views="using:Retromind.Views"
         xmlns:helpers="using:Retromind.Helpers"
         mc:Ignorable="d"
         d:DesignWidth="700"
@@ -76,15 +77,8 @@
                         <Border Classes="section">
                             <StackPanel Spacing="6">
                                 <TextBlock Text="{Binding GameSystemLabel}" FontWeight="Bold" FontSize="16" />
-                                <ComboBox ItemsSource="{Binding AvailableGameSystems}"
-                                          SelectedItem="{Binding SelectedGameSystem}"
-                                          HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:GameSystemSelectionOption">
-                                            <TextBlock Text="{Binding DisplayName}" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
+                                <views:GameSystemPicker Options="{Binding AvailableGameSystems}"
+                                                        Selection="{Binding SelectedGameSystem}" />
                                 <TextBlock Text="{Binding InheritedGameSystemInfo}"
                                            IsVisible="{Binding IsGameSystemInherited}"
                                            FontSize="11"

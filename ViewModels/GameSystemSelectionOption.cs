@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Retromind.Services.GameSystems;
 
 namespace Retromind.ViewModels;
 
 public sealed record GameSystemSelectionOption(string? Id, string DisplayName)
 {
+    public bool Matches(string? filter) =>
+        string.IsNullOrWhiteSpace(filter) ||
+        filter.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(term => DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                         Id?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
+
     public static IReadOnlyList<GameSystemSelectionOption> Create(
         string inheritDisplayName,
         string? selectedSystemId)

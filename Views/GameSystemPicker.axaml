@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Retromind.ViewModels"
+             xmlns:p="using:Retromind.Resources"
+             x:Class="Retromind.Views.GameSystemPicker">
+    <Grid ColumnDefinitions="*, 8, 2*">
+        <TextBox x:Name="FilterBox"
+                 PlaceholderText="{x:Static p:Strings.Button_Search}"
+                 AutomationProperties.Name="{x:Static p:Strings.Button_Search}"
+                 TextChanged="OnFilterChanged" KeyDown="OnFilterKeyDown" />
+        <ComboBox Grid.Column="2" x:Name="Choices" HorizontalAlignment="Stretch"
+                  SelectionChanged="OnSelectionChanged">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameSystemSelectionOption">
+                    <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+    </Grid>
+</UserControl>

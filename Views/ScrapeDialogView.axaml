@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
+        xmlns:views="using:Retromind.Views"
         xmlns:helpers="clr-namespace:Retromind.Helpers"
         x:Class="Retromind.Views.ScrapeDialogView"
         x:DataType="vm:ScrapeDialogViewModel"
@@ -40,16 +41,9 @@
                 <TextBlock Text="{Binding GameSystemFilterText}"
                         VerticalAlignment="Center"/>
 
-                <ComboBox Width="320"
-                        ItemsSource="{Binding AvailableGameSystems}"
-                        SelectedItem="{Binding SelectedGameSystem}"
-                        IsEnabled="{Binding !IsBusy}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:GameSystemSelectionOption">
-                            <TextBlock Text="{Binding DisplayName}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <views:GameSystemPicker Options="{Binding AvailableGameSystems}"
+                                        Selection="{Binding SelectedGameSystem}"
+                                        Width="410" IsEnabled="{Binding !IsBusy}" />
             </StackPanel>
         </Grid>
 

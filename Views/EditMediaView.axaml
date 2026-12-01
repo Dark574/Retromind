@@ -294,15 +294,8 @@
                         <!-- Technical game identity used by external integrations. -->
                         <StackPanel Spacing="5" Margin="0,10,0,0">
                             <TextBlock Text="{Binding GameSystemLabel}" FontWeight="Bold" />
-                            <ComboBox ItemsSource="{Binding AvailableGameSystems}"
-                                      SelectedItem="{Binding SelectedGameSystem}"
-                                      HorizontalAlignment="Stretch">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:GameSystemSelectionOption">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
+                            <views:GameSystemPicker Options="{Binding AvailableGameSystems}"
+                                                    Selection="{Binding SelectedGameSystem}" />
                             <TextBlock Text="{Binding InheritedGameSystemInfo}"
                                        IsVisible="{Binding IsGameSystemInherited}"
                                        FontSize="11"
