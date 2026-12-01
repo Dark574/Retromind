@@ -8,8 +8,28 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class MediaGridResizeTests
 {
+    [Theory]
+    [InlineData(50, 125)]
+    [InlineData(218, 218)]
+    [InlineData(300, 300)]
+    [InlineData(400, 350)]
+    public void DesktopGrids_LimitLegacyZoomToUsableWidths(double savedWidth, double expectedWidth)
+    {
+        using var category = new MediaAreaViewModel(CreateNode(), savedWidth) { ViewportWidth = 1250 };
+        using var search = new SearchAreaViewModel([], new RecordingErrorService())
+        {
+            ItemWidth = savedWidth,
+            ViewportWidth = 1250
+        };
+
+        Assert.Equal(expectedWidth, category.ItemWidth);
+        Assert.Equal(expectedWidth, search.ItemWidth);
+        Assert.Equal(category.ColumnCount, search.ColumnCount);
+        Assert.Equal(category.EffectiveItemWidth, search.EffectiveItemWidth);
+    }
+
     [Fact]
-    public void Category_ResizeWithinSameColumnCount_ReusesRowsAndUpdatesTileWidth()
+    public void Category_ResizeWithinSameColumnCount_ReusesRowsAndKeepsRequestedTileWidth()
     {
         var node = CreateNode();
         using var vm = new MediaAreaViewModel(node, 150) { ViewportWidth = 1200 };
@@ -23,13 +43,13 @@ public sealed class MediaGridResizeTests
         });
 
         Assert.Equal(8, vm.ColumnCount);
-        Assert.Equal(162.5, vm.EffectiveItemWidth);
+        Assert.Equal(150, vm.EffectiveItemWidth);
         Assert.Same(node.Items[3], vm.SelectedMediaItem);
         Assert.True(vm.MultiSelection.Contains(node.Items[3]));
     }
 
     [Fact]
-    public void Search_ResizeWithinSameColumnCount_ReusesRowsAndUpdatesTileWidth()
+    public void Search_ResizeWithinSameColumnCount_ReusesRowsAndKeepsRequestedTileWidth()
     {
         var node = CreateNode();
         using var vm = new SearchAreaViewModel([], new RecordingErrorService());
@@ -45,9 +65,56 @@ public sealed class MediaGridResizeTests
         });
 
         Assert.Equal(8, vm.ColumnCount);
-        Assert.Equal(162.5, vm.EffectiveItemWidth);
+        Assert.Equal(150, vm.EffectiveItemWidth);
         Assert.Same(node.Items[3], vm.SelectedMediaItem);
         Assert.True(vm.MultiSelection.Contains(node.Items[3]));
+    }
+
+    [Fact]
+    public void DesktopGrids_ZoomSmoothlyAcrossAColumnChangeAndThroughTheLastTwoSizes()
+    {
+        var node = CreateNode();
+        using var category = new MediaAreaViewModel(node, 240) { ViewportWidth = 1200 };
+        using var search = new SearchAreaViewModel([], new RecordingErrorService())
+        {
+            ItemWidth = 240,
+            ViewportWidth = 1200
+        };
+        search.SearchResults.AddRange(node.Items);
+        Assert.Equal(5, category.ColumnCount);
+        Assert.Equal(5, search.ColumnCount);
+
+        SetZoom(240.5);
+        Assert.Equal(4, category.ColumnCount);
+        Assert.Equal(4, search.ColumnCount);
+        Assert.All(category.ItemRows.Concat(search.ItemRows), row => Assert.Equal(4, row.ColumnCount));
+
+        AssertRowsUnchanged(category.ItemRows, () => AssertRowsUnchanged(search.ItemRows, () =>
+        {
+            SetZoom(250);
+            SetZoom(275);
+            SetZoom(286.5);
+            SetZoom(299.5);
+            SetZoom(300);
+        }));
+
+        SetZoom(301);
+        Assert.Equal(3, category.ColumnCount);
+        Assert.Equal(3, search.ColumnCount);
+        AssertRowsUnchanged(category.ItemRows, () => AssertRowsUnchanged(search.ItemRows, () =>
+        {
+            SetZoom(325);
+            SetZoom(337.5);
+            SetZoom(350);
+        }));
+
+        void SetZoom(double width)
+        {
+            category.ItemWidth = width;
+            search.ItemWidth = width;
+            Assert.Equal(width, category.EffectiveItemWidth);
+            Assert.Equal(width, search.EffectiveItemWidth);
+        }
     }
 
     [Fact]
@@ -99,6 +166,7 @@ public sealed class MediaGridResizeTests
 
         vm.ViewportWidth = 100;
         Assert.Equal(1, vm.ColumnCount);
+        Assert.Equal(100, vm.EffectiveItemWidth);
         Assert.Equal(node.Items.Count, vm.ItemRows.Count);
 
         vm.ViewportWidth = 0;

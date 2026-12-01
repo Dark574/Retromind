@@ -230,7 +230,6 @@ public partial class MainWindowViewModel
         if (e.PropertyName == nameof(SearchAreaViewModel.ItemWidth))
         {
             ItemWidth = searchVm.ItemWidth;
-            SaveSettingsOnly();
             return;
         }
 

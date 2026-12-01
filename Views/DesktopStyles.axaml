@@ -1,0 +1,132 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helpers="using:Retromind.Helpers"
+        xmlns:p="using:Retromind.Resources">
+    <Styles.Resources>
+        <ResourceDictionary>
+            <SolidColorBrush x:Key="DesktopAccentBrush" Color="{DynamicResource SystemAccentColor}" />
+            <SolidColorBrush x:Key="DesktopSelectionHoverFill" Color="{DynamicResource SystemAccentColor}" Opacity="0.23" />
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#0E141B2B" />
+                    <SolidColorBrush x:Key="DesktopHoverBrush" Color="#17141B2B" />
+                    <SolidColorBrush x:Key="DesktopOutlineBrush" Color="#50141B2B" />
+                    <SolidColorBrush x:Key="DesktopMutedTextBrush" Color="#48505E" />
+                    <SolidColorBrush x:Key="DesktopFocusBrush" Color="{DynamicResource SystemAccentColorDark2}" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#12FFFFFF" />
+                    <SolidColorBrush x:Key="DesktopHoverBrush" Color="#20FFFFFF" />
+                    <SolidColorBrush x:Key="DesktopOutlineBrush" Color="#66FFFFFF" />
+                    <SolidColorBrush x:Key="DesktopMutedTextBrush" Color="#C1C9D3" />
+                    <SolidColorBrush x:Key="DesktopFocusBrush" Color="{DynamicResource SystemAccentColorLight2}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Styles.Resources>
+
+    <Style Selector="TreeView.desktop-library TreeViewItem">
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="BorderThickness" Value="3,0,0,0" />
+    </Style>
+    <Style Selector="TreeView.desktop-library TreeViewItem /template/ Border#PART_LayoutRoot">
+        <Setter Property="Margin" Value="4,0" />
+    </Style>
+    <Style Selector="TreeView.desktop-library TreeViewItem:selected /template/ Border#PART_LayoutRoot:focus-visible">
+        <Setter Property="Background" Value="{DynamicResource DesktopSelectionHoverFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
+    </Style>
+    <Style Selector="GridSplitter.desktop-splitter">
+        <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}" />
+    </Style>
+    <Style Selector="GridSplitter.desktop-splitter:pointerover, GridSplitter.desktop-splitter:focus-visible">
+        <Setter Property="Background" Value="{DynamicResource DesktopAccentBrush}" />
+    </Style>
+
+    <Style Selector="Border.desktop-cover-tile">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Margin" Value="0,5" />
+        <Setter Property="Padding" Value="0,2" />
+    </Style>
+    <Style Selector="Border.desktop-cover-artwork, Border.desktop-cover-tile.coverless">
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="BorderThickness" Value="3" />
+        <Setter Property="Padding" Value="3" />
+    </Style>
+    <Style Selector="Border.desktop-cover-tile.coverless">
+        <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}" />
+    </Style>
+    <Style Selector="Border.desktop-cover-tile:pointerover Border.desktop-cover-edge,
+                     Border.desktop-cover-tile.coverless:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopOutlineBrush}" />
+    </Style>
+    <Style Selector="Border.desktop-cover-tile:current Border.desktop-cover-edge,
+                     Border.desktop-cover-tile.marked Border.desktop-cover-edge,
+                     Border.desktop-cover-tile.coverless:current,
+                     Border.desktop-cover-tile.coverless.marked">
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopAccentBrush}" />
+        <Setter Property="BorderThickness" Value="6" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox:focus-visible Border.desktop-cover-tile:current Border.desktop-cover-edge,
+                     ListBox:focus-visible Border.desktop-cover-tile.coverless:current">
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
+    </Style>
+
+    <Style Selector="TreeView.desktop-library ScrollBar /template/ Thumb,
+                     ListBox.desktop-cover-list ScrollBar /template/ Thumb,
+                     ScrollViewer.desktop-detail-scroll ScrollBar /template/ Thumb">
+        <Setter Property="Background" Value="{DynamicResource DesktopOutlineBrush}" />
+    </Style>
+    <Style Selector="TreeView.desktop-library ScrollBar:pointerover /template/ Thumb,
+                     ListBox.desktop-cover-list ScrollBar:pointerover /template/ Thumb,
+                     ScrollViewer.desktop-detail-scroll ScrollBar:pointerover /template/ Thumb">
+        <Setter Property="Background" Value="{DynamicResource DesktopAccentBrush}" />
+    </Style>
+
+    <Style Selector="Button.desktop-action, ToggleButton.desktop-action">
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.desktop-action:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.desktop-action:pointerover:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource DesktopHoverBrush}" />
+    </Style>
+    <Style Selector="ComboBox.desktop-query, Button.desktop-scope">
+        <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="ComboBox.desktop-query">
+        <Setter Property="IsEditable" Value="True" />
+        <Setter Property="Width" Value="226" />
+        <Setter Property="Margin" Value="0,0,6,8" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="PlaceholderText" Value="{x:Static p:Strings.Search_Search}" />
+    </Style>
+    <Style Selector="TextBlock.desktop-media-title">
+        <Setter Property="FontSize" Value="24" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.desktop-tools">
+        <Setter Property="Padding" Value="3,0" />
+    </Style>
+    <Style Selector="Slider.desktop-cover-zoom">
+        <Setter Property="SmallChange" Value="{x:Static helpers:MediaGridLayoutHelper.ItemWidthStep}" />
+        <Setter Property="LargeChange" Value="50" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.desktop-play">
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.desktop-section-title">
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Separator.desktop-detail-divider">
+        <Setter Property="Height" Value="2" />
+        <Setter Property="Background" Value="{DynamicResource DesktopOutlineBrush}" />
+        <Setter Property="Opacity" Value="0.55" />
+    </Style>
+</Styles>

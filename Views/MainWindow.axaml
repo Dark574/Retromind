@@ -22,6 +22,10 @@
         
         TextInput="OnTextInput" >
 
+    <Window.Styles>
+        <StyleInclude Source="avares://Retromind/Views/DesktopStyles.axaml" />
+    </Window.Styles>
+
     <Window.Resources>
         <!-- Vector icons to avoid emoji font fallback changes -->
         <Geometry x:Key="IconThemeToggle">
@@ -131,8 +135,7 @@
 
                    <!-- LEFT CONTENT (column 0) -->
                    <!-- Bind Background to PanelBackground -->
-                   <Border Grid.Column="0" BorderBrush="Gray" BorderThickness="0,0,1,0" 
-                           Background="{Binding PanelBackground}">
+                   <Border Grid.Column="0" Background="{Binding PanelBackground}">
 
                        <!-- We're putting the TreeView and header into a grid -->
                        <Grid RowDefinitions="Auto, *, Auto">
@@ -140,56 +143,56 @@
                            <!-- Header bar with settings button -->
                            <!-- CORRECTED: Added one more "Car" column -->
                            <Grid Grid.Row="0" Margin="10">
-                               <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto, Auto">
-                                   <TextBlock Grid.Column="0"
-                                              Text="{x:Static p:Strings.Media_Library}" 
-                                              FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
+                               <WrapPanel Orientation="Horizontal">
+                                   <TextBlock
+                                              Text="{x:Static p:Strings.Media_Library}"
+                                              FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
                                    <!-- Theme Toggle Button -->
-                                   <Button Grid.Column="1"
+                                   <Button Classes="desktop-action" Width="30" Height="29" Padding="5"
                                            Command="{Binding ToggleThemeCommand}"
                                            Background="Transparent" BorderThickness="0"
                                            ToolTip.Tip="{x:Static p:Strings.Toggle_Theme}"
-                                           Cursor="Hand" Margin="0,0,5,0"
+                                           Cursor="Hand" Margin="0,0,4,0"
                                            Foreground="{Binding TextColor}">
                                        <PathIcon Data="{StaticResource IconThemeToggle}"
                                                  Width="16" Height="16" />
                                    </Button>
 
                                    <!-- Search button integrated into the header -->
-                                   <Button Grid.Column="2"
+                                   <Button Classes="desktop-action" Width="30" Height="29" Padding="5"
                                            Command="{Binding OpenSearchCommand}"
                                            Background="Transparent" BorderThickness="0"
                                            ToolTip.Tip="{x:Static p:Strings.Search_Global}"
-                                           Cursor="Hand" Margin="0,2,5,0"
+                                           Cursor="Hand" Margin="0,0,4,0"
                                            Foreground="{Binding TextColor}">
                                        <PathIcon Data="{StaticResource IconSearch}"
                                                  Width="16" Height="16" />
                                    </Button>
 
                                    <!-- Library statistics -->
-                                   <Button Grid.Column="3"
+                                   <Button Classes="desktop-action" Width="30" Height="29" Padding="5"
                                            Command="{Binding OpenStatisticsCommand}"
                                            Background="Transparent" BorderThickness="0"
                                            ToolTip.Tip="{Binding StatisticsButtonToolTip}"
-                                           Cursor="Hand" Margin="0,2,5,0"
+                                           Cursor="Hand" Margin="0,0,4,0"
                                            Foreground="{Binding TextColor}">
                                        <PathIcon Data="{StaticResource IconStatistics}"
                                                  Width="16" Height="16" />
                                    </Button>
 
                                    <!-- BIG MODE BUTTON -->
-                                   <Button Grid.Column="4"
+                                   <Button Classes="desktop-action" Width="30" Height="29" Padding="5"
                                            Command="{Binding EnterBigModeCommand}"
                                            Background="Transparent" BorderThickness="0"
                                            ToolTip.Tip="{x:Static p:Strings.Main_BigPictureMode}"
-                                           Cursor="Hand" Margin="0,2,5,0"
+                                           Cursor="Hand" Margin="0,0,4,0"
                                            Foreground="{Binding TextColor}">
                                        <PathIcon Data="{StaticResource IconTv}"
                                                  Width="16" Height="16" />
                                    </Button>
 
-                                   <Button Grid.Column="5"
+                                   <Button Classes="desktop-action" Width="30" Height="29" Padding="5"
                                            Command="{Binding OpenSettingsCommand}"
                                            Background="Transparent" BorderThickness="0"
                                            ToolTip.Tip="{x:Static p:Strings.Settings_Title}"
@@ -198,13 +201,26 @@
                                        <PathIcon Data="{StaticResource IconSettings}"
                                                  Width="16" Height="16" />
                                    </Button>
-                               </Grid>
+                               </WrapPanel>
                            </Grid>
 
                            <!-- The actual tree -->
-                           <TreeView x:Name="Tree" Grid.Row="1"
+                           <TreeView x:Name="Tree" Grid.Row="1" Classes="desktop-library"
                                      ItemsSource="{Binding RootItems}"
                                      SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Background="Transparent">
+
+                               <TreeView.Resources>
+                                   <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="{DynamicResource SystemAccentColor}" Opacity="0.08" />
+                                   <SolidColorBrush x:Key="TreeViewItemBackgroundPressed" Color="{DynamicResource SystemAccentColor}" Opacity="0.19" />
+                                   <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="{DynamicResource SystemAccentColor}" Opacity="0.14" />
+                                   <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver" Color="{DynamicResource SystemAccentColor}" Opacity="0.23" />
+                                   <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPressed" Color="{DynamicResource SystemAccentColor}" Opacity="0.30" />
+                                   <SolidColorBrush x:Key="TreeViewItemBorderBrushPointerOver" Color="Transparent" />
+                                   <SolidColorBrush x:Key="TreeViewItemBorderBrushPressed" Color="Transparent" />
+                                   <SolidColorBrush x:Key="TreeViewItemBorderBrushSelected" Color="{DynamicResource SystemAccentColor}" />
+                                   <SolidColorBrush x:Key="TreeViewItemBorderBrushSelectedPointerOver" Color="{DynamicResource SystemAccentColor}" />
+                                   <SolidColorBrush x:Key="TreeViewItemBorderBrushSelectedPressed" Color="{DynamicResource SystemAccentColor}" />
+                               </TreeView.Resources>
 
                                <TreeView.ContextMenu>
                                    <ContextMenu>
@@ -230,16 +246,16 @@
                                        <Setter Property="Padding" Value="2,1" />
                                    </Style>
                                    <Style Selector="TreeView Border.tree-node.drop-before">
-                                       <Setter Property="BorderBrush" Value="#88FFFFFF" />
+                                       <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
                                        <Setter Property="BorderThickness" Value="0,2,0,0" />
                                    </Style>
                                    <Style Selector="TreeView Border.tree-node.drop-after">
-                                       <Setter Property="BorderBrush" Value="#88FFFFFF" />
+                                       <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
                                        <Setter Property="BorderThickness" Value="0,0,0,2" />
                                    </Style>
                                    <Style Selector="TreeView Border.tree-node.drop-inside">
-                                       <Setter Property="Background" Value="#22FFFFFF" />
-                                       <Setter Property="BorderBrush" Value="#66FFFFFF" />
+                                       <Setter Property="Background" Value="{DynamicResource DesktopSelectionHoverFill}" />
+                                       <Setter Property="BorderBrush" Value="{DynamicResource DesktopAccentBrush}" />
                                        <Setter Property="BorderThickness" Value="1" />
                                    </Style>
                                </TreeView.Styles>
@@ -337,7 +353,7 @@
                    </Border>
 
                    <!-- Splitter 1 -->
-                   <GridSplitter Grid.Column="1" Width="5" Background="#DDDDDD" Opacity="0.5" ResizeBehavior="PreviousAndNext" />
+                   <GridSplitter Grid.Column="1" Classes="desktop-splitter" Width="5" ResizeBehavior="PreviousAndNext" />
 
                    <!-- MIDDLE CONTENT (column 2) -->
                    <!-- Remove the background so the wallpaper shows through completely -->
@@ -397,7 +413,7 @@
                    </Border>
 
                    <!-- Splitter 2 -->
-                   <GridSplitter Grid.Column="3" Width="5" Background="#DDDDDD" Opacity="0.5" ResizeBehavior="PreviousAndNext" />
+                   <GridSplitter Grid.Column="3" Classes="desktop-splitter" Width="5" ResizeBehavior="PreviousAndNext" />
 
                    <!-- RIGHT CONTENT (column 4) -->
                    <!-- Attach background to panel background! -->

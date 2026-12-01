@@ -23,6 +23,9 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - assign and filter by 68 more game systems in the node and media editors and supported metadata providers
 
 ### Changed
+- browse the desktop library with stronger cover selection outlines, clearer detail sections and grouped controls over the existing wallpaper
+- resize desktop library and search covers smoothly with the mouse or in steps with the keyboard, with tighter row spacing and a more useful range of cover sizes
+- use the same search field and title styling in the library and global search
 - browse systems in the redesigned BigMode System Navigator with a vertical list and larger hardware previews for all included system themes
 - keep GOG main-game and DLC offline installers together in a readable game folder for both queued downloads and manual installations, while continuing to recognize existing archives
 

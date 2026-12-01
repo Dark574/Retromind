@@ -4,6 +4,14 @@ namespace Retromind.Helpers;
 
 internal static class MediaGridLayoutHelper
 {
+    public const double MinimumItemWidth = 125;
+    public const double MaximumItemWidth = 350;
+    public const double ItemWidthStep = 25;
+    public const double DefaultItemWidth = 150;
+
+    public static double ClampItemWidth(double width) =>
+        double.IsFinite(width) ? Math.Clamp(width, MinimumItemWidth, MaximumItemWidth) : DefaultItemWidth;
+
     public static (int ColumnCount, double EffectiveItemWidth) Calculate(
         double viewportWidth,
         double viewportPadding,
@@ -47,6 +55,8 @@ internal static class MediaGridLayoutHelper
         if (double.IsNaN(width) || double.IsInfinity(width) || width <= 0)
             return itemWidth;
 
-        return width;
+        // The extra space belongs between the tiles. The covers follow the zoom value
+        // even while the number of columns stays the same.
+        return Math.Min(width, itemWidth);
     }
 }

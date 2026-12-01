@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -29,7 +30,7 @@ public sealed class CoverGridRecyclingTests
             var a = new MediaItem("Alpha");
             var b = new MediaItem("Beta");
             var container = Prepare(list, a, b);
-            var panel = Assert.IsType<StackPanel>(container.Content);
+            var panel = Assert.IsType<UniformGrid>(container.Content);
             var tile = Assert.IsType<CoverGridTile>(panel.Children[0]);
             var contents = Assert.IsType<StackPanel>(tile.Child);
             var title = Assert.IsType<TextBlock>(contents.Children[0]);
@@ -49,8 +50,9 @@ public sealed class CoverGridRecyclingTests
             Assert.Null(badge.Text);
             Assert.Null(menu.DataContext);
 
-            list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([b]), 1);
+            list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([b], 3), 1);
             Assert.Same(panel, container.Content);
+            Assert.Equal(3, panel.Columns);
             Assert.Same(tile, Assert.Single(panel.Children));
             Assert.Same(b, tile.DataContext);
             Assert.Equal("Beta", title.Text);
@@ -72,13 +74,48 @@ public sealed class CoverGridRecyclingTests
     }
 
     [Fact]
+    public async Task RecycledTileClearsTheCurrentItemOutlineBeforeDisplayingAnotherItem()
+    {
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var first = new MediaItem("First");
+            var current = new MediaItem("Selected projection") { Id = first.Id };
+            var list = new CoverGridListBox
+            {
+                TileTemplate = new FuncDataTemplate<MediaItem>((_, _) =>
+                {
+                    var tile = new CoverGridTile();
+                    var selection = new MultiBinding { Converter = ObjectConverters.MediaTileIsCurrent };
+                    selection.Bindings.Add(new Binding());
+                    selection.Bindings.Add(new Binding { Source = current });
+                    tile.Bind(CoverGridTile.IsCurrentProperty, selection);
+                    return tile;
+                }, true)
+            };
+            var container = Prepare(list, first);
+            var panel = Assert.IsType<UniformGrid>(container.Content);
+            var recycled = Assert.IsType<CoverGridTile>(Assert.Single(panel.Children));
+            Assert.True(recycled.IsCurrent);
+            Assert.Contains(":current", recycled.Classes);
+
+            list.ItemContainerGenerator.ClearItemContainer(container);
+            Assert.False(recycled.IsCurrent);
+            Assert.DoesNotContain(":current", recycled.Classes);
+
+            list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([new MediaItem("Second")], 1), 1);
+            Assert.Same(recycled, Assert.Single(panel.Children));
+            Assert.False(recycled.IsCurrent);
+        });
+    }
+
+    [Fact]
     public async Task RecycledTileRejectsADoubleTapStartedOnItsPreviousMedia()
     {
         await AvaloniaTestDispatcher.InvokeAsync(_ =>
         {
             var list = CreateList();
             var container = Prepare(list, new MediaItem("Alpha"));
-            var tile = Assert.IsType<CoverGridTile>(Assert.Single(Assert.IsType<StackPanel>(container.Content).Children));
+            var tile = Assert.IsType<CoverGridTile>(Assert.Single(Assert.IsType<UniformGrid>(container.Content).Children));
             var pointer = new Avalonia.Input.Pointer(1, PointerType.Mouse, true);
             var properties = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
             void Press(int count) => tile.RaiseEvent(
@@ -87,7 +124,7 @@ public sealed class CoverGridRecyclingTests
             Press(1);
             Assert.True(tile.AllowsDoubleTap);
             list.ItemContainerGenerator.ClearItemContainer(container);
-            list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([new MediaItem("Beta")]), 1);
+            list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([new MediaItem("Beta")], 1), 1);
             Press(2);
             Assert.False(tile.AllowsDoubleTap);
             Press(1);
@@ -116,7 +153,7 @@ public sealed class CoverGridRecyclingTests
             b.SetTransientAssetPreview(AssetType.Cover, second);
             var list = CreateList();
             var container = Prepare(list, a);
-            var tile = Assert.IsType<CoverGridTile>(Assert.Single(Assert.IsType<StackPanel>(container.Content).Children));
+            var tile = Assert.IsType<CoverGridTile>(Assert.Single(Assert.IsType<UniformGrid>(container.Content).Children));
             var image = Assert.IsType<Image>(Assert.IsType<StackPanel>(tile.Child).Children[1]);
             var leaseProperty = (AvaloniaProperty)ImageField("CurrentBitmapLeaseProperty");
             var ctsProperty = (AvaloniaProperty)ImageField("CurrentLoadCtsProperty");
@@ -155,7 +192,7 @@ public sealed class CoverGridRecyclingTests
                 AsyncImageHelper.InvalidateCache(first);
                 WritePng(first, 8, 16);
                 Rebind(a);
-                Assert.Same(tile, Assert.Single(Assert.IsType<StackPanel>(container.Content).Children));
+                Assert.Same(tile, Assert.Single(Assert.IsType<UniformGrid>(container.Content).Children));
                 Assert.Equal(first, AsyncImageHelper.GetUrl(image));
             }
             finally
@@ -181,7 +218,7 @@ public sealed class CoverGridRecyclingTests
             void Rebind(MediaItem item)
             {
                 list.ItemContainerGenerator.ClearItemContainer(container);
-                list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([item]), 0);
+                list.ItemContainerGenerator.PrepareItemContainer(container, new MediaItemRow([item], 1), 0);
             }
         });
     }
@@ -207,7 +244,7 @@ public sealed class CoverGridRecyclingTests
 
     private static ListBoxItem Prepare(CoverGridListBox list, params MediaItem[] items)
     {
-        var row = new MediaItemRow(items);
+        var row = new MediaItemRow(items, items.Length);
         var generator = list.ItemContainerGenerator;
         Assert.True(generator.NeedsContainer(row, 0, out var key));
         var container = Assert.IsAssignableFrom<ListBoxItem>(generator.CreateContainer(row, 0, key));

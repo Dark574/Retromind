@@ -24,7 +24,6 @@ namespace Retromind.ViewModels;
 /// </summary>
 public partial class SearchAreaViewModel : ViewModelBase, IDisposable
 {
-    private const double DefaultItemWidth = 150.0;
     private const double ItemSpacing = 0.0;
     private const double ViewportPadding = 0.0;
 
@@ -55,11 +54,20 @@ public partial class SearchAreaViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _searchYear = string.Empty;
 
-    [ObservableProperty]
-    private double _itemWidth = DefaultItemWidth;
+    private double _itemWidth = MediaGridLayoutHelper.DefaultItemWidth;
+
+    public double ItemWidth
+    {
+        get => _itemWidth;
+        set
+        {
+            if (SetProperty(ref _itemWidth, MediaGridLayoutHelper.ClampItemWidth(value)))
+                UpdateGridLayout();
+        }
+    }
 
     [ObservableProperty]
-    private double _effectiveItemWidth = DefaultItemWidth;
+    private double _effectiveItemWidth = MediaGridLayoutHelper.DefaultItemWidth;
 
     [ObservableProperty]
     private double _viewportWidth;
@@ -197,8 +205,6 @@ public partial class SearchAreaViewModel : ViewModelBase, IDisposable
         if (SelectedStatus != value?.Value)
             SelectedStatus = value?.Value;
     }
-
-    partial void OnItemWidthChanged(double value) => UpdateGridLayout();
 
     partial void OnViewportWidthChanged(double value) => UpdateGridLayout();
 

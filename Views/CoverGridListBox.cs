@@ -1,10 +1,9 @@
 using System;
-using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Retromind.Models;
 using Retromind.ViewModels;
 
@@ -43,7 +42,7 @@ public sealed class CoverGridListBox : ListBox
     protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
     {
         if (container is TileRowContainer row && item is MediaItemRow mediaRow && TileTemplate is { } template)
-            row.Prepare(mediaRow.Items, template);
+            row.Prepare(mediaRow, template);
 
         base.PrepareContainerForItemOverride(container, item, index);
     }
@@ -63,13 +62,16 @@ public sealed class CoverGridListBox : ListBox
     {
         // ContentPresenter may detach this panel on clear. The row owns it across
         // lifetimes, and Avalonia's virtualizing panel owns the row recycle pool.
-        private readonly StackPanel _tiles = new() { Orientation = Orientation.Horizontal };
+        private readonly UniformGrid _tiles = new() { Rows = 1 };
 
         protected override Type StyleKeyOverride => typeof(ListBoxItem);
 
-        internal void Prepare(IReadOnlyList<MediaItem> items, IDataTemplate template)
+        internal void Prepare(MediaItemRow row, IDataTemplate template)
         {
+            // Reserve the same column slots even in an incomplete last row.
+            _tiles.Columns = row.ColumnCount;
             Content = _tiles;
+            var items = row.Items;
             var children = _tiles.Children;
             while (children.Count > items.Count)
                 children.RemoveAt(children.Count - 1);
@@ -103,6 +105,22 @@ public sealed class CoverGridListBox : ListBox
 internal sealed class CoverGridTile : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
+
+    public static readonly StyledProperty<bool> IsCurrentProperty =
+        AvaloniaProperty.Register<CoverGridTile, bool>(nameof(IsCurrent));
+
+    public bool IsCurrent
+    {
+        get => GetValue(IsCurrentProperty);
+        set => SetValue(IsCurrentProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsCurrentProperty)
+            PseudoClasses.Set(":current", change.GetNewValue<bool>());
+    }
 
     internal bool AllowsDoubleTap { get; private set; }
 

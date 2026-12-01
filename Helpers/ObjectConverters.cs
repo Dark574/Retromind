@@ -40,20 +40,14 @@ public static class ObjectConverters
             return entries.Length >= 2 && entries[0] is true ? entries[1] : null;
         });
 
-    /// <summary>
-    /// Returns a background brush for a media tile based on selection + hover state.
-    /// Bindings order: current item, selected item, IsPointerOver.
-    /// </summary>
-    public static readonly IMultiValueConverter TileBackground =
-        new FuncMultiValueConverter<object?, IBrush?>(values =>
+    /// <summary>Compares a bound media tile with the current item, including search projections.</summary>
+    public static readonly IMultiValueConverter MediaTileIsCurrent =
+        new FuncMultiValueConverter<object?, bool>(values =>
         {
-            if (!TryReadSelection(values, out var isSelected, out var isPointerOver))
-                return TransparentBrush;
-
-            if (isSelected)
-                return SelectedBrush;
-
-            return isPointerOver ? HoverBrush : TransparentBrush;
+            using var entries = values.GetEnumerator();
+            return entries.MoveNext() && UnwrapValue(entries.Current) is MediaItem tile &&
+                   entries.MoveNext() && UnwrapValue(entries.Current) is MediaItem current &&
+                   AreSameItem(tile, current);
         });
 
     /// <summary>
@@ -273,40 +267,6 @@ public static class ObjectConverters
     public static readonly IValueConverter EpicUpdateMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(EpicMediaItemStateHelper.HasUpdateAvailable);
 
-
-    private static readonly IBrush SelectedBrush =
-        new SolidColorBrush(Color.FromArgb(0xDD, 0x2C, 0x76, 0x9A));
-
-    private static readonly IBrush HoverBrush =
-        new SolidColorBrush(Color.FromArgb(0x66, 0x4A, 0x4A, 0x4A));
-
-    private static readonly IBrush TransparentBrush =
-        new SolidColorBrush(Colors.Transparent);
-
-    private static bool TryReadSelection(IEnumerable<object?>? values, out bool isSelected, out bool isPointerOver)
-    {
-        isSelected = false;
-        isPointerOver = false;
-
-        if (values == null)
-            return false;
-
-        using var enumerator = values.GetEnumerator();
-        if (!enumerator.MoveNext())
-            return false;
-        var first = UnwrapValue(enumerator.Current);
-        if (!enumerator.MoveNext())
-            return false;
-        var second = UnwrapValue(enumerator.Current);
-
-        isSelected = AreSameItem(first, second);
-
-        if (!enumerator.MoveNext())
-            return true;
-
-        isPointerOver = UnwrapValue(enumerator.Current) is bool b && b;
-        return true;
-    }
 
     private static bool AreSameItem(object? current, object? selected)
     {

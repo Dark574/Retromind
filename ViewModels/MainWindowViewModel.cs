@@ -342,6 +342,7 @@ public partial class MainWindowViewModel : ViewModelBase
         get => _itemWidth;
         set
         {
+            value = MediaGridLayoutHelper.ClampItemWidth(value);
             if (SetProperty(ref _itemWidth, value))
             {
                 _currentSettings.ItemWidth = value;
@@ -519,7 +520,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Seed layout values early so bindings are stable before LoadData completes.
         _treePaneWidth = new GridLength(_currentSettings.TreeColumnWidth);
         _detailPaneWidth = new GridLength(_currentSettings.DetailColumnWidth);
-        _itemWidth = _currentSettings.ItemWidth;
+        _itemWidth = MediaGridLayoutHelper.ClampItemWidth(_currentSettings.ItemWidth);
         
         SyncSavedSearchTermsCollectionFromSettings();
         
@@ -1130,7 +1131,6 @@ public partial class MainWindowViewModel : ViewModelBase
         if (args.PropertyName == nameof(MediaAreaViewModel.ItemWidth))
         {
             ItemWidth = mediaVm.ItemWidth;
-            SaveSettingsOnly();
             return;
         }
 

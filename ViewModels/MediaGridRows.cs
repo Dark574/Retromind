@@ -6,12 +6,14 @@ namespace Retromind.ViewModels;
 
 public sealed class MediaItemRow
 {
-    public MediaItemRow(IReadOnlyList<MediaItem> items)
+    public MediaItemRow(IReadOnlyList<MediaItem> items, int columnCount)
     {
         Items = items ?? throw new ArgumentNullException(nameof(items));
+        ColumnCount = columnCount;
     }
 
     public IReadOnlyList<MediaItem> Items { get; }
+    public int ColumnCount { get; }
 }
 
 internal static class MediaGridRows
@@ -30,7 +32,7 @@ internal static class MediaGridRows
             for (var j = 0; j < rowCount; j++)
                 row.Add(items[i + j]);
 
-            rows.Add(new MediaItemRow(row));
+            rows.Add(new MediaItemRow(row, columnCount));
         }
 
         return rows;
