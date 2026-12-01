@@ -13,6 +13,7 @@
              ext:ThemeProperties.SupportsHome="True"
              ext:ThemeProperties.NavigationPresentation="MixedEntries"
              ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True"
              ext:ThemeProperties.PrimaryVideoEnabled="True"
              ext:ThemeProperties.VideoSlotName="VideoSlot"
              ext:ThemeProperties.VideoFadeDurationMs="600"
@@ -252,12 +253,12 @@
                             BorderBrush="#D8CBB9"
                             BorderThickness="0,1,0,0"
                             Padding="0,9,0,0"
-                            IsVisible="{Binding !IsSystemMenuOpen}">
-                        <TextBlock Text="{Binding SystemMenuHintText}"
+                            IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock x:Name="ThemeControlHints" Text="{Binding LibraryMenuHintsText}"
                                    Classes="Mono"
                                    FontSize="11"
                                    Foreground="{DynamicResource MutedInkBrush}"
-                                   TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" />
                     </Border>
                 </Grid>
             </Border>

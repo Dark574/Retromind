@@ -35,7 +35,7 @@
     </UserControl.Styles>
     <Grid Background="#B0070910">
         <Viewbox Margin="40" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Border Width="1800" Height="840" Padding="28" Background="#FA0F141E" BorderBrush="#607BA3FF" BorderThickness="1" CornerRadius="14">
+            <Border Width="1800" MinHeight="840" Padding="28" Background="#FA0F141E" BorderBrush="#607BA3FF" BorderThickness="1" CornerRadius="14">
                 <Grid RowDefinitions="*,Auto" RowSpacing="18">
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
                         <Grid RowDefinitions="40,56,44,*,48" RowSpacing="12">

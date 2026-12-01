@@ -44,12 +44,10 @@ public partial class BigModeViewModel
     public bool IsNavigationEmpty => !IsHomeActive && NavigationEntries.Count == 0;
     public string HostNavigationActionText => T("BigMode.Home.Library.Open", "Open");
     public string LibrarySelectionHintText =>
-        $"{ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Select)} / " +
-        $"{KeyboardBindingHelper.Format(_settings.KeyboardBindings.Select, Key.Enter)} · " +
-        (IsGameListActive ? T("Button_Play", "Play") : HostNavigationActionText);
+        ActionButtonText(FormatInput(_settings.ControllerBindings.Select, SelectKeys()),
+            IsGameListActive ? T("Button_Play", "Play") : HostNavigationActionText);
     public string LibraryHomeHintText =>
-        $"{ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Home)} / " +
-        $"{KeyboardBindingHelper.Format(_settings.KeyboardBindings.Home, Key.Home)} · {HomeLabel}";
+        ActionButtonText(FormatInput(_settings.ControllerBindings.Home, _settings.KeyboardBindings.Home, Key.Home), HomeLabel);
     public string EmptyLibraryText => T("BigMode.Empty", "No visible entries");
     public NavigationPresentation NavigationPresentation => _theme.NavigationPresentation;
     public bool ShowHostNavigation => !IsHomeActive &&

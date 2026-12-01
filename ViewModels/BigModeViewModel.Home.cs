@@ -26,12 +26,9 @@ public partial class BigModeViewModel
 
     public string HomeTitle => "RETROMIND";
     public string HomeLabel => T("BigMode.Home.Title", "Home");
-    public string HomeHintText => string.Format(
-        T("BigMode.Home.Hint", "{0} / {1} · Library    {2} / {3} · Open"),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Home),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Home, Key.Home),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Select),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Select, Key.Enter));
+    public string HomeHintText => JoinHints(
+        ActionHint(FormatInput(_settings.ControllerBindings.Home, _settings.KeyboardBindings.Home, Key.Home), NavigationTitle),
+        ActionHint(FormatInput(_settings.ControllerBindings.Select, SelectKeys()), HostNavigationActionText));
 
     [ObservableProperty]
     private bool _isHomeActive;

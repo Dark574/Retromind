@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -43,10 +44,13 @@ public partial class BigModeViewModel
     [ObservableProperty]
     private bool _isSystemMenuOpen;
 
+    partial void OnIsSystemMenuOpenChanged(bool value) => NotifyControlHintVisibilityChanged();
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSystemMenuMainPage))]
     [NotifyPropertyChangedFor(nameof(IsControllerBindingsPage))]
     [NotifyPropertyChangedFor(nameof(IsExitConfirmationPage))]
+    [NotifyPropertyChangedFor(nameof(SystemMenuControlsText))]
     private BigModeSystemMenuPage _systemMenuPage;
 
     [ObservableProperty]
@@ -64,10 +68,14 @@ public partial class BigModeViewModel
     public bool IsExitConfirmationPage => SystemMenuPage == BigModeSystemMenuPage.ExitConfirmation;
 
     public string SystemMenuTitle => T("BigMode_SystemMenuTitle", "System menu");
-    public string SystemMenuHintText => string.Format(
-        T("BigMode_SystemMenuHintFormat", "{0} / {1} → System menu"),
-        ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.SystemMenu),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.SystemMenu, Key.F10));
+    public string SystemMenuHintText
+    {
+        get
+        {
+            var input = FormatInput(_settings.ControllerBindings.SystemMenu, _settings.KeyboardBindings.SystemMenu, Key.F10);
+            return input.Length == 0 ? "" : $"{input} → {SystemMenuTitle}";
+        }
+    }
     public string ControllerBindingsTitle => T("BigMode_ControllerBindingsTitle", "Controller layout");
     public string ControllerBindingsHint => T(
         "BigMode_ControllerBindingsHint",
@@ -76,10 +84,22 @@ public partial class BigModeViewModel
     public string ExitConfirmationText => T(
         "BigMode_ExitConfirmationText",
         "Retromind will save pending changes before closing.");
-    public string SystemMenuControlsText => string.Format(
-        T("BigMode_SystemMenuControlsFormat", "{0} · Select    {1} · Back"),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Select),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Back));
+    public string SystemMenuControlsText
+    {
+        get
+        {
+            var controller = _settings.ControllerBindings;
+            var keys = _settings.KeyboardBindings;
+            Key[] back = [KeyboardBindingHelper.Resolve(keys.Back, Key.Back),
+                KeyboardBindingHelper.Resolve(keys.ExitBigMode, Key.Escape)];
+            if (IsControllerBindingsPage)
+                return ActionHint(FormatInput([controller.Back, controller.Select], back.Concat(SelectKeys())), BackLabel);
+
+            return JoinHints(ActionHint(NavigationInput(DirectionKeys()), NavigateLabel),
+                ActionHint(FormatInput(controller.Select, SelectKeys()), T("BigMode_ControlSelect", "Select")),
+                ActionHint(FormatInput(controller.Back, back), BackLabel));
+        }
+    }
 
     public event Func<Task>? RequestApplicationExit;
 
@@ -299,28 +319,31 @@ public partial class BigModeViewModel
     private void RebuildControllerBindingOverview()
     {
         var bindings = _settings.ControllerBindings;
+        var keys = _settings.KeyboardBindings;
         ControllerBindingOverview.Clear();
+        ControllerBindingOverview.Add(new BigModeControllerBindingInfoViewModel(NavigateLabel, NavigationInput(DirectionKeys())));
+        Add(T("Settings_ControllerPreviousPage", "Previous page"), bindings.PreviousPage, KeyboardBindingHelper.Resolve(keys.PreviousPage, Key.PageUp));
+        Add(T("Settings_ControllerNextPage", "Next page"), bindings.NextPage, KeyboardBindingHelper.Resolve(keys.NextPage, Key.PageDown));
+        Add(AlphabetTitle, bindings.Alphabet, KeyboardBindingHelper.Resolve(keys.Alphabet, Key.None));
+        Add(SearchMenuTitle, bindings.Search, KeyboardBindingHelper.Resolve(keys.Search, Key.None));
+        Add(T("Settings_ControllerSelect", "Select / start"), bindings.Select, SelectKeys());
+        Add(BackLabel, bindings.Back, KeyboardBindingHelper.Resolve(keys.Back, Key.Back));
+        Add(T("Settings_ControllerDetails", "Details / achievements"), bindings.Details, KeyboardBindingHelper.Resolve(keys.Details, Key.I));
+        Add(T("Settings_ControllerHome", "Home screen"), bindings.Home, KeyboardBindingHelper.Resolve(keys.Home, Key.Home));
+        Add(T("Settings_ControllerExitBigMode", "Exit BigMode"), bindings.ExitBigMode, KeyboardBindingHelper.Resolve(keys.ExitBigMode, Key.Escape));
+        Add(SystemMenuTitle, bindings.SystemMenu, KeyboardBindingHelper.Resolve(keys.SystemMenu, Key.F10));
+        var stop = IsAssigned(bindings.SessionStopFirst) && IsAssigned(bindings.SessionStopSecond) &&
+                   bindings.SessionStopFirst != bindings.SessionStopSecond
+            ? $"{ControllerButtonDisplayHelper.Format(bindings.SessionStopFirst)} + {ControllerButtonDisplayHelper.Format(bindings.SessionStopSecond)}"
+            : KeyboardBindingHelper.Format(Key.None);
         ControllerBindingOverview.Add(new BigModeControllerBindingInfoViewModel(
-            T("BigMode_ControllerNavigate", "Navigate"),
-            T("BigMode_ControllerNavigateInput", "D-pad / left stick")));
-        Add(T("Settings_ControllerPreviousPage", "Previous page"), bindings.PreviousPage);
-        Add(T("Settings_ControllerNextPage", "Next page"), bindings.NextPage);
-        Add(AlphabetTitle, bindings.Alphabet);
-        Add(SearchMenuTitle, bindings.Search);
-        Add(T("Settings_ControllerSelect", "Select / start"), bindings.Select);
-        Add(T("Settings_ControllerBack", "Back"), bindings.Back);
-        Add(T("Settings_ControllerDetails", "Details / achievements"), bindings.Details);
-        Add(T("Settings_ControllerHome", "Home screen"), bindings.Home);
-        Add(T("Settings_ControllerExitBigMode", "Exit BigMode"), bindings.ExitBigMode);
-        Add(T("Settings_ControllerSystemMenu", "System menu"), bindings.SystemMenu);
-        ControllerBindingOverview.Add(new BigModeControllerBindingInfoViewModel(
-            T("Settings_ControllerSessionStop", "Stop a running game"),
-            $"{ControllerButtonDisplayHelper.Format(bindings.SessionStopFirst)} + " +
-            ControllerButtonDisplayHelper.Format(bindings.SessionStopSecond)));
+            T("Settings_ControllerSessionStop", "Stop a running game"), stop));
 
-        void Add(string action, ControllerButton button) =>
+        void Add(string action, ControllerButton button, params Key[] shortcuts)
+        {
+            var input = FormatInput([button], shortcuts, compact: false);
             ControllerBindingOverview.Add(new BigModeControllerBindingInfoViewModel(
-                action,
-                ControllerButtonDisplayHelper.Format(button)));
+                action, input.Length == 0 ? KeyboardBindingHelper.Format(Key.None) : input));
+        }
     }
 }

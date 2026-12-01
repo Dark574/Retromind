@@ -29,7 +29,8 @@
              ext:ThemeProperties.BackgroundVisualEnterMode="None"
              ext:ThemeProperties.AttractModeEnabled="True"
              ext:ThemeProperties.AttractModeIdleSeconds="75"
-             ext:ThemeProperties.ProvidesSystemMenuHint="True">
+             ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True">
 
     <UserControl.Resources>
         <x:Double x:Key="PreviewHeight">535</x:Double>
@@ -313,9 +314,9 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <TextBlock Grid.Row="2" Margin="96,0,96,20" Text="{Binding SystemMenuHintText}" FontSize="24"
+                <TextBlock x:Name="ThemeControlHints" Grid.Row="2" Margin="96,0,96,20" Text="{Binding LibraryMenuHintsText}" TextWrapping="Wrap" FontSize="24"
                            Foreground="{StaticResource MutedText}" VerticalAlignment="Center" HorizontalAlignment="Right"
-                           IsVisible="{Binding !IsSystemMenuOpen}" />
+                           IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
             </Grid>
         </Viewbox>
     </Grid>

@@ -14,6 +14,7 @@
              ext:ThemeProperties.SupportsHome="True"
              ext:ThemeProperties.NavigationPresentation="MediaItemsOnly"
              ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True"
              ext:ThemeProperties.SelectedScale="1.05"
              ext:ThemeProperties.UnselectedOpacity="0.8"
              ext:ThemeProperties.SelectedGlowOpacity="0.35"
@@ -123,8 +124,8 @@
                         CornerRadius="7"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
-                        IsVisible="{Binding !IsSystemMenuOpen}">
-                    <TextBlock Text="{Binding SystemMenuHintText}"
+                        IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock x:Name="ThemeControlHints" Text="{Binding LibraryMenuHintsText}" TextWrapping="Wrap" MaxWidth="560"
                                FontSize="12"
                                FontWeight="SemiBold"
                                Foreground="#D8D8D8" />

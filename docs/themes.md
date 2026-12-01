@@ -979,14 +979,17 @@ showing shortcuts, so remapped buttons/keys are reflected automatically. Theme
 commands such as `PlayCurrentCommand` remain semantic actions; do not hardcode a
 controller assignment or create a parallel input handler.
 
-`SystemMenuHintText` uses one compact controller name and the configured keyboard key, followed by the
-localized action, e.g. `Start / F10 → System menu`. It reads both assignments from the current settings;
-the controller-layout overview retains its full platform aliases.
+`SystemMenuHintText` uses a compact controller name and the configured keyboard key, followed by the
+localized action. The input overview lists controller aliases and keyboard assignments.
 
-`ThemeProperties.ProvidesSystemMenuHint` (bool, default `false`) tells the host that
-the root theme renders its own menu hint. When true, supply a hint bound to
-`SystemMenuHintText` and hide it while `IsSystemMenuOpen`. The host retains its own
-hint on Home. When false, the host provides the generic menu hint for the library.
+`ThemeProperties.ProvidesSystemMenuHint` and `ThemeProperties.ProvidesAchievementsHint` are independent
+options on the root theme. Both default to `false`. The host reserves a footer below the library for
+available shortcuts that the theme leaves to the host. Home places its shortcuts in its own footer.
+Themes that provide both shortcuts can bind `LibraryMenuHintsText` to a wrapping text block in a reserved
+part of their layout. Themes that display the hints separately can bind the text properties and use
+`ShowSystemMenuHint` and `ShowAchievementsHint` for visibility. These properties account for the active
+overlay, assigned inputs and achievement availability. A theme with a clickable menu button can bind
+`SystemMenuButtonText` to retain the action label when it has no shortcut.
 
 ---
 

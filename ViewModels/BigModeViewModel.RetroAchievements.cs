@@ -24,6 +24,8 @@ public partial class BigModeViewModel
     [ObservableProperty]
     private bool _isAchievementsOverlayOpen;
 
+    partial void OnIsAchievementsOverlayOpenChanged(bool value) => NotifyControlHintVisibilityChanged();
+
     [ObservableProperty]
     private RetroAchievementsAchievementItemViewModel? _selectedAchievement;
 
@@ -41,18 +43,16 @@ public partial class BigModeViewModel
 
     public string AchievementsOverlayTitle => RetroAchievementsProgress.Title;
 
-    public string AchievementsOverlayHintText => string.Format(
-        T("BigMode_AchievementsOverlayHint", "{0} / {1} · Achievements"),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Details),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Details, Key.I));
+    public string AchievementsOverlayHintText => ActionHint(FormatInput(_settings.ControllerBindings.Details,
+        _settings.KeyboardBindings.Details, Key.I), T("BigMode_ControlAchievements", "Achievements"));
 
-    public string AchievementsOverlayControlsText => string.Format(
-        T(
-            "BigMode_AchievementsOverlayControls",
-            "D-pad · Select achievement    {0} / {1} / {2} · Close"),
-        ControllerButtonDisplayHelper.Format(_settings.ControllerBindings.Back),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Back, Key.Back),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.ExitBigMode, Key.Escape));
+    public string AchievementsOverlayControlsText => JoinHints(
+        ActionHint(NavigationInput(DirectionKeys()), T("BigMode_ControlSelectAchievement", "Select achievement")),
+        PreviousPageHint, NextPageHint,
+        ActionHint(FormatInput([_settings.ControllerBindings.Back, _settings.ControllerBindings.Details],
+            [KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.Back, Key.Back),
+             KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.ExitBigMode, Key.Escape),
+             KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.Details, Key.I)]), CloseHintLabel));
 
     private void InitializeRetroAchievementsOverlay()
     {
@@ -106,6 +106,7 @@ public partial class BigModeViewModel
     partial void OnIsInAttractModeChanged(bool value)
     {
         OnPropertyChanged(nameof(CanOpenAchievementsOverlay));
+        NotifyAchievementsHintChanged();
 
         if (!value)
             return;
@@ -207,6 +208,7 @@ public partial class BigModeViewModel
         }
 
         OnPropertyChanged(nameof(CanOpenAchievementsOverlay));
+        NotifyAchievementsHintChanged();
 
         if (!CanOpenAchievementsOverlay)
         {

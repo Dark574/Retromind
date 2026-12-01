@@ -34,7 +34,10 @@ public partial class BigModeHostView : UserControl
     private bool _themeSwapPending;
     private BigModeHomeView _homeView = null!;
     private Border _systemMenuHint = null!;
+    private Border _achievementsHint = null!;
+    private Grid _hintFooter = null!;
     private bool _themeProvidesSystemMenuHint;
+    private bool _themeProvidesAchievementsHint;
     
     private const int InitialPresentationDelayMs = 250;
     private const int InitialPresentationFadeMs = 120;
@@ -85,6 +88,8 @@ public partial class BigModeHostView : UserControl
                     ?? throw new InvalidOperationException("HomeView control not found in BigModeHostView.");
         _systemMenuHint = this.FindControl<Border>("SystemMenuHint")
                           ?? throw new InvalidOperationException("SystemMenuHint control not found in BigModeHostView.");
+        _achievementsHint = this.FindControl<Border>("AchievementsHint")!;
+        _hintFooter = this.FindControl<Grid>("HostHintFooter")!;
 
         // Shared primary video control: main preview channel
         _primaryVideoControl = new CrossfadeVideoSurfaceControl
@@ -147,7 +152,7 @@ public partial class BigModeHostView : UserControl
         if (_vmNotifications != null)
             _vmNotifications.PropertyChanged += OnViewModelPropertyChanged;
 
-        UpdateSystemMenuHintVisibility();
+        UpdateHostHintVisibility();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -298,10 +303,10 @@ public partial class BigModeHostView : UserControl
         var vm = DataContext as Retromind.ViewModels.BigModeViewModel;
 
         if (e.PropertyName is nameof(Retromind.ViewModels.BigModeViewModel.IsHomeActive)
-            or nameof(Retromind.ViewModels.BigModeViewModel.IsSystemMenuOpen)
-            or nameof(Retromind.ViewModels.BigModeViewModel.IsSearchOpen))
+            or nameof(Retromind.ViewModels.BigModeViewModel.ShowSystemMenuHint)
+            or nameof(Retromind.ViewModels.BigModeViewModel.ShowAchievementsHint))
         {
-            UpdateSystemMenuHintVisibility();
+            UpdateHostHintVisibility();
         }
 
         // The outgoing theme keeps live bindings, but must not build previews,
@@ -581,6 +586,7 @@ public partial class BigModeHostView : UserControl
         // ancestor so specialized host navigation cannot flash either.
         _themeSwapBackdrop.IsVisible = true;
         _libraryPresentation.Opacity = 0;
+        _hintFooter.Opacity = 0;
         _libraryPresentation.IsHitTestVisible = false;
     }
 
@@ -588,6 +594,7 @@ public partial class BigModeHostView : UserControl
     {
         _themeSwapPending = false;
         _libraryPresentation.Opacity = 1;
+        _hintFooter.Opacity = 1;
         _themeSwapBackdrop.IsVisible = false;
         _libraryPresentation.IsHitTestVisible = true;
     }
@@ -621,6 +628,9 @@ public partial class BigModeHostView : UserControl
         }
 
         _activeTheme = null;
+        _themeProvidesSystemMenuHint = false;
+        _themeProvidesAchievementsHint = false;
+        _hintFooter.IsVisible = false;
         _systemLayoutHost = null;
         _systemPreviewLayer = null;
         _currentSystemPreview = null;
@@ -651,7 +661,8 @@ public partial class BigModeHostView : UserControl
         themeRoot.UseLayoutRounding = true;
 
         _themeProvidesSystemMenuHint = ThemeProperties.GetProvidesSystemMenuHint(themeRoot);
-        UpdateSystemMenuHintVisibility();
+        _themeProvidesAchievementsHint = ThemeProperties.GetProvidesAchievementsHint(themeRoot);
+        UpdateHostHintVisibility();
 
         _themePresenter.Content = themeRoot;
         InitializeDynamicAccent(themeRoot);
@@ -711,14 +722,15 @@ public partial class BigModeHostView : UserControl
 
     }
 
-    private void UpdateSystemMenuHintVisibility()
+    private void UpdateHostHintVisibility()
     {
-        if (_systemMenuHint is null)
+        if (_hintFooter is null)
             return;
 
-        _systemMenuHint.IsVisible = DataContext is Retromind.ViewModels.BigModeViewModel vm &&
-                                    !vm.IsSystemMenuOpen && !vm.IsSearchOpen &&
-                                    (vm.IsHomeActive || !_themeProvidesSystemMenuHint);
+        var library = DataContext as Retromind.ViewModels.BigModeViewModel;
+        _systemMenuHint.IsVisible = library is { IsHomeActive: false, ShowSystemMenuHint: true } && !_themeProvidesSystemMenuHint;
+        _achievementsHint.IsVisible = library is { IsHomeActive: false, ShowAchievementsHint: true } && !_themeProvidesAchievementsHint;
+        _hintFooter.IsVisible = _systemMenuHint.IsVisible || _achievementsHint.IsVisible;
     }
 
     /// <summary>

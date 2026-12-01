@@ -783,6 +783,8 @@ BigMode is an overlay workflow with clear host/VM split:
   Only the latest pending request may install/reveal a theme; closing disposes the switcher and invalidates
   pending requests. Navigation within the same theme does not gate the view or interrupt playback
 - theme-independent system menu presentation, including the live controller-binding overview and application-exit confirmation
+- shared control hints resolve the active assignments and overlay context. Theme roots can opt into rendering
+  their own shortcuts, while the host reserves a footer for library fallbacks and Home uses its own footer
 - system-host mode with per-system subtheme loading (`Themes/System/<id>/theme.axaml`)
 - each subtheme instance receives a fixed `SystemPreviewNode`, keeping the outgoing
   theme's node-specific bindings stable throughout the crossfade

@@ -864,14 +864,14 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="KeyboardKey_PageDown" xml:space="preserve"><value>Bild ↓</value></data>
     <data name="BigMode_SystemMenuTitle" xml:space="preserve"><value>Systemmenü</value></data>
     <data name="BigMode_SystemMenuHintFormat" xml:space="preserve"><value>{0} / {1} → Systemmenü</value></data>
-    <data name="BigMode_ControllerBindingsTitle" xml:space="preserve"><value>Controllerbelegung</value></data>
+    <data name="BigMode_ControllerBindingsTitle" xml:space="preserve"><value>Controller und Tastatur</value></data>
     <data name="BigMode_ControllerBindingsHint" xml:space="preserve"><value>Diese Belegung kann unter Einstellungen → Steuerung geändert werden.</value></data>
     <data name="BigMode_ExitConfirmationTitle" xml:space="preserve"><value>Retromind beenden?</value></data>
     <data name="BigMode_ExitConfirmationText" xml:space="preserve"><value>Retromind speichert ausstehende Änderungen vor dem Beenden.</value></data>
     <data name="BigMode_SystemMenuControlsFormat" xml:space="preserve"><value>{0} · Auswählen    {1} · Zurück</value></data>
     <data name="BigMode_SystemMenuResume" xml:space="preserve"><value>Fortsetzen</value></data>
     <data name="BigMode_SystemMenuResumeHint" xml:space="preserve"><value>Zu BigMode zurückkehren</value></data>
-    <data name="BigMode_SystemMenuController" xml:space="preserve"><value>Controllerbelegung</value></data>
+    <data name="BigMode_SystemMenuController" xml:space="preserve"><value>Controller und Tastatur</value></data>
     <data name="BigMode_SystemMenuControllerHint" xml:space="preserve"><value>Aktuelle Tastenbelegung anzeigen</value></data>
     <data name="BigMode_SystemMenuExitBigMode" xml:space="preserve"><value>BigMode verlassen</value></data>
     <data name="BigMode_SystemMenuExitBigModeHint" xml:space="preserve"><value>Zur Desktop-Bibliothek zurückkehren</value></data>
@@ -1996,6 +1996,15 @@ Für diese GOG-Installation verwenden?</value>
   <data name="BigModeSearch_Launch" xml:space="preserve"><value>Medium starten</value></data>
   <data name="BigModeSearch_EnterKey" xml:space="preserve"><value>Eingeben / Auswählen</value></data>
   <data name="BigModeSearch_Layer" xml:space="preserve"><value>Buchstaben / Zeichen</value></data>
+  <data name="BigMode_ControlSelect" xml:space="preserve"><value>Auswählen</value></data>
+  <data name="BigMode_ControlClose" xml:space="preserve"><value>Schließen</value></data>
+  <data name="BigMode_ControlAchievements" xml:space="preserve"><value>Achievements</value></data>
+  <data name="BigMode_ControlSelectAchievement" xml:space="preserve"><value>Achievement wählen</value></data>
+  <data name="BigMode_AlphabetJump" xml:space="preserve"><value>Springen</value></data>
+  <data name="BigModeSearch_FocusHint" xml:space="preserve"><value>Tastatur / Ergebnisse</value></data>
+  <data name="BigModeSearch_DeleteHint" xml:space="preserve"><value>Zeichen löschen (halten)</value></data>
+  <data name="BigModeSearch_ScopeAction" xml:space="preserve"><value>Suchbereich</value></data>
+  <data name="BigModeSearch_PhysicalBindingsHint" xml:space="preserve"><value>Physische Tastatur: direkt tippen · {0}: Ergebnisse</value></data>
   <data name="BigModeSearch_PhysicalHint" xml:space="preserve"><value>Physische Tastatur: direkt tippen · Enter / Tab: Ergebnisse</value></data>
   <data name="BigModeSearch_Failed" xml:space="preserve"><value>Die Suche konnte nicht abgeschlossen werden.</value></data>
   <data name="BigModeSearch_Controls" xml:space="preserve"><value>Steuerkreuz / {14} · Navigieren    {0} / {1} · {2}    {3} / {4} · {5}    {6} / {7} · Zurück

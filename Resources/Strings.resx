@@ -867,14 +867,14 @@ This action cannot be undone.</value></data>
     <data name="KeyboardKey_PageDown" xml:space="preserve"><value>Page Down</value></data>
     <data name="BigMode_SystemMenuTitle" xml:space="preserve"><value>System menu</value></data>
     <data name="BigMode_SystemMenuHintFormat" xml:space="preserve"><value>{0} / {1} → System menu</value></data>
-    <data name="BigMode_ControllerBindingsTitle" xml:space="preserve"><value>Controller layout</value></data>
+    <data name="BigMode_ControllerBindingsTitle" xml:space="preserve"><value>Controller and keyboard</value></data>
     <data name="BigMode_ControllerBindingsHint" xml:space="preserve"><value>These assignments can be changed under Settings → Controls.</value></data>
     <data name="BigMode_ExitConfirmationTitle" xml:space="preserve"><value>Exit Retromind?</value></data>
     <data name="BigMode_ExitConfirmationText" xml:space="preserve"><value>Retromind will save pending changes before closing.</value></data>
     <data name="BigMode_SystemMenuControlsFormat" xml:space="preserve"><value>{0} · Select    {1} · Back</value></data>
     <data name="BigMode_SystemMenuResume" xml:space="preserve"><value>Resume</value></data>
     <data name="BigMode_SystemMenuResumeHint" xml:space="preserve"><value>Return to BigMode</value></data>
-    <data name="BigMode_SystemMenuController" xml:space="preserve"><value>Controller layout</value></data>
+    <data name="BigMode_SystemMenuController" xml:space="preserve"><value>Controller and keyboard</value></data>
     <data name="BigMode_SystemMenuControllerHint" xml:space="preserve"><value>Show the current assignments</value></data>
     <data name="BigMode_SystemMenuExitBigMode" xml:space="preserve"><value>Exit BigMode</value></data>
     <data name="BigMode_SystemMenuExitBigModeHint" xml:space="preserve"><value>Return to the desktop library</value></data>
@@ -1994,6 +1994,15 @@ Use it for this GOG installation?</value>
   <data name="BigModeSearch_Launch" xml:space="preserve"><value>Start medium</value></data>
   <data name="BigModeSearch_EnterKey" xml:space="preserve"><value>Enter / select</value></data>
   <data name="BigModeSearch_Layer" xml:space="preserve"><value>Letters / symbols</value></data>
+  <data name="BigMode_ControlSelect" xml:space="preserve"><value>Select</value></data>
+  <data name="BigMode_ControlClose" xml:space="preserve"><value>Close</value></data>
+  <data name="BigMode_ControlAchievements" xml:space="preserve"><value>Achievements</value></data>
+  <data name="BigMode_ControlSelectAchievement" xml:space="preserve"><value>Select achievement</value></data>
+  <data name="BigMode_AlphabetJump" xml:space="preserve"><value>Jump</value></data>
+  <data name="BigModeSearch_FocusHint" xml:space="preserve"><value>Keyboard / results</value></data>
+  <data name="BigModeSearch_DeleteHint" xml:space="preserve"><value>Delete character (hold)</value></data>
+  <data name="BigModeSearch_ScopeAction" xml:space="preserve"><value>Search scope</value></data>
+  <data name="BigModeSearch_PhysicalBindingsHint" xml:space="preserve"><value>Physical keyboard: type directly · {0}: results</value></data>
   <data name="BigModeSearch_PhysicalHint" xml:space="preserve"><value>Physical keyboard: type directly · Enter / Tab: results</value></data>
   <data name="BigModeSearch_Failed" xml:space="preserve"><value>The search could not be completed.</value></data>
   <data name="BigModeSearch_Controls" xml:space="preserve"><value>D-pad / {14} · Navigate    {0} / {1} · {2}    {3} / {4} · {5}    {6} / {7} · Back

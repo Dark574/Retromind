@@ -85,10 +85,10 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid>
-        <Border x:Name="ThemeSwapBackdrop" Background="Black"
+    <Grid RowDefinitions="*,Auto">
+        <Border Grid.RowSpan="2" x:Name="ThemeSwapBackdrop" Background="Black"
                 IsVisible="False" IsHitTestVisible="False" />
-        <Grid x:Name="LibraryPresentation" IsVisible="{Binding !IsHomeActive}">
+        <Grid x:Name="LibraryPresentation" IsVisible="{Binding !IsHomeActive}" ClipToBounds="True">
             <!-- The theme is being loaded/replaced here -->
             <ContentPresenter x:Name="ThemePresenter" />
 
@@ -138,44 +138,28 @@
         </Grid>
 
         <!-- Home is host-owned so every opted-in root theme uses one maintained layout. -->
-        <views:BigModeHomeView x:Name="HomeView"
+        <views:BigModeHomeView Grid.RowSpan="2" x:Name="HomeView"
                                IsVisible="{Binding IsHomeActive}" />
 
-        <!-- Host-owned hint: every theme gets the same controller entry point. -->
-        <Border HorizontalAlignment="Right"
-                VerticalAlignment="Bottom"
-                Margin="0,0,34,28"
-                Padding="12,7"
-                Background="#C0181D27"
-                BorderBrush="#447BA3FF"
-                BorderThickness="1"
-                CornerRadius="8"
-                IsHitTestVisible="False"
-                IsVisible="{Binding CanOpenAchievementsOverlay}">
-            <TextBlock Text="{Binding AchievementsOverlayHintText}"
-                       Foreground="#E4ECF8"
-                       FontSize="12"
-                       FontWeight="SemiBold" />
-        </Border>
-
-        <Border x:Name="SystemMenuHint"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Bottom"
-                Margin="42,0,0,28"
-                Padding="12,7"
-                Background="#C0181D27"
-                BorderBrush="#447BA3FF"
-                BorderThickness="1"
-                CornerRadius="8"
-                IsHitTestVisible="False">
-            <TextBlock Text="{Binding SystemMenuHintText}"
-                       Foreground="#E4ECF8"
-                       FontSize="12"
-                       FontWeight="SemiBold" />
-        </Border>
+        <!-- The reserved footer keeps fallback hints clear of external theme content. -->
+        <Grid x:Name="HostHintFooter" Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16"
+              Margin="42,0,34,10" IsHitTestVisible="False" IsVisible="False">
+            <Border x:Name="SystemMenuHint" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Padding="12,7" Background="#C0181D27" BorderBrush="#447BA3FF"
+                    BorderThickness="1" CornerRadius="8">
+                <TextBlock Text="{Binding SystemMenuHintText}" Foreground="#E4ECF8"
+                           FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </Border>
+            <Border x:Name="AchievementsHint" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Padding="12,7" Background="#C0181D27" BorderBrush="#447BA3FF"
+                    BorderThickness="1" CornerRadius="8">
+                <TextBlock Text="{Binding AchievementsOverlayHintText}" Foreground="#E4ECF8"
+                           FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </Border>
+        </Grid>
 
         <!-- Host-owned alphabet navigation. The fixed stage scales down on smaller displays. -->
-        <Grid x:Name="AlphabetOverlay" Background="#B0070910" IsVisible="{Binding IsAlphabetNavigationOpen}">
+        <Grid Grid.RowSpan="2" x:Name="AlphabetOverlay" Background="#B0070910" IsVisible="{Binding IsAlphabetNavigationOpen}">
             <Viewbox Margin="32" Stretch="Uniform" StretchDirection="DownOnly"
                      HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border Width="896" Padding="32" Background="#FA0F141E"
@@ -202,12 +186,12 @@
             </Viewbox>
         </Grid>
 
-        <Grid IsVisible="{Binding IsSearchOpen}">
+        <Grid Grid.RowSpan="2" IsVisible="{Binding IsSearchOpen}">
             <views:BigModeSearchView x:Name="SearchView" DataContext="{Binding Search}" />
         </Grid>
 
         <!-- Theme-independent achievement detail overlay. -->
-        <Grid Background="#E6070910"
+        <Grid Grid.RowSpan="2" Background="#E6070910"
               IsVisible="{Binding IsAchievementsOverlayOpen}">
             <Border Margin="72,58"
                     MaxWidth="1540"
@@ -351,15 +335,14 @@
                         </Border>
                     </Grid>
 
-                    <Grid Grid.Row="2"
-                          ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0"
+                    <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="4">
+                        <TextBlock
                                    Text="{Binding RetroAchievementsProgress.StatusText}"
                                    Foreground="#AFC2DD"
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding RetroAchievementsProgress.ShowStatus}" />
-                        <TextBlock Grid.Column="1"
+                        <TextBlock Grid.Row="1" TextWrapping="Wrap"
                                    Text="{Binding AchievementsOverlayControlsText}"
                                    Foreground="#BFCBE0"
                                    FontSize="12"
@@ -370,7 +353,7 @@
         </Grid>
 
         <!-- Theme-independent system menu. -->
-        <Grid Background="#E8070910"
+        <Grid Grid.RowSpan="2" Background="#E8070910"
               IsVisible="{Binding IsSystemMenuOpen}">
             <Border Width="900"
                     MaxHeight="900"
@@ -423,14 +406,14 @@
                         <ItemsControl ItemsSource="{Binding ControllerBindingOverview}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:BigModeControllerBindingInfoViewModel">
-                                    <Grid ColumnDefinitions="*,Auto"
+                                    <Grid ColumnDefinitions="*,2*" ColumnSpacing="16"
                                           Margin="0,5">
                                         <TextBlock Grid.Column="0"
-                                                   Text="{Binding Action}"
+                                                   Text="{Binding Action}" TextWrapping="Wrap"
                                                    Foreground="#DCE5F2"
                                                    FontSize="16" />
                                         <TextBlock Grid.Column="1"
-                                                   Text="{Binding Input}"
+                                                   Text="{Binding Input}" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="#7BA3FF"
                                                    FontSize="16"
                                                    FontWeight="SemiBold" />
@@ -463,7 +446,7 @@
                     </StackPanel>
 
                     <TextBlock Grid.Row="2"
-                               Text="{Binding SystemMenuControlsText}"
+                               Text="{Binding SystemMenuControlsText}" TextWrapping="Wrap"
                                Foreground="#BFCBE0"
                                FontSize="12"
                                HorizontalAlignment="Right" />

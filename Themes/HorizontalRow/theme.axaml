@@ -22,6 +22,7 @@
              ext:ThemeProperties.SelectedGlowRadius="30"
              ext:ThemeProperties.AccentColor="#4BA3FF"
              ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True"
              ext:ThemeProperties.SecondaryVisualElementName="LogoVisual"
              ext:ThemeProperties.SecondaryVisualEnterMode="None"
              ext:ThemeProperties.BackgroundVisualElementName="BackgroundVisual"
@@ -146,7 +147,7 @@
         <Rectangle Grid.Row="0" Fill="{StaticResource LeftReadabilityFade}" />
 
         <!-- TOP FOREGROUND CONTENT -->
-        <Grid Grid.Row="0" Margin="48,32,48,0">
+        <Grid Grid.Row="0" Margin="48,32,48,0" RowDefinitions="*,Auto">
             <!-- Logo + description -->
             <StackPanel x:Name="LogoVisual" Grid.Row="0" Spacing="18" MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,0,16">
                 <!-- Game logo / title -->
@@ -252,75 +253,77 @@
                 </Border>
             </StackPanel>
 
-            <!-- Info chips (date, developer, genre, status) -->
-            <StackPanel Orientation="Horizontal"
-                        Spacing="10"
-                        Margin="0,0,0,10"
-                        HorizontalAlignment="Left"
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <!-- Info chips (date, developer, genre, status) -->
+                <StackPanel Orientation="Horizontal" ClipToBounds="True"
+                            Spacing="10"
+                            Margin="0,0,0,10"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Bottom"
+                            IsVisible="{Binding IsGameListActive}">
+                    <Border Background="{StaticResource ChipBackground}"
+                            BorderBrush="{StaticResource ChipBorder}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,5"
+                            IsVisible="{Binding SelectedYear, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
+                        <TextBlock Text="{Binding SelectedYear}"
+                                   FontSize="13"
+                                   Foreground="#E0E0E0" />
+                    </Border>
+
+                    <Border Background="{StaticResource ChipBackground}"
+                            BorderBrush="{StaticResource ChipBorder}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,5"
+                            IsVisible="{Binding SelectedDeveloper, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding SelectedDeveloper}"
+                                   FontSize="13"
+                                   Foreground="#E0E0E0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Border>
+
+                    <Border Background="{StaticResource ChipBackground}"
+                            BorderBrush="{StaticResource ChipBorder}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,5"
+                            IsVisible="{Binding SelectedItem.Genre, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding SelectedItem.Genre}"
+                                   FontSize="13"
+                                   Foreground="#E0E0E0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Border>
+
+                    <Border Background="{StaticResource ChipBackground}"
+                            BorderBrush="{StaticResource ChipBorder}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,5">
+                        <TextBlock Text="{Binding SelectedItem.Status}"
+                                   FontSize="13"
+                                   Foreground="#E0E0E0" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Keep the system-menu shortcut clear of the cover carousel. -->
+                <Border Grid.Column="1" HorizontalAlignment="Right" MaxWidth="550"
                         VerticalAlignment="Bottom"
-                        IsVisible="{Binding IsGameListActive}">
-                <Border Background="{StaticResource ChipBackground}"
+                        Margin="0,0,0,10"
+                        Padding="10,5"
+                        Background="{StaticResource ChipBackground}"
                         BorderBrush="{StaticResource ChipBorder}"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="10,5"
-                        IsVisible="{Binding SelectedYear, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
-                    <TextBlock Text="{Binding SelectedYear}"
+                        IsHitTestVisible="False"
+                        IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock x:Name="ThemeControlHints" Text="{Binding LibraryMenuHintsText}" TextWrapping="Wrap"
                                FontSize="13"
+                               FontWeight="SemiBold"
                                Foreground="#E0E0E0" />
                 </Border>
-
-                <Border Background="{StaticResource ChipBackground}"
-                        BorderBrush="{StaticResource ChipBorder}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="10,5"
-                        IsVisible="{Binding SelectedDeveloper, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
-                    <TextBlock Text="{Binding SelectedDeveloper}"
-                               FontSize="13"
-                               Foreground="#E0E0E0"
-                               TextTrimming="CharacterEllipsis" />
-                </Border>
-
-                <Border Background="{StaticResource ChipBackground}"
-                        BorderBrush="{StaticResource ChipBorder}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="10,5"
-                        IsVisible="{Binding SelectedItem.Genre, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
-                    <TextBlock Text="{Binding SelectedItem.Genre}"
-                               FontSize="13"
-                               Foreground="#E0E0E0"
-                               TextTrimming="CharacterEllipsis" />
-                </Border>
-
-                <Border Background="{StaticResource ChipBackground}"
-                        BorderBrush="{StaticResource ChipBorder}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="10,5">
-                    <TextBlock Text="{Binding SelectedItem.Status}"
-                               FontSize="13"
-                               Foreground="#E0E0E0" />
-                </Border>
-            </StackPanel>
-
-            <!-- Keep the system-menu shortcut clear of the cover carousel. -->
-            <Border HorizontalAlignment="Right"
-                    VerticalAlignment="Bottom"
-                    Margin="0,0,0,10"
-                    Padding="10,5"
-                    Background="{StaticResource ChipBackground}"
-                    BorderBrush="{StaticResource ChipBorder}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    IsHitTestVisible="False"
-                    IsVisible="{Binding !IsSystemMenuOpen}">
-                <TextBlock Text="{Binding SystemMenuHintText}"
-                           FontSize="13"
-                           FontWeight="SemiBold"
-                           Foreground="#E0E0E0" />
-            </Border>
+            </Grid>
 
         </Grid>
 

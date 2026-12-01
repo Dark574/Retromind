@@ -15,7 +15,8 @@
              ext:ThemeProperties.SystemPreviewLayout="Showcase"
              ext:ThemeProperties.VideoStretchMode="Uniform"
              ext:ThemeProperties.VideoFadeDurationMs="400"
-             ext:ThemeProperties.ProvidesSystemMenuHint="True">
+             ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True">
 
     <UserControl.Styles>
         <Style Selector="ListBox.showcase-shelf ListBoxItem">
@@ -149,15 +150,21 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <Grid Grid.Row="3" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto" VerticalAlignment="Center"
+                      IsVisible="{Binding AreControlHintsVisible}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Button Classes="showcase-action" Command="{Binding PlayCurrentCommand}"
                                 Content="{Binding LibrarySelectionHintText}" IsVisible="{Binding !IsNavigationEmpty}" />
                         <Button Classes="showcase-action" Command="{Binding ToggleHomeCommand}"
                                 Content="{Binding LibraryHomeHintText}" IsVisible="{Binding SupportsHome}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="showcase-action" Command="{Binding ToggleSystemMenuCommand}"
-                            Content="{Binding SystemMenuHintText}" IsVisible="{Binding !IsSystemMenuOpen}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                        <TextBlock x:Name="ThemeAchievementsHint" Text="{Binding AchievementsOverlayHintText}"
+                                   IsVisible="{Binding ShowAchievementsHint}" FontSize="21" Foreground="#AEBFD2"
+                                   TextWrapping="Wrap" MaxWidth="460" VerticalAlignment="Center" />
+                        <Button Classes="showcase-action" Command="{Binding ToggleSystemMenuCommand}"
+                                Content="{Binding SystemMenuButtonText}" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Grid>

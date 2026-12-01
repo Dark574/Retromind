@@ -21,6 +21,7 @@ public partial class BigModeViewModel
         IsHomeActive ? BigModeInputContext.Home : BigModeInputContext.Library;
 
     [ObservableProperty] private bool _isAlphabetNavigationOpen;
+    partial void OnIsAlphabetNavigationOpenChanged(bool value) => NotifyControlHintVisibilityChanged();
     private BigModeAlphabetIndex? _alphabetIndex;
     private IReadOnlyList<BigModeNavigationEntry>? _alphabetEntries;
     private bool _alphabetIndexDirty;
@@ -31,12 +32,13 @@ public partial class BigModeViewModel
     private int _selectedAlphabetGroupIndex = -1;
 
     public string AlphabetTitle => T("BigMode_AlphabetTitle", "Alphabet selection");
-    public string AlphabetControlsText => string.Format(
-        T("BigMode_AlphabetControls", "D-pad / arrows · Navigate    {0} / {1} · Jump    {2} / {3} · Back"),
-        ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Select),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Select, Key.Enter),
-        ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Back),
-        KeyboardBindingHelper.Format(_settings.KeyboardBindings.Back, Key.Back));
+    public string AlphabetControlsText => JoinHints(
+        ActionHint(NavigationInput(DirectionKeys()), NavigateLabel),
+        ActionHint(FormatInput(_settings.ControllerBindings.Select, SelectKeys()), T("BigMode_AlphabetJump", "Jump")),
+        ActionHint(FormatInput([_settings.ControllerBindings.Back, _settings.ControllerBindings.Alphabet],
+            [KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.Back, Key.Back),
+             KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.ExitBigMode, Key.Escape),
+             KeyboardBindingHelper.Resolve(_settings.KeyboardBindings.Alphabet, Key.None)]), BackLabel));
     public IReadOnlyList<BigModeAlphabetGroup> AlphabetGroups => _alphabetIndex?.Groups ?? Array.Empty<BigModeAlphabetGroup>();
     public int AlphabetColumns => BigModeAlphabetIndex.Columns;
     public int SelectedAlphabetGroupIndex

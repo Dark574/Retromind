@@ -30,6 +30,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - keep GOG main-game and DLC offline installers together in a readable game folder for both queued downloads and manual installations, while continuing to recognize existing archives
 
 ### Fixed
+- keep BigMode achievement and system-menu shortcuts clear of theme content and show the configured controls in the overlays
 - find games from ROM filenames with region or revision suffixes, and try shorter titles on empty game searches in the metadata dialog
 - distinguish ScreenScraper response, access and request-limit errors from empty search results
 - skip unsupported systems and reject results from the wrong platform during automatic metadata import

@@ -134,7 +134,7 @@ public partial class ThemeProperties
 
     /// <summary>
     /// Indicates that a theme renders the system-menu shortcut in its own layout.
-    /// The host keeps its generic hint for Home and for themes that do not opt in.
+    /// The host keeps its generic library hint for themes that do not opt in.
     /// </summary>
     public static readonly AttachedProperty<bool> ProvidesSystemMenuHintProperty =
         AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, bool>(
@@ -146,4 +146,15 @@ public partial class ThemeProperties
 
     public static void SetProvidesSystemMenuHint(AvaloniaObject element, bool value) =>
         element.SetValue(ProvidesSystemMenuHintProperty, value);
+
+    /// <summary>Indicates that a theme places the achievement shortcut in its own layout.</summary>
+    public static readonly AttachedProperty<bool> ProvidesAchievementsHintProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, bool>(
+            "ProvidesAchievementsHint", defaultValue: false);
+
+    public static bool GetProvidesAchievementsHint(AvaloniaObject element) =>
+        element.GetValue(ProvidesAchievementsHintProperty);
+
+    public static void SetProvidesAchievementsHint(AvaloniaObject element, bool value) =>
+        element.SetValue(ProvidesAchievementsHintProperty, value);
 }

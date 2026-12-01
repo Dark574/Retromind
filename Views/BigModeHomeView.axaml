@@ -361,11 +361,13 @@
                 </Border>
             </Grid>
 
-            <TextBlock Grid.Row="2"
-                       Text="{Binding HomeHintText}"
-                       Foreground="#9EABC0"
-                       FontSize="13"
-                       HorizontalAlignment="Right" />
+            <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="16"
+                  IsHitTestVisible="False" IsVisible="{Binding AreControlHintsVisible}">
+                <TextBlock Text="{Binding LibraryMenuHintsText}" Foreground="#9EABC0"
+                           FontSize="13" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding HomeHintText}" Foreground="#9EABC0"
+                           FontSize="13" TextWrapping="Wrap" TextAlignment="Right" HorizontalAlignment="Right" />
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

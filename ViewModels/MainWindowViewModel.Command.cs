@@ -1344,6 +1344,7 @@ public partial class MainWindowViewModel
             SaveDataWithStatusAsync,
             settingsAccepted: () =>
             {
+                _bigModeSession.ActiveViewModel?.RefreshControlHints();
                 _downloads.SettingsChanged();
                 OnPropertyChanged(nameof(ShowStoreBadges));
                 _metadataService.ClearProviderCache();

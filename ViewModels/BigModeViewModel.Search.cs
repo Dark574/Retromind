@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Input;
@@ -28,6 +29,7 @@ public partial class BigModeViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSearchOpen))]
     private BigModeSearchViewModel? _search;
+    partial void OnSearchChanged(BigModeSearchViewModel? value) => NotifyControlHintVisibilityChanged();
     public bool IsSearchOpen => Search != null;
     public string SearchMenuTitle => T("BigModeSearch_MenuTitle", "Search");
     private void OnGamepadSearch() => DispatchGamepadInput(() => { if (IsSearchOpen) CloseSearch(); else OpenSearch(); });
@@ -72,20 +74,37 @@ public partial class BigModeViewModel
     private void UpdateSearchControls()
     {
         if (Search is not { } search) return;
-        string Button(ControllerButton value) => ControllerButtonDisplayHelper.FormatCompact(value);
-        var c = _settings.ControllerBindings; var k = _settings.KeyboardBindings;
-        var primary = search.IsResultsFocused ? T("BigModeSearch_Show", "Show medium") : T("BigModeSearch_EnterKey", "Enter / select");
+        var c = _settings.ControllerBindings;
+        var k = _settings.KeyboardBindings;
+        var typing = search.IsKeyboardFocused;
+        var primary = search.IsResultsFocused ? T("BigModeSearch_Show", "Show medium") : T("BigMode_ControlSelect", "Select");
         var details = search.IsResultsFocused ? T("BigModeSearch_Launch", "Start medium") : T("BigModeSearch_Layer", "Letters / symbols");
-        search.ControlsText = string.Format(T("BigModeSearch_Controls", "D-pad / {14} · Navigate    {0} / {1} · {2}    {3} / {4} · {5}    {6} / {7} · Back\n{8} / {9} · Keyboard / results    {10} / {11} · Delete character (hold)    {12} / {13} · Search scope"),
-            Button(c.Select), string.Join(" / ", new[] { KeyboardBindingHelper.Format(k.Select, Key.Enter), KeyboardBindingHelper.Format(k.AlternateSelect, Key.Space) }), primary,
-            Button(c.Details), KeyboardBindingHelper.Format(k.Details, Key.I), details,
-            Button(c.Back), KeyboardBindingHelper.Format(k.Back, Key.Back),
-            Button(c.Home), KeyboardBindingHelper.Format(k.Home, Key.Home),
-            Button(c.PreviousPage), KeyboardBindingHelper.Format(k.PreviousPage, Key.PageUp),
-            Button(c.NextPage), KeyboardBindingHelper.Format(k.NextPage, Key.PageDown),
-            string.Join(" / ", KeyboardBindingHelper.Format(k.NavigateUp, Key.Up), KeyboardBindingHelper.Format(k.NavigateDown, Key.Down),
-                KeyboardBindingHelper.Format(k.NavigateLeft, Key.Left), KeyboardBindingHelper.Format(k.NavigateRight, Key.Right)));
-        if (search.IsKeyboardFocused) search.ControlsText += "\n" + T("BigModeSearch_PhysicalHint", "Physical keyboard: type directly · Enter / Tab: results");
+        var instructions = JoinHints(
+            ActionHint(NavigationInput(DirectionKeys().Where(UsableShortcut)), NavigateLabel),
+            ActionHint(FormatInput(c.Select, typing ? [] : SelectKeys()), primary),
+            ActionHint(FormatInput(c.Details, Shortcut(k.Details, Key.I)), details),
+            ActionHint(FormatInput(c.Back, Shortcut(k.Back, Key.Back)), BackLabel),
+            ActionHint(FormatInput(c.Search, Shortcut(k.Search, Key.None), Shortcut(k.ExitBigMode, Key.Escape)), CloseHintLabel),
+            ActionHint(FormatInput(c.Home, Shortcut(k.Home, Key.Home)), T("BigModeSearch_FocusHint", "Keyboard / results")),
+            ActionHint(FormatInput(c.PreviousPage, Shortcut(k.PreviousPage, Key.PageUp)), T("BigModeSearch_DeleteHint", "Delete character (hold)")),
+            ActionHint(FormatInput(c.NextPage, Shortcut(k.NextPage, Key.PageDown)), T("BigModeSearch_ScopeAction", "Search scope")));
+
+        // The text box always accepts the native Enter and Tab shortcuts. Any
+        // configured shortcut still reachable while editing also goes to results.
+        if (typing)
+        {
+            var resultKeys = FormatInput([], new[] { Key.Enter, Key.Tab }.Concat(SelectKeys().Where(UsableShortcut)));
+            instructions += "\n" + string.Format(
+                T("BigModeSearch_PhysicalBindingsHint", "Physical keyboard: type directly · {0}: results"), resultKeys);
+        }
+        search.ControlsText = instructions;
+
+        bool UsableShortcut(Key key) => !typing || (key is not (Key.Enter or Key.Tab) && !IsSearchTextEditingKey(key));
+        Key Shortcut(string? key, Key fallback)
+        {
+            var resolved = KeyboardBindingHelper.Resolve(key, fallback);
+            return UsableShortcut(resolved) ? resolved : Key.None;
+        }
     }
     private void OnSearchResultAction(bool launch) => _ = ActivateSearchResultAsync(launch);
     public async Task<bool> ActivateSearchResultAsync(bool launch)
@@ -162,8 +181,7 @@ public partial class BigModeViewModel
         var isRepeat = !_pressedKeyboardKeys.Add(key);
         if (_blockedKeyboardKeys.Contains(key)) return true;
         if (key is Key.Enter or Key.Tab) { Search!.FocusResults(); return true; }
-        if (modifiers != KeyModifiers.None || key is Key.Back or Key.Delete or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End ||
-            key is >= Key.A and <= Key.Z || key is >= Key.D0 and <= Key.D9 || key is >= Key.NumPad0 and <= Key.NumPad9 || key is Key.Add or Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal or Key.Separator || key == Key.Space || key.ToString().StartsWith("Oem", StringComparison.Ordinal)) return false;
+        if (modifiers != KeyModifiers.None || IsSearchTextEditingKey(key)) return false;
         if (KeyboardBindingHelper.TryResolveAction(_settings.KeyboardBindings, key, out var action))
         {
             if (action == BigModeKeyboardAction.Select) { Search!.FocusResults(); return true; }
@@ -171,4 +189,10 @@ public partial class BigModeViewModel
         }
         return false;
     }
+
+    private static bool IsSearchTextEditingKey(Key key) =>
+        key is Key.Back or Key.Delete or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or
+            >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9 or
+            Key.Add or Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal or Key.Separator or Key.Space ||
+        key.ToString().StartsWith("Oem", StringComparison.Ordinal);
 }

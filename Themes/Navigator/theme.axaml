@@ -25,7 +25,8 @@
              ext:ThemeProperties.BackgroundVisualEnterMode="None"
              ext:ThemeProperties.AttractModeEnabled="True"
              ext:ThemeProperties.AttractModeIdleSeconds="75"
-             ext:ThemeProperties.ProvidesSystemMenuHint="True">
+             ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True">
     <UserControl.Resources>
         <SolidColorBrush x:Key="Accent" Color="#8DCBC5" />
         <SolidColorBrush x:Key="Text" Color="#E5EBEF" />
@@ -284,9 +285,9 @@
                         </Grid>
                     </Grid>
                 </Grid>
-                <TextBlock Grid.Row="1" Text="{Binding SystemMenuHintText}" FontSize="23"
+                <TextBlock x:Name="ThemeControlHints" Grid.Row="1" Text="{Binding LibraryMenuHintsText}" TextWrapping="Wrap" FontSize="23"
                            Foreground="{StaticResource MutedText}" HorizontalAlignment="Right"
-                           VerticalAlignment="Center" IsVisible="{Binding !IsSystemMenuOpen}" />
+                           VerticalAlignment="Center" IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
             </Grid>
         </Grid>
     </Viewbox>

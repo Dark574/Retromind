@@ -17,6 +17,7 @@
              ext:ThemeProperties.SupportsHome="True"
              ext:ThemeProperties.NavigationPresentation="MediaItemsOnly"
              ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True"
              ext:ThemeProperties.SelectedScale="1.06"
              ext:ThemeProperties.UnselectedOpacity="0.75"
              ext:ThemeProperties.SelectedGlowOpacity="0.40"
@@ -301,14 +302,14 @@
                 </Grid>
 
                 <!-- Keep the shortcut hint inside the HUD instead of covering its metadata. -->
-                <TextBlock Grid.Column="1"
+                <TextBlock x:Name="ThemeControlHints" Grid.Column="1"
                            Margin="16,0,24,0"
-                           Text="{Binding SystemMenuHintText}"
+                           Text="{Binding LibraryMenuHintsText}" TextWrapping="Wrap" MaxWidth="620"
                            FontSize="14"
                            Foreground="#AAFFFFFF"
                            VerticalAlignment="Center"
                            IsHitTestVisible="False"
-                           IsVisible="{Binding !IsSystemMenuOpen}" />
+                           IsVisible="{Binding LibraryMenuHintsText, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
 
                 <!-- Right: Game counter -->
                 <StackPanel Grid.Column="2"
