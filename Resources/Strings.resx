@@ -42,17 +42,18 @@
     <data name="GettingStarted.Import.Description" xml:space="preserve"><value>Right-click a category to import ROMs or games from Steam, Epic and GOG, or create media manually.</value></data>
     <data name="GettingStarted.Import.Details" xml:space="preserve"><value>• Select the category that should contain the new items.
 • Under Import, choose local ROM folders or Steam, Epic and GOG games; Add Media creates content manually.
-• Set the category's game system and default emulator before importing ROMs. This lets RetroAchievements identify supported games automatically and assigns the emulator immediately. For existing ROMs, the default emulator can later be applied to existing items in the category settings.</value></data>
+• Set the category's game system and default emulator before importing ROMs so the ROMs inherit the right launch configuration. The game system helps with metadata searches and with identifying supported games for RetroAchievements.</value></data>
     <data name="GettingStarted.Settings.Title" xml:space="preserve"><value>Configure emulators and services</value></data>
     <data name="GettingStarted.Settings.Description" xml:space="preserve"><value>Set up emulators, metadata providers, library paths and optional RetroAchievements access.</value></data>
     <data name="GettingStarted.Settings.Details" xml:space="preserve"><value>• The Emulators tab defines programs, launch arguments and inherited runner defaults.
-• Metadata &amp; scrapers contains providers and controls which discovered data is imported.
-• Integrations contains RetroAchievements, Steam Achievements and additional Steam library locations.</value></data>
+• Use Metadata → Providers to configure scrapers and Import to choose which data and media to copy.
+• Integrations contains RetroAchievements, Steam Achievements, additional Steam library locations and the experimental GOG Galaxy services.</value></data>
     <data name="GettingStarted.Settings.Action" xml:space="preserve"><value>Open settings...</value></data>
     <data name="GettingStarted.Restore.Title" xml:space="preserve"><value>Restore an existing library</value></data>
-    <data name="GettingStarted.Restore.Description" xml:space="preserve"><value>Restore library metadata and settings from a Retromind backup stored in the current data location.</value></data>
-    <data name="GettingStarted.Restore.Details" xml:space="preserve"><value>• Open Backups and choose Manage backups to view the available archives.
-• A backup contains the library database and settings, but not games, artwork, videos, themes or portable HOME data.
+    <data name="GettingStarted.Restore.Description" xml:space="preserve"><value>Restore library metadata and, if needed, application settings.</value></data>
+    <data name="GettingStarted.Restore.Details" xml:space="preserve"><value>• Under Settings → Data, open Manage backups...
+• Select an archive and choose Library only to keep the current settings, or Library and settings.
+• Back up the data folder separately to protect games, media, themes, prefixes and portable HOME data.
 • Retromind closes after a successful restore so the restored state can be loaded cleanly on the next start.</value></data>
     <data name="GettingStarted.Restore.Action" xml:space="preserve"><value>Manage backups...</value></data>
     <data name="GettingStarted.NextStep" xml:space="preserve"><value>After creating a category, right-click it to import ROMs or games from Steam, Epic and GOG, or create media manually.</value></data>
@@ -68,13 +69,21 @@
     <data name="Help.Workflow.Nodes.Title" xml:space="preserve"><value>Organize categories and nodes</value></data>
     <data name="Help.Workflow.Nodes.Description" xml:space="preserve"><value>Build an inheritable library structure without configuring every item separately.</value></data>
     <data name="Help.Workflow.Nodes.Details" xml:space="preserve"><value>• Create parent categories for broad areas such as Games, Movies or Books and child categories for systems or collections.
-• Set Game system for game identification and Default emulator (for this folder) on the category where they should begin to apply; child nodes and their items inherit them.
+• Under General → Game system for game identification, choose the platform. The search box beside the list filters by name. Set Default emulator (for this folder) under Launch options. Child categories and items can inherit or override these settings.
 • Use Advanced launch settings at node level when they should apply to every child. Item settings take precedence over node settings and can therefore be used for specific exceptions.
-• Enable Apply default emulator to existing items when existing items should adopt a changed default emulator too.
-• BigMode themes can be assigned per category and do not follow the launch-configuration inheritance rules.</value></data>
+• Use Apply default emulator to existing items to switch eligible native items with no custom launch configuration to the inherited emulator. You can include child categories.
+• Each category has its own presentation settings. See Assign BigMode themes for the steps.</value></data>
+    <data name="Help.Workflow.BigModeThemes.Title" xml:space="preserve"><value>Assign BigMode themes</value></data>
+    <data name="Help.Workflow.BigModeThemes.Description" xml:space="preserve"><value>Choose the system browser for a level and the preview for each of its categories.</value></data>
+    <data name="Help.Workflow.BigModeThemes.Details" xml:space="preserve"><value>• To show a system list inside Games, right-click Games in the library tree. Open Settings / Rename... → Presentation &amp; assets. Under BigMode theme, choose System Navigator for a vertical list or System Showcase for a horizontal shelf, then save.
+• Open Presentation &amp; assets for the Commodore 64 child category. Choose Commodore 64 under System theme (system selection). This field controls the preview when you highlight that category in the system list. Both system browsers use the same selection.
+• When you open the child category, it uses its own BigMode theme, such as Navigator for the games list. Both theme settings apply to the category you edit.
+• For a preview without dedicated hardware artwork, choose Default under System theme (system selection). Both views use available category artwork. System Showcase can use artwork from media in the category when category artwork is missing. Game system for game identification is a separate setting under General.
+• To show the top-level categories in a system browser, choose BigMode theme for the main level under Settings → General → Appearance. Set the preview on each top-level category.
+• The BigMode system menu includes Search, the alphabet picker and the Controller and keyboard binding overview. To set your own bindings, open Settings → Controls.</value></data>
     <data name="Help.Workflow.Emulator.Title" xml:space="preserve"><value>Create and assign an emulator profile</value></data>
     <data name="Help.Workflow.Emulator.Description" xml:space="preserve"><value>Reuse one tested launch configuration for a system or category.</value></data>
-    <data name="Help.Workflow.Emulator.Details" xml:space="preserve"><value>• Open Emulators, add a profile, and select its executable.
+    <data name="Help.Workflow.Emulator.Details" xml:space="preserve"><value>• Open Settings → Emulators, add a profile, and select its executable.
 • Enter the emulator arguments and use {file} where the selected game or medium belongs.
 • Test the profile on one item before assigning it as a category's default emulator.
 • Put settings shared by many games on the emulator or node; use item overrides only for exceptions.
@@ -87,7 +96,7 @@
 • Select the ROM folder and confirm or edit the comma-separated list of file extensions. Retromind also searches subfolders, skips track files referenced by CUE files and groups multi-disc games recognized from their filenames.
 • ROM imports are additive. You can run the same folder import on the category again later; Retromind only adds ROMs whose launch path is not already present and does not replace or delete existing items.
 • After importing, right-click the target category again and choose Search metadata (all)... Select the source in the dialog and then Launch. The search includes the current category and its child categories.
-• Ambiguous results are not applied automatically during bulk scraping. Use Search metadata... on the affected item to choose the correct result manually.</value></data>
+• The summary distinguishes imported matches, missing matches, skipped items and errors. Providers with system filters skip items with an unsupported or ambiguous platform mapping. If bulk scraping did not apply a clear match, open Search metadata... on the item and review the results manually.</value></data>
     <data name="Help.Workflow.Windows.Title" xml:space="preserve"><value>Install a Windows game manually</value></data>
     <data name="Help.Workflow.Windows.Description" xml:space="preserve"><value>Run an installer with system Wine or UMU/Proton while keeping its prefix portable.</value></data>
     <data name="Help.Workflow.Windows.Details" xml:space="preserve"><value>• Register the required Wine or Proton version under Settings → Launch. Then create a suitable Wine or UMU profile under Settings → Emulators, or select an existing one. Always use an UMU profile for Proton.
@@ -104,15 +113,23 @@
 • Link an existing item: Right-click the item and choose Store → Link to GOG game... or Link to Epic Games title... Select the title from your store library and confirm with Link game. Existing files, launch settings, media and metadata are retained.
 • Switch stores: On the item, choose Store → Switch to GOG... or Switch to Epic Games... A Retromind-managed installation must first be removed through Store → Uninstall; the library item remains.
 • Install: For an imported or linked title that is not installed, choose Store → Install. For Windows games, select the desired Wine/Proton runner in the installation dialog.
-• Updates and repair: Use Store → Check for GOG updates or Check for Epic Games updates. When an update is available, Update appears. GOG also provides Reinstall / Switch Version; Epic provides Repair installation.
+• Updates and repair: Use Store → Check for GOG updates or Check for Epic Games updates. When an update is available, Update appears. GOG also provides Reinstall / Switch Version; Epic provides Repair installation. You can also queue updates in the download manager.
 • Uninstall: Store → Uninstall removes the Retromind-managed installation, not the library item. Shared prefixes and files that cannot be clearly attributed to the installation are retained.</value></data>
+    <data name="Help.Workflow.Downloads.Title" xml:space="preserve"><value>Manage downloads and offline installers</value></data>
+    <data name="Help.Workflow.Downloads.Description" xml:space="preserve"><value>Queue GOG and Epic updates and keep GOG installers for later use.</value></data>
+    <data name="Help.Workflow.Downloads.Details" xml:space="preserve"><value>• Select a GOG or Epic game and open the Download manager in the title bar. Choose Queue update. You can also queue GOG offline installers for Windows or Linux there.
+• Under Settings → Download manager, choose an automatic update mode and, if needed, a daily download window. The speed limit applies to GOG downloads. Use Start now to bypass the download window for one job.
+• Pause all downloads suspends active transfers and holds queued downloads. The pause persists after restarting Retromind. Installations already in progress run to completion.
+• Choose Install to approve a downloaded GOG update while other downloads remain paused. Resume the queue before starting Epic updates or repairs.
+• When you keep GOG offline installers, the archive stores the base game and its DLCs together. Without a custom path, Retromind uses the GogOfflineInstallers folder in the data directory.</value></data>
     <data name="Help.Workflow.Metadata.Title" xml:space="preserve"><value>Find metadata and artwork</value></data>
     <data name="Help.Workflow.Metadata.Description" xml:space="preserve"><value>Improve matching results and control which discovered data is adopted.</value></data>
-    <data name="Help.Workflow.Metadata.Details" xml:space="preserve"><value>• Assign the correct game system to the category before searching; items inherit it and may override it individually.
+    <data name="Help.Workflow.Metadata.Details" xml:space="preserve"><value>• Assign the correct game system to the category before searching. Items can inherit or override it individually. Type part of a system name in the search box beside the list to filter it.
 • Under Settings → Metadata → Providers, configure the available scrapers. Under Import, choose which metadata and media types to copy.
-• Use the item search to review one result manually, or the category's bulk search for many items.
-• File hashes can identify supported ROMs more reliably than names when the provider and system support them.
-• Existing media is preserved or supplemented according to Default for existing media.</value></data>
+• In Search metadata..., choose a provider and, where available, the correct platform. All systems searches without a platform filter. Check the platform before applying a result from this search.
+• With the original title, Retromind first tries to identify supported ROMs from the file and falls back to a title search if it finds no match. Edit the search text to search directly by the title you entered.
+• Check the status message below the results. For ScreenScraper, Retromind distinguishes no matches from credential, request limit, connection and provider response problems.
+• Choose which metadata and artwork to apply from the result. With ScreenScraper you can select available PDF manuals, including regional variants, individually. Default for existing media controls the initial choice for existing files.</value></data>
     <data name="Help.Workflow.MultiDisc.Title" xml:space="preserve"><value>Configure multi-disc games</value></data>
     <data name="Help.Workflow.MultiDisc.Description" xml:space="preserve"><value>Keep all discs on one item and launch them in a predictable order.</value></data>
     <data name="Help.Workflow.MultiDisc.Details" xml:space="preserve"><value>• Right-click the desired category in the library tree and choose Add Media.
@@ -125,13 +142,15 @@
     <data name="Help.Workflow.Portable.Title" xml:space="preserve"><value>Move a portable Retromind installation</value></data>
     <data name="Help.Workflow.Portable.Description" xml:space="preserve"><value>Relocate the data directory without retaining dependencies on its old location.</value></data>
     <data name="Help.Workflow.Portable.Details" xml:space="preserve"><value>• Under Settings → Launch, enable Store launch file paths relative to Retromind data folder (portable) before saving launch settings that point inside the data directory.
-• Close Retromind and copy the complete portable data structure, including Library, Emulators, Tools and portable HOME data when used.
+• Close Retromind and copy the complete portable data folder, including the AppImage, app_settings.json, retromind_tree.json, Library, Themes, Emulators and Tools. Also copy portable HOME data and the GOG installer archive if you use them.
 • Paths inside the data root are stored relatively where supported; intentionally external paths remain absolute.
 • Retromind repairs managed Proton-prefix links and portable games-drive mappings when they still point to the previous location.
+• When moving to another computer, re-enter scraper credentials stored in the system keyring.
 • Test one native title, one emulator and one Wine/Proton title before removing the original copy.</value></data>
     <data name="Help.Workflow.Backup.Title" xml:space="preserve"><value>Back up and restore the library</value></data>
     <data name="Help.Workflow.Backup.Description" xml:space="preserve"><value>Protect settings and library metadata while understanding what is outside the backup.</value></data>
     <data name="Help.Workflow.Backup.Details" xml:space="preserve"><value>• Under Settings → Data, enable Create automatic metadata backups, choose the desired triggers and use Manage backups... for inspection or restore.
+• You can create a backup immediately from Manage backups... When restoring, choose Library only to keep your current settings or Library and settings to restore both from the archive.
 • A metadata backup contains the library database and settings. It does not contain games, artwork, videos, themes, prefixes or portable HOME data.
 • Back up the complete Retromind data directory separately when those files must be protected too.
 • Retromind closes after a successful restore so the restored state is loaded cleanly on the next start.</value></data>
@@ -1125,6 +1144,7 @@ Other changes are retained. See the diagnostic log for details.</value></data>
     <data name="NodeSettings_ModeNone" xml:space="preserve"><value>None</value></data>
     <data name="NodeSettings_ModeOverride" xml:space="preserve"><value>Override</value></data>
     <data name="NodeSettings_SystemThemeTitle" xml:space="preserve"><value>System theme (system selection)</value></data>
+    <data name="NodeSettings.SystemThemeAssignmentHint" xml:space="preserve"><value>The BigMode theme controls the view when you open this category. The system theme controls its preview when the parent level uses System Navigator or System Showcase.</value></data>
     <data name="NodeSettings_PresentationAndAssets" xml:space="preserve"><value>Presentation &amp; assets</value></data>
     <data name="NodeSettings_RandomizeCovers" xml:space="preserve"><value>Show random media in Retromind</value></data>
     <data name="NodeSettings_RandomizeCoversHint" xml:space="preserve"><value>Randomly selects among multiple covers, wallpapers, or videos. Inherit (blue box) · Off (empty box) · On (checkmark)</value></data>

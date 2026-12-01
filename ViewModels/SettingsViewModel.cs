@@ -554,21 +554,21 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         "Right-click a category to import ROMs, Steam or Epic games, add GOG games, or create media manually.");
     public string GettingStartedImportDetails => T(
         "GettingStarted.Import.Details",
-        "• Select the category that should contain the new items.\n• Under Import, choose local ROM folders or Steam, Epic and GOG games; Add Media creates content manually.\n• Set the category's game system and default emulator before importing ROMs. This lets RetroAchievements identify supported games automatically and assigns the emulator immediately. For existing ROMs, the default emulator can later be applied to existing items in the category settings.");
+        "• Select the category that should contain the new items.\n• Under Import, choose local ROM folders or Steam, Epic and GOG games; Add Media creates content manually.\n• Set the category's game system and default emulator before importing ROMs so the ROMs inherit the right launch configuration. The game system helps with metadata searches and with identifying supported games for RetroAchievements.");
     public string GettingStartedSettingsTitle => T("GettingStarted.Settings.Title", "Configure integrations");
     public string GettingStartedSettingsDescription => T(
         "GettingStarted.Settings.Description",
         "Set up emulators, metadata providers, library paths and optional RetroAchievements access in the corresponding settings tabs.");
     public string GettingStartedSettingsDetails => T(
         "GettingStarted.Settings.Details",
-        "• The Emulators tab defines programs, launch arguments and inherited runner defaults.\n• Metadata & scrapers contains providers and controls which discovered data is imported.\n• Integrations contains RetroAchievements, Steam Achievements and additional Steam library locations.");
+        "• The Emulators tab defines programs, launch arguments and inherited runner defaults.\n• Use Metadata → Providers to configure scrapers and Import to choose which data and media to copy.\n• Integrations contains RetroAchievements, Steam Achievements, additional Steam library locations and the experimental GOG Galaxy services.");
     public string GettingStartedRestoreTitle => T("GettingStarted.Restore.Title", "Restore an existing library");
     public string GettingStartedRestoreDescription => T(
         "GettingStarted.Restore.Description",
-        "Use the Backups tab to restore library metadata and settings from a Retromind backup stored in the current data location.");
+        "Restore library metadata and, if needed, application settings.");
     public string GettingStartedRestoreDetails => T(
         "GettingStarted.Restore.Details",
-        "• Open Backups and choose Manage backups to view the available archives.\n• A backup contains the library database and settings, but not games, artwork, videos, themes or portable HOME data.\n• Retromind closes after a successful restore so the restored state can be loaded cleanly on the next start.");
+        "• Under Settings → Data, open Manage backups...\n• Select an archive and choose Library only to keep the current settings, or Library and settings.\n• Back up the data folder separately to protect games, media, themes, prefixes and portable HOME data.\n• Retromind closes after a successful restore so the restored state can be loaded cleanly on the next start.");
     public HelpGuidesViewModel HelpGuides { get; } = new();
     public string HelpContactTitle => T("Help.Contact.Title", "Help and contact");
     public string HelpContactDescription => T(

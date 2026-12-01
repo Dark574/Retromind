@@ -269,7 +269,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public string GettingStartedRestoreTitle => T("GettingStarted.Restore.Title", "Restore an existing library");
     public string GettingStartedRestoreDescription => T(
         "GettingStarted.Restore.Description",
-        "Restore library metadata and settings from a Retromind backup stored in the current data location.");
+        "Restore library metadata and, if needed, application settings.");
     public string GettingStartedRestoreAction => T("GettingStarted.Restore.Action", "Manage backups...");
     public string GettingStartedNextStep => T(
         "GettingStarted.NextStep",

@@ -1484,6 +1484,10 @@ that frame also has nodes.
 
 ### 13.1 System host themes (BigMode themes with `SystemLayoutHost`)
 
+Retromind ships two system browsers. **System Navigator** (`Themes/System/theme.axaml`) uses a
+vertical list. **System Showcase** (`Themes/SystemShowcase/theme.axaml`) uses a horizontal shelf.
+Both use the same system preview resources and the same per-category system assignment.
+
 A **system host theme** is just a normal BigMode theme stored under:
 
 - `Themes/<HostName>/theme.axaml`
@@ -1543,9 +1547,15 @@ Any BigMode theme that defines a `ContentControl x:Name="SystemLayoutHost"` is a
 > `Themes/SystemHostCarousel/theme.axaml`, …  
 > Users can pick one per node via the normal „BigMode theme“ dropdown.
 
-### 13.2 System subthemes (per-platform layouts)
+### 13.2 Shared system resources and custom AXAML previews
 
-System subthemes live under:
+Both shipped system browsers read versioned definitions from `Themes/SystemResources/<Id>/system.json`.
+The definition supplies the display name, reference surface dimensions, screen opening, video stretch,
+palette and hardware layers. Logo, background, description and frame layers are optional.
+`Themes/SystemResources/C64/system.json` shows a hardware preview and
+`Themes/SystemResources/Default/system.json` shows a generic preview.
+
+Custom and legacy AXAML previews live under:
 
 - `Themes/System/<Id>/theme.axaml`
 
@@ -1557,11 +1567,8 @@ Recommended structure:
 ...
 - (optional: `Images/`, `Videos/` per folder)
 
-The folder name `<Id>` is used as:
-
-- the **technical id** (`SystemPreviewThemeId`) stored on `MediaNode`,
-- the **key** in the system theme dropdown,
-- part of the relative path `System/<Id>/theme.axaml` passed to `ThemeLoader`.
+Both directory types use the folder name as the saved `SystemPreviewThemeId`. The dropdown displays the
+resource name or custom theme name when available.
 
 The host assigns `ext:ThemeProperties.SystemPreviewNode` to every system-subtheme
 instance. Bind node-specific content through that attached property instead of the live
@@ -1611,53 +1618,38 @@ Requirements for a subtheme:
 - An empty `Border`, `ContentControl` or `Panel` named **`VideoSlot`** where the video preview should appear.
 - Optional `ThemeProperties` for metadata / tuning.
 
-### 13.3 Wiring: how the host selects subthemes
+### 13.3 How the host selects a preview
 
-- For the active system host theme, `BigModeHostView`:
-    - watches `BigModeViewModel.SelectedEntry`,
-    - reads `SystemPreviewThemeId` from the selected `MediaNode`,
-    - resolves it to a folder under `Themes/System/<Id>/`,
-    - loads `System/<Id>/theme.axaml` through `ThemeLoader`,
-    - sets the subtheme view as `Content` of `SystemLayoutHost`,
-    - and uses the subtheme’s `VideoSlot` for the preview overlay.
+`BigModeHostView` reads `SystemPreviewThemeId` from the highlighted category and places its preview
+in `SystemLayoutHost`. Hosts with `UseSharedSystemPreview="True"` use the shared definition when
+available. They fall back to `Themes/System/<Id>/theme.axaml` when needed. For shipped definitions with
+a legacy layout checksum, a modified AXAML preview takes precedence. Hosts without the shared option
+load AXAML previews directly.
 
-`SystemPreviewThemeId` is stored on `MediaNode` and configured via the Node settings dialog.
+If the selection has no usable preview, the host tries the `Default` system ID and then its built-in
+generic preview. Directly selected media use their own artwork and metadata.
 
-If `SystemPreviewThemeId` is `null` or empty, the host falls back to `"Default"`:
-
-- `Themes/System/Default/theme.axaml`
-
-Both theme selections are local to their node. Neither `ThemePath` nor `SystemPreviewThemeId` is inherited from
-a parent node. New settings and nodes use `Navigator/theme.axaml` as their normal theme. Explicitly saved
-assignments, including `Default/theme.axaml`, remain unchanged. Missing or invalid normal theme paths fall
-back to `Themes/Navigator/theme.axaml`, then `Themes/Default/theme.axaml` if Navigator is unavailable.
+Both theme selections apply to their own node. New settings and nodes use `Navigator/theme.axaml` as
+their normal theme. Explicitly saved assignments, including `Default/theme.axaml`, remain unchanged.
+Missing or invalid normal theme paths fall back to `Themes/Navigator/theme.axaml`, then
+`Themes/Default/theme.axaml` if Navigator is unavailable.
 This fallback does not rewrite the saved assignment, including when unrelated application settings are saved.
-The System subtheme default remains `Default`.
 
-### 13.4 Selecting host + subthemes in the UI
+### 13.4 Assigning the browser and the preview in the UI
 
-In the node settings dialog:
+In the library tree, right-click the category and open **Settings / Rename... → Presentation & assets**.
 
-- **BigMode theme**  
-  → `ThemePath` (e.g. `Arcade/theme.axaml`, `Wheel/theme.axaml`, `System/theme.axaml`)
+1. On **Games**, choose **System Navigator** or **System Showcase** under **BigMode theme**. This sets
+   the layout used when you open Games.
+2. On the **Commodore 64** child category, choose **Commodore 64** under **System theme (system selection)**.
+   This sets the preview used when you highlight Commodore 64 inside Games. Choose **Default** for a
+   generic preview without dedicated hardware.
+3. On **Commodore 64**, set **BigMode theme** to the layout you want for its own contents, such as
+   **Navigator**. This takes effect when you open Commodore 64.
 
-- **System-Theme (System-Auswahl)**  
-  → `SystemPreviewThemeId` (`"Default"`, `"C64"`, `"SNES"`, …)
-
-Typical setup:
-
-- Root node „Games“ / „Spiele“:
-    - BigMode theme: `System/theme.axaml`
-    - The selected child node supplies the system-preview theme; this setting is independent of the opened node's regular theme.
-
-- System nodes (C64, SNES, …):
-    - BigMode theme: `Arcade/theme.axaml` (or any content theme)
-    - System-Theme: `C64`, `SNES`, … (folder names under `Themes/System`)
-
-This allows:
-
-- Multiple **system host** layouts (scroll list, carousel, grid, …).
-- Per-system **subthemes** for the preview area.
+For the top-level category list, choose **BigMode theme for the main level** under
+**Settings → General → Appearance**. If that level uses a system browser, set the preview on each
+top-level category. **Game system for game identification** stays a separate choice under **General**.
 
 ### 13.5 Publishing new system hosts and system subthemes
 
@@ -1667,9 +1659,13 @@ To publish an additional **system host theme**:
 2. Add `theme.axaml` with:
     - `x:DataType="vm:BigModeViewModel"`
     - a `ContentControl x:Name="SystemLayoutHost"` somewhere in your layout.
-3. Ship the folder. Retromind will:
-    - show `SystemHostCarousel/theme.axaml` in the BigMode theme dropdown,
-    - treat it automatically as a system host theme.
+3. Set `ext:ThemeProperties.UseSharedSystemPreview="True"` to opt into shared resources.
+4. Ship the folder. Retromind shows **SystemHostCarousel** in the BigMode theme dropdown and detects
+   it as a system host.
+
+To publish **shared system resources**, put a version 1 `system.json` and its assets under
+`Themes/SystemResources/<Id>/`. Both shipped system browsers can use that ID, and the system
+theme dropdown lists the definition's name.
 
 To publish a new **system subtheme**:
 
@@ -1678,4 +1674,4 @@ To publish a new **system subtheme**:
     - `x:DataType="vm:BigModeViewModel"`
     - `Border x:Name="VideoSlot"` at the desired position.
 3. Optionally set `ext:ThemeProperties.Name` on the root for a friendly display name.
-4. Users can then pick `C64` in the „System-Theme (System-Auswahl)“ dropdown for the C64 node.
+4. Users can then choose the theme in the **System theme (system selection)** dropdown.

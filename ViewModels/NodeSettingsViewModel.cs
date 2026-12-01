@@ -139,6 +139,10 @@ public partial class NodeSettingsViewModel : ViewModelBase
         "GameSystem_Hint",
         "Technical assignment for integrations such as RetroAchievements and ScreenScraper. It does not change Platform metadata or the configured emulator.");
 
+    public string SystemThemeAssignmentHint => T(
+        "NodeSettings.SystemThemeAssignmentHint",
+        "The BigMode theme controls the view when you open this category. The system theme controls its preview when the parent level uses System Navigator or System Showcase.");
+
     public string InheritedGameSystemInfo { get; private set; } = string.Empty;
 
     public string InheritedEmulatorInfo
