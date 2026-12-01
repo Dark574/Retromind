@@ -1295,13 +1295,14 @@ the report never mutates JSON or deletes files.
   integrations such as ScreenScraper; these raw file checksums are intentionally not treated as the
   system-specific hash required by RetroAchievements
 - ScreenScraper keeps its numeric platform IDs in a provider-specific catalog instead of leaking them into the
-  provider-neutral game-system model. Manual and bulk metadata searches first perform an exact ROM lookup when an
-  item has both a supported effective game system and an existing primary file. A successful identification avoids
-  the title-search request; an unknown ROM falls back to a title search constrained to the same system. The manual
-  filter allows an explicit all-systems search. With an assigned system, bulk lookup skips unsupported or
-  ambiguous provider groupings. Where providers supply platform IDs, bulk checks them against the provider catalog
-  before scoring or importing any candidate, including ROM matches. Games without a system assignment still use
-  ordinary title matching. Query cleanup leaves library titles intact. A manual search may try at most two shorter
+  provider-neutral game-system model. The initial manual query and bulk lookup first perform an exact ROM lookup
+  for an existing primary file and a supported system. Editing the manual query searches by title with the selected
+  filter. An unknown ROM also falls back to a title search with that filter. The manual filter allows an explicit
+  all-systems search. For providers with a system filter, assigned systems with missing mappings or ambiguous
+  groupings are skipped in bulk. Where providers supply platform IDs, bulk checks them against the provider catalog
+  before scoring or importing any candidate, including ROM matches. Providers without a system filter and games
+  without a system assignment use ordinary title search. Bulk title matching checks tagged beta, prototype and
+  unlicensed releases before scoring. Query cleanup leaves library titles intact. A manual search may try at most two shorter
   phrases after a valid empty result. ScreenScraper bulk jobs process one item at a
   time, and requests from one ScreenScraper profile are additionally serialized so concurrent dialogs also respect
   a one-thread account. Provider responses for exhausted concurrency, daily-request, or daily-no-match allowances

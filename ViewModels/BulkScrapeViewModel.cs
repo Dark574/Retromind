@@ -330,8 +330,8 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
         }
 
         var results = lookup.Results;
-        var decision = lookup.IsExactMatch ? null : ScraperMatchEvaluator.SelectBestMatch(
-            lookup.SearchTitle, results, item.Platform, item.ReleaseDate);
+        var decision = lookup.IsExactMatch ? null : ScraperMatchEvaluator.SelectBestBulkMatch(
+            item.Title, lookup.SearchTitle, results, item.Platform, item.ReleaseDate);
         var match = lookup.IsExactMatch ? results.SingleOrDefault()
             : decision?.Status == ScraperMatchStatus.Match ? decision.BestCandidate : null;
         if (match != null)

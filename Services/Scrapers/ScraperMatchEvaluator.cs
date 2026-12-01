@@ -143,19 +143,37 @@ public static class ScraperMatchEvaluator
         string title,
         IReadOnlyList<ScraperSearchResult> results,
         string? platform = null,
-        DateTime? releaseDate = null)
+        DateTime? releaseDate = null) =>
+        SelectBestMatch(title, results, platform, releaseDate, originalBulkTitle: null);
+
+    internal static ScraperMatchDecision SelectBestBulkMatch(
+        string originalTitle,
+        string searchTitle,
+        IReadOnlyList<ScraperSearchResult> results,
+        string? platform,
+        DateTime? releaseDate) =>
+        SelectBestMatch(searchTitle, results, platform, releaseDate, originalTitle);
+
+    private static ScraperMatchDecision SelectBestMatch(
+        string title,
+        IReadOnlyList<ScraperSearchResult> results,
+        string? platform,
+        DateTime? releaseDate,
+        string? originalBulkTitle)
     {
         if (string.IsNullOrWhiteSpace(title) || results.Count == 0)
             return new ScraperMatchDecision(ScraperMatchStatus.NoMatch, null, 0, null, null);
 
-        var normalizedTitle = NormalizeTitle(title);
+        var validateRelease = originalBulkTitle != null;
+        var (baseTitle, releaseTags) = validateRelease ? GameSearchTitle.ParseForMatching(originalBulkTitle) : default;
+        var normalizedTitle = NormalizeTitle(releaseTags != null ? baseTitle : title);
         if (normalizedTitle.Length == 0)
             return new ScraperMatchDecision(ScraperMatchStatus.NoMatch, null, 0, null, null);
 
         var scored = results
             .Select((result, index) => new ScoredResult(
                 result,
-                ScoreCandidate(normalizedTitle, result, platform, releaseDate),
+                ScoreCandidate(normalizedTitle, result, platform, releaseDate, validateRelease, releaseTags),
                 index))
             .OrderByDescending(entry => entry.Score)
             .ThenBy(entry => entry.ProviderOrder)
@@ -196,9 +214,22 @@ public static class ScraperMatchEvaluator
         string normalizedTitle,
         ScraperSearchResult result,
         string? platform,
-        DateTime? releaseDate)
+        DateTime? releaseDate,
+        bool validateRelease,
+        HashSet<string>? releaseTags)
     {
-        var normalizedCandidate = NormalizeTitle(result.Title);
+        var candidateTitle = result.Title;
+        if (validateRelease)
+        {
+            var (candidateBaseTitle, candidateTags) = GameSearchTitle.ParseForMatching(candidateTitle);
+            // A cleaned query can find other releases. Only compare base titles after confirming the qualifiers.
+            if (releaseTags == null ? candidateTags != null : candidateTags == null || !releaseTags.SetEquals(candidateTags))
+                return 0;
+            if (releaseTags != null)
+                candidateTitle = candidateBaseTitle;
+        }
+
+        var normalizedCandidate = NormalizeTitle(candidateTitle);
         if (normalizedCandidate.Length == 0)
             return 0;
 

@@ -5,22 +5,25 @@ namespace Retromind.Tests.Services;
 
 public sealed class GameMetadataLookupHelperTests
 {
-    [Fact]
-    public async Task SearchAsync_ExactFileMatch_SkipsTitleSearch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchAsync_ExactFileMatch_SkipsTitleSearch(bool useBulkSearch)
     {
         var filePath = Path.GetTempFileName();
         try
         {
             var provider = new StubGameProvider
             {
-                IdentifiedResult = new ScraperSearchResult { Id = "42", Title = "Exact game" }
+                IdentifiedResult = new ScraperSearchResult { Id = "42", Title = "Exact game", ProviderPlatformIds = [1] }
             };
 
             var result = await GameMetadataLookupHelper.SearchAsync(
                 provider,
                 "Approximate title",
                 "sega.mega-drive",
-                filePath);
+                filePath,
+                useBulkSearch: useBulkSearch);
 
             Assert.True(result.IsExactMatch);
             Assert.Equal("Exact game", Assert.Single(result.Results).Title);

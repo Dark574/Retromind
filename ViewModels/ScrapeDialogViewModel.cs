@@ -28,6 +28,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     private readonly AppSettings _settings;
     private readonly string? _gameSystemId;
     private readonly string? _gameFilePath;
+    private readonly string _initialSearchQuery;
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _previewEnrichmentCts;
@@ -110,6 +111,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         _metadataService = metadataService ?? throw new ArgumentNullException(nameof(metadataService));
         _gameSystemId = gameSystemId;
         _gameFilePath = gameFilePath;
+        _initialSearchQuery = (_targetItem.Title ?? string.Empty).Trim();
 
         SearchCommand = new AsyncRelayCommand(SearchAsync);
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => SelectedResult != null && !IsPreviewBusy);
@@ -192,6 +194,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
         var query = SearchQuery;
         var systemId = SelectedGameSystem?.Id;
+        var gameFilePath = string.Equals(query.Trim(), _initialSearchQuery, StringComparison.Ordinal)
+            ? _gameFilePath : null;
 
         // Cancel previous search (avoid out-of-order results + unnecessary traffic).
         _searchCts?.Cancel();
@@ -215,7 +219,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 provider,
                 query,
                 systemId,
-                _gameFilePath,
+                gameFilePath,
                 token,
                 allowTitleAlternatives: true);
             var results = lookup.Results;

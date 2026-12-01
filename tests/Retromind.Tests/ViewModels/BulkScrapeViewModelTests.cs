@@ -95,17 +95,116 @@ public sealed class BulkScrapeViewModelTests
         root.GameSystemId = "future.platform";
         var item = Assert.Single(root.Items);
         item.Description = "Existing description";
-        var provider = new StubProvider();
+        using var handler = new RecordingHttpHandler();
+        using var client = new HttpClient(handler);
+        var provider = new IgdbProvider(new ScraperConfig(), client);
         using var vm = CreateVm(root, provider);
         vm.OnItemScrapedAsync = (_, _) => throw new InvalidOperationException("Unexpected import");
 
         await vm.StartCommand.ExecuteAsync(null);
 
         AssertSummary(vm, total: 1, skipped: 1);
-        Assert.Equal(0, provider.SearchCount);
+        Assert.Equal(0, handler.RequestCount);
         Assert.Contains("future.platform", vm.LogText);
         Assert.Equal("Existing description", item.Description);
         Assert.Equal("future.platform", root.GameSystemId);
+    }
+
+    [Fact]
+    public async Task Run_SteamGridDbUsesTitleAndSafeArtworkForAnAssignedSystem()
+    {
+        var root = Games(1);
+        root.GameSystemId = "sega.mega-drive";
+        var requests = new ConcurrentQueue<Uri>();
+        using var handler = new RecordingHttpHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requests.Enqueue(uri);
+            return JsonResponse(uri.AbsolutePath.Contains("/search/autocomplete/", StringComparison.Ordinal)
+                ? """{"data":[{"id":7,"name":"Game 1"}]}"""
+                : """{"data":[{"url":"https://images.example/art.png","score":10}]}""");
+        });
+        using var client = new HttpClient(handler);
+        var provider = new SteamGridDbProvider(new ScraperConfig { ApiKey = "test-key" }, client);
+        using var vm = CreateVm(root, provider, ScraperType.SteamGridDB);
+        ScraperSearchResult? imported = null;
+        vm.OnItemScrapedAsync = (_, match) =>
+        {
+            imported = match;
+            return Task.FromResult(BulkScrapeImportOutcome.Imported);
+        };
+
+        await vm.StartCommand.ExecuteAsync(null);
+
+        AssertSummary(vm, total: 1, imported: 1);
+        Assert.Equal("https://images.example/art.png", imported!.CoverUrl);
+        var search = Assert.Single(requests, uri => uri.AbsolutePath.Contains("/search/autocomplete/", StringComparison.Ordinal));
+        Assert.EndsWith("/Game%201", search.AbsolutePath);
+        var artwork = requests.Where(uri => uri != search).ToList();
+        Assert.NotEmpty(artwork);
+        string[] requiredFlags = ["types=static", "nsfw=false", "humor=false", "epilepsy=false", "limit=1"];
+        Assert.All(artwork, uri => Assert.All(requiredFlags,
+            flag => Assert.Contains(flag, uri.Query.TrimStart('?').Split('&'))));
+    }
+
+    [Fact]
+    public async Task Run_OtherProvidersWithoutSystemFiltersKeepTheirBulkSearch()
+    {
+        var root = Games(1);
+        root.GameSystemId = "future.platform";
+        var provider = new StubProvider();
+        using var vm = CreateVm(root, provider);
+
+        await vm.StartCommand.ExecuteAsync(null);
+
+        AssertSummary(vm, total: 1, imported: 1);
+        Assert.Equal(1, provider.SearchCount);
+    }
+
+    [Theory]
+    [InlineData(" (Beta)", "", false)]
+    [InlineData(" (Prototype)", "", false)]
+    [InlineData(" (Unl)", "", false)]
+    [InlineData(" (Unlicensed)", "", false)]
+    [InlineData(" (Beta 1)", " (Beta 2)", false)]
+    [InlineData("", " (Beta)", false)]
+    [InlineData(" [Proto]", " (Prototype)", true)]
+    [InlineData(" (Unl)", " (Unlicensed)", true)]
+    [InlineData(" (Beta 1)", " [beta 1]", true)]
+    [InlineData(" (Rev 1)", "", true)]
+    public async Task Run_TitleSearchRetainsReleaseIdentityDuringAutomaticMatching(
+        string itemSuffix, string candidateSuffix, bool shouldImport)
+    {
+        var root = Games(1);
+        root.GameSystemId = "sega.mega-drive";
+        var item = Assert.Single(root.Items);
+        item.Title = $"Champion Racer 2{itemSuffix} (USA).bin";
+        var candidate = "Champion Racer 2" + candidateSuffix;
+        string? query = null;
+        using var handler = new RecordingHttpHandler(request =>
+        {
+            query = request.RequestUri!.Query.Split('&').Single(part => part.StartsWith("recherche=", StringComparison.Ordinal));
+            return JsonResponse(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                response = new { jeux = new[] { new { id = 7, nom = candidate, systeme = new { id = 1 } } } }
+            }));
+        });
+        using var client = new HttpClient(handler);
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("test-developer", "test-password"));
+        using var vm = CreateVm(root, provider, ScraperType.ScreenScraper);
+        string? imported = null;
+        vm.OnItemScrapedAsync = (_, match) =>
+        {
+            imported = match.Title;
+            return Task.FromResult(BulkScrapeImportOutcome.Imported);
+        };
+
+        await vm.StartCommand.ExecuteAsync(null);
+
+        AssertSummary(vm, total: 1, imported: shouldImport ? 1 : 0, noMatch: shouldImport ? 0 : 1);
+        Assert.Equal("recherche=Champion Racer 2", Uri.UnescapeDataString(query!));
+        Assert.Equal(shouldImport ? candidate : null, imported);
     }
 
     [Fact]
@@ -508,7 +607,7 @@ public sealed class BulkScrapeViewModelTests
         Assert.Null(CancellationSource(vm));
     }
 
-    private static BulkScrapeViewModel CreateVm(MediaNode node, StubProvider provider,
+    private static BulkScrapeViewModel CreateVm(MediaNode node, IMetadataProvider provider,
         ScraperType type = ScraperType.IGDB,
         Func<string, CancellationToken, Task<IMetadataProvider?>>? getProvider = null,
         Action<Action>? post = null, Func<int, CancellationToken, Task>? delay = null)
@@ -560,7 +659,12 @@ public sealed class BulkScrapeViewModelTests
         }
     }
 
-    private sealed class RecordingHttpHandler : HttpMessageHandler
+    private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+    };
+
+    private sealed class RecordingHttpHandler(Func<HttpRequestMessage, HttpResponseMessage>? respond = null) : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
 
@@ -570,7 +674,7 @@ public sealed class BulkScrapeViewModelTests
         {
             RequestCount++;
             // Stop at authentication so this test needs neither network nor an Avalonia event loop.
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            return Task.FromResult(respond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.Unauthorized));
         }
     }
 }

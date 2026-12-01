@@ -1,6 +1,9 @@
+using System.Net;
+using System.Text;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
+using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 
 namespace Retromind.Tests.ViewModels;
@@ -185,6 +188,69 @@ public sealed class ScrapeDialogViewModelTests
 
         viewModel.SelectedGameSystem = Assert.Single(viewModel.AvailableGameSystems, option => option.Id == null);
         Assert.Empty(viewModel.StatusMessage);
+    }
+
+    [Fact]
+    public async Task SearchCommand_UsesEditedQueryEvenWhenTheRomCanBeIdentified()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var credentials = new EnvironmentVariableScope(
+            ("RETROMIND_SCREENSCRAPER_DEVELOPER_ID", "test-developer"),
+            ("RETROMIND_SCREENSCRAPER_DEVELOPER_PASSWORD", "test-password"));
+        var rom = temp.CreateFile("game.sfc", "fingerprint fixture");
+        var settings = new AppSettings { Scrapers = [new ScraperConfig { Type = ScraperType.ScreenScraper }] };
+        using var handler = new ScreenScraperSearchHandler();
+        using var httpClient = new HttpClient(handler);
+        using var viewModel = new ScrapeDialogViewModel(new MediaItem("Original game"), settings,
+            new MetadataService(settings, httpClient), "nintendo.snes", rom);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+        Assert.Equal("Identified ROM", Assert.Single(viewModel.SearchResults).Title);
+
+        viewModel.SearchQuery = "  Alternate & title  ";
+        await viewModel.SearchCommand.ExecuteAsync(null);
+        Assert.Equal("Alternate title result", Assert.Single(viewModel.SearchResults).Title);
+        Assert.Equal("Alternate & title", handler.TitleQuery);
+        Assert.Equal("4", handler.TitleSystem);
+
+        viewModel.SearchQuery = "Original game";
+        await viewModel.SearchCommand.ExecuteAsync(null);
+        Assert.Equal("Identified ROM", Assert.Single(viewModel.SearchResults).Title);
+        Assert.Equal(new[] { "ssinfraInfos.php", "jeuInfos.php", "jeuRecherche.php", "jeuInfos.php" }, handler.Endpoints);
+    }
+
+    private sealed class ScreenScraperSearchHandler : HttpMessageHandler
+    {
+        public List<string> Endpoints { get; } = [];
+        public string? TitleQuery { get; private set; }
+        public string? TitleSystem { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var endpoint = uri.Segments[^1];
+            Endpoints.Add(endpoint);
+            if (endpoint == "jeuRecherche.php")
+            {
+                TitleQuery = ReadQueryParameter("recherche=");
+                TitleSystem = ReadQueryParameter("systemeid=");
+            }
+            var body = endpoint switch
+            {
+                "ssinfraInfos.php" => """{"response":{"serveurs":{}}}""",
+                "jeuInfos.php" => """{"response":{"jeu":{"id":1,"nom":"Identified ROM"}}}""",
+                "jeuRecherche.php" => """{"response":{"jeux":[{"id":2,"nom":"Alternate title result"}]}}""",
+                _ => throw new InvalidOperationException("Unexpected API endpoint.")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+
+            string ReadQueryParameter(string prefix) => Uri.UnescapeDataString(uri.Query.TrimStart('?').Split('&')
+                .Single(part => part.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..]);
+        }
     }
 
     [Fact]

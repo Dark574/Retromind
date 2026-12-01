@@ -27,7 +27,7 @@ internal static class GameMetadataLookupHelper
         var filter = systemProvider?.SupportsGameSystem(gameSystemId) == true ? gameSystemId : null;
         IReadOnlyList<int>? expectedPlatforms = null;
 
-        if (useBulkSearch && gameSystemId != null)
+        if (useBulkSearch && gameSystemId != null && systemProvider != null)
         {
             if (filter == null)
                 return new([], false, query, GameMetadataLookupStatus.UnsupportedSystem);

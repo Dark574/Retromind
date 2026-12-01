@@ -26,16 +26,26 @@ internal static partial class GameSearchTitle
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Languages();
 
-    [GeneratedRegex(@"^(?:rev(?:ision)?(?:\s+[a-z]|\s*\d+(?:[.-]\d+)*[a-z]?)|v(?:er(?:sion)?)?\s*\d+(?:[.-]\d+)*[a-z]?|(?:disc|disk|side)\s+(?:[a-z]|\d+)|(?:disc|disk)\s+\d+\s+of\s+\d+|unl|proto(?:type)?|beta(?:\s+\d+)?)$",
+    [GeneratedRegex(@"^(?:rev(?:ision)?(?:\s+[a-z]|\s*\d+(?:[.-]\d+)*[a-z]?)|v(?:er(?:sion)?)?\s*\d+(?:[.-]\d+)*[a-z]?|(?:disc|disk|side)\s+(?:[a-z]|\d+)|(?:disc|disk)\s+\d+\s+of\s+\d+)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TechnicalTag();
+
+    [GeneratedRegex(@"^(?:(?<kind>unl(?:icensed)?|proto(?:type)?)|(?<kind>beta)(?:\s+(?<number>\d+))?)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReleaseTag();
 
     [GeneratedRegex(@"^(?:!{1,2}|[abfo]\d*|t[+-][a-z]+\d*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DumpTag();
 
-    public static string Clean(string? title)
+    public static string Clean(string? title) => Parse(title, keepReleaseTags: false).Title;
+
+    internal static (string Title, HashSet<string>? ReleaseTags) ParseForMatching(string? title) =>
+        Parse(title, keepReleaseTags: true);
+
+    private static (string Title, HashSet<string>? ReleaseTags) Parse(string? title, bool keepReleaseTags)
     {
         var query = title?.Trim() ?? string.Empty;
+        HashSet<string>? releaseTags = null;
         while (query.Length > 0)
         {
             var extension = Path.GetExtension(query);
@@ -50,14 +60,28 @@ internal static partial class GameSearchTitle
                 break;
 
             var tag = suffix.Groups["tag"].Value.Trim();
-            if (!Regions().IsMatch(tag) && !Languages().IsMatch(tag) && !TechnicalTag().IsMatch(tag) &&
+            var release = ReleaseTag().Match(tag);
+            if (!release.Success && !Regions().IsMatch(tag) && !Languages().IsMatch(tag) && !TechnicalTag().IsMatch(tag) &&
                 !(query.EndsWith(']') && DumpTag().IsMatch(tag)))
                 break;
+
+            if (keepReleaseTags && release.Success)
+            {
+                var kind = release.Groups["kind"].Value.ToLowerInvariant() switch
+                {
+                    "unl" => "unlicensed",
+                    "proto" => "prototype",
+                    var value => value
+                };
+                var number = release.Groups["number"].Value;
+                releaseTags ??= new HashSet<string>(StringComparer.Ordinal);
+                releaseTags.Add(number.Length == 0 ? kind : $"{kind} {number}");
+            }
 
             query = query[..suffix.Index].TrimEnd();
         }
 
-        return query;
+        return (query, releaseTags);
     }
 
     public static IEnumerable<string> Alternatives(string title)
