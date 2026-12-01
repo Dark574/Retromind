@@ -89,6 +89,26 @@ public sealed class BulkScrapeViewModelTests
     }
 
     [Fact]
+    public async Task Run_UnsupportedInheritedSystemIsSkippedWithoutQueryOrMetadataChanges()
+    {
+        var root = Games(1);
+        root.GameSystemId = "future.platform";
+        var item = Assert.Single(root.Items);
+        item.Description = "Existing description";
+        var provider = new StubProvider();
+        using var vm = CreateVm(root, provider);
+        vm.OnItemScrapedAsync = (_, _) => throw new InvalidOperationException("Unexpected import");
+
+        await vm.StartCommand.ExecuteAsync(null);
+
+        AssertSummary(vm, total: 1, skipped: 1);
+        Assert.Equal(0, provider.SearchCount);
+        Assert.Contains("future.platform", vm.LogText);
+        Assert.Equal("Existing description", item.Description);
+        Assert.Equal("future.platform", root.GameSystemId);
+    }
+
+    [Fact]
     public async Task Run_MissingUnsafeAndAmbiguousMatchesAreNotTechnicalFailures()
     {
         var provider = new StubProvider((query, _) => Task.FromResult(query switch

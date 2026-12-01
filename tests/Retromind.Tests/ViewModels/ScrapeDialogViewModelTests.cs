@@ -170,6 +170,24 @@ public sealed class ScrapeDialogViewModelTests
     }
 
     [Fact]
+    public async Task UnsupportedAssignedPlatformRequiresExplicitManualFilter()
+    {
+        var settings = new AppSettings { Scrapers = [new ScraperConfig { Type = ScraperType.ScreenScraper }] };
+        using var httpClient = new HttpClient();
+        using var viewModel = new ScrapeDialogViewModel(
+            new MediaItem("Title"), settings, new MetadataService(settings, httpClient),
+            gameSystemId: "microsoft.xbox-series");
+
+        Assert.Null(viewModel.SelectedGameSystem);
+        Assert.True(viewModel.IsGameSystemFilterAvailable);
+        await viewModel.SearchCommand.ExecuteAsync(null);
+        Assert.Contains("Series X/S", viewModel.StatusMessage);
+
+        viewModel.SelectedGameSystem = Assert.Single(viewModel.AvailableGameSystems, option => option.Id == null);
+        Assert.Empty(viewModel.StatusMessage);
+    }
+
+    [Fact]
     public void ProviderWithoutGameSystemSupport_HidesSystemFilter()
     {
         var screenScraper = new ScraperConfig

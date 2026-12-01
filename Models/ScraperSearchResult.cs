@@ -114,6 +114,9 @@ public class ScraperSearchResult
     /// comma-separated list.
     /// </summary>
     public string? Platform { get; set; }
+
+    // Transient provider-local release platforms used to check automatic imports.
+    internal IReadOnlyList<int> ProviderPlatformIds { get; init; } = Array.Empty<int>();
     
     /// <summary>
     /// Name of the provider source (e.g. "TMDB", "IGDB", "Screenscraper").

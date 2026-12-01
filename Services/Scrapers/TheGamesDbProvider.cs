@@ -18,7 +18,7 @@ namespace Retromind.Services.Scrapers;
 /// <summary>
 /// Metadata provider for TheGamesDB API (v1).
 /// </summary>
-public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMetadataResultEnricher, IBulkGameSystemMetadataProvider
+public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMetadataResultEnricher, IBulkGameSystemMetadataProvider, IGameSystemPlatformMatcher
 {
     private readonly ScraperConfig _config;
     private readonly HttpClient _httpClient;
@@ -76,6 +76,10 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
             return Task.FromResult(false);
         }
     }
+
+    IReadOnlyList<int> IGameSystemPlatformMatcher.GetBulkPlatformIds(string gameSystemId) =>
+        gameSystemId is not ("msx.msx" or "msx.msx2") &&
+        TheGamesDbSystemCatalog.TryGetPlatformIds(gameSystemId, out var ids) ? ids : Array.Empty<int>();
 
     public bool SupportsGameSystem(string? gameSystemId) =>
         TheGamesDbSystemCatalog.TryGetPlatformIds(gameSystemId, out _);
@@ -205,9 +209,13 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
                     if (!seen.Add(dedupeKey))
                         continue;
 
+                    var resultPlatformIds = ExtractPlatformIds(game).Distinct(StringComparer.Ordinal).ToArray();
                     var result = new ScraperSearchResult
                     {
                         Source = "TheGamesDB",
+                        ProviderPlatformIds = resultPlatformIds.Select(value =>
+                                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0)
+                            .Where(id => id > 0).ToArray(),
                         Id = id,
                         Title = ScraperText.Decode(title),
                         Description = ScraperText.Decode(game["overview"]?.ToString()) ?? string.Empty,
@@ -233,7 +241,7 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
                     _pendingMetadata.Add(
                         result,
                         new PendingMetadata(
-                            ExtractPlatformIds(game).Distinct(StringComparer.Ordinal).ToArray(),
+                            resultPlatformIds,
                             ExtractCompanyIds(FirstPresent(game, "genres", "genre"))
                                 .Distinct(StringComparer.Ordinal).ToArray(),
                             ExtractCompanyIds(FirstPresent(game, "developers", "developer"))
@@ -872,7 +880,7 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
         {
             foreach (var p in arr)
             {
-                var value = p?["id"]?.ToString() ?? p?.ToString();
+                var value = (p as JsonObject)?["id"]?.ToString() ?? p?.ToString();
                 foreach (var id in SplitIds(value))
                     yield return id;
             }

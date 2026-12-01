@@ -1297,8 +1297,12 @@ the report never mutates JSON or deletes files.
 - ScreenScraper keeps its numeric platform IDs in a provider-specific catalog instead of leaking them into the
   provider-neutral game-system model. Manual and bulk metadata searches first perform an exact ROM lookup when an
   item has both a supported effective game system and an existing primary file. A successful identification avoids
-  the title-search request; an unknown ROM falls back to a title search constrained to the same system, while
-  unsupported or incomplete items use the ordinary title search. ScreenScraper bulk jobs process one item at a
+  the title-search request; an unknown ROM falls back to a title search constrained to the same system. The manual
+  filter allows an explicit all-systems search. With an assigned system, bulk lookup skips unsupported or
+  ambiguous provider groupings. Where providers supply platform IDs, bulk checks them against the provider catalog
+  before scoring or importing any candidate, including ROM matches. Games without a system assignment still use
+  ordinary title matching. Query cleanup leaves library titles intact. A manual search may try at most two shorter
+  phrases after a valid empty result. ScreenScraper bulk jobs process one item at a
   time, and requests from one ScreenScraper profile are additionally serialized so concurrent dialogs also respect
   a one-thread account. Provider responses for exhausted concurrency, daily-request, or daily-no-match allowances
   stop the current bulk job instead of issuing further requests that cannot succeed

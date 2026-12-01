@@ -312,9 +312,26 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
         var lookup = await GameMetadataLookupHelper.SearchAsync(provider, item.Title, gameSystemId,
             item.GetPrimaryLaunchPath(), token, useBulkSearch: true);
         token.ThrowIfCancellationRequested();
+        if (lookup.Status is GameMetadataLookupStatus.UnsupportedSystem or GameMetadataLookupStatus.AmbiguousSystem)
+        {
+            var system = GameSystemCatalog.Find(gameSystemId)?.DisplayName ?? gameSystemId;
+            var message = lookup.Status == GameMetadataLookupStatus.UnsupportedSystem
+                ? T("BulkScrape.UnsupportedGameSystem", "The provider does not support {0}.")
+                : T("BulkScrape.AmbiguousGameSystem", "The provider groups {0} with other systems.");
+            AppendLogBuffer($"[SKIPPED] {item.Title}: {string.Format(message, system)}");
+            return BulkScrapeItemOutcome.Skipped;
+        }
+
+        if (lookup.Status == GameMetadataLookupStatus.NoCompatiblePlatform)
+        {
+            AppendLogBuffer($"[MISS] {item.Title}: " +
+                            T("BulkScrape.NoCompatiblePlatform", "No result confirmed the assigned platform."));
+            return BulkScrapeItemOutcome.NoSafeMatch;
+        }
+
         var results = lookup.Results;
         var decision = lookup.IsExactMatch ? null : ScraperMatchEvaluator.SelectBestMatch(
-            item.Title, results, item.Platform, item.ReleaseDate);
+            lookup.SearchTitle, results, item.Platform, item.ReleaseDate);
         var match = lookup.IsExactMatch ? results.SingleOrDefault()
             : decision?.Status == ScraperMatchStatus.Match ? decision.BestCandidate : null;
         if (match != null)

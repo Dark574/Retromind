@@ -169,11 +169,10 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             }
         }
 
-        SelectedGameSystem =
-            GameSystemSelectionOption.Find(AvailableGameSystems, _gameSystemId)
-            ?? AvailableGameSystems.FirstOrDefault();
-
-        IsGameSystemFilterAvailable = AvailableGameSystems.Count > 1;
+        SelectedGameSystem = GameSystemSelectionOption.Find(AvailableGameSystems, _gameSystemId);
+        IsGameSystemFilterAvailable = AvailableGameSystems.Count > 1 || _gameSystemId != null;
+        if (SelectedGameSystem == null)
+            StatusMessage = UnsupportedSystemMessage();
     }
 
     private async Task SearchAsync()
@@ -184,6 +183,15 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         var selectedScraper = SelectedScraper;
         if (selectedScraper == null || string.IsNullOrWhiteSpace(SearchQuery))
             return;
+
+        if (IsGameSystemFilterAvailable && SelectedGameSystem == null)
+        {
+            StatusMessage = UnsupportedSystemMessage();
+            return;
+        }
+
+        var query = SearchQuery;
+        var systemId = SelectedGameSystem?.Id;
 
         // Cancel previous search (avoid out-of-order results + unnecessary traffic).
         _searchCts?.Cancel();
@@ -205,10 +213,11 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
             var lookup = await GameMetadataLookupHelper.SearchAsync(
                 provider,
-                SearchQuery,
-                SelectedGameSystem?.Id,
+                query,
+                systemId,
                 _gameFilePath,
-                token);
+                token,
+                allowTitleAlternatives: true);
             var results = lookup.Results;
 
             token.ThrowIfCancellationRequested();
@@ -225,6 +234,10 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
             token.ThrowIfCancellationRequested();
             await UiThreadHelper.InvokeAsync(() => SearchResults.ReplaceAll(limited));
+            if (!lookup.IsExactMatch && !string.Equals(query.Trim(), lookup.SearchTitle, StringComparison.Ordinal))
+            {
+                StatusMessage = string.Format(T("ScrapeDialog.QueryUsed", "Results for “{0}”."), lookup.SearchTitle);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -249,6 +262,17 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 _searchCts = null;
             }
         }
+    }
+
+    private string UnsupportedSystemMessage() =>
+        string.Format(T("ScrapeDialog.UnsupportedGameSystem",
+            "This provider does not support “{0}”. Choose a system or select All systems."),
+            GameSystemCatalog.Find(_gameSystemId)?.DisplayName ?? _gameSystemId);
+
+    partial void OnSelectedGameSystemChanged(GameSystemSelectionOption? value)
+    {
+        _searchCts?.Cancel();
+        ClearSearchResultState();
     }
 
     private void ClearSearchResultState()

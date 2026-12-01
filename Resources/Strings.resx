@@ -1075,6 +1075,11 @@ Other changes are retained. See the diagnostic log for details.</value></data>
     <data name="Metadata.ScreenScraper.RateLimit" xml:space="preserve"><value>The ScreenScraper request limit for concurrent or recent requests has been reached. Try again later.</value></data>
     <data name="Metadata.ScreenScraper.DailyLimit" xml:space="preserve"><value>The ScreenScraper daily request limit has been reached.</value></data>
     <data name="Metadata.ScreenScraper.MissLimit" xml:space="preserve"><value>The ScreenScraper daily request limit for unrecognized games has been reached.</value></data>
+    <data name="ScrapeDialog.UnsupportedGameSystem" xml:space="preserve"><value>This provider does not support “{0}”. Choose a system or select All systems.</value></data>
+    <data name="ScrapeDialog.QueryUsed" xml:space="preserve"><value>Results for “{0}”.</value></data>
+    <data name="BulkScrape.UnsupportedGameSystem" xml:space="preserve"><value>The provider does not support {0}.</value></data>
+    <data name="BulkScrape.AmbiguousGameSystem" xml:space="preserve"><value>The provider groups {0} with other systems.</value></data>
+    <data name="BulkScrape.NoCompatiblePlatform" xml:space="preserve"><value>No result confirmed the assigned platform.</value></data>
     <data name="ScrapeDialog.GameSystemFilter" xml:space="preserve"><value>System</value></data>
     <data name="ScrapeDialog.AllGameSystems" xml:space="preserve"><value>All systems</value></data>
     <data name="Metadata.ScrapeArea" xml:space="preserve"><value>Scraping area</value></data>

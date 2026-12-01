@@ -1,14 +1,15 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
+using Retromind.Services.GameSystems;
 
 namespace Retromind.Services.Scrapers;
 
 /// <summary>
-/// Applies the shared exact-file-first lookup policy used by manual and bulk
-/// metadata searches without making generic scrapers depend on game systems.
+/// Applies exact-file-first lookup and the provider's game-system constraints.
 /// </summary>
 internal static class GameMetadataLookupHelper
 {
@@ -18,58 +19,88 @@ internal static class GameMetadataLookupHelper
         string? gameSystemId,
         string? gameFilePath,
         CancellationToken cancellationToken = default,
-        bool useBulkSearch = false)
+        bool useBulkSearch = false,
+        bool allowTitleAlternatives = false)
     {
-        if (provider is IGameFileMetadataProvider fileProvider &&
-            !string.IsNullOrWhiteSpace(gameSystemId) &&
-            !string.IsNullOrWhiteSpace(gameFilePath) &&
-            File.Exists(gameFilePath) &&
-            fileProvider.SupportsGameSystem(gameSystemId))
+        gameSystemId = GameSystemCatalog.NormalizeId(gameSystemId);
+        var systemProvider = provider as IGameSystemMetadataProvider;
+        var filter = systemProvider?.SupportsGameSystem(gameSystemId) == true ? gameSystemId : null;
+        IReadOnlyList<int>? expectedPlatforms = null;
+
+        if (useBulkSearch && gameSystemId != null)
         {
-            var identified = await fileProvider
-                .IdentifyGameFileAsync(gameSystemId, gameFilePath, cancellationToken)
-                .ConfigureAwait(false);
-            if (identified != null)
+            if (filter == null)
+                return new([], false, query, GameMetadataLookupStatus.UnsupportedSystem);
+
+            if (provider is IGameSystemPlatformMatcher matcher)
             {
-                return new GameMetadataLookupResult(
-                    new List<ScraperSearchResult> { identified },
-                    IsExactMatch: true);
+                expectedPlatforms = matcher.GetBulkPlatformIds(gameSystemId);
+                if (expectedPlatforms.Count == 0)
+                    return new([], false, query, GameMetadataLookupStatus.AmbiguousSystem);
             }
         }
 
-        List<ScraperSearchResult> results;
-        if (useBulkSearch && provider is IBulkGameSystemMetadataProvider bulkSystemProvider &&
-            !string.IsNullOrWhiteSpace(gameSystemId) && bulkSystemProvider.SupportsGameSystem(gameSystemId))
+        if (provider is IGameFileMetadataProvider fileProvider && filter != null &&
+            !string.IsNullOrWhiteSpace(gameFilePath) && File.Exists(gameFilePath))
         {
-            results = await bulkSystemProvider
-                .SearchForBulkByGameSystemAsync(
-                    query,
-                    gameSystemId,
-                    cancellationToken)
+            var identified = await fileProvider.IdentifyGameFileAsync(filter, gameFilePath, cancellationToken)
                 .ConfigureAwait(false);
-        }
-        else if (provider is IGameSystemMetadataProvider systemProvider &&
-            !string.IsNullOrWhiteSpace(gameSystemId) && systemProvider.SupportsGameSystem(gameSystemId))
-        {
-            results = await systemProvider
-                .SearchByGameSystemAsync(query, gameSystemId, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        else if (useBulkSearch && provider is IBulkMetadataProvider bulkProvider)
-        {
-            results = await bulkProvider
-                .SearchForBulkAsync(query, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        else
-        {
-            results = await provider.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+            if (identified != null)
+            {
+                return MatchesPlatform(identified, expectedPlatforms)
+                    ? new([identified], true, query)
+                    : new([], false, query, GameMetadataLookupStatus.NoCompatiblePlatform);
+            }
         }
 
-        return new GameMetadataLookupResult(results, IsExactMatch: false);
+        var searchTitle = systemProvider != null ? GameSearchTitle.Clean(query) : query;
+        var results = await SearchTitleAsync(searchTitle).ConfigureAwait(false);
+        if (results.Count == 0 && !useBulkSearch && allowTitleAlternatives && systemProvider != null)
+        {
+            foreach (var alternative in GameSearchTitle.Alternatives(searchTitle))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                results = await SearchTitleAsync(alternative).ConfigureAwait(false);
+                if (results.Count > 0)
+                    return new(results, false, alternative);
+            }
+        }
+
+        if (expectedPlatforms != null && results.Count > 0)
+        {
+            results = results.Where(candidate => MatchesPlatform(candidate, expectedPlatforms)).ToList();
+            if (results.Count == 0)
+                return new(results, false, searchTitle, GameMetadataLookupStatus.NoCompatiblePlatform);
+        }
+
+        return new(results, false, searchTitle);
+
+        Task<List<ScraperSearchResult>> SearchTitleAsync(string title)
+        {
+            if (useBulkSearch && filter != null && provider is IBulkGameSystemMetadataProvider bulkSystemProvider)
+                return bulkSystemProvider.SearchForBulkByGameSystemAsync(title, filter, cancellationToken);
+            if (filter != null)
+                return systemProvider!.SearchByGameSystemAsync(title, filter, cancellationToken);
+            return useBulkSearch && provider is IBulkMetadataProvider bulkProvider
+                ? bulkProvider.SearchForBulkAsync(title, cancellationToken)
+                : provider.SearchAsync(title, cancellationToken);
+        }
     }
+
+    private static bool MatchesPlatform(ScraperSearchResult result, IReadOnlyList<int>? expectedPlatforms) =>
+        expectedPlatforms == null || result.ProviderPlatformIds.Any(expectedPlatforms.Contains);
+}
+
+internal enum GameMetadataLookupStatus
+{
+    Completed,
+    UnsupportedSystem,
+    AmbiguousSystem,
+    NoCompatiblePlatform
 }
 
 internal readonly record struct GameMetadataLookupResult(
     List<ScraperSearchResult> Results,
-    bool IsExactMatch);
+    bool IsExactMatch,
+    string SearchTitle,
+    GameMetadataLookupStatus Status = GameMetadataLookupStatus.Completed);

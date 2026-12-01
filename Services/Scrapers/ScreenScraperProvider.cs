@@ -20,7 +20,7 @@ namespace Retromind.Services.Scrapers;
 /// Supports regular title search and explicit ROM identification through
 /// provider-neutral game-system assignments and raw file fingerprints.
 /// </summary>
-public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadataProvider
+public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadataProvider, IGameSystemPlatformMatcher
 {
     private const string BaseUrl = "https://api.screenscraper.fr/api2";
     private const string SoftwareName = "Retromind";
@@ -225,6 +225,10 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
 
     public bool SupportsGameSystem(string? gameSystemId) =>
         ScreenScraperSystemCatalog.TryGetSystemIds(gameSystemId, out _);
+
+    IReadOnlyList<int> IGameSystemPlatformMatcher.GetBulkPlatformIds(string gameSystemId) =>
+        gameSystemId is not ("apple.ii" or "commodore.16" or "commodore.plus-4") &&
+        ScreenScraperSystemCatalog.TryGetSystemIds(gameSystemId, out var ids) ? ids : Array.Empty<int>();
 
     public async Task<ScraperSearchResult?> IdentifyGameFileAsync(
         string gameSystemId,
@@ -434,6 +438,9 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
             Publisher = ScraperText.Decode(ReadText(game["editeur"])),
             MaxPlayers = ScraperText.Decode(ReadText(game["joueurs"])),
             Platform = ScraperText.Decode(ReadText(game["systeme"])),
+            ProviderPlatformIds = int.TryParse(ReadText((game["systeme"] as JsonObject)?["id"]),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var systemId) && systemId > 0
+                ? new[] { systemId } : Array.Empty<int>(),
             Genre = ScraperText.Decode(SelectGenre(game["genres"], language)),
             ReleaseDate = SelectReleaseDate(game["dates"], language),
             Rating = NormalizeRating(game["note"]),

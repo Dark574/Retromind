@@ -91,6 +91,15 @@ public interface IGameSystemMetadataProvider
 }
 
 /// <summary>
+/// Supplies the provider-local IDs that can confirm a release for automatic imports.
+/// Broad platform groups can be available for manual search while excluded here.
+/// </summary>
+internal interface IGameSystemPlatformMatcher
+{
+    IReadOnlyList<int> GetBulkPlatformIds(string gameSystemId);
+}
+
+/// <summary>
 /// Optional capability for providers that use a reduced system-constrained
 /// search shape during bulk scraping.
 /// </summary>

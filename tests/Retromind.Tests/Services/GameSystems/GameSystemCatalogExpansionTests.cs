@@ -1,3 +1,4 @@
+using Retromind.Models;
 using Retromind.Services.GameSystems;
 using Retromind.Services.Scrapers;
 using Retromind.ViewModels;
@@ -27,6 +28,25 @@ public sealed class GameSystemCatalogExpansionTests
         Assert.Equal(screen, screenIds);
         Assert.Equal(igdb, igdbIds);
         Assert.Equal(gamesDb, gamesDbIds);
+    }
+
+    [Fact]
+    public void SharedProviderGroupsRemainSearchableButCannotConfirmNarrowSystemsInBulk()
+    {
+        using var client = new HttpClient();
+        var config = new ScraperConfig();
+        var screen = new ScreenScraperProvider(config, client);
+        var igdb = new IgdbProvider(config, client);
+        var gamesDb = new TheGamesDbProvider(config, client);
+
+        Assert.True(screen.SupportsGameSystem("commodore.16"));
+        Assert.Empty(((IGameSystemPlatformMatcher)screen).GetBulkPlatformIds("commodore.16"));
+        Assert.True(igdb.SupportsGameSystem("commodore.128"));
+        Assert.Empty(((IGameSystemPlatformMatcher)igdb).GetBulkPlatformIds("commodore.128"));
+        Assert.True(gamesDb.SupportsGameSystem("msx.msx2"));
+        Assert.Empty(((IGameSystemPlatformMatcher)gamesDb).GetBulkPlatformIds("msx.msx2"));
+        Assert.Equal(new[] { 4943, 30 }, ((IGameSystemPlatformMatcher)gamesDb).GetBulkPlatformIds("atari.8-bit"));
+        Assert.Equal(new[] { 137 }, ((IGameSystemPlatformMatcher)igdb).GetBulkPlatformIds("nintendo.new-3ds"));
     }
 
     [Fact]

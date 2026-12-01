@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -16,7 +17,7 @@ namespace Retromind.Services.Scrapers;
 /// IGDB metadata provider implementing IMetadataProvider.
 /// Handles authentication and search for game metadata.
 /// </summary>
-public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider
+public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGameSystemPlatformMatcher
 {
     private readonly ScraperConfig _config;
     // Use a shared static HttpClient to prevent socket exhaustion
@@ -53,6 +54,7 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider
         "involved_companies.developer",
         "involved_companies.publisher",
         "involved_companies.company.name",
+        "platforms.id",
         "platforms.name"
     };
 
@@ -130,6 +132,10 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider
         }
     }
 
+    IReadOnlyList<int> IGameSystemPlatformMatcher.GetBulkPlatformIds(string gameSystemId) =>
+        gameSystemId is not ("commodore.64" or "commodore.128" or "texas-instruments.ti-99-4a") &&
+        IgdbSystemCatalog.TryGetPlatformIds(gameSystemId, out var ids) ? ids : Array.Empty<int>();
+
     public bool SupportsGameSystem(string? gameSystemId) =>
         IgdbSystemCatalog.TryGetPlatformIds(gameSystemId, out _);
 
@@ -189,8 +195,13 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider
             {
                 if (node == null) continue;
 
+                var platforms = node["platforms"] as JsonArray;
                 var res = new ScraperSearchResult
                 {
+                    ProviderPlatformIds = platforms?.Select(platform =>
+                            int.TryParse(((platform as JsonObject)?["id"] ?? platform)?.ToString(),
+                                NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0)
+                        .Where(id => id > 0).Distinct().ToArray() ?? Array.Empty<int>(),
                     Source = "IGDB",
                     Id = node["id"]?.ToString() ?? "",
                     Title = ScraperText.Decode(node["name"]?.ToString()) ?? "Unknown",
@@ -246,11 +257,11 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider
                 }
 
                 // Platforms (comma-separated)
-                if (node["platforms"] is JsonArray platformsArr && platformsArr.Count > 0)
+                if (platforms is { Count: > 0 })
                 {
                     res.Platform = ScraperText.Decode(string.Join(", ",
-                        platformsArr
-                            .Select(p => p?["name"]?.ToString())
+                        platforms.OfType<JsonObject>()
+                            .Select(p => p["name"]?.ToString())
                             .Where(n => !string.IsNullOrWhiteSpace(n))));
                 }
 
