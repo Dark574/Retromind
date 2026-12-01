@@ -43,6 +43,9 @@ public static class StringConverters
                 return string.Empty;
 
             var trimmed = s.Trim();
+            if (FileSystemPathIdentity.Equals(trimmed.Replace('\\', '/'), "System/theme.axaml"))
+                return "System Navigator";
+
             if (trimmed.EndsWith("theme.axaml", StringComparison.OrdinalIgnoreCase))
             {
                 var dir = Path.GetDirectoryName(trimmed);

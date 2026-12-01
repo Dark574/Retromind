@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Name": "Commodore 64",
+  "Surface": { "Width": 1526, "Height": 860 },
+  "Screen": { "X": 615, "Y": 132, "Width": 636, "Height": 464 },
+  "VideoStretch": "Uniform",
+  "Accent": "#A7B2FF",
+  "Ambient": "#3A4276",
+  "LegacyLayoutSha256": "a464f5733e23f089ca57b71cdb83ec60716df43d3dd0ca69af68cf414787a95a",
+  "Hardware": [
+    {
+      "Path": "Images/commodore-1702-monitor-frame.png",
+      "Bounds": { "X": 511, "Y": 3, "Width": 848, "Height": 820 },
+      "InFrontOfScreen": true
+    },
+    {
+      "Path": "Images/commodore-64-public-domain.png",
+      "Bounds": { "X": 0, "Y": 448, "Width": 730, "Height": 412 },
+      "InFrontOfScreen": true
+    }
+  ]
+}

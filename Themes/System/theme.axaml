@@ -1,118 +1,149 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Retromind.ViewModels"
+             xmlns:nav="using:Retromind.Services.BigMode"
              xmlns:ext="clr-namespace:Retromind.Extensions;assembly=Retromind"
              xmlns:helpers="using:Retromind.Helpers"
+             xmlns:resources="using:Retromind.Resources"
              x:DataType="vm:BigModeViewModel"
-             Background="#090B11"
-
-             ext:ThemeProperties.Name="System Host"
+             Background="#101721"
+             ext:ThemeProperties.Name="System Navigator"
              ext:ThemeProperties.Author="Retromind"
-             ext:ThemeProperties.Version="0.3.0"
+             ext:ThemeProperties.Version="1.0"
              ext:ThemeProperties.SupportsHome="True"
              ext:ThemeProperties.NavigationPresentation="NodeBrowser"
-             ext:ThemeProperties.VideoFadeDurationMs="600">
-
-    <UserControl.Resources>
-        <SolidColorBrush x:Key="PreviewBorderBrush" Color="#467BA3FF" />
-
-        <LinearGradientBrush x:Key="PanelBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#E01B202C" Offset="0" />
-            <GradientStop Color="#C811151E" Offset="1" />
-        </LinearGradientBrush>
-
-        <LinearGradientBrush x:Key="BackgroundWash" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF070910" Offset="0" />
-            <GradientStop Color="#D5121A2A" Offset="0.52" />
-            <GradientStop Color="#FF070910" Offset="1" />
-        </LinearGradientBrush>
-    </UserControl.Resources>
+             ext:ThemeProperties.UseSharedSystemPreview="True"
+             ext:ThemeProperties.VideoStretchMode="Uniform"
+             ext:ThemeProperties.VideoFadeDurationMs="400"
+             ext:ThemeProperties.ProvidesSystemMenuHint="True">
 
     <UserControl.Styles>
-        <Style Selector="ListBox.bm-nav-list ListBoxItem">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+        <Style Selector="ListBox.system-navigator ListBoxItem">
+            <Setter Property="Height" Value="90" />
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="10,5" />
-            <Setter Property="Margin" Value="0,2" />
-            <Setter Property="MinHeight" Value="40" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="ListBox.system-navigator ListBoxItem /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.system-navigator ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.system-navigator ListBoxItem:pointerover Border.row-surface">
+            <Setter Property="Background" Value="#144F6075" />
+        </Style>
+        <Style Selector="ListBox.system-navigator ListBoxItem:selected Border.row-surface">
+            <Setter Property="Background" Value="#25414F62" />
+        </Style>
+        <Style Selector="ListBox.system-navigator TextBlock.row-title">
+            <Setter Property="Foreground" Value="#DAE4EF" />
+        </Style>
+        <Style Selector="ListBox.system-navigator ListBoxItem:selected TextBlock.row-title">
+            <Setter Property="Foreground" Value="{Binding $self.(ext:ThemeProperties.SystemAccentBrush)}" />
         </Style>
     </UserControl.Styles>
 
-    <Grid>
-        <Rectangle Fill="{StaticResource BackgroundWash}"
-                   IsHitTestVisible="False" />
+    <Viewbox Stretch="Uniform">
+        <Grid x:Name="SystemNavigatorStage" Width="2560" Height="1440" ClipToBounds="True">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0%,10%" EndPoint="88%,100%">
+                    <GradientStop Color="#1C2838" Offset="0" />
+                    <GradientStop Color="#131D2A" Offset="0.48" />
+                    <GradientStop Color="#0E1521" Offset="1" />
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Rectangle Fill="{Binding $self.(ext:ThemeProperties.SystemAmbientBrush)}" IsHitTestVisible="False" />
+            <Grid Margin="92,76,80,54" ColumnDefinitions="510,*" ColumnSpacing="55" RowDefinitions="*,54">
+                <Grid Grid.Column="0" RowDefinitions="84,*,70" RowSpacing="16">
+                    <TextBlock Text="{Binding NavigationBreadcrumb}"
+                               VerticalAlignment="Center"
+                               Foreground="#A1B3C5" FontSize="26"
+                               TextTrimming="LeadingCharacterEllipsis" MaxLines="1" />
 
-        <Grid ColumnDefinitions="0.24*,0.76*"
-              Margin="32,24">
-
-            <!-- LEFT COLUMN: match Default theme styling -->
-            <Border Grid.Column="0"
-                    Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource PreviewBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="16"
-                    Padding="24,28,20,24">
-                <Grid RowDefinitions="Auto,*">
-                    <!-- Category / context label -->
-                    <TextBlock Grid.Row="0"
-                               Text="{Binding CategoryTitle}"
-                               FontSize="20"
-                               FontWeight="SemiBold"
-                               Foreground="#7BA3FF"
-                               Margin="0,0,0,20"
-                               TextTrimming="CharacterEllipsis" />
-
-                    <!-- System list -->
-                    <ListBox Grid.Row="1"
-                             Classes="bm-nav-list"
+                    <ListBox x:Name="SystemNavigatorList" Grid.Row="1" Classes="system-navigator"
                              ItemsSource="{Binding NavigationEntries}"
                              SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
-                             Background="#44101620"
-                             BorderThickness="0"
-                             Padding="0"
+                             SelectedIndex="{Binding SelectedEntryIndex, Mode=OneWay}"
+                             Padding="0" BorderThickness="0" Background="Transparent"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ext:ThemeProperties.FadeDurationMs="220"
-                             ext:ThemeProperties.MoveDurationMs="220"
-                             ext:ThemeProperties.AccentColor="#7BA3FF"
-                             ext:ThemeProperties.SelectedScale="1.02"
-                             ext:ThemeProperties.UnselectedOpacity="0.78"
-                             ext:ThemeProperties.SelectedGlowOpacity="0.30"
-                             ext:ThemeProperties.SelectedGlowRadius="14"
-                             helpers:ListBoxBehaviors.CenterSelectedItem="True">
+                             ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                             helpers:ListBoxBehaviors.CenterSelectedItem="True"
+                             ext:ThemeProperties.UseHostSelectionEffects="False"
+                             ext:ThemeProperties.UseHostListGuardrails="False">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
+                                <VirtualizingStackPanel CacheLength="0.5" />
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}"
-                                           FontSize="18"
-                                           Foreground="White"
-                                           TextTrimming="CharacterEllipsis" />
+                            <DataTemplate x:DataType="nav:BigModeNavigationEntry">
+                                <Border Classes="row-surface" CornerRadius="12">
+                                    <Grid ColumnDefinitions="4,62,*,32" ColumnSpacing="17" Margin="0,13,16,13">
+                                        <Border CornerRadius="2" Background="{Binding $self.(ext:ThemeProperties.SystemAccentBrush)}"
+                                                IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                                        <Grid Grid.Column="1" Width="62" Height="58">
+                                            <ContentControl Content="{Binding}" HorizontalContentAlignment="Center"
+                                                            VerticalContentAlignment="Center" IsVisible="{Binding ShowCoverTitle}">
+                                                <ContentControl.DataTemplates>
+                                                    <DataTemplate DataType="nav:BigModeNodeNavigationEntry">
+                                                        <Path Data="M 1,5 L 1,22 L 27,22 L 27,7 L 13,7 L 10,3 L 1,3 Z"
+                                                              Width="38" Height="30" Stretch="Uniform"
+                                                              Stroke="#9DB4C9" StrokeThickness="1.5" />
+                                                    </DataTemplate>
+                                                    <DataTemplate DataType="nav:BigModeMediaNavigationEntry">
+                                                        <Path Data="M 3,1 L 21,1 L 21,29 L 3,29 Z M 9,10 L 16,15 L 9,20 Z"
+                                                              Width="24" Height="34" Stretch="Uniform"
+                                                              Stroke="#9DB4C9" StrokeThickness="1.5" />
+                                                    </DataTemplate>
+                                                </ContentControl.DataTemplates>
+                                            </ContentControl>
+                                            <Image helpers:AsyncImageHelper.Url="{Binding CoverPath}"
+                                                   helpers:AsyncImageHelper.DecodeWidth="128" Stretch="Uniform" />
+                                            <Image helpers:AsyncImageHelper.Url="{Binding LogoPath}"
+                                                   helpers:AsyncImageHelper.DecodeWidth="128"
+                                                   IsVisible="{Binding HasNodeLogoFallback}" Stretch="Uniform" />
+                                        </Grid>
+                                        <TextBlock Grid.Column="2" Classes="row-title" Text="{Binding Title}"
+                                                   FontSize="29" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2"
+                                                   LineHeight="33" TextTrimming="WordEllipsis" />
+                                        <Path Grid.Column="3" Data="M 0,0 L 8,8 L 0,16"
+                                              Stroke="{Binding $self.(ext:ThemeProperties.SystemAccentBrush)}"
+                                              StrokeThickness="2.5" Width="10" Height="18"
+                                              VerticalAlignment="Center" HorizontalAlignment="Center"
+                                              IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                </Grid>
-            </Border>
+                    <TextBlock Grid.Row="1" Text="{Binding EmptyLibraryText}"
+                               FontSize="27" Foreground="#B0BFCE" Margin="18,22"
+                               TextWrapping="Wrap" IsVisible="{Binding IsNavigationEmpty}" />
 
-            <!-- RIGHT: system-specific sublayout -->
-            <Border Grid.Column="1"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Margin="28,0,0,0"
-                    Padding="0"
-                    ClipToBounds="True">
-                <Grid>
-                    <ContentControl x:Name="SystemLayoutHost"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Stretch" />
+                    <Grid Grid.Row="2" HorizontalAlignment="Left">
+                        <Button Command="{Binding PlayCurrentCommand}" Content="{Binding HostNavigationActionText}"
+                                Background="#25495B70" Foreground="#E8EFF8" FontSize="23" CornerRadius="8"
+                                Padding="21,9" IsVisible="{Binding IsCategorySelectionActive}" />
+                        <Button Command="{Binding PlayCurrentCommand}" Content="{x:Static resources:Strings.Button_Play}"
+                                Background="#25495B70" Foreground="#E8EFF8" FontSize="23" CornerRadius="8"
+                                Padding="21,9" IsVisible="{Binding IsGameListActive}" />
+                    </Grid>
                 </Grid>
-            </Border>
+
+                <ContentControl x:Name="SystemLayoutHost" Grid.Column="1" ClipToBounds="True"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <Button Grid.Row="1" Grid.ColumnSpan="2" Content="{Binding SystemMenuHintText}"
+                        Command="{Binding ToggleSystemMenuCommand}" FontSize="21" Foreground="#AEBFD2"
+                        Background="Transparent" BorderThickness="0" Padding="9,5"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        IsVisible="{Binding !IsSystemMenuOpen}" />
+            </Grid>
         </Grid>
-    </Grid>
+    </Viewbox>
 </UserControl>

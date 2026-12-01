@@ -128,10 +128,12 @@
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                 </Grid>
             </Border>
-            <Border IsVisible="{Binding IsNavigationEmpty}" Background="#EE121722" Padding="26"
-                    CornerRadius="14" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock Text="{Binding EmptyLibraryText}" Foreground="White" FontSize="24" />
-            </Border>
+            <Panel x:Name="HostEmptyLibraryOverlay" IsHitTestVisible="False">
+                <Border IsVisible="{Binding IsNavigationEmpty}" Background="#EE121722" Padding="26"
+                        CornerRadius="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding EmptyLibraryText}" Foreground="White" FontSize="24" />
+                </Border>
+            </Panel>
 
         </Grid>
 

@@ -20,6 +20,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - pause and resume the entire download queue, with the pause remembered across restarts
 
 ### Changed
+- browse systems in the redesigned BigMode System Navigator with a vertical list and larger previews for the default library view, Commodore 64, and Game Boy Advance
 - keep GOG main-game and DLC offline installers together in a readable game folder for both queued downloads and manual installations, while continuing to recognize existing archives
 
 ### Fixed

@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Retromind.Models;
 
 namespace Retromind.Extensions;
@@ -8,6 +10,34 @@ namespace Retromind.Extensions;
 /// </summary>
 public partial class ThemeProperties
 {
+    public static readonly AttachedProperty<bool> UseSharedSystemPreviewProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, bool>("UseSharedSystemPreview");
+
+    public static bool GetUseSharedSystemPreview(AvaloniaObject element) =>
+        element.GetValue(UseSharedSystemPreviewProperty);
+
+    public static void SetUseSharedSystemPreview(AvaloniaObject element, bool value) =>
+        element.SetValue(UseSharedSystemPreviewProperty, value);
+
+    public static readonly AttachedProperty<IBrush> SystemAccentBrushProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, IBrush>(
+            "SystemAccentBrush", new ImmutableSolidColorBrush(Color.Parse("#91D8CF")), inherits: true);
+
+    public static IBrush GetSystemAccentBrush(AvaloniaObject element) =>
+        element.GetValue(SystemAccentBrushProperty);
+
+    public static void SetSystemAccentBrush(AvaloniaObject element, IBrush value) =>
+        element.SetValue(SystemAccentBrushProperty, value);
+
+    public static readonly AttachedProperty<IBrush?> SystemAmbientBrushProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, IBrush?>("SystemAmbientBrush", inherits: true);
+
+    public static IBrush? GetSystemAmbientBrush(AvaloniaObject element) =>
+        element.GetValue(SystemAmbientBrushProperty);
+
+    public static void SetSystemAmbientBrush(AvaloniaObject element, IBrush? value) =>
+        element.SetValue(SystemAmbientBrushProperty, value);
+
     /// <summary>
     /// The node represented by this system-subtheme instance. Unlike the live
     /// BigMode selection, this value remains stable while an old theme fades out.

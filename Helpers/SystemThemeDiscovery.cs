@@ -2,16 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 using Retromind.Services;
 
 namespace Retromind.Helpers;
 
 public sealed class SystemThemeOption
 {
-    public required string Id { get; init; }          // "Default", "C64", ...
-    public required string DisplayName { get; init; } // Display name in the dropdown
+    public required string Id { get; init; }
+    public required string DisplayName { get; init; }
 }
 
 public static class SystemThemeDiscovery
@@ -20,61 +18,47 @@ public static class SystemThemeDiscovery
 
     public static List<SystemThemeOption> GetAvailableSystemThemes()
     {
-        var result = new List<SystemThemeOption>();
+        var themesRoot = AppPaths.ThemesRoot;
+        var ids = EnumerateIds(themesRoot, SystemResourceCatalog.DirectoryName, SystemResourceCatalog.FileName)
+            .Concat(EnumerateIds(themesRoot, "System", "theme.axaml"))
+            .Distinct(FileSystemPathIdentity.Comparer);
 
-        // Base directory: .../Themes/System
-        var systemRoot = Path.Combine(AppPaths.ThemesRoot, "System");
-        if (!Directory.Exists(systemRoot))
-            return result;
-
-        // Scan all subfolders that contain a theme.axaml
-        foreach (var dir in Directory.GetDirectories(systemRoot))
+        var options = new List<SystemThemeOption>();
+        foreach (var id in ids)
         {
-            var id = Path.GetFileName(dir);
-            var relativePath = Path.Combine("System", id, "theme.axaml");
-            if (!ThemePathResolver.TryResolveThemeFilePath(
-                    AppPaths.ThemesRoot,
-                    relativePath,
-                    out _))
+            if (FileSystemPathIdentity.Equals(id, DefaultThemeId))
                 continue;
-
-            var displayName = id;
-
-            try
-            {
-                // Use the existing ThemeLoader so we get ThemeProperties.Name, VideoEnabled, etc.
-                // Passing a relative path keeps it portable (ThemeLoader resolves via AppPaths.ThemesRoot).
-                var theme = ThemeLoader.LoadTheme(relativePath);
-
-                if (!string.IsNullOrWhiteSpace(theme.Name))
-                    displayName = theme.Name!;
-            }
-            catch
-            {
-                // Best-effort only: if loading fails, fall back to the folder name.
-            }
-            result.Add(new SystemThemeOption
-            {
-                Id = id,
-                DisplayName = displayName
-            });
+            var resources = SystemResourceCatalog.Load(themesRoot, id);
+            var legacy = resources == null ? ThemeLoader.TryLoadTheme(Path.Combine("System", id, "theme.axaml")) : null;
+            options.Add(new SystemThemeOption { Id = id, DisplayName = resources?.Name ?? legacy?.Name ?? id });
         }
 
-        // Sort alphabetically by display name
-        result = result
-            .OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-
-        // Ensure there is always a "Default" entry at the top
-        if (result.All(r => !string.Equals(r.Id, DefaultThemeId, StringComparison.OrdinalIgnoreCase)))
+        options.Sort((first, second) =>
+            StringComparer.CurrentCultureIgnoreCase.Compare(first.DisplayName, second.DisplayName));
+        var defaultResources = SystemResourceCatalog.Load(themesRoot, DefaultThemeId);
+        var defaultLegacy = defaultResources == null
+            ? ThemeLoader.TryLoadTheme(Path.Combine("System", DefaultThemeId, "theme.axaml"))
+            : null;
+        options.Insert(0, new SystemThemeOption
         {
-            result.Insert(0, new SystemThemeOption
-            {
-                Id = DefaultThemeId,
-                DisplayName = "(Standard)"
-            });
-        }
+            Id = DefaultThemeId,
+            DisplayName = defaultResources?.Name ?? defaultLegacy?.Name ?? DefaultThemeId
+        });
+        return options;
+    }
 
-        return result;
+    private static string[] EnumerateIds(string themesRoot, string parent, string file)
+    {
+        try
+        {
+            return Directory.GetDirectories(Path.Combine(themesRoot, parent))
+                .Select(Path.GetFileName)
+                .OfType<string>()
+                .Where(id => SystemResourceCatalog.IsId(id) && ThemePathResolver.TryResolveThemeFilePath(
+                    themesRoot, Path.Combine(parent, id, file), out _))
+                .ToArray();
+        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
     }
 }

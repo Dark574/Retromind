@@ -1,0 +1,83 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Retromind.Helpers;
+using Retromind.Services;
+
+namespace Retromind.Views;
+
+/// <summary>A uniformly scaled reference surface shared by the system layouts.</summary>
+internal sealed class SystemHardwareStage : Viewbox
+{
+    internal Border VideoSlot { get; }
+
+    internal SystemHardwareStage(SystemResources resources, string? artwork)
+    {
+        Stretch = Stretch.Uniform;
+        IsHitTestVisible = false;
+
+        var surface = new Canvas
+        {
+            Width = resources.Surface.Width,
+            Height = resources.Surface.Height,
+            ClipToBounds = true
+        };
+        Child = surface;
+
+        var opening = resources.Screen;
+        var screen = new Grid
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = RelativePoint.TopLeft,
+                EndPoint = RelativePoint.BottomRight,
+                GradientStops =
+                [
+                    new(resources.Ambient, 0),
+                    new(Color.Parse("#0B111A"), 0.94)
+                ]
+            },
+            Clip = new RectangleGeometry(new Rect(0, 0, opening.Width, opening.Height), opening.Radius, opening.Radius)
+        };
+        if (artwork != null)
+            screen.Children.Add(CreateImage(artwork, opening.Width, Stretch.UniformToFill));
+
+        // The host moves its one primary surface into this opening.
+        VideoSlot = new Border();
+        screen.Children.Add(VideoSlot);
+        Place(surface, screen, opening);
+        foreach (var layer in resources.Hardware)
+        {
+            var image = CreateImage(layer.Path, layer.Bounds.Width, Stretch.Uniform);
+            image.ZIndex = layer.InFrontOfScreen ? 1 : -1;
+            Place(surface, image, layer.Bounds);
+        }
+    }
+
+    private static void Place(Canvas canvas, Control child, SystemSceneRect bounds)
+    {
+        child.Width = bounds.Width;
+        child.Height = bounds.Height;
+        Canvas.SetLeft(child, bounds.X);
+        Canvas.SetTop(child, bounds.Y);
+        canvas.Children.Add(child);
+    }
+
+    internal static Image CreateImage(string path, int width, Stretch stretch)
+    {
+        var image = new Image { Stretch = stretch, IsHitTestVisible = false };
+        // This image is configured before insertion under the host's inherited
+        // decode settings. Use the same serial lane from its first request.
+        AsyncImageHelper.SetUseSerialDecode(image, true);
+        AsyncImageHelper.SetDecodeWidth(image, Math.Min(width, 1600));
+        image.AttachedToVisualTree += StartImageLoad;
+        return image;
+
+        void StartImageLoad(object? sender, VisualTreeAttachmentEventArgs args)
+        {
+            image.AttachedToVisualTree -= StartImageLoad;
+            AsyncImageHelper.SetUrl(image, path);
+        }
+    }
+}

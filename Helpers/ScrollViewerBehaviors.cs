@@ -67,6 +67,13 @@ public static class ScrollViewerBehaviors
             if (_isDisposed)
                 return;
 
+            bool loop = GetAutoVerticalScrollLoop(_owner);
+            if (!_owner.IsEffectivelyVisible && !loop)
+            {
+                _timer.Stop();
+                return;
+            }
+
             if (!_owner.IsVisible)
             {
                 _lastTickUtc = DateTime.UtcNow;
@@ -84,6 +91,8 @@ public static class ScrollViewerBehaviors
             var overflow = Math.Max(0, _owner.Extent.Height - _owner.Viewport.Height);
             if (overflow <= 0.5)
             {
+                if (!loop)
+                    _timer.Stop();
                 if (_currentOffsetY > 0.5 || _owner.Offset.Y > 0.5)
                     SetVerticalOffset(0);
 
@@ -120,6 +129,8 @@ public static class ScrollViewerBehaviors
             {
                 _currentOffsetY = overflow;
                 SetVerticalOffset(_currentOffsetY);
+                if (!loop)
+                    _timer.Stop();
                 _isPausedAtEnd = true;
                 _waitRemainingMs = Math.Max(0, GetAutoVerticalScrollEndPauseMs(_owner));
                 return;
@@ -159,6 +170,16 @@ public static class ScrollViewerBehaviors
 
     public static void SetAutoVerticalScroll(AvaloniaObject element, bool value) =>
         element.SetValue(AutoVerticalScrollProperty, value);
+
+    public static readonly AttachedProperty<bool> AutoVerticalScrollLoopProperty =
+        AvaloniaProperty.RegisterAttached<ScrollViewer, bool>(
+            "AutoVerticalScrollLoop", typeof(ScrollViewerBehaviors), defaultValue: true);
+
+    public static bool GetAutoVerticalScrollLoop(AvaloniaObject element) =>
+        element.GetValue(AutoVerticalScrollLoopProperty);
+
+    public static void SetAutoVerticalScrollLoop(AvaloniaObject element, bool value) =>
+        element.SetValue(AutoVerticalScrollLoopProperty, value);
 
     public static readonly AttachedProperty<double> AutoVerticalScrollSpeedProperty =
         AvaloniaProperty.RegisterAttached<ScrollViewer, double>(

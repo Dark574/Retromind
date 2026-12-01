@@ -926,10 +926,10 @@ public partial class BigModeViewModel
         
         string? videoPath = null;
 
-        var videoAsset = node.Assets.FirstOrDefault(a => a.Type == AssetType.Video);
-        if (!string.IsNullOrEmpty(videoAsset?.RelativePath))
+        var videoAsset = node.GetPrimaryAssetPath(AssetType.Video);
+        if (!string.IsNullOrEmpty(videoAsset))
         {
-            var candidate = AppPaths.ResolveDataPathInsideRootOrEmpty(videoAsset.RelativePath);
+            var candidate = AppPaths.ResolveDataPathInsideRootOrEmpty(videoAsset);
             if (!string.IsNullOrWhiteSpace(candidate) && PreviewFileExists(candidate))
                 videoPath = candidate;
         }

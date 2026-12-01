@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -117,6 +118,7 @@ public partial class BigModeViewModel
 
     private void OnGamepadSystemMenu() => DispatchGamepadInput(ToggleSystemMenu);
 
+    [RelayCommand]
     public void ToggleSystemMenu()
     {
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress)

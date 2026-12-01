@@ -100,6 +100,47 @@ public sealed class AppPathsThemeSyncTests
         Assert.Equal("user customization", File.ReadAllText(Path.Combine(targetDir, "theme.axaml")));
     }
 
+    [Fact]
+    public void SystemHostSync_UpdatesManagedRootWithoutReplacingCustomSubtheme()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shipped = temp.CreateDirectory("Shipped", "System");
+        var target = Path.Combine(AppPaths.ThemesRoot, "System");
+        File.WriteAllText(Path.Combine(shipped, "theme.axaml"), "first system navigator");
+        AppPaths.EnsurePortableSystemHost(shipped, target);
+        var custom = temp.CreateFile("Themes/System/C64/theme.axaml", "custom C64");
+        File.WriteAllText(Path.Combine(shipped, "theme.axaml"), "second system navigator");
+
+        AppPaths.EnsurePortableSystemHost(shipped, target);
+
+        Assert.Equal("second system navigator", File.ReadAllText(Path.Combine(target, "theme.axaml")));
+        Assert.Equal("custom C64", File.ReadAllText(custom));
+
+        File.WriteAllText(Path.Combine(target, "theme.axaml"), "custom system navigator");
+        AppPaths.EnsurePortableSystemHost(shipped, target);
+        Assert.Equal("custom system navigator", File.ReadAllText(Path.Combine(target, "theme.axaml")));
+    }
+
+    [Fact]
+    public void SystemResourceSync_RestoresMissingPackBesideLocallyEditedPack()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        temp.CreateFile("Shipped/SystemResources/First/system.json", "first pack");
+        temp.CreateFile("Shipped/SystemResources/Second/system.json", "second pack");
+        AppPaths.EnsureShippedSystemResources(temp.GetPath("Shipped"));
+        var first = temp.GetPath("Themes", "SystemResources", "First", "system.json");
+        var second = temp.GetPath("Themes", "SystemResources", "Second", "system.json");
+        File.WriteAllText(first, "local edits");
+        Directory.Move(Path.GetDirectoryName(second)!, temp.GetPath("Missing"));
+
+        AppPaths.EnsureShippedSystemResources(temp.GetPath("Shipped"));
+
+        Assert.Equal("local edits", File.ReadAllText(first));
+        Assert.Equal("second pack", File.ReadAllText(second));
+    }
+
     private static string CreateShippedTheme(
         TemporaryDirectory temp,
         string themeContent,

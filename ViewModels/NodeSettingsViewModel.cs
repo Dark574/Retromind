@@ -70,6 +70,7 @@ public partial class NodeSettingsViewModel : ViewModelBase
     
     [ObservableProperty]
     private SystemThemeOption? _selectedSystemTheme;
+    private bool _systemThemeChanged;
     
     public ObservableCollection<EmulatorConfig> AvailableEmulators { get; } = new();
     public ObservableCollection<string> AvailableThemes { get; } = new();
@@ -447,27 +448,30 @@ public partial class NodeSettingsViewModel : ViewModelBase
     {
         var id = _node.SystemPreviewThemeId;
 
-        // If nothing is set -> select Default
         if (string.IsNullOrWhiteSpace(id))
         {
-            SelectedSystemTheme = AvailableSystemThemes
-                .FirstOrDefault(o => string.Equals(
-                    o.Id,
-                    SystemThemeDiscovery.DefaultThemeId,
-                    StringComparison.OrdinalIgnoreCase));
+            SelectedSystemTheme = AvailableSystemThemes.FirstOrDefault(o =>
+                FileSystemPathIdentity.Equals(o.Id, SystemThemeDiscovery.DefaultThemeId));
             return;
         }
 
-        // Search for the appropriate entry, otherwise default
-        SelectedSystemTheme =
-            AvailableSystemThemes.FirstOrDefault(o =>
-                string.Equals(o.Id, id, StringComparison.OrdinalIgnoreCase))
-            ?? AvailableSystemThemes.FirstOrDefault(o =>
-                string.Equals(
-                    o.Id,
-                    SystemThemeDiscovery.DefaultThemeId,
-                    StringComparison.OrdinalIgnoreCase));
+        SelectedSystemTheme = AvailableSystemThemes.FirstOrDefault(o => FileSystemPathIdentity.Equals(o.Id, id));
+        if (SelectedSystemTheme == null)
+        {
+            // A portable theme directory may be temporarily unavailable.
+            // Keep the unresolved selection available until the user replaces it.
+            var unavailable = new SystemThemeOption { Id = id, DisplayName = id };
+            AvailableSystemThemes.Add(unavailable);
+            SelectedSystemTheme = unavailable;
+        }
     }
+
+    partial void OnSelectedSystemThemeChanged(SystemThemeOption? value)
+    {
+        if (!_isInitializing && value != null)
+            _systemThemeChanged = true;
+    }
+
     public bool IsNativeWrapperInherit
     {
         get => NativeWrapperMode == WrapperMode.Inherit;
@@ -1165,7 +1169,8 @@ public partial class NodeSettingsViewModel : ViewModelBase
 
         // Persist selected system preview theme (used by the BigMode system browser).
         // Convention: Id matches the folder name under Themes/System (e.g. "Default", "C64").
-        _node.SystemPreviewThemeId = SelectedSystemTheme?.Id ?? SystemThemeDiscovery.DefaultThemeId;
+        if (_systemThemeChanged && SelectedSystemTheme != null)
+            _node.SystemPreviewThemeId = SelectedSystemTheme.Id;
         
         if (SelectedEmulator != null && !string.IsNullOrWhiteSpace(SelectedEmulator.Id) && SelectedEmulator.Id != InheritEmulatorId)
         {

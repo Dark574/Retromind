@@ -1,0 +1,17 @@
+{
+  "Version": 1,
+  "Name": "Game Boy Advance",
+  "Surface": { "Width": 1536, "Height": 1024 },
+  "Screen": { "X": 414, "Y": 267, "Width": 708, "Height": 472, "Radius": 15 },
+  "VideoStretch": "UniformToFill",
+  "Accent": "#C2A8FF",
+  "Ambient": "#4C346B",
+  "LegacyLayoutSha256": "17e77ed9ded20b56cf1ba9b436a6df6a7bf04a56b380c2e40f194669e44e313d",
+  "Hardware": [
+    {
+      "Path": "Images/gba-indigo-frame.png",
+      "Bounds": { "X": 0, "Y": 0, "Width": 1536, "Height": 1024 },
+      "InFrontOfScreen": false
+    }
+  ]
+}

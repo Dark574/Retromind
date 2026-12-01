@@ -31,13 +31,18 @@ public static class ThemeLoader
     private static readonly LinkedList<string> XamlLruList = new();
     private static readonly object XamlCacheLock = new();
 
-    public static Theme LoadTheme(string filePath)
+    public static Theme LoadTheme(string filePath) => LoadThemeCore(filePath, showErrorView: true)!;
+
+    internal static Theme? TryLoadTheme(string filePath) => LoadThemeCore(filePath, showErrorView: false);
+
+    private static Theme? LoadThemeCore(string filePath, bool showErrorView)
     {
         if (!ThemePathResolver.TryResolveThemeFilePath(
                 AppPaths.ThemesRoot,
                 filePath,
                 out var resolvedThemePath))
         {
+            if (!showErrorView) return null;
             var errorView = CreateErrorView(Strings.Theme_Error_InvalidPath);
             return new Theme(errorView, new ThemeSounds(), AppPaths.DataRoot, primaryVideoEnabled: false, secondaryVideoEnabled: false);
         }
@@ -46,6 +51,7 @@ public static class ThemeLoader
         var themeDir = Path.GetDirectoryName(filePath);
         if (string.IsNullOrWhiteSpace(themeDir))
         {
+            if (!showErrorView) return null;
             var errorView = CreateErrorView(string.Format(Strings.Theme_Error_FileNotFoundFormat, filePath));
             return new Theme(errorView, new ThemeSounds(), AppPaths.DataRoot, primaryVideoEnabled: false, secondaryVideoEnabled: false);
         }
@@ -58,8 +64,12 @@ public static class ThemeLoader
             var xamlContent = ReadXamlWithCache(filePath);
 
             // Parse the initial view instance for host usage.
-            var view = AvaloniaRuntimeXamlLoader.Parse<Control>(xamlContent)
-                       ?? CreateErrorView(Strings.Theme_Error_LoadedNullOrInvalid);
+            var view = AvaloniaRuntimeXamlLoader.Parse<Control>(xamlContent);
+            if (view == null)
+            {
+                if (!showErrorView) return null;
+                view = CreateErrorView(Strings.Theme_Error_LoadedNullOrInvalid);
+            }
             ThemeProperties.SetThemeBasePath(view, themeDir);
             NormalizeThemeTypography(view, themeDir);
 
@@ -133,6 +143,7 @@ public static class ThemeLoader
         }
         catch (Exception ex)
         {
+            if (!showErrorView) return null;
             var errorView = CreateErrorView(string.Format(Strings.Theme_Error_LoadFailedFormat, ex.Message));
             return new Theme(errorView, new ThemeSounds(), AppPaths.DataRoot, primaryVideoEnabled: false,
                 secondaryVideoEnabled: false);

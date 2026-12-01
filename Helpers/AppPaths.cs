@@ -1,15 +1,36 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Retromind.Services;
 
 namespace Retromind.Helpers;
 
 public static class AppPaths
 {
     private const string ThemeManifestFileName = ".retromind-theme.json";
+
+    private const string SystemHostManifest = ".retromind-system-host.sha256";
+    // Exact contents of the previously shipped root layouts. Legacy subthemes
+    // are independent and can contain user edits even when this file is stock.
+    private static readonly HashSet<string> LegacySystemHostHashes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "519104c38c7f6f374c142c50113355d62e980e9e6a2babf010d71008761b9994",
+        "8b52ac673a0028b126575ad9fc1ed331f312e83f1153598fba2c2ce87b9feea2",
+        "7583996ddcf0c7f16d14278342b6ab962013496e23370d76f503485288ea59bf",
+        "199a4f6083231ce28c9f121160e09811772031c0c54bab855ad224b422220f00",
+        "9b50b6f3edcedcc2c77be7a1c2ccd10d9808a655141e80626f9b68588a03de22",
+        "e6a0ea422a74760dfb19699a41511ed55ec7af793552d89af7a0171fd11f2a09",
+        "49cbcbcfa4816ede469e4d3da5c53a73d4e1a7f66cec4243e6860b32475dca4c",
+        "f941e47cde2e90cd2a217461b524675c4db0063db1f5b7423263c6a3e2247933",
+        "a9e8a3e4b5232e697e45261aa436ca64c325fc1d6208dd62c3cea2b2bb6e552b",
+        "73c2d1863eb3117ccb9125b047144547ae8f520c4f389a70a3df8b981399b271",
+        "053eea631c6c442109e0e71a6747196703ea68edd0c48d6dff65e6c1977fa34c",
+        "ed9e6618020198fe5648cd4897bc71ec77f3e797e094bab190e457a4af03f19c"
+    };
 
     private sealed class ThemeManifest
     {
@@ -76,7 +97,10 @@ public static class AppPaths
 
                 if (Directory.Exists(entry))
                 {
-                    EnsurePortableThemeDirectory(entry, target);
+                    if (name == "System")
+                        EnsurePortableSystemHost(entry, target);
+                    else if (name != SystemResourceCatalog.DirectoryName || !Directory.Exists(target))
+                        EnsurePortableThemeDirectory(entry, target);
                 }
                 else if (File.Exists(entry))
                 {
@@ -88,10 +112,84 @@ public static class AppPaths
             }
 
             EnsureShippedThemeDirectories(shippedThemesRoot);
+            EnsureShippedSystemResources(shippedThemesRoot);
         }
         catch
         {
             // best-effort; themes must never break startup
+        }
+    }
+
+    internal static void EnsurePortableSystemHost(string shippedDir, string targetDir)
+    {
+        if (FileSystemPathIdentity.Equals(shippedDir, targetDir))
+            return;
+
+        try
+        {
+            if (IsThemeLink(Path.GetDirectoryName(targetDir)!) || IsThemeLink(targetDir))
+                return;
+            RecoverInterruptedThemeUpdate(targetDir);
+            if (!Directory.Exists(targetDir))
+            {
+                EnsurePortableThemeDirectory(shippedDir, targetDir);
+                if (!Directory.Exists(targetDir))
+                    return;
+            }
+
+            var target = Path.Combine(targetDir, "theme.axaml");
+            var source = Path.Combine(shippedDir, "theme.axaml");
+            var marker = Path.Combine(targetDir, SystemHostManifest);
+            if (IsThemeLink(target) || IsThemeLink(marker))
+                return;
+
+            var sourceHash = GetSystemHostHash(source);
+            if (sourceHash == null)
+                return;
+            var targetHash = GetSystemHostHash(target);
+            var installedHash = File.Exists(marker) && new FileInfo(marker).Length == 64
+                ? File.ReadAllText(marker) : null;
+
+            if (!string.Equals(targetHash, sourceHash, StringComparison.Ordinal))
+            {
+                if (File.Exists(target) && (targetHash == null ||
+                    (!LegacySystemHostHashes.Contains(targetHash) &&
+                     !string.Equals(targetHash, installedHash, StringComparison.Ordinal))))
+                    return;
+
+                WriteSystemHostFile(target, temp => File.Copy(source, temp));
+            }
+
+            if (!string.Equals(installedHash, sourceHash, StringComparison.Ordinal))
+                WriteSystemHostFile(marker, temp => File.WriteAllText(temp, sourceHash));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Theme updates stay best-effort, including write-protected profiles.
+        }
+    }
+
+    private static string? GetSystemHostHash(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        using var stream = File.OpenRead(path);
+        return stream.Length > ThemeLoader.MaxThemeXamlBytes ? null : Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static bool IsThemeLink(string path) => new FileInfo(path).LinkTarget != null;
+
+    private static void WriteSystemHostFile(string target, Action<string> write)
+    {
+        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            write(temp);
+            File.Move(temp, target, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
         }
     }
 
@@ -354,8 +452,31 @@ public static class AppPaths
                 continue;
 
             var relativeThemeDir = Path.GetRelativePath(shippedThemesRoot, shippedThemeDir);
+            if (relativeThemeDir == "System")
+                continue; // Its root AXAML is updated independently of its children.
             var targetThemeDir = Path.Combine(ThemesRoot, relativeThemeDir);
+            if (relativeThemeDir.StartsWith("System" + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+                (IsThemeLink(Path.Combine(ThemesRoot, "System")) || IsThemeLink(targetThemeDir)))
+                continue;
             EnsurePortableThemeDirectory(shippedThemeDir, targetThemeDir);
+        }
+    }
+
+    internal static void EnsureShippedSystemResources(string shippedThemesRoot)
+    {
+        var sourceRoot = Path.Combine(shippedThemesRoot, SystemResourceCatalog.DirectoryName);
+        var targetRoot = Path.Combine(ThemesRoot, SystemResourceCatalog.DirectoryName);
+        if (!Directory.Exists(sourceRoot) || FileSystemPathIdentity.Equals(sourceRoot, targetRoot) ||
+            IsThemeLink(ThemesRoot) || IsThemeLink(targetRoot))
+            return;
+
+        foreach (var source in Directory.EnumerateDirectories(sourceRoot))
+        {
+            var id = Path.GetFileName(source);
+            var target = Path.Combine(targetRoot, id);
+            if (SystemResourceCatalog.IsId(id) && File.Exists(Path.Combine(source, SystemResourceCatalog.FileName)) &&
+                !IsThemeLink(target))
+                EnsurePortableThemeDirectory(source, target);
         }
     }
 

@@ -36,35 +36,12 @@ public partial class BigModeHostView : UserControl
     private Border _systemMenuHint = null!;
     private bool _themeProvidesSystemMenuHint;
     
-    // When the active theme is a "system host" theme, this points to its
-    // right-hand content placeholder (SystemLayoutHost).
-    private ContentControl? _systemLayoutHost;
-
-    // True while the active theme is the SystemHost theme (detected by presence
-    // of a "SystemLayoutHost" ContentControl in the theme root).
-    private bool _isSystemHostTheme;
-    
-    // Cache of loaded system subthemes (e.g. Themes/System/C64/theme.axaml).
-    // Key = SystemPreviewThemeId / folder name ("Default", "C64", ...).
-    // The cached Theme contains a factory that can create fresh view instances
-    // on demand, so we never reuse the same UserControl across different parents.
-    private readonly Dictionary<string, Theme> _systemThemeCache = new(StringComparer.OrdinalIgnoreCase);
-    private const int SystemThemeCacheLimit = 20;
-    private readonly Dictionary<string, LinkedListNode<string>> _systemThemeLruNodes =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly LinkedList<string> _systemThemeLru = new();
-    private const int SystemLayoutCrossfadeMs = 180;
-    private const int SystemVideoRevealFadeMs = 220;
     private const int InitialPresentationDelayMs = 250;
     private const int InitialPresentationFadeMs = 120;
     private const int PrimaryMediaSettleDelayMs = 90;
     private const int PrimaryMediaGateTimeoutMs = 2500;
-    private int _systemLayoutTransitionGeneration;
     private int _initialPresentationGeneration;
     private int _viewReadyGeneration;
-    private int _waitingSystemVideoGeneration;
-    private int _waitingSystemVideoFrameRevision;
-    private bool _waitingForSystemVideoFrame;
     private readonly List<CrossfadeImage> _primaryMediaGateImages = new();
     private Control? _primaryMediaGateRoot;
     private Retromind.ViewModels.BigModeViewModel? _primaryMediaGateViewModel;
@@ -142,6 +119,7 @@ public partial class BigModeHostView : UserControl
         // React when BigModeViewModel is swapped so we can subscribe to property changes.
         DataContextChanged += OnDataContextChanged;
 
+        _systemTransitionTimer.Tick += OnSystemTransitionCompleted;
         _mouseCursorTimer.Tick += OnMouseCursorTimerTick;
         AddHandler(PointerMovedEvent, OnBigModePointerMoved,
             RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
@@ -177,6 +155,7 @@ public partial class BigModeHostView : UserControl
         _initialPresentationGeneration++;
         _viewReadyGeneration++;
         StopMouseCursorAutoHide();
+        _systemTransitionTimer.Stop();
         CancelDynamicAccentUpdates();
         base.OnDetachedFromVisualTree(e);
 
@@ -335,8 +314,7 @@ public partial class BigModeHostView : UserControl
         {
             if (_isSystemHostTheme && vm?.IsHomeActive == true)
             {
-                _systemLayoutTransitionGeneration++;
-                _waitingForSystemVideoFrame = false;
+                CancelSystemPresentation();
             }
 
             AttachPrimaryVideoToSlot(activeThemeRoot, _activeTheme);
@@ -374,7 +352,7 @@ public partial class BigModeHostView : UserControl
         }
 
         // For SystemHost, also animate/repaint the right-hand system layout.
-        if (_isSystemHostTheme && _systemLayoutHost?.Content is Control systemRoot)
+        if (_isSystemHostTheme && _currentSystemPreview is Control systemRoot && systemRoot is not SystemPreviewView)
         {
             AnimateVisualSlots(systemRoot);
             RequestSelectionArtifactRepaint(systemRoot);
@@ -593,8 +571,7 @@ public partial class BigModeHostView : UserControl
     {
         _themeSwapPending = true;
         ++_viewReadyGeneration;
-        ++_systemLayoutTransitionGeneration;
-        _waitingForSystemVideoFrame = false;
+        CancelSystemPresentation();
         CancelPrimaryMediaGate();
         // Keep layout/virtualization intact while VLC settles. Gate the common
         // ancestor so specialized host navigation cannot flash either.
@@ -629,6 +606,7 @@ public partial class BigModeHostView : UserControl
         _homeView.RetireWallpaper();
         ++_viewReadyGeneration;
         ++_systemLayoutTransitionGeneration;
+        _systemTransitionTimer.Stop();
         // The overlay is off the visual tree. Keep its internal ancestry
         // intact: removing the presenter child here changes inherited decode
         // options on descendants whose detach handlers already ran.
@@ -640,6 +618,9 @@ public partial class BigModeHostView : UserControl
 
         _activeTheme = null;
         _systemLayoutHost = null;
+        _systemPreviewLayer = null;
+        _currentSystemPreview = null;
+        _systemPreviewCache.Clear();
     }
 
     private void ReleaseRetiredRoot(Control? root)
@@ -671,18 +652,13 @@ public partial class BigModeHostView : UserControl
         _themePresenter.Content = themeRoot;
         InitializeDynamicAccent(themeRoot);
 
-        // Reset previous SystemHost-specific content when switching away
-        if (!_isSystemHostTheme && _systemLayoutHost != null)
-        {
-            _systemLayoutHost.Content = null;
-        }
-        
-        // Detect whether this theme is the "System Host" theme by checking for
-        // a named content placeholder "SystemLayoutHost" in the visual tree
+        CancelSystemPresentation();
+        _systemPreviewLayer = null;
+        _currentSystemPreview = null;
         _systemLayoutHost = themeRoot.FindControl<ContentControl>("SystemLayoutHost");
         _isSystemHostTheme = _systemLayoutHost != null;
-        _systemLayoutTransitionGeneration++;
-        _waitingForSystemVideoFrame = false;
+        _useSharedSystemPreview = ThemeProperties.GetUseSharedSystemPreview(themeRoot);
+        this.FindControl<Panel>("HostEmptyLibraryOverlay")!.IsVisible = !_useSharedSystemPreview;
 
         var vm = DataContext as Retromind.ViewModels.BigModeViewModel;
 
@@ -872,258 +848,6 @@ public partial class BigModeHostView : UserControl
         }
     }
 
-    /// <summary>
-    /// Updates the right-hand system layout (SystemLayoutHost) when the SystemHost
-    /// theme is active. Selects and loads the per-system subtheme based on the
-    /// current node's SystemPreviewThemeId.
-    ///
-    /// The Theme itself (metadata + cached XAML) is reused from _systemThemeCache,
-    /// but a fresh view instance is created on each call via Theme.CreateView().
-    /// This keeps category switching fast while avoiding "already has a visual parent"
-    /// crashes from reusing the same UserControl instance.
-    /// </summary>
-    private void UpdateSystemLayoutForSelection(bool animateTransition = true)
-    {
-        if (!_isSystemHostTheme || _systemLayoutHost is null)
-            return;
-
-        if (DataContext is not Retromind.ViewModels.BigModeViewModel vm)
-            return;
-
-        var generation = ++_systemLayoutTransitionGeneration;
-        _ = RunSystemLayoutUpdateSafelyAsync(vm, generation, animateTransition);
-    }
-
-    private async Task RunSystemLayoutUpdateSafelyAsync(
-        Retromind.ViewModels.BigModeViewModel vm,
-        int generation,
-        bool animateTransition)
-    {
-        try
-        {
-            await UpdateSystemLayoutForSelectionAsync(vm, generation, animateTransition);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[BigModeHost] System layout transition failed: {ex.Message}");
-
-            if (generation == _systemLayoutTransitionGeneration && _systemLayoutHost is not null)
-                _systemLayoutHost.Opacity = 1;
-        }
-    }
-
-    private async Task UpdateSystemLayoutForSelectionAsync(
-        Retromind.ViewModels.BigModeViewModel vm,
-        int generation,
-        bool animateTransition)
-    {
-        if (!_isSystemHostTheme || _systemLayoutHost is null)
-            return;
-
-        if (vm.SelectedEntry is Retromind.Services.BigMode.BigModeMediaNavigationEntry)
-        {
-            // Reuse the media view within a level; selection updates bindings and
-            // the existing video pipeline. Never replace the library projections.
-            if (_systemLayoutHost.Content is not BigModeMediaPreviewView mediaView)
-            {
-                SetPrimaryVideoPresentationVisible(visible: false, animate: false);
-                mediaView = new BigModeMediaPreviewView { DataContext = vm };
-                _systemLayoutHost.Content = mediaView;
-                PruneDetachedTunedListBoxes();
-                AttachPrimaryVideoToSlot(mediaView, new Theme(mediaView, new ThemeSounds(),
-                    _activeTheme!.BasePath, primaryVideoEnabled: _activeTheme.PrimaryVideoEnabled, secondaryVideoEnabled: false));
-            }
-            _systemLayoutHost.Opacity = 1;
-            vm.CanShowVideo = _activeTheme!.PrimaryVideoEnabled;
-            vm.VideoFadeDurationMs = ThemeProperties.GetVideoFadeDurationMs(_activeTheme.View);
-            _primaryVideoControl.RetainPreviousSurfaceDuringFade =
-                ThemeProperties.GetVideoRetainPreviousFrameDuringFade(_activeTheme.View);
-            ConfigureSystemVideoPresentationGate(vm, generation);
-            return;
-        }
-
-        PreserveOutgoingVideoSlotDuringSystemTransition(animateTransition);
-
-        var node = vm.SelectedCategory;
-        if (node is null)
-        {
-            if (animateTransition && _systemLayoutHost.Content != null)
-            {
-                SetOpacityTransition(_systemLayoutHost, SystemLayoutCrossfadeMs);
-                _systemLayoutHost.Opacity = 0;
-                await Task.Delay(SystemLayoutCrossfadeMs);
-
-                if (generation != _systemLayoutTransitionGeneration)
-                    return;
-            }
-
-            SetPrimaryVideoPresentationVisible(visible: false, animate: false);
-            _systemLayoutHost.Content = null;
-            _systemLayoutHost.Opacity = 1;
-            PruneDetachedTunedListBoxes();
-            vm.CanShowVideo = false;
-            return;
-        }
-
-        // Resolve system preview theme id with a safe default
-        // The id corresponds to a folder under Themes/System (e.g. "Default", "C64")
-        var id = string.IsNullOrWhiteSpace(node.SystemPreviewThemeId)
-            ? SystemThemeDiscovery.DefaultThemeId
-            : node.SystemPreviewThemeId;
-        
-        if (!TryCreateSystemSubtheme(id, vm, out var systemTheme, out var subView))
-        {
-            SetPrimaryVideoPresentationVisible(visible: false, animate: false);
-            _systemLayoutHost.Content = null;
-            _systemLayoutHost.Opacity = 1;
-            PruneDetachedTunedListBoxes();
-            vm.CanShowVideo = false;
-            return;
-        }
-
-        // Keep each subtheme bound to the node it represents. During the
-        // crossfade the old view therefore retains its previous texts and
-        // artwork instead of immediately adopting the new live selection.
-        ThemeProperties.SetSystemPreviewNode(subView, node);
-
-        // Gate the shared video before it is reparented so no frame from the
-        // previous system can appear in the new bezel.
-        SetPrimaryVideoPresentationVisible(visible: false, animate: false);
-
-        Control? oldContent = null;
-        Grid? crossfadeLayer = null;
-        if (animateTransition && _systemLayoutHost.Content is Control currentContent)
-        {
-            oldContent = currentContent;
-            crossfadeLayer = new Grid
-            {
-                ClipToBounds = true
-            };
-
-            subView.Opacity = 0;
-            _systemLayoutHost.Content = null;
-            crossfadeLayer.Children.Add(oldContent);
-            crossfadeLayer.Children.Add(subView);
-            _systemLayoutHost.Content = crossfadeLayer;
-        }
-        else
-        {
-            _systemLayoutHost.Content = subView;
-        }
-
-        _systemLayoutHost.Opacity = 1;
-        ApplyThemeTuning(subView);
-
-        AnimateVisualSlots(subView);
-        RequestSelectionArtifactRepaint(subView);
-
-        // When we are inside the SystemHost theme, the per-system subtheme
-        // can define its own primary video slot. Attach the shared primary
-        // video control here so the system view uses the main channel.
-        AttachPrimaryVideoToSlot(subView, systemTheme);
-
-        // Attach the secondary video control to the system subtheme, if it exposes
-        // a secondary video slot name (e.g. via SecondaryVideoSlotName)
-        AttachSecondaryVideoToSlot(subView);
-
-        // The active system subtheme owns the primary video slot and therefore
-        // determines whether the shared preview channel may be used.
-        vm.CanShowVideo = systemTheme.PrimaryVideoEnabled;
-        vm.VideoFadeDurationMs = ThemeProperties.GetVideoFadeDurationMs(subView);
-        _primaryVideoControl.RetainPreviousSurfaceDuringFade =
-            ThemeProperties.GetVideoRetainPreviousFrameDuringFade(subView);
-
-        ConfigureSystemVideoPresentationGate(vm, generation);
-
-        if (crossfadeLayer is not null && oldContent is not null)
-        {
-            SetOpacityTransition(oldContent, SystemLayoutCrossfadeMs);
-            SetOpacityTransition(subView, SystemLayoutCrossfadeMs);
-            oldContent.Opacity = 0;
-            subView.Opacity = 1;
-
-            await Task.Delay(SystemLayoutCrossfadeMs);
-
-            if (generation != _systemLayoutTransitionGeneration)
-                return;
-
-            crossfadeLayer.Children.Remove(subView);
-            _systemLayoutHost.Content = subView;
-            PruneDetachedTunedListBoxes();
-        }
-    }
-
-    private void PreserveOutgoingVideoSlotDuringSystemTransition(bool animateTransition)
-    {
-        if (!animateTransition || _systemLayoutHost?.Content == null)
-            return;
-
-        // The Default system layout collapses its video slot as soon as the VM
-        // hides the old preview. Keep the outgoing aperture opaque until that
-        // layout has faded away, otherwise its logo/wallpaper flashes through
-        // while the shared video control is moved to the incoming subtheme.
-        if (_primaryVideoControl.Parent is not Control outgoingSlot)
-            return;
-
-        outgoingSlot.IsVisible = true;
-        if (outgoingSlot is Border border)
-            border.Background = Brushes.Black;
-    }
-
-    private bool TryCreateSystemSubtheme(
-        string id,
-        Retromind.ViewModels.BigModeViewModel vm,
-        out Theme systemTheme,
-        out Control subView)
-    {
-        if (!_systemThemeCache.TryGetValue(id, out systemTheme!))
-        {
-            try
-            {
-                var relativePath = System.IO.Path.Combine("System", id, "theme.axaml");
-                systemTheme = ThemeLoader.LoadTheme(relativePath);
-            }
-            catch
-            {
-                if (string.Equals(
-                        id,
-                        SystemThemeDiscovery.DefaultThemeId,
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    subView = null!;
-                    return false;
-                }
-
-                try
-                {
-                    var fallbackPath = System.IO.Path.Combine(
-                        "System",
-                        SystemThemeDiscovery.DefaultThemeId,
-                        "theme.axaml");
-                    systemTheme = ThemeLoader.LoadTheme(fallbackPath);
-                }
-                catch
-                {
-                    subView = null!;
-                    return false;
-                }
-            }
-
-            _systemThemeCache[id] = systemTheme;
-            TouchSystemThemeCache(id);
-            TrimSystemThemeCacheIfNeeded();
-        }
-        else
-        {
-            TouchSystemThemeCache(id);
-        }
-
-        // Theme metadata/XAML is cached, while each visual gets a fresh instance.
-        subView = systemTheme.CreateView();
-        subView.DataContext = vm;
-        return true;
-    }
-
     private void ConfigureSystemVideoPresentationGate(
         Retromind.ViewModels.BigModeViewModel vm,
         int generation)
@@ -1178,7 +902,10 @@ public partial class BigModeHostView : UserControl
 
     private void SetPrimaryVideoPresentationVisible(bool visible, bool animate)
     {
-        SetOpacityTransition(_primaryVideoControl, animate ? SystemVideoRevealFadeMs : 0);
+        if (animate)
+            SetOpacityTransition(_primaryVideoControl, SystemVideoRevealFadeMs);
+        else
+            _primaryVideoControl.Transitions = null;
         _primaryVideoControl.Opacity = visible ? 1 : 0;
     }
 
@@ -1195,32 +922,6 @@ public partial class BigModeHostView : UserControl
         };
     }
 
-    private void TouchSystemThemeCache(string key)
-    {
-        if (_systemThemeLruNodes.TryGetValue(key, out var node))
-        {
-            _systemThemeLru.Remove(node);
-            _systemThemeLru.AddLast(node);
-            return;
-        }
-
-        var newNode = _systemThemeLru.AddLast(key);
-        _systemThemeLruNodes[key] = newNode;
-    }
-
-    private void TrimSystemThemeCacheIfNeeded()
-    {
-        while (_systemThemeCache.Count > SystemThemeCacheLimit && _systemThemeLru.First != null)
-        {
-            var oldestNode = _systemThemeLru.First;
-            var oldestKey = oldestNode!.Value;
-
-            _systemThemeLru.RemoveFirst();
-            _systemThemeLruNodes.Remove(oldestKey);
-            _systemThemeCache.Remove(oldestKey);
-        }
-    }
-    
     private void UnhookThemeTuning()
     {
         CancelPrimaryMediaGate();

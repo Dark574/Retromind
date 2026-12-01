@@ -69,6 +69,27 @@ public sealed class NodeSettingsViewModelAssetTests
         Assert.Equal(customValue, node.EnvironmentOverrides["RETROMIND_CUSTOM"]);
     }
 
+    [Fact]
+    public async Task Save_PreservesUnavailableSystemIdUntilExplicitlyChanged()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var node = new MediaNode("Mixed") { SystemPreviewThemeId = "Portable Custom" };
+        var editor = CreateViewModel(node);
+        Assert.Equal("Portable Custom", editor.SelectedSystemTheme?.Id);
+        editor.Description = "Updated description";
+
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal("Updated description", node.Description);
+        Assert.Equal("Portable Custom", node.SystemPreviewThemeId);
+
+        editor.SelectedSystemTheme = editor.AvailableSystemThemes.Single(
+            theme => theme.Id == SystemThemeDiscovery.DefaultThemeId);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(SystemThemeDiscovery.DefaultThemeId, node.SystemPreviewThemeId);
+    }
+
     private static NodeSettingsViewModel CreateViewModel(MediaNode node, AppSettings? settings = null)
     {
         var roots = new ObservableCollection<MediaNode> { node };
