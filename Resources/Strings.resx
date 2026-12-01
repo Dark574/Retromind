@@ -1063,6 +1063,18 @@ Other changes are retained. See the diagnostic log for details.</value></data>
     <data name="ScrapeDialog.DocumentDownloadFailed" xml:space="preserve"><value>The document could not be downloaded or processed.</value></data>
     <data name="ScrapeDialog.DocumentSaveFailed" xml:space="preserve"><value>The document could not be saved.</value></data>
     <data name="Settings_ScraperManuals" xml:space="preserve"><value>Manuals (PDF; all available variants)</value></data>
+    <data name="Metadata.ScreenScraper.Configuration" xml:space="preserve"><value>ScreenScraper application access is unavailable or the optional member credentials are incomplete.</value></data>
+    <data name="Metadata.ScreenScraper.Authentication" xml:space="preserve"><value>ScreenScraper rejected the configured credentials.</value></data>
+    <data name="Metadata.ScreenScraper.Restricted" xml:space="preserve"><value>ScreenScraper is temporarily restricting access to the API for this account.</value></data>
+    <data name="Metadata.ScreenScraper.Unavailable" xml:space="preserve"><value>The ScreenScraper API is temporarily unavailable.</value></data>
+    <data name="Metadata.ScreenScraper.ClientBlocked" xml:space="preserve"><value>ScreenScraper has blocked this version of Retromind.</value></data>
+    <data name="Metadata.ScreenScraper.Network" xml:space="preserve"><value>The ScreenScraper service could not be reached.</value></data>
+    <data name="Metadata.ScreenScraper.Timeout" xml:space="preserve"><value>The ScreenScraper request timed out.</value></data>
+    <data name="Metadata.ScreenScraper.Response" xml:space="preserve"><value>ScreenScraper returned an invalid response.</value></data>
+    <data name="Metadata.ScreenScraper.Http" xml:space="preserve"><value>ScreenScraper returned HTTP {0}.</value></data>
+    <data name="Metadata.ScreenScraper.RateLimit" xml:space="preserve"><value>The ScreenScraper request limit for concurrent or recent requests has been reached. Try again later.</value></data>
+    <data name="Metadata.ScreenScraper.DailyLimit" xml:space="preserve"><value>The ScreenScraper daily request limit has been reached.</value></data>
+    <data name="Metadata.ScreenScraper.MissLimit" xml:space="preserve"><value>The ScreenScraper daily request limit for unrecognized games has been reached.</value></data>
     <data name="ScrapeDialog.GameSystemFilter" xml:space="preserve"><value>System</value></data>
     <data name="ScrapeDialog.AllGameSystems" xml:space="preserve"><value>All systems</value></data>
     <data name="Metadata.ScrapeArea" xml:space="preserve"><value>Scraping area</value></data>

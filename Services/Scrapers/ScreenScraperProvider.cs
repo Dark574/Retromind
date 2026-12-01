@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,41 +68,25 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         if (Volatile.Read(ref _isConnected) != 0)
             return true;
 
-        if (!HasValidCredentialShape())
-            return false;
-
+        EnsureCredentials();
         await _connectGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (Volatile.Read(ref _isConnected) != 0)
                 return true;
 
-            try
-            {
-                var endpoint = string.IsNullOrWhiteSpace(_config.Username)
-                    ? "ssinfraInfos.php"
-                    : "ssuserInfos.php";
-                var response = await GetJsonAsync(
-                        endpoint,
-                        Array.Empty<KeyValuePair<string, string>>(),
-                        cancellationToken)
-                    .ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("ScreenScraper returned an empty response.");
+            var hasMember = !string.IsNullOrWhiteSpace(_config.Username);
+            var endpoint = hasMember ? "ssuserInfos.php" : "ssinfraInfos.php";
+            var response = await GetJsonAsync(
+                    endpoint, Array.Empty<KeyValuePair<string, string>>(), cancellationToken)
+                .ConfigureAwait(false) ?? throw InvalidResponse();
+            if (hasMember)
+                ValidateMemberConnection(response);
+            else if (FindNode(response, "serveurs") is not JsonObject)
+                throw InvalidResponse();
 
-                if (!string.IsNullOrWhiteSpace(_config.Username))
-                    ValidateMemberConnection(response);
-
-                Volatile.Write(ref _isConnected, 1);
-                return true;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                return false;
-            }
+            Volatile.Write(ref _isConnected, 1);
+            return true;
         }
         finally
         {
@@ -159,9 +144,7 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         if (string.IsNullOrWhiteSpace(query))
             return new List<ScraperSearchResult>();
 
-        if (!HasValidCredentialShape())
-            throw new InvalidOperationException(
-                "ScreenScraper application access is unavailable or the optional member credentials are incomplete.");
+        EnsureCredentials();
 
         var parameters = new List<KeyValuePair<string, string>>
         {
@@ -180,11 +163,11 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (root == null)
-            return new List<ScraperSearchResult>();
+        if (root == null || FindNode(root, "jeux") is not JsonArray games)
+            throw InvalidResponse();
 
-        var games = FindNode(root, "jeux") as JsonArray;
-        if (games == null || games.Count == 0)
+        // ScreenScraper sends an empty object as the sole entry for some no-match searches.
+        if (games.Count == 0 || games.Count == 1 && games[0] is JsonObject { Count: 0 })
             return new List<ScraperSearchResult>();
 
         var results = new List<ScraperSearchResult>(Math.Min(games.Count, MaxSearchResults));
@@ -206,7 +189,7 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 break;
         }
 
-        return results;
+        return results.Count > 0 ? results : throw InvalidResponse();
     }
 
     private static List<ScraperSearchResult> MergeSystemSearchResults(
@@ -251,11 +234,7 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         ArgumentException.ThrowIfNullOrWhiteSpace(gameSystemId);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
-        if (!HasValidCredentialShape())
-        {
-            throw new InvalidOperationException(
-                "ScreenScraper application access is unavailable or the optional member credentials are incomplete.");
-        }
+        EnsureCredentials();
 
         if (!ScreenScraperSystemCatalog.TryGetSystemIds(gameSystemId, out var systemIds))
         {
@@ -288,35 +267,34 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 cancellationToken,
                 allowNotFound: true)
             .ConfigureAwait(false);
-        if (root == null || FindNode(root, "jeu") is not JsonObject game)
+        if (root == null)
             return null;
+        if (FindNode(root, "jeu") is not JsonObject game)
+            throw InvalidResponse();
 
-        return ParseGame(
-            game,
-            LanguageCodeHelper.NormalizePrimaryCode(_config.Language));
+        return ParseGame(game, LanguageCodeHelper.NormalizePrimaryCode(_config.Language)) ?? throw InvalidResponse();
     }
 
-    private bool HasValidCredentialShape()
+    private void EnsureCredentials()
     {
-        if (_applicationCredentials == null)
-            return false;
-
-        var hasMemberName = !string.IsNullOrWhiteSpace(_config.Username);
-        var hasMemberPassword = !string.IsNullOrWhiteSpace(_config.Password);
-        return hasMemberName == hasMemberPassword;
+        if (_applicationCredentials == null ||
+            string.IsNullOrWhiteSpace(_config.Username) != string.IsNullOrWhiteSpace(_config.Password))
+        {
+            throw Failure(ScreenScraperFailure.Configuration,
+                "ScreenScraper application access is unavailable or the optional member credentials are incomplete.");
+        }
     }
 
     private void ValidateMemberConnection(JsonNode root)
     {
         if (FindNode(root, "ssuser") is not JsonObject member)
-            throw new InvalidOperationException("ScreenScraper did not confirm the configured member account.");
+            throw InvalidResponse();
 
         var confirmedUsername = ReadText(member["id"]);
-        var configuredUsername = _config.Username!.Trim();
         if (string.IsNullOrWhiteSpace(confirmedUsername) ||
-            !string.Equals(confirmedUsername, configuredUsername, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(confirmedUsername, _config.Username!.Trim(), StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("ScreenScraper returned a different member account than configured.");
+            throw Failure(ScreenScraperFailure.Authentication, "ScreenScraper rejected the configured credentials.");
         }
     }
 
@@ -356,17 +334,8 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 if (allowNotFound && response.StatusCode == HttpStatusCode.NotFound)
                     return null;
 
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                    throw new InvalidOperationException("ScreenScraper rejected the configured credentials.");
-
-                if ((int)response.StatusCode is 429 or 430 or 431)
-                {
-                    throw new MetadataQuotaExceededException(
-                        "The ScreenScraper request limit has been reached. Please try again later.");
-                }
-
                 if (!response.IsSuccessStatusCode)
-                    throw new InvalidOperationException($"ScreenScraper returned HTTP {(int)response.StatusCode}.");
+                    throw ErrorForStatus((int)response.StatusCode);
 
                 var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 JsonNode? root;
@@ -374,28 +343,27 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 {
                     root = JsonNode.Parse(payload);
                 }
-                catch
+                catch (JsonException)
                 {
-                    throw new InvalidOperationException("ScreenScraper returned an invalid response.");
+                    throw InvalidResponse();
                 }
 
-                if (root == null)
-                    throw new InvalidOperationException("ScreenScraper returned an empty response.");
-
-                var apiError = ReadText(FindNode(root, "erreur")) ?? ReadText(FindNode(root, "error"));
-                if (!string.IsNullOrWhiteSpace(apiError))
-                    throw new InvalidOperationException(SanitizeApiError(apiError));
+                if (root is not JsonObject || HasApiError(FindNode(root, "erreur")) ||
+                    HasApiError(FindNode(root, "error")))
+                {
+                    throw InvalidResponse();
+                }
 
                 return root;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw;
+                throw Failure(ScreenScraperFailure.Timeout, "The ScreenScraper request timed out.");
             }
             catch (HttpRequestException)
             {
-                // Do not retain an exception containing a request URI with credentials.
-                throw new InvalidOperationException("The ScreenScraper service could not be reached.");
+                // Transport errors and provider error bodies can contain authenticated URLs.
+                throw Failure(ScreenScraperFailure.Network, "The ScreenScraper service could not be reached.");
             }
         }
         finally
@@ -404,17 +372,33 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         }
     }
 
-    private string SanitizeApiError(string message)
+    private static Exception ErrorForStatus(int statusCode) => statusCode switch
     {
-        var sanitized = message;
-        foreach (var secret in new[] { _applicationCredentials?.DeveloperPassword, _config.Password })
-        {
-            if (!string.IsNullOrEmpty(secret))
-                sanitized = sanitized.Replace(secret, "***", StringComparison.Ordinal);
-        }
+        401 => Failure(ScreenScraperFailure.Restricted,
+            "ScreenScraper is temporarily restricting access to the API for this account."),
+        403 => Failure(ScreenScraperFailure.Authentication, "ScreenScraper rejected the configured credentials."),
+        408 or 504 => Failure(ScreenScraperFailure.Timeout, "The ScreenScraper request timed out."),
+        423 or 502 or 503 => Failure(ScreenScraperFailure.Unavailable, "The ScreenScraper API is temporarily unavailable."),
+        426 => Failure(ScreenScraperFailure.ClientBlocked, "ScreenScraper has blocked this version of Retromind."),
+        429 => new MetadataQuotaExceededException(ScreenScraperException.MessageFor(
+            "RateLimit", "The ScreenScraper request limit for concurrent or recent requests has been reached. Try again later.")),
+        430 => new MetadataQuotaExceededException(ScreenScraperException.MessageFor(
+            "DailyLimit", "The ScreenScraper daily request limit has been reached.")),
+        431 => new MetadataQuotaExceededException(ScreenScraperException.MessageFor(
+            "MissLimit", "The ScreenScraper daily request limit for unrecognized games has been reached.")),
+        _ => new ScreenScraperException(ScreenScraperFailure.Http, string.Format(
+            ScreenScraperException.MessageFor("Http", "ScreenScraper returned HTTP {0}."), statusCode))
+    };
 
-        return $"ScreenScraper error: {sanitized}";
-    }
+    private static ScreenScraperException InvalidResponse() =>
+        Failure(ScreenScraperFailure.Response, "ScreenScraper returned an invalid response.");
+
+    private static ScreenScraperException Failure(ScreenScraperFailure failure, string fallback) =>
+        new(failure, ScreenScraperException.MessageFor(failure.ToString(), fallback));
+
+    private static bool HasApiError(JsonNode? error) =>
+        error is JsonObject { Count: > 0 } or JsonArray { Count: > 0 } ||
+        !string.IsNullOrWhiteSpace(ReadText(error));
 
     private static JsonNode? FindNode(JsonNode root, string name)
     {
@@ -433,9 +417,10 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
 
     private static ScraperSearchResult? ParseGame(JsonObject game, string language)
     {
-        var id = ReadText(game["id"]);
-        var title = SelectLocalizedText(game["noms"], language, isRegion: true)
-                    ?? ReadText(game["nom"]);
+        var id = game["id"] is JsonValue scalarId && scalarId.GetValueKind() is JsonValueKind.String or JsonValueKind.Number
+            ? ReadText(scalarId) : null;
+        var title = SelectLocalizedText(game["noms"], language, isRegion: true, stringsOnly: true)
+                    ?? ReadText(game["nom"], stringsOnly: true);
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title))
             return null;
 
@@ -525,19 +510,23 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         return documents;
     }
 
-    private static string? ReadText(JsonNode? node)
+    private static string? ReadText(JsonNode? node, bool stringsOnly = false)
     {
         if (node == null)
             return null;
 
-        if (node is JsonValue)
-            return node.ToString().Trim() is { Length: > 0 } value ? value : null;
+        if (node is JsonValue scalar)
+        {
+            if (stringsOnly && scalar.GetValueKind() != JsonValueKind.String)
+                return null;
+            return scalar.ToString().Trim() is { Length: > 0 } value ? value : null;
+        }
 
         if (node is JsonObject obj)
         {
             foreach (var key in new[] { "text", "nom", "name", "value" })
             {
-                var value = ReadText(obj[key]);
+                var value = ReadText(obj[key], stringsOnly);
                 if (!string.IsNullOrWhiteSpace(value))
                     return value;
             }
@@ -546,22 +535,22 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         return null;
     }
 
-    private static string? SelectLocalizedText(JsonNode? node, string language, bool isRegion)
+    private static string? SelectLocalizedText(JsonNode? node, string language, bool isRegion, bool stringsOnly = false)
     {
         if (node is JsonObject obj)
         {
             foreach (var key in BuildLocalizedObjectKeys(language, isRegion))
             {
-                var value = ReadText(obj[key]);
+                var value = ReadText(obj[key], stringsOnly);
                 if (!string.IsNullOrWhiteSpace(value))
                     return value;
             }
 
-            return ReadText(obj);
+            return ReadText(obj, stringsOnly);
         }
 
         if (node is not JsonArray entries)
-            return ReadText(node);
+            return ReadText(node, stringsOnly);
 
         var preferredCodes = BuildPreferredCodes(language, isRegion);
         foreach (var code in preferredCodes)
@@ -570,13 +559,14 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
             {
                 var entryCode = ReadText(entry[isRegion ? "region" : "langue"])
                                 ?? ReadText(entry["language"]);
-                if (string.Equals(entryCode, code, StringComparison.OrdinalIgnoreCase))
-                    return ReadText(entry["text"]) ?? ReadText(entry);
+                if (string.Equals(entryCode, code, StringComparison.OrdinalIgnoreCase) &&
+                    (ReadText(entry["text"], stringsOnly) ?? ReadText(entry, stringsOnly)) is { } localized)
+                    return localized;
             }
         }
 
         return entries.OfType<JsonObject>()
-            .Select(entry => ReadText(entry["text"]) ?? ReadText(entry))
+            .Select(entry => ReadText(entry["text"], stringsOnly) ?? ReadText(entry, stringsOnly))
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     }
 
@@ -607,7 +597,7 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                     continue;
 
                 var selectedIndex = Math.Clamp(mainGenreIndex, 0, localizedGenres.Count - 1);
-                var value = ReadText(localizedGenres[selectedIndex]?[$"genre_{code}"])
+                var value = ReadText((localizedGenres[selectedIndex] as JsonObject)?[$"genre_{code}"])
                             ?? ReadText(localizedGenres[selectedIndex]);
                 if (!string.IsNullOrWhiteSpace(value))
                     return value;
@@ -725,15 +715,15 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 "wheel" or "wheel-hd" => SelectRegionalMedia(
                     medias["media_wheels"], "media_wheel_", language),
                 "box-2D" => SelectRegionalMedia(
-                    medias["media_boitiers"]?["media_boitiers_2d"], "media_boitier_2d_", language),
+                    (medias["media_boitiers"] as JsonObject)?["media_boitiers_2d"], "media_boitier_2d_", language),
                 "box-3D" => SelectRegionalMedia(
-                    medias["media_boitiers"]?["media_boitiers_3d"], "media_boitier_3d_", language),
+                    (medias["media_boitiers"] as JsonObject)?["media_boitiers_3d"], "media_boitier_3d_", language),
                 "bezel-4-3" => SelectRegionalMedia(
-                    medias["media_bezels"]?["media_bezel4-3"], "media_bezel4-3_", language),
+                    (medias["media_bezels"] as JsonObject)?["media_bezel4-3"], "media_bezel4-3_", language),
                 "bezel-16-9" => SelectRegionalMedia(
-                    medias["media_bezels"]?["media_bezel16-9"], "media_bezel16-9_", language),
+                    (medias["media_bezels"] as JsonObject)?["media_bezel16-9"], "media_bezel16-9_", language),
                 "bezel-16-10" => SelectRegionalMedia(
-                    medias["media_bezels"]?["media_bezel16-10"], "media_bezel16-10_", language),
+                    (medias["media_bezels"] as JsonObject)?["media_bezel16-10"], "media_bezel16-10_", language),
                 _ => null
             };
 

@@ -81,7 +81,7 @@ public class MetadataService
             var ok = await provider.ConnectAsync(cancellationToken).ConfigureAwait(false);
             return ok ? provider : null;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ScreenScraperException or MetadataQuotaExceededException)
         {
             throw;
         }

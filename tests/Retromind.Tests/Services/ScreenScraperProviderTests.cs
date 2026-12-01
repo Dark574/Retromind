@@ -432,7 +432,8 @@ public sealed class ScreenScraperProviderTests
             httpClient,
             new ScreenScraperApplicationCredentials("developer", "password"));
 
-        Assert.False(await provider.ConnectAsync());
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(() => provider.ConnectAsync());
+        Assert.Equal(ScreenScraperFailure.Configuration, error.Failure);
         Assert.Equal(0, requestCount);
     }
 
@@ -450,7 +451,8 @@ public sealed class ScreenScraperProviderTests
             httpClient,
             new ScreenScraperApplicationCredentials("developer", "password"));
 
-        Assert.False(await provider.ConnectAsync());
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(() => provider.ConnectAsync());
+        Assert.Equal(ScreenScraperFailure.Authentication, error.Failure);
     }
 
     [Fact]
@@ -564,8 +566,9 @@ public sealed class ScreenScraperProviderTests
             httpClient,
             new ScreenScraperApplicationCredentials("developer", developerPassword));
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<ScreenScraperException>(
             () => provider.SearchAsync("game"));
+        Assert.Equal(ScreenScraperFailure.Network, exception.Failure);
 
         Assert.DoesNotContain(developerPassword, exception.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(memberPassword, exception.ToString(), StringComparison.Ordinal);
@@ -604,8 +607,81 @@ public sealed class ScreenScraperProviderTests
             httpClient,
             applicationCredentials: null);
 
-        Assert.False(await provider.ConnectAsync());
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(() => provider.ConnectAsync());
+        Assert.Equal(ScreenScraperFailure.Configuration, error.Failure);
         Assert.Equal(0, requestCount);
+    }
+
+    [Theory]
+    [InlineData("""{"response":{"jeux":[]}}""")]
+    [InlineData("""{"response":{"jeux":[{}]}}""")]
+    public async Task SearchAsync_RecognizesBothNoMatchShapes(string json)
+    {
+        using var client = new HttpClient(new StubHandler(_ => JsonResponse(json)));
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("developer", "password"));
+        Assert.Empty(await provider.SearchAsync("game"));
+    }
+
+    [Theory]
+    [InlineData("""{"response":{}}""")]
+    [InlineData("""{"response":{"jeux":{}}}""")]
+    [InlineData("""{"response":{"jeux":[{"id":"7"}]}}""")]
+    [InlineData("""{"response":{"jeux":[{"id":"7","nom":true}]}}""")]
+    [InlineData("""{"response":{"jeux":[{"id":[],"nom":"Game"}]}}""")]
+    [InlineData("""{"response":{"jeux":[null,false]}}""")]
+    [InlineData("""{"response":{"erreur":{"detail":"devpassword=secret"}}}""")]
+    [InlineData("""["unexpected"]""")]
+    [InlineData("<html>outage</html>")]
+    public async Task SearchAsync_InvalidResponsesNeverReportNoMatches(string json)
+    {
+        using var client = new HttpClient(new StubHandler(_ => JsonResponse(json)));
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("developer", "secret"));
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(() => provider.SearchAsync("game"));
+        Assert.Equal(ScreenScraperFailure.Response, error.Failure);
+        Assert.DoesNotContain("secret", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchAsync_PreservesUsableGamesAmongMalformedEntries()
+    {
+        using var client = new HttpClient(new StubHandler(_ => JsonResponse(
+            """{"response":{"jeux":[null,{},{"id":99},{"id":7,"nom":"Game","medias":{"media_boitiers":false}},{"id":"7","nom":"Duplicate"}]}}""")));
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("developer", "password"));
+        Assert.Equal("Game", Assert.Single(await provider.SearchAsync("game")).Title);
+    }
+
+    [Theory]
+    [InlineData(401, "Restricted")]
+    [InlineData(403, "Authentication")]
+    [InlineData(408, "Timeout")]
+    [InlineData(423, "Unavailable")]
+    [InlineData(426, "ClientBlocked")]
+    [InlineData(503, "Unavailable")]
+    public async Task ConnectAsync_RetainsSanitizedFailureClassification(int status, string classification)
+    {
+        using var client = new HttpClient(new StubHandler(_ =>
+            new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("devpassword=secret") }));
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("developer", "secret"));
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(() => provider.ConnectAsync());
+        Assert.Equal(classification, error.Failure.ToString());
+        Assert.DoesNotContain("secret", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IdentifyGameFileAsync_InvalidSuccessBodyIsNotAnUnknownRom()
+    {
+        using var client = new HttpClient(new StubHandler(_ => JsonResponse("""{"response":{"jeu":{}}}""")));
+        var provider = new ScreenScraperProvider(new ScraperConfig(), client,
+            new ScreenScraperApplicationCredentials("developer", "password"),
+            new StubFingerprintService(new GameFileFingerprint(1, DateTime.UnixEpoch, "00000000",
+                new string('0', 32), new string('0', 40))));
+        var error = await Assert.ThrowsAsync<ScreenScraperException>(
+            () => provider.IdentifyGameFileAsync("sega.mega-drive", "/games/unknown.zip"));
+        Assert.Equal(ScreenScraperFailure.Response, error.Failure);
     }
 
     private static HttpResponseMessage JsonResponse(string json)
