@@ -271,6 +271,7 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
     // --- Misc UI state ---
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCategorySelectionActive))]
+    [NotifyPropertyChangedFor(nameof(LibrarySelectionHintText))]
     [NotifyPropertyChangedFor(nameof(ActiveCategoryLogoPath))]
     [NotifyPropertyChangedFor(nameof(ActiveCategoryWallpaperPath))]
     [NotifyPropertyChangedFor(nameof(ActiveMarqueePath))]

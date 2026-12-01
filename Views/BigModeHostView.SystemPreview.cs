@@ -42,6 +42,7 @@ public partial class BigModeHostView
         if (_systemLayoutHost == null || _activeTheme == null || DataContext is not BigModeViewModel vm)
             return;
 
+        var layout = ThemeProperties.GetSystemPreviewLayout(_activeTheme.View);
         CancelSystemPresentation();
         try
         {
@@ -95,7 +96,7 @@ public partial class BigModeHostView
             else
             {
                 resources ??= SystemResources.Default;
-                var preview = new SystemPreviewView(resources, node ?? vm.CurrentNode);
+                var preview = new SystemPreviewView(resources, node ?? vm.CurrentNode, layout, vm.ParentalFilterActive);
                 view = preview;
                 slot = preview.Stage.VideoSlot;
                 stretch = resources.VideoStretch;
@@ -121,7 +122,8 @@ public partial class BigModeHostView
         {
             Debug.WriteLine($"[BigModeHost] System preview update failed: {ex.Message}");
             CancelSystemPresentation();
-            InstallSystemPreview(new SystemPreviewView(SystemResources.Default, vm.SelectedCategory ?? vm.CurrentNode), false);
+            InstallSystemPreview(new SystemPreviewView(SystemResources.Default, vm.SelectedCategory ?? vm.CurrentNode, layout,
+                vm.ParentalFilterActive), false);
             InstallSystemVideo(vm, null, Stretch.Uniform, _activeTheme.View);
             SetSystemPalette(SystemResources.Default.Accent, SystemResources.Default.Ambient);
         }
@@ -156,16 +158,18 @@ public partial class BigModeHostView
             return;
 
         _systemAmbient = ambient;
+        var showcase = ThemeProperties.GetSystemPreviewLayout(theme.View) == SystemPreviewLayout.Showcase;
+        var center = new RelativePoint(0.69, showcase ? 0.35 : 0.39, RelativeUnit.Relative);
         ThemeProperties.SetSystemAmbientBrush(theme.View, new RadialGradientBrush
         {
-            Center = new RelativePoint(0.69, 0.39, RelativeUnit.Relative),
-            GradientOrigin = new RelativePoint(0.69, 0.39, RelativeUnit.Relative),
+            Center = center,
+            GradientOrigin = center,
             RadiusX = new RelativeScalar(0.57, RelativeUnit.Relative),
             RadiusY = new RelativeScalar(0.76, RelativeUnit.Relative),
             GradientStops =
             [
-                new(Color.FromArgb(145, ambient.R, ambient.G, ambient.B), 0),
-                new(Color.FromArgb(54, ambient.R, ambient.G, ambient.B), 0.55),
+                new(Color.FromArgb(showcase ? (byte)192 : (byte)145, ambient.R, ambient.G, ambient.B), 0),
+                new(Color.FromArgb(showcase ? (byte)64 : (byte)54, ambient.R, ambient.G, ambient.B), 0.55),
                 new(Color.FromArgb(0, ambient.R, ambient.G, ambient.B), 1)
             ]
         });

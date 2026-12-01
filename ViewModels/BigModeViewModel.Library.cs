@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Retromind.Extensions;
 using Retromind.Helpers;
@@ -42,6 +43,13 @@ public partial class BigModeViewModel
     public string NavigationBreadcrumb => _navigationBreadcrumb ?? NavigationTitle;
     public bool IsNavigationEmpty => !IsHomeActive && NavigationEntries.Count == 0;
     public string HostNavigationActionText => T("BigMode.Home.Library.Open", "Open");
+    public string LibrarySelectionHintText =>
+        $"{ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Select)} / " +
+        $"{KeyboardBindingHelper.Format(_settings.KeyboardBindings.Select, Key.Enter)} · " +
+        (IsGameListActive ? T("Button_Play", "Play") : HostNavigationActionText);
+    public string LibraryHomeHintText =>
+        $"{ControllerButtonDisplayHelper.FormatCompact(_settings.ControllerBindings.Home)} / " +
+        $"{KeyboardBindingHelper.Format(_settings.KeyboardBindings.Home, Key.Home)} · {HomeLabel}";
     public string EmptyLibraryText => T("BigMode.Empty", "No visible entries");
     public NavigationPresentation NavigationPresentation => _theme.NavigationPresentation;
     public bool ShowHostNavigation => !IsHomeActive &&
@@ -68,6 +76,8 @@ public partial class BigModeViewModel
             Dispatcher.UIThread.Post(FlushNavigationChanges, DispatcherPriority.Background), OnLibraryPresentationChanged);
     }
 
+    internal bool ParentalFilterActive => _parentalFilterActive;
+
     public void SetParentalFilterActive(bool active)
     {
         if (_disposed != 0 || active == _parentalFilterActive) return;
@@ -76,6 +86,7 @@ public partial class BigModeViewModel
         ResetAttractIdleTimer();
         ResetGamepadAcceleration();
         _navigation.Refresh(active);
+        OnPropertyChanged(nameof(ParentalFilterActive));
         _libraryObserver?.Rebind();
         if (SupportsHome)
         {

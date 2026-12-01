@@ -3,7 +3,7 @@
   "Name": "Default",
   "Surface": { "Width": 1440, "Height": 810 },
   "Screen": { "X": 0, "Y": 0, "Width": 1440, "Height": 810, "Radius": 24 },
-  "VideoStretch": "Uniform",
+  "VideoStretch": "UniformToFill",
   "Accent": "#91D8CF",
   "Ambient": "#254D57",
   "LegacyLayoutSha256": "f301508bbcc0d5ac0d6683e0d9ade7487c57f637053b55c7b2878ff16e0c5936"

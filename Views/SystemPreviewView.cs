@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -5,9 +7,11 @@ using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Retromind.Extensions;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.BigMode;
 
 namespace Retromind.Views;
 
@@ -16,12 +20,18 @@ internal sealed class SystemPreviewView : UserControl
     internal SystemHardwareStage Stage { get; }
     internal ScrollViewer DescriptionScroll { get; }
 
-    internal SystemPreviewView(SystemResources resources, MediaNode? node)
+    internal SystemPreviewView(SystemResources resources, MediaNode? node, SystemPreviewLayout presentation,
+        bool parentalFilterActive = false)
     {
+        var showcase = presentation == SystemPreviewLayout.Showcase;
+        var universalShowcase = showcase && resources.Hardware.Count == 0 && resources.Frame?.Count is not > 0;
         var title = FirstText(node?.Name, resources.Name);
         var description = FirstText(node?.Description, resources.Description);
         var logo = FirstText(node?.PrimaryLogoAbsolutePath, resources.Logo);
-        var artwork = FirstText(node?.PrimaryWallpaperAbsolutePath, node?.PrimaryCoverAbsolutePath);
+        var artwork = universalShowcase
+            ? ExistingFile(node?.PrimaryWallpaperAbsolutePath) ?? ExistingFile(node?.PrimaryCoverAbsolutePath) ??
+              PickMediaArtwork(node, parentalFilterActive)
+            : FirstText(node?.PrimaryWallpaperAbsolutePath, node?.PrimaryCoverAbsolutePath);
         var scene = new Grid { ClipToBounds = true };
         Content = scene;
 
@@ -32,47 +42,45 @@ internal sealed class SystemPreviewView : UserControl
             scene.Children.Add(image);
         }
 
-        // Keep the hero and identity in bounded rows at every window size.
-        var layout = new Grid
-        {
-            Margin = new Thickness(36, 16, 22, 24),
-            RowDefinitions = new RowDefinitions("*,214")
-        };
+        var layout = showcase
+            ? new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("740,*"),
+                ColumnSpacing = 36,
+                Margin = new Thickness(0, 0, 0, 34)
+            }
+            : new Grid
+            {
+                Margin = new Thickness(36, 16, 22, 24),
+                RowDefinitions = new RowDefinitions("*,214")
+            };
         scene.Children.Add(layout);
-        Stage = new SystemHardwareStage(resources, artwork)
+        Stage = new SystemHardwareStage(resources, artwork, showEmptyArtwork: universalShowcase)
         {
-            Margin = new Thickness(10, 0, 10, 28)
+            Margin = showcase ? new Thickness(0) : new Thickness(10, 0, 10, 28)
         };
+        if (showcase)
+            Grid.SetColumn(Stage, 1);
         layout.Children.Add(Stage);
 
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("5*,6*"),
-            ColumnSpacing = 58,
-            Margin = new Thickness(20, 0, 10, 0)
-        };
-        Grid.SetRow(header, 1);
-        layout.Children.Add(header);
-
         var titleArea = new Grid { VerticalAlignment = VerticalAlignment.Top };
-        header.Children.Add(titleArea);
         var titleText = new TextBlock
         {
             Text = title,
             Foreground = new SolidColorBrush(Color.Parse("#F3F4F7")),
-            FontSize = 68,
+            FontSize = showcase ? 90 : 68,
             FontWeight = FontWeight.SemiBold,
-            LineHeight = 75,
+            LineHeight = showcase ? 99 : 75,
             TextWrapping = TextWrapping.Wrap,
-            MaxLines = 2,
+            MaxLines = showcase ? 3 : 2,
             TextTrimming = TextTrimming.WordEllipsis
         };
         titleArea.Children.Add(titleText);
 
         if (logo != null)
         {
-            var image = SystemHardwareStage.CreateImage(logo, 620, Stretch.Uniform);
-            image.MaxHeight = 142;
+            var image = SystemHardwareStage.CreateImage(logo, showcase ? 740 : 620, Stretch.Uniform);
+            image.MaxHeight = showcase ? 184 : 142;
             image.HorizontalAlignment = HorizontalAlignment.Left;
             image.VerticalAlignment = VerticalAlignment.Top;
             titleArea.Children.Add(image);
@@ -103,8 +111,66 @@ internal sealed class SystemPreviewView : UserControl
         ScrollViewerBehaviors.SetAutoVerticalScrollSpeed(DescriptionScroll, 23);
         DescriptionScroll.ScrollChanged += StartDescriptionReading;
         DescriptionScroll.AddHandler(PointerWheelChangedEvent, OnDescriptionPointerWheel, RoutingStrategies.Tunnel);
-        Grid.SetColumn(DescriptionScroll, 1);
-        header.Children.Add(DescriptionScroll);
+        if (showcase)
+        {
+            layout.Children.Add(new ShowcaseIdentityPanel(titleArea, DescriptionScroll)
+            {
+                Margin = new Thickness(0, 0, 10, 12)
+            });
+        }
+        else
+        {
+            var header = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("5*,6*"),
+                ColumnSpacing = 58,
+                Margin = new Thickness(20, 0, 10, 0)
+            };
+            Grid.SetRow(header, 1);
+            Grid.SetColumn(DescriptionScroll, 1);
+            header.Children.Add(titleArea);
+            header.Children.Add(DescriptionScroll);
+            layout.Children.Add(header);
+        }
+    }
+
+    private sealed class ShowcaseIdentityPanel : Panel
+    {
+        private const double DescriptionGap = 30;
+        private const double PreviousDescriptionHeight = 252;
+        private const double IdentityLift = 120;
+        private readonly Control _title;
+        private readonly ScrollViewer _description;
+
+        internal ShowcaseIdentityPanel(Control title, ScrollViewer description)
+        {
+            _title = title;
+            _description = description;
+            Children.Add(title);
+            Children.Add(description);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _title.Measure(availableSize);
+            _description.Measure(availableSize);
+            return new Size(Math.Max(_title.DesiredSize.Width, _description.DesiredSize.Width),
+                Math.Min(availableSize.Height, _title.DesiredSize.Height + DescriptionGap + _description.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var titleHeight = _title.DesiredSize.Height;
+            var oldDescriptionHeight = Math.Min(_description.DesiredSize.Height,
+                PreviousDescriptionHeight + _description.Margin.Top + _description.Margin.Bottom);
+            // Move the previous centered identity up by the same reference distance for
+            // short and long descriptions, then give the text the remaining viewport.
+            var titleTop = Math.Max(0, (finalSize.Height - titleHeight - DescriptionGap - oldDescriptionHeight) / 2 - IdentityLift);
+            var descriptionTop = titleTop + titleHeight + DescriptionGap;
+            _title.Arrange(new Rect(0, titleTop, finalSize.Width, titleHeight));
+            _description.Arrange(new Rect(0, descriptionTop, finalSize.Width, Math.Max(0, finalSize.Height - descriptionTop)));
+            return finalSize;
+        }
     }
 
     private void StartDescriptionReading(object? sender, ScrollChangedEventArgs args)
@@ -129,4 +195,35 @@ internal sealed class SystemPreviewView : UserControl
             if (!string.IsNullOrWhiteSpace(value)) return value;
         return null;
     }
+
+    private static string? PickMediaArtwork(MediaNode? node, bool parentalFilterActive)
+    {
+        if (node?.Items is not { Count: > 0 } items)
+            return null;
+
+        // Keep the highest random rank among items with a usable image. This
+        // works for sparse libraries and only probes files that can win.
+        var bestRank = -1;
+        string? artwork = null;
+        foreach (var item in items)
+        {
+            if (!BigModeVisibilityPolicy.IsItemVisible(item, parentalFilterActive))
+                continue;
+
+            var rank = RandomHelper.Next(0, int.MaxValue);
+            if (rank <= bestRank)
+                continue;
+
+            var path = ExistingFile(item.PrimaryWallpaperPath) ?? ExistingFile(item.PrimaryScreenshotPath) ??
+                       ExistingFile(item.PrimaryCoverPath);
+            if (path == null)
+                continue;
+
+            bestRank = rank;
+            artwork = path;
+        }
+        return artwork;
+    }
+
+    private static string? ExistingFile(string? path) => File.Exists(path) ? path : null;
 }

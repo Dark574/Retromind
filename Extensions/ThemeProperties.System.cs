@@ -5,6 +5,12 @@ using Retromind.Models;
 
 namespace Retromind.Extensions;
 
+public enum SystemPreviewLayout
+{
+    Navigator,
+    Showcase
+}
+
 /// <summary>
 /// Presentation context assigned to individual system-subtheme instances.
 /// </summary>
@@ -18,6 +24,15 @@ public partial class ThemeProperties
 
     public static void SetUseSharedSystemPreview(AvaloniaObject element, bool value) =>
         element.SetValue(UseSharedSystemPreviewProperty, value);
+
+    public static readonly AttachedProperty<SystemPreviewLayout> SystemPreviewLayoutProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, SystemPreviewLayout>("SystemPreviewLayout");
+
+    public static SystemPreviewLayout GetSystemPreviewLayout(AvaloniaObject element) =>
+        element.GetValue(SystemPreviewLayoutProperty);
+
+    public static void SetSystemPreviewLayout(AvaloniaObject element, SystemPreviewLayout value) =>
+        element.SetValue(SystemPreviewLayoutProperty, value);
 
     public static readonly AttachedProperty<IBrush> SystemAccentBrushProperty =
         AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, IBrush>(

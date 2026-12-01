@@ -41,7 +41,7 @@ public sealed class SystemNavigatorThemeTests
                 var layout = theme.View.FindControl<ContentControl>("SystemLayoutHost")!;
                 var initial = Assert.IsType<SystemPreviewView>(layout.Content);
                 var video = Assert.IsType<CrossfadeVideoSurfaceControl>(initial.Stage.VideoSlot.Child);
-                Assert.Equal(Stretch.Uniform, video.Stretch);
+                Assert.Equal(Stretch.UniformToFill, video.Stretch);
                 Assert.Same(fixture.Vm.MainVideoSurfaceA, video.SurfaceA);
 
                 fixture.Session.TrySelect(1);
@@ -61,7 +61,7 @@ public sealed class SystemNavigatorThemeTests
                 }
 
                 Assert.Same(video, ((SystemPreviewView)stack.Children[^1]).Stage.VideoSlot.Child);
-                Assert.Equal(Stretch.Uniform, video.Stretch);
+                Assert.Equal(Stretch.UniformToFill, video.Stretch);
                 typeof(BigModeHostView).GetMethod("FinishSystemTransition", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(host, null);
                 Assert.Single(stack.Children);

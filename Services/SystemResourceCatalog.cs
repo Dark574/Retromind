@@ -15,7 +15,7 @@ internal sealed record SystemResources(
     IReadOnlyList<SystemFrameLayer>? Frame = null)
 {
     internal static SystemResources Default { get; } = new(
-        string.Empty, new(1440, 810), new(0, 0, 1440, 810), Stretch.Uniform,
+        string.Empty, new(1440, 810), new(0, 0, 1440, 810), Stretch.UniformToFill,
         Color.Parse("#91D8CF"), Color.Parse("#254D57"), []);
 }
 

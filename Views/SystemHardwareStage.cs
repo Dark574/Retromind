@@ -12,7 +12,7 @@ internal sealed class SystemHardwareStage : Viewbox
 {
     internal Border VideoSlot { get; }
 
-    internal SystemHardwareStage(SystemResources resources, string? artwork)
+    internal SystemHardwareStage(SystemResources resources, string? artwork, bool showEmptyArtwork = false)
     {
         Stretch = Stretch.Uniform;
         IsHitTestVisible = false;
@@ -55,6 +55,16 @@ internal sealed class SystemHardwareStage : Viewbox
         };
         if (artwork != null)
             screen.Children.Add(CreateImage(artwork, opening.Width, Stretch.UniformToFill));
+        else if (showEmptyArtwork)
+            screen.Children.Add(new PathIcon
+            {
+                Data = Geometry.Parse("M 1,5 L 11,5 L 14,8 L 29,8 L 29,23 L 1,23 Z"),
+                Width = 116,
+                Height = 90,
+                Foreground = new SolidColorBrush(Color.FromArgb(100, resources.Accent.R, resources.Accent.G, resources.Accent.B)),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            });
 
         // The host moves its one primary surface into this opening.
         VideoSlot = new Border();

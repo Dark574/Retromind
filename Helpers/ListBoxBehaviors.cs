@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 
@@ -14,6 +16,14 @@ namespace Retromind.Helpers;
 /// </summary>
 public static class ListBoxBehaviors
 {
+    public static readonly AttachedProperty<bool> ScrollWheelHorizontallyProperty =
+        AvaloniaProperty.RegisterAttached<AvaloniaObject, ListBox, bool>("ScrollWheelHorizontally");
+
+    public static bool GetScrollWheelHorizontally(ListBox element) => element.GetValue(ScrollWheelHorizontallyProperty);
+
+    public static void SetScrollWheelHorizontally(ListBox element, bool value) =>
+        element.SetValue(ScrollWheelHorizontallyProperty, value);
+
     private sealed class ActionObserver<T> : IObserver<T>
     {
         private readonly Action<T> _onNext;
@@ -230,6 +240,13 @@ public static class ListBoxBehaviors
     
     static ListBoxBehaviors()
     {
+        ScrollWheelHorizontallyProperty.Changed.AddClassHandler<ListBox>((listBox, change) =>
+        {
+            if (change.NewValue is true)
+                listBox.AddHandler(InputElement.PointerWheelChangedEvent, OnHorizontalWheel, RoutingStrategies.Tunnel);
+            else
+                listBox.RemoveHandler(InputElement.PointerWheelChangedEvent, OnHorizontalWheel);
+        });
         // React when the attached property changes on any ListBox instance
         CenterSelectedItemProperty.Changed.AddClassHandler<ListBox>((listBox, e) =>
         {
@@ -364,6 +381,22 @@ public static class ListBoxBehaviors
                 SetCenterSelectedItemOnceSubscription(listBox, subscription);
             }
         });
+    }
+
+    private static void OnHorizontalWheel(object? sender, PointerWheelEventArgs args)
+    {
+        if (sender is not ListBox listBox || args.Delta.Y == 0 || Math.Abs(args.Delta.X) >= Math.Abs(args.Delta.Y))
+            return;
+
+        var scroll = listBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        if (scroll == null || scroll.Extent.Width <= scroll.Viewport.Width)
+            return;
+
+        BeginHorizontalCenterRequest(listBox);
+        var step = Math.Clamp(scroll.Viewport.Width / 10, 80, 260);
+        var offset = Math.Clamp(scroll.Offset.X - args.Delta.Y * step, 0, scroll.Extent.Width - scroll.Viewport.Width);
+        scroll.Offset = new Vector(offset, scroll.Offset.Y);
+        args.Handled = true;
     }
 
     private static void QueueCenterCurrentSelection(ListBox listBox)

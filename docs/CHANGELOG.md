@@ -18,6 +18,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - mark GOG games that are ready to install with a download icon in the library and search results
 - queue GOG and Epic updates in the desktop download manager, set daily download hours and a GOG speed limit, and archive GOG offline installers for later use
 - pause and resume the entire download queue, with the pause remembered across restarts
+- choose System Showcase in BigMode for a horizontal system shelf and a cinematic hardware presentation
 
 ### Changed
 - browse systems in the redesigned BigMode System Navigator with a vertical list and larger hardware previews for all included system themes

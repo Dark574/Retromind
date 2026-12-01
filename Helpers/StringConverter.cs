@@ -43,8 +43,11 @@ public static class StringConverters
                 return string.Empty;
 
             var trimmed = s.Trim();
-            if (FileSystemPathIdentity.Equals(trimmed.Replace('\\', '/'), "System/theme.axaml"))
+            var portablePath = trimmed.Replace('\\', '/');
+            if (FileSystemPathIdentity.Equals(portablePath, "System/theme.axaml"))
                 return "System Navigator";
+            if (FileSystemPathIdentity.Equals(portablePath, "SystemShowcase/theme.axaml"))
+                return "System Showcase";
 
             if (trimmed.EndsWith("theme.axaml", StringComparison.OrdinalIgnoreCase))
             {

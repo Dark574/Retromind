@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media;
 using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
@@ -7,8 +8,8 @@ namespace Retromind.Tests.Services;
 public sealed class SystemResourceCatalogTests
 {
     [Theory]
-    [InlineData("Default", Stretch.Uniform, 0)]
-    [InlineData("C64", Stretch.Uniform, 2)]
+    [InlineData("Default", Stretch.UniformToFill, 0)]
+    [InlineData("C64", Stretch.UniformToFill, 2)]
     [InlineData("GBA", Stretch.UniformToFill, 1)]
     [InlineData("Amiga", Stretch.Uniform, 2)]
     [InlineData("MAME", Stretch.Uniform, 1)]
@@ -24,6 +25,24 @@ public sealed class SystemResourceCatalogTests
         Assert.Equal(stretch, resources.VideoStretch);
         Assert.Equal(images, resources.Hardware.Count);
         Assert.All(resources.Hardware, image => Assert.True(File.Exists(image.Path)));
+    }
+
+    [Fact]
+    public void C64ScreenExtendsBehindTheEntireTransparentMonitorOpening()
+    {
+        var resources = Assert.IsType<SystemResources>(
+            SystemResourceCatalog.Load(Path.Combine(AppContext.BaseDirectory, "Themes"), "C64"));
+        var monitor = resources.Hardware[0].Bounds;
+        // Transparent aperture in the original 942 × 911 monitor image.
+        var aperture = new Rect(112, 140, 717, 521);
+        var scale = Math.Min(monitor.Width / 942.0, monitor.Height / 911.0);
+        var left = monitor.X + (monitor.Width - 942 * scale) / 2;
+        var top = monitor.Y + (monitor.Height - 911 * scale) / 2;
+        var visibleOpening = new Rect(left + aperture.X * scale, top + aperture.Y * scale,
+            aperture.Width * scale, aperture.Height * scale);
+
+        var screen = resources.Screen;
+        Assert.True(new Rect(screen.X, screen.Y, screen.Width, screen.Height).Contains(visibleOpening));
     }
 
     [Theory]

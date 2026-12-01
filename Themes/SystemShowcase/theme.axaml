@@ -1,0 +1,165 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Retromind.ViewModels"
+             xmlns:nav="using:Retromind.Services.BigMode"
+             xmlns:ext="clr-namespace:Retromind.Extensions;assembly=Retromind"
+             xmlns:helpers="using:Retromind.Helpers"
+             x:DataType="vm:BigModeViewModel"
+             Background="#080A0F"
+             ext:ThemeProperties.Name="System Showcase"
+             ext:ThemeProperties.Author="Retromind"
+             ext:ThemeProperties.Version="1.0"
+             ext:ThemeProperties.SupportsHome="True"
+             ext:ThemeProperties.NavigationPresentation="NodeBrowser"
+             ext:ThemeProperties.UseSharedSystemPreview="True"
+             ext:ThemeProperties.SystemPreviewLayout="Showcase"
+             ext:ThemeProperties.VideoStretchMode="Uniform"
+             ext:ThemeProperties.VideoFadeDurationMs="400"
+             ext:ThemeProperties.ProvidesSystemMenuHint="True">
+
+    <UserControl.Styles>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem">
+            <Setter Property="Width" Value="234" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf Border.shelf-tile">
+            <Setter Property="Background" Value="#161C24" />
+            <Setter Property="Opacity" Value="0.76" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem:pointerover Border.shelf-tile">
+            <Setter Property="Background" Value="#212A36" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem:selected Border.shelf-tile">
+            <Setter Property="Background" Value="#2C3746" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ListBox.showcase-shelf ListBoxItem:selected TextBlock.shelf-title">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Button.showcase-action">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#D8DEE8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="23" />
+            <Setter Property="Padding" Value="14,8" />
+        </Style>
+    </UserControl.Styles>
+
+    <Viewbox Stretch="Uniform">
+        <Grid Width="2560" Height="1440" ClipToBounds="True">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="5%,0%" EndPoint="95%,100%">
+                    <GradientStop Color="#1C2028" Offset="0" />
+                    <GradientStop Color="#11151D" Offset="0.48" />
+                    <GradientStop Color="#080A0F" Offset="1" />
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Rectangle Fill="{Binding $self.(ext:ThemeProperties.SystemAmbientBrush)}" IsHitTestVisible="False" />
+            <Border VerticalAlignment="Bottom" Height="486" IsHitTestVisible="False">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Color="#00080A0F" Offset="0" />
+                        <GradientStop Color="#CF080A0F" Offset="0.56" />
+                        <GradientStop Color="#FF080A0F" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <Grid RowDefinitions="96,*,194,70" Margin="96,42,96,26">
+                <TextBlock Text="{Binding NavigationBreadcrumb}" Foreground="#A8B4C3" FontSize="26"
+                           VerticalAlignment="Center" TextTrimming="LeadingCharacterEllipsis" MaxLines="1" />
+
+                <ContentControl x:Name="SystemLayoutHost" Grid.Row="1" ClipToBounds="True"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <TextBlock Grid.Row="2" Text="{Binding EmptyLibraryText}" IsVisible="{Binding IsNavigationEmpty}"
+                           Foreground="#ADB8C6" FontSize="28" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+                <ListBox x:Name="SystemShowcaseShelf" Grid.Row="2" Classes="showcase-shelf"
+                         ItemsSource="{Binding NavigationEntries}"
+                         SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                         SelectedIndex="{Binding SelectedEntryIndex, Mode=OneWay}"
+                         Padding="0,0,0,8" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         helpers:ListBoxBehaviors.CenterSelectedItemHorizontally="True"
+                         helpers:ListBoxBehaviors.CenterSelectedItemHorizontallyOnceOnFirstSelection="True"
+                         helpers:ListBoxBehaviors.HorizontalCenterAnimationDurationMs="140"
+                         helpers:ListBoxBehaviors.ScrollWheelHorizontally="True"
+                         ext:ThemeProperties.UseHostSelectionEffects="False"
+                         ext:ThemeProperties.UseHostListGuardrails="False">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel Orientation="Horizontal" CacheLength="0.5" />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="nav:BigModeNavigationEntry">
+                            <Border Classes="shelf-tile" CornerRadius="10">
+                                <Border.Transitions>
+                                    <Transitions>
+                                        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+                                    </Transitions>
+                                </Border.Transitions>
+                                <Grid RowDefinitions="*,50,4" Margin="16,12,16,5" RowSpacing="6">
+                                    <Grid ClipToBounds="True">
+                                        <ContentControl Content="{Binding}" IsVisible="{Binding ShowCoverTitle}"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <ContentControl.DataTemplates>
+                                                <DataTemplate DataType="nav:BigModeNodeNavigationEntry">
+                                                    <Path Data="M 1,5 L 11,5 L 14,8 L 29,8 L 29,23 L 1,23 Z"
+                                                          Width="54" Height="41" Stretch="Uniform"
+                                                          Stroke="#8D9BAE" StrokeThickness="1.5" />
+                                                </DataTemplate>
+                                                <DataTemplate DataType="nav:BigModeMediaNavigationEntry">
+                                                    <Path Data="M 2,1 L 21,1 L 21,28 L 2,28 Z M 9,8 L 16,14 L 9,20 Z"
+                                                          Width="38" Height="44" Stretch="Uniform"
+                                                          Stroke="#8D9BAE" StrokeThickness="1.5" />
+                                                </DataTemplate>
+                                            </ContentControl.DataTemplates>
+                                        </ContentControl>
+                                        <Image helpers:AsyncImageHelper.Url="{Binding CoverPath}"
+                                               helpers:AsyncImageHelper.DecodeWidth="230" Stretch="Uniform" />
+                                        <Image helpers:AsyncImageHelper.Url="{Binding LogoPath}"
+                                               helpers:AsyncImageHelper.DecodeWidth="230" Stretch="Uniform"
+                                               Margin="9,4" IsVisible="{Binding HasNodeLogoFallback}" />
+                                    </Grid>
+                                    <TextBlock Grid.Row="1" Classes="shelf-title" Text="{Binding Title}"
+                                               Foreground="#C5CEDA" FontSize="22" FontWeight="SemiBold" LineHeight="24"
+                                               TextWrapping="Wrap" TextTrimming="WordEllipsis" MaxLines="2"
+                                               TextAlignment="Center" VerticalAlignment="Center" />
+                                    <Border Grid.Row="2" CornerRadius="2" HorizontalAlignment="Center" Width="58"
+                                            Background="{Binding $self.(ext:ThemeProperties.SystemAccentBrush)}"
+                                            IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button Classes="showcase-action" Command="{Binding PlayCurrentCommand}"
+                                Content="{Binding LibrarySelectionHintText}" IsVisible="{Binding !IsNavigationEmpty}" />
+                        <Button Classes="showcase-action" Command="{Binding ToggleHomeCommand}"
+                                Content="{Binding LibraryHomeHintText}" IsVisible="{Binding SupportsHome}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="showcase-action" Command="{Binding ToggleSystemMenuCommand}"
+                            Content="{Binding SystemMenuHintText}" IsVisible="{Binding !IsSystemMenuOpen}" />
+                </Grid>
+            </Grid>
+        </Grid>
+    </Viewbox>
+</UserControl>

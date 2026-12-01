@@ -332,6 +332,10 @@ public partial class BigModeHostView : UserControl
         // System Host previews follow the canonical selection after projections are synchronized.
         if (_isSystemHostTheme && isSelectionChange && vm?.IsHomeActive != true)
             UpdateSystemLayoutForSelection();
+        if (_isSystemHostTheme && vm?.IsHomeActive != true && _activeTheme is { } systemTheme &&
+            e.PropertyName == nameof(Retromind.ViewModels.BigModeViewModel.ParentalFilterActive) &&
+            ThemeProperties.GetSystemPreviewLayout(systemTheme.View) == SystemPreviewLayout.Showcase)
+            UpdateSystemLayoutForSelection(animateTransition: false);
 
         // The theme presenter is hidden on Home. Avoid animating and repainting
         // its potentially expensive visual tree for Home shortcut selection.
