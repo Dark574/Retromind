@@ -31,7 +31,8 @@
                             <StackPanel Margin="12,8" Spacing="3">
                                 <TextBlock Text="{Binding Title}"
                                            FontSize="16"
-                                           FontWeight="Bold" />
+                                           FontWeight="Bold"
+                                           TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding Description}"
                                            Opacity="0.72"
                                            TextWrapping="Wrap" />

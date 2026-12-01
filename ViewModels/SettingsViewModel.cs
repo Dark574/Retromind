@@ -540,40 +540,40 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public string GettingStartedTitle => T("GettingStarted.Title", "Welcome to Retromind");
     public string GettingStartedIntro => T(
         "GettingStarted.Intro",
-        "Retromind organizes games and other media in categories. Start with the structure that fits your library.");
-    public string GettingStartedCategoryTitle => T("GettingStarted.Category.Title", "Create categories");
+        "Set up your library. You can group games, movies, books and other media in your own categories.");
+    public string GettingStartedCategoryTitle => T("GettingStarted.Category.Title", "Create your first category");
     public string GettingStartedCategoryDescription => T(
         "GettingStarted.Category.Description",
-        "Create a category such as Games, Movies or Books. You can add more levels at any time.");
+        "Start with a category such as Games, Movies or Books. You can add more categories later.");
     public string GettingStartedCategoryDetails => T(
         "GettingStarted.Category.Details",
-        "• Right-click the empty library tree to create a top-level category.\n• Right-click an existing category to create a child category.\n• Move and reorder categories in the tree using drag and drop.\n• A category's game system and default emulator are inherited by its children.");
-    public string GettingStartedImportTitle => T("GettingStarted.Import.Title", "Add content");
+        "1. Right-click the empty library tree to create a top-level category.\n2. Right-click a category to create a category inside it.\n3. Drag a category to reorder it or move it under another category.\n\nChild categories and media entries can use their parent category’s game system and default emulator.");
+    public string GettingStartedImportTitle => T("GettingStarted.Import.Title", "Add games and other media");
     public string GettingStartedImportDescription => T(
         "GettingStarted.Import.Description",
-        "Right-click a category to import ROMs, Steam or Epic games, add GOG games, or create media manually.");
+        "Import a ROM folder or games from Steam, GOG and Epic. Set up the target category first when importing ROMs.");
     public string GettingStartedImportDetails => T(
         "GettingStarted.Import.Details",
-        "• Select the category that should contain the new items.\n• Under Import, choose local ROM folders or Steam, Epic and GOG games; Add Media creates content manually.\n• Set the category's game system and default emulator before importing ROMs so the ROMs inherit the right launch configuration. The game system helps with metadata searches and with identifying supported games for RetroAchievements.");
-    public string GettingStartedSettingsTitle => T("GettingStarted.Settings.Title", "Configure integrations");
+        "1. Select the category where you want the new entries to appear.\n2. Before importing a ROM folder (a folder of game files for an emulator), set the game system and default emulator. Right-click the category and choose Settings / Rename... The game system is under General and the emulator is under Launch options. This gives the games the right launch settings. The system also helps with metadata and RetroAchievements.\n3. Right-click the category. Use Import for ROM folders and store games. To add files individually, choose Add Media.");
+    public string GettingStartedSettingsTitle => T("GettingStarted.Settings.Title", "Set up emulators and online services");
     public string GettingStartedSettingsDescription => T(
         "GettingStarted.Settings.Description",
-        "Set up emulators, metadata providers, library paths and optional RetroAchievements access in the corresponding settings tabs.");
+        "Set up programs to launch your games and services for game information, artwork or achievements.");
     public string GettingStartedSettingsDetails => T(
         "GettingStarted.Settings.Details",
-        "• The Emulators tab defines programs, launch arguments and inherited runner defaults.\n• Use Metadata → Providers to configure scrapers and Import to choose which data and media to copy.\n• Integrations contains RetroAchievements, Steam Achievements, additional Steam library locations and the experimental GOG Galaxy services.");
+        "1. Open Emulators to save a launch program and its options.\n2. Under Metadata → Providers, configure services for game information and artwork. Under Import, choose the data and media you want.\n3. Integrations includes RetroAchievements, Steam achievements, additional Steam library locations and the optional GOG integration through Comet on the GOG Galaxy tab.");
     public string GettingStartedRestoreTitle => T("GettingStarted.Restore.Title", "Restore an existing library");
     public string GettingStartedRestoreDescription => T(
         "GettingStarted.Restore.Description",
-        "Restore library metadata and, if needed, application settings.");
+        "Load your library data from a backup and decide whether to restore the settings as well.");
     public string GettingStartedRestoreDetails => T(
         "GettingStarted.Restore.Details",
-        "• Under Settings → Data, open Manage backups...\n• Select an archive and choose Library only to keep the current settings, or Library and settings.\n• Back up the data folder separately to protect games, media, themes, prefixes and portable HOME data.\n• Retromind closes after a successful restore so the restored state can be loaded cleanly on the next start.");
+        "1. Open Settings → Data → Manage backups... and select an archive.\n2. Choose Library only to keep the current settings, or Library and settings to restore both.\n3. Confirm the restore. Retromind closes and loads the restored data the next time it starts.\n\nBack up the data folder separately to protect games, media, themes, prefixes and portable HOME data.");
     public HelpGuidesViewModel HelpGuides { get; } = new();
     public string HelpContactTitle => T("Help.Contact.Title", "Help and contact");
     public string HelpContactDescription => T(
         "Help.Contact.Description",
-        "Ask public questions and exchange ideas in GitHub Discussions. For private matters, contact the Retromind project by email.");
+        "Use GitHub Discussions for public questions and ideas. Email the Retromind project for private matters.");
     public string OpenGitHubDiscussionsText => T(
         "Help.Contact.GitHubDiscussions",
         "Open GitHub Discussions");
@@ -581,7 +581,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public string SupportDiagnosticsTitle => T("Help.Diagnostics.Title", "Support information");
     public string SupportDiagnosticsDescription => T(
         "Help.Diagnostics.Description",
-        "Copies technical environment information for support requests. Personal paths, account data and library contents are not included.");
+        "Copy information such as the Retromind version and system environment for your support request. Personal paths, account details and library contents are excluded.");
     public string CopySupportDiagnosticsText => T(
         "Help.Diagnostics.Copy",
         "Copy diagnostic information");

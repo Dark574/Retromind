@@ -255,28 +255,28 @@ public partial class MainWindowViewModel : ViewModelBase
     public string GettingStartedTitle => T("GettingStarted.Title", "Welcome to Retromind");
     public string GettingStartedIntro => T(
         "GettingStarted.Intro",
-        "Retromind organizes games and other media in categories. Start with the structure that fits your library.");
+        "Set up your library. You can group games, movies, books and other media in your own categories.");
     public string GettingStartedCategoryTitle => T("GettingStarted.Category.Title", "Create your first category");
     public string GettingStartedCategoryDescription => T(
         "GettingStarted.Category.Description",
-        "Create a category such as Games, Movies or Books. You can add more levels at any time.");
+        "Start with a category such as Games, Movies or Books. You can add more categories later.");
     public string GettingStartedCategoryAction => T("GettingStarted.Category.Action", "Create category...");
-    public string GettingStartedSettingsTitle => T("GettingStarted.Settings.Title", "Configure emulators and services");
+    public string GettingStartedSettingsTitle => T("GettingStarted.Settings.Title", "Set up emulators and online services");
     public string GettingStartedSettingsDescription => T(
         "GettingStarted.Settings.Description",
-        "Set up emulators, metadata providers, library paths and optional RetroAchievements access.");
+        "Set up programs to launch your games and services for game information, artwork or achievements.");
     public string GettingStartedSettingsAction => T("GettingStarted.Settings.Action", "Open settings...");
     public string GettingStartedRestoreTitle => T("GettingStarted.Restore.Title", "Restore an existing library");
     public string GettingStartedRestoreDescription => T(
         "GettingStarted.Restore.Description",
-        "Restore library metadata and, if needed, application settings.");
+        "Load your library data from a backup and decide whether to restore the settings as well.");
     public string GettingStartedRestoreAction => T("GettingStarted.Restore.Action", "Manage backups...");
     public string GettingStartedNextStep => T(
         "GettingStarted.NextStep",
-        "After creating a category, right-click it to import ROMs, Steam or Epic games, add GOG games, or create media manually.");
+        "For ROMs, first set the category’s game system and default emulator. Then right-click the category to open Import.");
     public string GettingStartedHelpLocation => T(
         "GettingStarted.Help.Location",
-        "You can find more guides under Settings → Help.");
+        "You can also find all the guides under Settings → Help.");
     public string GettingStartedHelpText => T("Help.Workflows.Open", "Open workflow guides...");
     public string GettingStartedCloseText => T("GettingStarted.Close", "Close overview");
     public bool ShowLibraryGameCountSummary => TotalLibraryGameCount > 0;

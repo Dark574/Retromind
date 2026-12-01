@@ -10,8 +10,8 @@
         MinWidth="560"
         MinHeight="420"
         WindowStartupLocation="CenterOwner"
-        CanResize="False"
-        CanMaximize="False">
+        CanResize="True"
+        CanMaximize="True">
     <Grid RowDefinitions="*,Auto" Margin="18">
         <ScrollViewer Grid.Row="0"
                       HorizontalScrollBarVisibility="Disabled"
