@@ -208,10 +208,11 @@ public sealed class ScrapeDialogViewModelTests
         await viewModel.SearchCommand.ExecuteAsync(null);
         Assert.Equal("Identified ROM", Assert.Single(viewModel.SearchResults).Title);
 
-        viewModel.SearchQuery = "  Alternate & title  ";
+        viewModel.SearchQuery = "  Alternate & title: Subtitle  ";
         await viewModel.SearchCommand.ExecuteAsync(null);
         Assert.Equal("Alternate title result", Assert.Single(viewModel.SearchResults).Title);
-        Assert.Equal("Alternate & title", handler.TitleQuery);
+        Assert.Equal("Alternate & title : Subtitle", handler.TitleQuery);
+        Assert.Contains("Alternate & title : Subtitle", viewModel.StatusMessage);
         Assert.Equal("4", handler.TitleSystem);
 
         viewModel.SearchQuery = "Original game";

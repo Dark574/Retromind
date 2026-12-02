@@ -107,23 +107,23 @@ public static class ScraperMatchEvaluator
         ["arcade mame"] = "arcade"
     };
 
-    private static readonly string[] EditionSuffixes =
+    private static readonly (string Suffix, Edition Edition)[] EditionSuffixes =
     [
-        " game of the year edition",
-        " game of the year",
-        " collectors edition",
-        " collector edition",
-        " definitive edition",
-        " complete edition",
-        " enhanced edition",
-        " special edition",
-        " deluxe edition",
-        " gold edition",
-        " goty edition",
-        " directors cut",
-        " director cut",
-        " remastered",
-        " goty"
+        (" game of the year edition", Edition.GameOfTheYear),
+        (" game of the year", Edition.GameOfTheYear),
+        (" collectors edition", Edition.Collectors),
+        (" collector edition", Edition.Collectors),
+        (" definitive edition", Edition.Definitive),
+        (" complete edition", Edition.Complete),
+        (" enhanced edition", Edition.Enhanced),
+        (" special edition", Edition.Special),
+        (" deluxe edition", Edition.Deluxe),
+        (" gold edition", Edition.Gold),
+        (" goty edition", Edition.GameOfTheYear),
+        (" directors cut", Edition.DirectorsCut),
+        (" director cut", Edition.DirectorsCut),
+        (" remastered", Edition.Remastered),
+        (" goty", Edition.GameOfTheYear)
     ];
 
     private static readonly Dictionary<string, string> RomanNumerals = new(StringComparer.Ordinal)
@@ -164,16 +164,16 @@ public static class ScraperMatchEvaluator
         if (string.IsNullOrWhiteSpace(title) || results.Count == 0)
             return new ScraperMatchDecision(ScraperMatchStatus.NoMatch, null, 0, null, null);
 
-        var validateRelease = originalBulkTitle != null;
-        var (baseTitle, releaseTags) = validateRelease ? GameSearchTitle.ParseForMatching(originalBulkTitle) : default;
-        var normalizedTitle = NormalizeTitle(releaseTags != null ? baseTitle : title);
-        if (normalizedTitle.Length == 0)
+        var validateBulk = originalBulkTitle != null;
+        var (baseTitle, releaseTags) = validateBulk ? GameSearchTitle.ParseForMatching(originalBulkTitle) : default;
+        var scoringTitle = GetScoringTitle(releaseTags != null ? baseTitle : title, baseTitle);
+        if (scoringTitle.Normalized.Length == 0)
             return new ScraperMatchDecision(ScraperMatchStatus.NoMatch, null, 0, null, null);
 
         var scored = results
             .Select((result, index) => new ScoredResult(
                 result,
-                ScoreCandidate(normalizedTitle, result, platform, releaseDate, validateRelease, releaseTags),
+                ScoreCandidate(scoringTitle, result, platform, releaseDate, validateBulk, releaseTags),
                 index))
             .OrderByDescending(entry => entry.Score)
             .ThenBy(entry => entry.ProviderOrder)
@@ -211,29 +211,29 @@ public static class ScraperMatchEvaluator
     }
 
     private static double ScoreCandidate(
-        string normalizedTitle,
+        ScoringTitle title,
         ScraperSearchResult result,
         string? platform,
         DateTime? releaseDate,
-        bool validateRelease,
+        bool validateBulk,
         HashSet<string>? releaseTags)
     {
-        var candidateTitle = result.Title;
-        if (validateRelease)
+        string? candidateBaseTitle = null;
+        if (validateBulk)
         {
-            var (candidateBaseTitle, candidateTags) = GameSearchTitle.ParseForMatching(candidateTitle);
+            var (baseTitle, candidateTags) = GameSearchTitle.ParseForMatching(result.Title);
             // A cleaned query can find other releases. Only compare base titles after confirming the qualifiers.
             if (releaseTags == null ? candidateTags != null : candidateTags == null || !releaseTags.SetEquals(candidateTags))
                 return 0;
-            if (releaseTags != null)
-                candidateTitle = candidateBaseTitle;
+
+            candidateBaseTitle = baseTitle;
         }
 
-        var normalizedCandidate = NormalizeTitle(candidateTitle);
-        if (normalizedCandidate.Length == 0)
+        var candidate = GetScoringTitle(releaseTags != null ? candidateBaseTitle! : result.Title, candidateBaseTitle);
+        if (candidate.Normalized.Length == 0 || (validateBulk && title.Editions != candidate.Editions))
             return 0;
 
-        var titleScore = ScoreTitles(normalizedTitle, normalizedCandidate);
+        var titleScore = ScoreTitles(title, candidate);
         if (titleScore <= 0)
             return 0;
 
@@ -257,13 +257,13 @@ public static class ScraperMatchEvaluator
         return score;
     }
 
-    private static double ScoreTitles(string left, string right)
+    private static double ScoreTitles(ScoringTitle left, ScoringTitle right)
     {
-        if (string.Equals(left, right, StringComparison.Ordinal))
+        if (string.Equals(left.Normalized, right.Normalized, StringComparison.Ordinal))
             return 1.0;
 
-        var leftCore = StripEditionSuffix(left);
-        var rightCore = StripEditionSuffix(right);
+        var leftCore = left.Core;
+        var rightCore = right.Core;
         if (string.Equals(leftCore, rightCore, StringComparison.Ordinal))
             return 0.97;
 
@@ -340,26 +340,32 @@ public static class ScraperMatchEvaluator
         return string.Join(' ', tokens);
     }
 
-    private static string StripEditionSuffix(string title)
+    private static ScoringTitle GetScoringTitle(string title, string? baseTitle)
     {
-        var result = title;
+        var normalized = NormalizeTitle(title);
+        // Technical filename tags can follow an edition label. Keep the existing scoring title when no label is found.
+        var core = baseTitle != null && !string.Equals(baseTitle, title, StringComparison.Ordinal)
+            ? NormalizeTitle(baseTitle)
+            : normalized;
+        var editions = Edition.None;
         bool stripped;
         do
         {
             stripped = false;
-            foreach (var suffix in EditionSuffixes)
+            foreach (var (suffix, edition) in EditionSuffixes)
             {
-                if (!result.EndsWith(suffix, StringComparison.Ordinal) || result.Length <= suffix.Length)
+                if (core.Length <= suffix.Length || !core.EndsWith(suffix, StringComparison.Ordinal))
                     continue;
 
-                result = result[..^suffix.Length].TrimEnd();
+                core = core[..^suffix.Length];
+                editions |= edition;
                 stripped = true;
                 break;
             }
         }
         while (stripped);
 
-        return result;
+        return new ScoringTitle(normalized, editions == Edition.None ? normalized : core, editions);
     }
 
     private static bool IsTokenSubset(string[] left, string[] right)
@@ -462,5 +468,22 @@ public static class ScraperMatchEvaluator
             : normalized;
     }
 
+    [Flags]
+    private enum Edition
+    {
+        None = 0,
+        GameOfTheYear = 1 << 0,
+        Collectors = 1 << 1,
+        Definitive = 1 << 2,
+        Complete = 1 << 3,
+        Enhanced = 1 << 4,
+        Special = 1 << 5,
+        Deluxe = 1 << 6,
+        Gold = 1 << 7,
+        DirectorsCut = 1 << 8,
+        Remastered = 1 << 9
+    }
+
+    private readonly record struct ScoringTitle(string Normalized, string Core, Edition Editions);
     private sealed record ScoredResult(ScraperSearchResult Result, double Score, int ProviderOrder);
 }

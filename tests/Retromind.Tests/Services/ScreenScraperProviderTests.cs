@@ -4,11 +4,204 @@ using System.Text;
 using Retromind.Models;
 using Retromind.Services.GameIdentification;
 using Retromind.Services.Scrapers;
+using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services;
 
 public sealed class ScreenScraperProviderTests
 {
+    private const string EmptyGames = """{"response":{"jeux":[{}]}}""";
+    private const string AnimalCrossing = """{"response":{"jeux":[{"id":"10987","nom":"Animal Crossing : New Leaf","systeme":{"id":17}}]}}""";
+
+    [Theory]
+    [InlineData(true, "nintendo.3ds", "17")]
+    [InlineData(false, "nintendo.3ds", "17")]
+    [InlineData(true, null, null)]
+    [InlineData(false, null, null)]
+    public async Task Lookup_TriesOriginalOnlyAfterEmptySpacedColon(bool bulk, string? system, string? expectedId)
+    {
+        var requests = new List<(string? Query, string? Filter)>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add((QueryParameter(request, "recherche"), QueryParameter(request, "systemeid")));
+            return JsonResponse(requests.Count == 1 ? EmptyGames : AnimalCrossing);
+        }));
+
+        var result = await GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            "Animal Crossing: New Leaf (USA, En, Rev 1).3ds", system, null, useBulkSearch: bulk,
+            allowTitleAlternatives: true);
+
+        Assert.Equal([("Animal Crossing : New Leaf", expectedId), ("Animal Crossing: New Leaf", expectedId)], requests);
+        Assert.Equal("10987", Assert.Single(result.Results).Id);
+        Assert.Equal("Animal Crossing: New Leaf", result.SearchTitle);
+        Assert.Equal("Animal Crossing: New Leaf", result.MatchTitle);
+    }
+
+    [Theory]
+    [InlineData("Animal Crossing: New Leaf", "Animal Crossing : New Leaf", true)]
+    [InlineData("Animal Crossing - New Leaf", "Animal Crossing - New Leaf", true)]
+    [InlineData("Animal Crossing: New Leaf", "Animal Crossing : New Leaf", false)]
+    public async Task Lookup_FirstValidCandidatesStopSearchingEvenWhenTheyCannotBeImported(
+        string title, string sent, bool bulk)
+    {
+        var queries = new List<string?>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            queries.Add(QueryParameter(request, "recherche"));
+            var platform = bulk ? 15 : 17;
+            return JsonResponse($$$"""{"response":{"jeux":[{"id":"9","nom":"Other game","systeme":{"id":{{{platform}}}}}]}}""");
+        }));
+
+        var result = await GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            title, "nintendo.3ds", null, useBulkSearch: bulk, allowTitleAlternatives: true);
+
+        Assert.Equal([sent], queries);
+        if (bulk)
+        {
+            Assert.Empty(result.Results);
+            Assert.Equal(GameMetadataLookupStatus.NoCompatiblePlatform, result.Status);
+        }
+        else
+        {
+            Assert.Equal("Other game", Assert.Single(result.Results).Title);
+            Assert.Equal(GameMetadataLookupStatus.Completed, result.Status);
+        }
+        Assert.Equal(title, result.MatchTitle);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lookup_UsesFullHyphenVariantBeforeManualShortTitles(bool bulk)
+    {
+        var queries = new List<string?>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            queries.Add(QueryParameter(request, "recherche"));
+            Assert.Equal("17", QueryParameter(request, "systemeid"));
+            return JsonResponse(queries.Count == 4 ? AnimalCrossing : EmptyGames);
+        }));
+
+        var result = await GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            "Animal Crossing - New Leaf", "nintendo.3ds", null, useBulkSearch: bulk, allowTitleAlternatives: true);
+
+        if (bulk)
+        {
+            Assert.Equal(["Animal Crossing - New Leaf", "Animal Crossing : New Leaf"], queries);
+            Assert.Empty(result.Results);
+        }
+        else
+        {
+            Assert.Equal(["Animal Crossing - New Leaf", "Animal Crossing : New Leaf", "New Leaf", "Animal Crossing"], queries);
+            Assert.Equal("10987", Assert.Single(result.Results).Id);
+            Assert.Equal("Animal Crossing", result.SearchTitle);
+        }
+        Assert.Equal("Animal Crossing - New Leaf", result.MatchTitle);
+    }
+
+    [Theory]
+    [InlineData("Animal Crossing : New Leaf")]
+    [InlineData("X-Men 2")]
+    public async Task Lookup_BulkDoesNotRetryNormalizedOrUndelimitedTitles(string title)
+    {
+        var queries = new List<string?>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            queries.Add(QueryParameter(request, "recherche"));
+            return JsonResponse(EmptyGames);
+        }));
+
+        var result = await GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            title, "nintendo.3ds", null, useBulkSearch: true);
+
+        Assert.Empty(result.Results);
+        Assert.Equal([title], queries);
+    }
+
+    [Theory]
+    [InlineData(200, "Response")]
+    [InlineData(404, "Http")]
+    [InlineData(503, "Unavailable")]
+    [InlineData(504, "Timeout")]
+    [InlineData(429, null)]
+    [InlineData(430, null)]
+    [InlineData(431, null)]
+    public async Task Lookup_ProviderFailureStopsBeforeAdditionalQueries(int status, string? failure)
+    {
+        var count = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            count++;
+            return new HttpResponseMessage((HttpStatusCode)status)
+                { Content = new StringContent("""{"response":{"error":"invalid","jeux":[]}}""") };
+        }));
+
+        var exception = await Record.ExceptionAsync(() => GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            "Animal Crossing: New Leaf", "nintendo.3ds", null, allowTitleAlternatives: true));
+
+        if (failure == null)
+            Assert.IsType<MetadataQuotaExceededException>(exception);
+        else
+            Assert.Equal(failure, Assert.IsType<ScreenScraperException>(exception).Failure.ToString());
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public async Task Lookup_CancellationPreventsRetry()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var count = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            count++;
+            cancellation.Cancel();
+            return JsonResponse(EmptyGames);
+        }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => GameMetadataLookupHelper.SearchAsync(
+            CreateProvider(client), "Animal Crossing: New Leaf", "nintendo.3ds", null,
+            cancellation.Token, allowTitleAlternatives: true));
+
+        Assert.Equal(1, count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lookup_TriesHashBeforeTitleVariants(bool exact)
+    {
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var endpoint = request.RequestUri!.Segments[^1];
+            requests.Add(endpoint);
+            if (endpoint == "jeuRecherche.php")
+            {
+                Assert.Equal("Animal Crossing : New Leaf", QueryParameter(request, "recherche"));
+                return JsonResponse(AnimalCrossing);
+            }
+            Assert.Equal("17", QueryParameter(request, "systemeid"));
+            return exact ? JsonResponse("""{"response":{"jeu":{"id":"10987","nom":"New Leaf","systeme":{"id":17}}}}""")
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var temp = new TemporaryDirectory();
+        var rom = temp.CreateFile("game.3ds", "fingerprint fixture");
+
+        var result = await GameMetadataLookupHelper.SearchAsync(CreateProvider(client),
+            "Animal Crossing: New Leaf", "nintendo.3ds", rom, useBulkSearch: true);
+
+        Assert.Equal(exact, result.IsExactMatch);
+        Assert.Equal("10987", Assert.Single(result.Results).Id);
+        Assert.Equal(exact ? ["jeuInfos.php"] : new[] { "jeuInfos.php", "jeuRecherche.php" }, requests);
+    }
+
+    private static ScreenScraperProvider CreateProvider(HttpClient client) =>
+        new(new ScraperConfig(), client, new ScreenScraperApplicationCredentials("developer", "password"));
+
+    private static string? QueryParameter(HttpRequestMessage request, string key) => request.RequestUri!.Query
+        .TrimStart('?').Split('&').Where(pair => pair.StartsWith(key + "=", StringComparison.Ordinal))
+        .Select(pair => Uri.UnescapeDataString(pair[(key.Length + 1)..])).SingleOrDefault();
+
     [Fact]
     public async Task SearchAsync_ReturnsEveryDistinctManualIncludingMultiplePdfsInOneRegion()
     {

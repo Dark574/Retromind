@@ -9,10 +9,12 @@ internal static partial class GameSearchTitle
 {
     private static readonly HashSet<string> RomExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".7z", ".a26", ".adf", ".bin", ".ccd", ".chd", ".cia", ".cue", ".d64", ".fds", ".gb", ".gba",
-        ".gbc", ".gcm", ".gdi", ".gen", ".iso", ".m3u", ".md", ".n64", ".nds", ".nes", ".nsp", ".pce",
-        ".rom", ".sfc", ".sg", ".smc", ".sms", ".tap", ".v64", ".wad", ".wbfs", ".wsc", ".xci",
-        ".z64", ".zip", ".3ds"
+        ".3ds", ".3dsx", ".7z", ".a26", ".a78", ".adf", ".bin", ".bs", ".cas", ".ccd", ".cci", ".chd",
+        ".cia", ".col", ".cue", ".cxi", ".d64", ".dosz", ".dsk", ".fds", ".fig", ".gb", ".gba", ".gbc",
+        ".gcm", ".gdi", ".gen", ".gg", ".img", ".iso", ".jag", ".lnx", ".m3u", ".md", ".mx1", ".mx2",
+        ".n64", ".ndd", ".nds", ".neo", ".nes", ".ngc", ".nib", ".nsp", ".pbp", ".pce", ".pkg", ".rom",
+        ".rvz", ".sfc", ".sg", ".sgx", ".smc", ".sms", ".swc", ".tap", ".v64", ".wad", ".wbfs", ".wsc",
+        ".wua", ".xci", ".xex", ".z64", ".zip"
     };
 
     [GeneratedRegex(@"\s*(?:\((?<tag>[^()]*)\)|\[(?<tag>[^\[\]]*)\])$", RegexOptions.CultureInvariant)]
@@ -22,7 +24,7 @@ internal static partial class GameSearchTitle
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Regions();
 
-    [GeneratedRegex(@"^(?:en|fr|de|es|it|ja|ko|zh|nl|pt|sv|no|da|fi|ru|pl|cs|hu|tr|uk)(?:\s*,\s*(?:en|fr|de|es|it|ja|ko|zh|nl|pt|sv|no|da|fi|ru|pl|cs|hu|tr|uk))+$",
+    [GeneratedRegex(@"^(?:en|fr|de|es|it|ja|ko|zh|nl|pt|sv|no|da|fi|ru|pl|cs|hu|tr|uk)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Languages();
 
@@ -61,7 +63,7 @@ internal static partial class GameSearchTitle
 
             var tag = suffix.Groups["tag"].Value.Trim();
             var release = ReleaseTag().Match(tag);
-            if (!release.Success && !Regions().IsMatch(tag) && !Languages().IsMatch(tag) && !TechnicalTag().IsMatch(tag) &&
+            if (!release.Success && !IsTechnicalGroup(tag) &&
                 !(query.EndsWith(']') && DumpTag().IsMatch(tag)))
                 break;
 
@@ -82,6 +84,73 @@ internal static partial class GameSearchTitle
         }
 
         return (query, releaseTags);
+    }
+
+    private static bool IsTechnicalGroup(string tag)
+    {
+        if (IsTechnicalToken(tag))
+            return true;
+
+        // A combined suffix is metadata only if every component is recognized.
+        if (!tag.Contains(','))
+            return false;
+        foreach (var token in tag.Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (!IsTechnicalToken(token))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsTechnicalToken(string tag) =>
+        Regions().IsMatch(tag) || Languages().IsMatch(tag) || TechnicalTag().IsMatch(tag);
+
+    internal static (string First, string? Fallback) ScreenScraperQueries(string title)
+    {
+        var index = FindSubtitleSeparator(title);
+        if (index < 0)
+            return (title, null);
+
+        var prefix = title[..index].TrimEnd();
+        var suffix = title[(index + 1)..].TrimStart();
+        if (prefix.Length == 0 || suffix.Length == 0)
+            return (title, null);
+
+        var spacedColon = $"{prefix} : {suffix}";
+        if (title[index] == '-')
+            return (title, spacedColon);
+        return string.Equals(spacedColon, title, StringComparison.Ordinal)
+            ? (title, null)
+            : (spacedColon, title);
+    }
+
+    private static int FindSubtitleSeparator(string title)
+    {
+        var bracketDepth = 0;
+        var hyphen = -1;
+        for (var index = 0; index < title.Length; index++)
+        {
+            var character = title[index];
+            if (character is '(' or '[')
+                bracketDepth++;
+            else if ((character is ')' or ']') && bracketDepth > 0)
+                bracketDepth--;
+
+            if (bracketDepth != 0 || index == 0 || index == title.Length - 1)
+                continue;
+
+            var before = title[index - 1];
+            var after = title[index + 1];
+            if (character == ':' && before != ':' && after is not (':' or '/') &&
+                !(char.IsDigit(before) && char.IsDigit(after)))
+                return index;
+
+            if (character == '-' && hyphen < 0 && char.IsWhiteSpace(before) && char.IsWhiteSpace(after))
+                hyphen = index;
+        }
+
+        return hyphen;
     }
 
     public static IEnumerable<string> Alternatives(string title)

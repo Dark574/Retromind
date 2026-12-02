@@ -160,8 +160,52 @@ public sealed class GameMetadataLookupHelperTests
     [InlineData("Game (Disc 12) [T+Eng]", "Game")]
     [InlineData("The Legend of Zelda: Ocarina of Time", "The Legend of Zelda: Ocarina of Time")]
     [InlineData("Game (Director's Cut) [Special Edition]", "Game (Director's Cut) [Special Edition]")]
+    [InlineData("The Legend of Zelda: The Wind Waker HD (Europe) (En) (Rev 2).wua", "The Legend of Zelda: The Wind Waker HD")]
+    [InlineData("Halo 3 (USA, En, Rev 1).XEX", "Halo 3")]
+    [InlineData("Metroid Prime (Japan) [Ja].rvz.zip", "Metroid Prime")]
+    [InlineData("Journey (Europe) (En, Fr, De).pkg", "Journey")]
+    [InlineData("Game (Disc 2 of 3) (De).img", "Game")]
+    [InlineData("Game (USA).a78", "Game")]
+    [InlineData("Game (Japan) (Ja).mx2", "Game")]
+    [InlineData("Game (Europe).pbp", "Game")]
+    [InlineData("Game (USA).cxi", "Game")]
+    [InlineData("Animal Crossing: New Leaf (Welcome Amiibo) (USA) (En).3ds", "Animal Crossing: New Leaf (Welcome Amiibo)")]
+    [InlineData("Game (Europe, Deluxe Edition) (Rev 1).wua", "Game (Europe, Deluxe Edition)")]
+    [InlineData("Game (En, ???) (USA).iso", "Game (En, ???)")]
+    [InlineData("Game (En,)", "Game (En,)")]
+    [InlineData("Game (English Edition) (EU Server)", "Game (English Edition) (EU Server)")]
+    [InlineData("Game (USA) (En).unknown", "Game (USA) (En).unknown")]
+    [InlineData("Game.exe", "Game.exe")]
+    [InlineData("Game.elf", "Game.elf")]
+    [InlineData("Game.sh", "Game.sh")]
     public void CleanTitle_RemovesOnlyTechnicalSuffixes(string original, string expected) =>
         Assert.Equal(expected, GameSearchTitle.Clean(original));
+
+    [Theory]
+    [InlineData("Épisode II: Un défi & deux héros (Deluxe Edition)", "Épisode II : Un défi & deux héros (Deluxe Edition)", "Épisode II: Un défi & deux héros (Deluxe Edition)")]
+    [InlineData("Banjo-Kazooie - Nuts & Bolts", "Banjo-Kazooie - Nuts & Bolts", "Banjo-Kazooie : Nuts & Bolts")]
+    [InlineData("Yoshi's Island : Super Mario Advance 3", "Yoshi's Island : Super Mario Advance 3", null)]
+    [InlineData("DRIV3R", "DRIV3R", null)]
+    [InlineData("X-Men 2", "X-Men 2", null)]
+    [InlineData("The Game (Part: One)", "The Game (Part: One)", null)]
+    [InlineData("The Game: Part 1: Arrival", "The Game : Part 1: Arrival", "The Game: Part 1: Arrival")]
+    [InlineData("Mission 12:30", "Mission 12:30", null)]
+    [InlineData("Game://World", "Game://World", null)]
+    [InlineData("A::B", "A::B", null)]
+    [InlineData("Game: ", "Game: ", null)]
+    public void ScreenScraperQueries_PreservesMeaningfulTitleContent(string title, string first, string? fallback) =>
+        Assert.Equal((first, fallback), GameSearchTitle.ScreenScraperQueries(title));
+
+    [Fact]
+    public async Task ManualLookup_OtherProviderUsesExistingQueriesWithoutScreenScraperVariants()
+    {
+        var provider = new StubGameProvider();
+        await GameMetadataLookupHelper.SearchAsync(provider, "Animal Crossing: New Leaf", "nintendo.3ds", null,
+            allowTitleAlternatives: true);
+
+        Assert.Equal(["Animal Crossing: New Leaf", "New Leaf", "Animal Crossing"],
+            provider.SystemQueries.Select(request => request.Query));
+    }
 
     [Theory]
     [InlineData("The Legend of Zelda: Ocarina of Time", "Ocarina of Time")]

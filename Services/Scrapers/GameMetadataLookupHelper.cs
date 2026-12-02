@@ -53,16 +53,27 @@ internal static class GameMetadataLookupHelper
             }
         }
 
-        var searchTitle = systemProvider != null ? GameSearchTitle.Clean(query) : query;
+        var matchTitle = systemProvider != null ? GameSearchTitle.Clean(query) : query;
+        var (searchTitle, fallbackTitle) = provider is ScreenScraperProvider
+            ? GameSearchTitle.ScreenScraperQueries(matchTitle)
+            : (matchTitle, null);
         var results = await SearchTitleAsync(searchTitle).ConfigureAwait(false);
+        if (results.Count == 0 && fallbackTitle != null)
+        {
+            searchTitle = fallbackTitle;
+            results = await SearchTitleAsync(searchTitle).ConfigureAwait(false);
+        }
+
         if (results.Count == 0 && !useBulkSearch && allowTitleAlternatives && systemProvider != null)
         {
-            foreach (var alternative in GameSearchTitle.Alternatives(searchTitle))
+            foreach (var alternative in GameSearchTitle.Alternatives(matchTitle))
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 results = await SearchTitleAsync(alternative).ConfigureAwait(false);
                 if (results.Count > 0)
-                    return new(results, false, alternative);
+                {
+                    searchTitle = alternative;
+                    break;
+                }
             }
         }
 
@@ -70,13 +81,15 @@ internal static class GameMetadataLookupHelper
         {
             results = results.Where(candidate => MatchesPlatform(candidate, expectedPlatforms)).ToList();
             if (results.Count == 0)
-                return new(results, false, searchTitle, GameMetadataLookupStatus.NoCompatiblePlatform);
+                return new(results, false, searchTitle, GameMetadataLookupStatus.NoCompatiblePlatform)
+                    { MatchTitle = matchTitle };
         }
 
-        return new(results, false, searchTitle);
+        return new(results, false, searchTitle) { MatchTitle = matchTitle };
 
         Task<List<ScraperSearchResult>> SearchTitleAsync(string title)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (useBulkSearch && filter != null && provider is IBulkGameSystemMetadataProvider bulkSystemProvider)
                 return bulkSystemProvider.SearchForBulkByGameSystemAsync(title, filter, cancellationToken);
             if (filter != null)
@@ -103,4 +116,7 @@ internal readonly record struct GameMetadataLookupResult(
     List<ScraperSearchResult> Results,
     bool IsExactMatch,
     string SearchTitle,
-    GameMetadataLookupStatus Status = GameMetadataLookupStatus.Completed);
+    GameMetadataLookupStatus Status = GameMetadataLookupStatus.Completed)
+{
+    public string MatchTitle { get; init; } = SearchTitle;
+}

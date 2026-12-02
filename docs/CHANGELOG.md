@@ -33,8 +33,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Fixed
 - keep BigMode achievement and system-menu shortcuts clear of theme content and show the configured controls in the overlays
 - find games from ROM filenames with region or revision suffixes, and try shorter titles on empty game searches in the metadata dialog
+- find more ScreenScraper results for games with subtitles, and recognize language tags and additional ROM formats in imported game titles
 - distinguish ScreenScraper response, access and request-limit errors from empty search results
 - skip unsupported systems and reject results from the wrong platform during automatic metadata import
+- skip automatic metadata matches between the base game and a clearly labeled edition, or between different editions
 - keep SteamGridDB artwork available for assigned systems, honor edited manual scraper searches and prevent automatic imports from mismatched beta, prototype or unlicensed releases
 - reduce blank covers and stuttering when scrolling quickly through the library and search results
 - release preview video resources before reopening BigMode and keep the window responsive while video playback shuts down
