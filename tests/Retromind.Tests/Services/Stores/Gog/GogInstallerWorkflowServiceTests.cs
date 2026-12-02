@@ -222,7 +222,7 @@ public sealed class GogInstallerWorkflowServiceTests
         if (scenario == "inno-damaged-recovered")
             Assert.Contains(output, line => line.Contains("Required package file has the wrong size or checksum: 'Adobe AIR.dll'."));
         if (innoFallback && verified == true)
-            Assert.Contains(output, line => line.Contains("Inno-Dateiliste: 2/2"));
+            Assert.Contains(output, line => line.Contains("Inno-Dateiliste: Checked 2 of 2; direct matches 2"));
         if (verified == false)
             Assert.Contains("[Package files] Installation completed. File integrity was not verified.", output);
         if (scenario == "no-manifest")

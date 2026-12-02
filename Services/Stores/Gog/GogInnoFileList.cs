@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -11,15 +10,27 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed class GogInnoFileList
 {
-    private readonly Dictionary<string, List<FileEntry>> _files = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<GogFileContent>> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _spellings = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<GogSupportCopies.Variant> _variants = [];
+    private readonly HashSet<GogFileContent?> _scripts = [];
+    internal GogSupportCopies? SupportCopies { get; set; }
+    internal bool HasScript => _scripts.Any(script => script != null);
+    internal GogFileContent? CommonScript => _scripts.Count == 1 ? _scripts.Single() : null;
 
     internal int Count => _files.Count;
 
-    internal void AddLanguage(StreamReader reader, string hashDbName)
+    internal void AddLanguage(StreamReader reader, string hashDbName, string language = "",
+        CancellationToken ct = default)
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var spellings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        var sources = new Dictionary<string, GogFileContent>(StringComparer.Ordinal);
+        GogFileContent? script = null;
+        var scriptName = Path.ChangeExtension(hashDbName, ".script");
         while (reader.ReadLine() is { } line)
         {
+            ct.ThrowIfCancellationRequested();
             // In silent mode an explicit directory has a trailing slash and no size.
             if (line.EndsWith('/'))
                 continue;
@@ -42,60 +53,132 @@ internal sealed class GogInnoFileList
             if (path == null || path.Contains('{') || path.Contains('}'))
                 throw new InvalidDataException("Unsafe destination in the Inno file list.");
 
-            if (!paths.Add(path))
+            if (!spellings.Add(path))
                 throw new InvalidDataException("Duplicate destination in the Inno file list.");
-            if (IsSetupSupportFile(path, hashDbName))
+            if (!path.StartsWith("__support/", StringComparison.Ordinal) && IsSetupSupportFile(path, hashDbName))
                 continue;
 
-            var digestLength = fields[1] switch { "MD5" => 32, "SHA-1" => 40, "SHA-256" => 64, _ => 0 };
-            if (digestLength == 0 || fields[2].Length != digestLength || !fields[2].All(char.IsAsciiHexDigit))
-                throw new InvalidDataException("Invalid or unsupported checksum in the Inno file list.");
-
-            var entry = new FileEntry(path, size, fields[1], fields[2].ToUpperInvariant());
+            var entry = ReadContent(size, fields[1], fields[2]);
+            paths.Add(path);
+            if (path.StartsWith("__support/", StringComparison.Ordinal))
+            {
+                sources.Add(path, entry);
+                continue;
+            }
+            if (path.Equals(scriptName, StringComparison.OrdinalIgnoreCase))
+                script = entry;
+            if (_spellings.TryGetValue(path, out var spelling) && spelling != path)
+                throw new InvalidDataException("Ambiguous destination casing in the Inno file list.");
+            _spellings.TryAdd(path, path);
             if (!_files.TryGetValue(path, out var variants))
                 _files.Add(path, [entry]);
-            else if (variants[0].Path != path)
-                throw new InvalidDataException("Ambiguous destination casing in the Inno file list.");
             else if (!variants.Contains(entry))
                 variants.Add(entry);
         }
+        _scripts.Add(script);
+        _variants.Add(new(language, sources, paths));
     }
 
-    internal async Task<Verification> ValidateAsync(
+    private static GogFileContent ReadContent(long size, string algorithm, string digest)
+    {
+        var length = algorithm switch { "MD5" => 32, "SHA-1" => 40, "SHA-256" => 64, _ => 0 };
+        if (length == 0 || digest.Length != length || !digest.All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("Invalid or unsupported checksum in the Inno file list.");
+        return new(size, algorithm, digest.ToUpperInvariant());
+    }
+
+    internal void AddTemporarySupport(StreamReader reader, string language, CancellationToken ct)
+    {
+        var variant = _variants.Single(entry => entry.Language == language);
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.ReadLine() is { } line)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (line.EndsWith('/'))
+                continue;
+            var fields = line.Split(' ', 4);
+            if (fields.Length != 4 ||
+                !long.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
+                throw new InvalidDataException("Unexpected entry in the Inno support file list.");
+            var rawPath = fields[3].Replace('\\', '/');
+            if (rawPath.StartsWith("app/__support/", StringComparison.Ordinal))
+                rawPath = rawPath[4..];
+            if (!rawPath.StartsWith("__support/", StringComparison.Ordinal))
+                continue;
+            var path = GogPackageHashDb.NormalizeRelativePath(rawPath);
+            if (path == null || path.Contains('{') || path.Contains('}') || !known.Add(path))
+                throw new InvalidDataException("Unsafe or duplicate destination in the Inno support file list.");
+            var file = ReadContent(size, fields[1], fields[2]);
+            if (variant.Sources.TryGetValue(path, out var existing) && existing != file)
+                throw new InvalidDataException("Ambiguous support file in the Inno file list.");
+            variant.Sources.TryAdd(path, file);
+            variant.Paths.Add(path);
+        }
+    }
+
+    internal GogSupportCopies.Expectations ResolveSupport(ISet<string> required, IEnumerable<string> basePaths,
+        CancellationToken ct) => SupportCopies?.Resolve(_variants, required, basePaths, ct)
+        ?? GogSupportCopies.Expectations.Empty;
+
+    internal async Task<GogFileVerification> ValidateAsync(
         string installPath, string windowsDestination, string setupLog, CancellationToken ct)
     {
         var root = Path.GetFullPath(installPath);
         var required = ReadInstalledDestinations(windowsDestination, setupLog, ct);
+        var support = ResolveSupport(required, _files.Keys, ct);
         var directories = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var verified = 0;
-        foreach (var (path, variants) in _files)
+        var paths = _files.Keys.Union(support.Files.Keys, StringComparer.Ordinal).ToArray();
+        var checkedCount = 0;
+        var direct = 0;
+        var copies = 0;
+        foreach (var path in paths)
         {
             ct.ThrowIfCancellationRequested();
+            checkedCount++;
             var file = GogPackageHashDb.GetRegularFile(root, path, directories);
+            if (support.Files.TryGetValue(path, out var copy))
+            {
+                switch (await GogSupportCopies.CheckAsync(file, copy, ct).ConfigureAwait(false))
+                {
+                    case GogSupportCopies.Check.VerifiedCopy: copies++; continue;
+                    case GogSupportCopies.Check.PossibleCopy:
+                    case GogSupportCopies.Check.Unreadable: continue;
+                    case GogSupportCopies.Check.Missing: return Missing("Required GOG support copy is missing or is not a regular file");
+                    case GogSupportCopies.Check.Mismatch:
+                        return Mismatch("Required GOG support copy has the wrong size or checksum");
+                }
+            }
+            if (!_files.TryGetValue(path, out var variants))
+                continue;
             if (file == null)
             {
                 if (required.Contains(path) && IsKnownMissingFile(root, path, directories))
-                    return new(verified, Count, $"Required package file is missing: '{path}'.");
+                    return Missing("Required package file is missing");
                 continue;
             }
 
             try
             {
-                if (await MatchesAsync(file, variants, ct).ConfigureAwait(false))
-                    verified++;
+                if (await GogFileContent.MatchesAsync(file, variants, ct).ConfigureAwait(false))
+                    direct++;
                 else if (required.Contains(path))
-                    return new(verified, Count, $"Required package file has the wrong size or checksum: '{path}'.");
+                    return Mismatch("Required package file has the wrong size or checksum");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // A read failure does not establish that the file is corrupt.
             }
+
+            GogFileVerification Missing(string message) =>
+                new(paths.Length, checkedCount, direct, copies, 1, 0, support.Incomplete, $"{message}: '{path}'.");
+            GogFileVerification Mismatch(string message) =>
+                new(paths.Length, checkedCount, direct, copies, 0, 1, support.Incomplete, $"{message}: '{path}'.");
         }
 
-        return new(verified, Count);
+        return new(paths.Length, checkedCount, direct, copies, 0, 0, support.Incomplete);
     }
 
-    private static bool IsSetupSupportFile(string path, string hashDbName)
+    internal static bool IsSetupSupportFile(string path, string hashDbName)
     {
         // GOG can stage setup helpers in these directories under {app} and remove them after use.
         if (path.Equals(hashDbName, StringComparison.OrdinalIgnoreCase) ||
@@ -113,7 +196,7 @@ internal sealed class GogInnoFileList
                 path.EndsWith(".msg", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static HashSet<string> ReadInstalledDestinations(string windowsDestination, string setupLog, CancellationToken ct)
+    internal static HashSet<string> ReadInstalledDestinations(string windowsDestination, string setupLog, CancellationToken ct)
     {
         var installed = new HashSet<string>(StringComparer.Ordinal);
         var prefix = windowsDestination.TrimEnd('\\') + '\\';
@@ -174,30 +257,4 @@ internal sealed class GogInnoFileList
         return false;
     }
 
-    private static async Task<bool> MatchesAsync(FileInfo file, List<FileEntry> variants, CancellationToken ct)
-    {
-        var length = file.Length;
-        var sizesThatMatch = variants.Where(variant => variant.Size == length);
-        foreach (var group in sizesThatMatch.GroupBy(variant => variant.Algorithm))
-        {
-            await using var stream = file.OpenRead();
-            var checksum = group.Key switch
-            {
-                "MD5" => await MD5.HashDataAsync(stream, ct).ConfigureAwait(false),
-                "SHA-1" => await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false),
-                _ => await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)
-            };
-            var digest = Convert.ToHexString(checksum);
-            if (group.Any(variant => variant.Digest == digest))
-                return true;
-        }
-
-        return false;
-    }
-
-    private sealed record FileEntry(string Path, long Size, string Algorithm, string Digest);
-    internal sealed record Verification(int Verified, int Total, string? Failure = null)
-    {
-        internal bool Complete => Verified > 0 && Verified == Total && Failure == null;
-    }
 }

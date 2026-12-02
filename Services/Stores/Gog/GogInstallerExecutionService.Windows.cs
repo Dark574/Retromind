@@ -195,9 +195,16 @@ public sealed partial class GogInstallerExecutionService
                 var packageVerified = false;
                 if (lastError == null && manifest != null)
                 {
-                    lastError = await manifest.ValidateAsync(request.InstallPath, existingFiles!, verifyAllHashes,
-                        cancellationToken).ConfigureAwait(false);
-                    packageVerified = lastError == null;
+                    var required = metadata!.InnoFiles?.SupportCopies != null || metadata.ArchiveCopies != null
+                        ? GogInnoFileList.ReadInstalledDestinations(windowsInstallDestinationPath, innoLogHostPath,
+                            cancellationToken)
+                        : new HashSet<string>(StringComparer.Ordinal);
+                    var support = metadata.ResolveSupport(required, manifest.Paths, cancellationToken);
+                    var verification = await manifest.VerifyAsync(request.InstallPath, existingFiles!, verifyAllHashes,
+                        support, cancellationToken).ConfigureAwait(false);
+                    lastError = verification.Failure;
+                    packageVerified = verification.Complete;
+                    appendLog($"[Package files] GOG-HashDB: {verification.Describe()}");
                 }
                 else if (lastError == null && innoFiles != null)
                 {
@@ -205,8 +212,7 @@ public sealed partial class GogInstallerExecutionService
                         innoLogHostPath, cancellationToken).ConfigureAwait(false);
                     lastError = verification.Failure;
                     packageVerified = verification.Complete;
-                    appendLog($"[Package files] Inno-Dateiliste: {verification.Verified}/{verification.Total} " +
-                              "candidate game files match their package size and checksum.");
+                    appendLog($"[Package files] Inno-Dateiliste: {verification.Describe()}");
                 }
 
                 if (lastError == null && !packageVerified && !await GogInstallPayloadTracker.WaitForChangeAsync(
@@ -221,7 +227,7 @@ public sealed partial class GogInstallerExecutionService
                 if (lastError == null)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (manifest != null)
+                    if (manifest != null && packageVerified)
                     {
                         appendLog(verifyAllHashes
                             ? "[Package files] Installation completed. All package file checksums match."

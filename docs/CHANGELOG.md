@@ -52,6 +52,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - keep a shared BigMode fallback video running when navigating between media without their own video, including while its first preview is still starting
 - reduce repeated video-file checks and stop obsolete logo preloads while browsing BigMode libraries
 - check Windows GOG game files with the AppImage's built-in archive tools, use Inno checksums when the GOG file manifest is unavailable, and retry confirmed incomplete installs interactively
+- recognize files that GOG setup deliberately replaces or adds, so valid Windows installations can pass the integrity check
 - report aborted GOG setups as incomplete and retain installer and Wine logs after download cleanup
 - wrap the prefix help text in the media editor so it stays readable
 - keep Windows templates and default profile folders inside newly created portable prefixes

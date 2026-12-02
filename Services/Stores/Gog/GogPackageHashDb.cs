@@ -23,6 +23,7 @@ internal sealed class GogPackageHashDb
     private GogPackageHashDb(IReadOnlyList<Entry> entries) => _entries = entries;
 
     internal int Count => _entries.Count;
+    internal IEnumerable<string> Paths => _entries.Select(entry => entry.Path);
 
     // RAR-backed installers can spell package-relative paths with a single leading slash.
     // Accept that spelling only when the same path exists in the archive's game/ inventory.
@@ -129,25 +130,49 @@ internal sealed class GogPackageHashDb
 
     internal async Task<string?> ValidateAsync(
         string installPath, IReadOnlyDictionary<string, FileStamp> before,
-        bool verifyAllHashes, CancellationToken ct)
+        bool verifyAllHashes, CancellationToken ct) =>
+        (await VerifyAsync(installPath, before, verifyAllHashes, GogSupportCopies.Expectations.Empty, ct)
+            .ConfigureAwait(false)).Failure;
+
+    internal async Task<GogFileVerification> VerifyAsync(
+        string installPath, IReadOnlyDictionary<string, FileStamp> before, bool verifyAllHashes,
+        GogSupportCopies.Expectations support, CancellationToken ct)
     {
         installPath = Path.GetFullPath(installPath);
         var directories = new Dictionary<string, bool>(StringComparer.Ordinal);
         var unchanged = new List<(Entry Entry, string FullPath)>();
+        var extra = support.Files.Keys.Except(Paths, StringComparer.Ordinal).ToArray();
+        var total = Count + extra.Length;
+        var checkedCount = 0;
+        var direct = 0;
+        var replacements = 0;
+
         foreach (var entry in _entries)
         {
             ct.ThrowIfCancellationRequested();
+            checkedCount++;
             var file = GetRegularFile(installPath, entry.Path, directories);
+            if (support.Files.TryGetValue(entry.Path, out var copy))
+            {
+                var match = await GogSupportCopies.CheckAsync(file, copy, ct).ConfigureAwait(false);
+                var failure = AssessCopy(entry.Path, match);
+                if (failure != null)
+                    return failure;
+                if (match != GogSupportCopies.Check.Direct)
+                    continue;
+            }
             if (file == null)
-                return $"Required package file is missing or is not a regular file: '{entry.Path}'.";
+                return Missing($"Required package file is missing or is not a regular file: '{entry.Path}'.");
             if (entry.Size is { } size && file.Length != size)
-                return $"Required package file has the wrong size: '{entry.Path}'.";
+                return Mismatch($"Required package file has the wrong size: '{entry.Path}'.");
 
             if (verifyAllHashes || entry.VerifyAlways || before.TryGetValue(entry.Path, out var previous) &&
                 previous == new FileStamp(file.Length, file.LastWriteTimeUtc))
             {
                 unchanged.Add((entry, file.FullName));
             }
+            else
+                direct++;
         }
 
         // Do not read file contents until the inexpensive completeness checks have passed.
@@ -156,22 +181,55 @@ internal sealed class GogPackageHashDb
         {
             ct.ThrowIfCancellationRequested();
             if (GetRegularFile(installPath, entry.Path, new Dictionary<string, bool>(StringComparer.Ordinal)) == null)
-                return $"Could not safely read required package file: '{entry.Path}'.";
+                return Unreadable(entry.Path);
 
             try
             {
                 await using var stream = File.OpenRead(fullPath);
                 var actual = await MD5.HashDataAsync(stream, ct).ConfigureAwait(false);
                 if (!actual.AsSpan().SequenceEqual(entry.Md5))
-                    return $"Required package file has the wrong MD5 checksum: '{entry.Path}'.";
+                    return Mismatch($"Required package file has the wrong MD5 checksum: '{entry.Path}'.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return $"Could not read required package file: '{entry.Path}'.";
+                return Unreadable(entry.Path);
             }
+            direct++;
         }
 
-        return null;
+        foreach (var path in extra)
+        {
+            ct.ThrowIfCancellationRequested();
+            checkedCount++;
+            var file = GetRegularFile(installPath, path, directories);
+            var match = await GogSupportCopies.CheckAsync(file, support.Files[path], ct).ConfigureAwait(false);
+            var failure = AssessCopy(path, match);
+            if (failure != null)
+                return failure;
+        }
+
+        return new(total, checkedCount, direct, replacements, 0, 0, support.Incomplete);
+
+        GogFileVerification? AssessCopy(string path, GogSupportCopies.Check match)
+        {
+            switch (match)
+            {
+                case GogSupportCopies.Check.VerifiedCopy: replacements++; break;
+                case GogSupportCopies.Check.Missing:
+                    return Missing($"Required GOG support copy is missing or is not a regular file: '{path}'.");
+                case GogSupportCopies.Check.Mismatch:
+                    return Mismatch($"Required GOG support copy has the wrong size or checksum: '{path}'.");
+                case GogSupportCopies.Check.Unreadable: return Unreadable(path);
+            }
+            return null;
+        }
+
+        GogFileVerification Missing(string message) =>
+            new(total, checkedCount, direct, replacements, 1, 0, support.Incomplete, message);
+        GogFileVerification Mismatch(string message) =>
+            new(total, checkedCount, direct, replacements, 0, 1, support.Incomplete, message);
+        GogFileVerification Unreadable(string path) =>
+            new(total, checkedCount, direct, replacements, 0, 0, true, $"Could not read required package file: '{path}'.");
     }
 
     internal static FileInfo? GetRegularFile(string root, string relativePath, Dictionary<string, bool> directories)

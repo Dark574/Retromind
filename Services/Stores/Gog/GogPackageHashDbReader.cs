@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,7 +13,15 @@ using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed record GogPackageFileMetadata(GogPackageHashDb? HashDb = null, GogInnoFileList? InnoFiles = null);
+internal sealed record GogPackageFileMetadata(GogPackageHashDb? HashDb = null, GogInnoFileList? InnoFiles = null,
+    GogSupportCopies? ArchiveCopies = null, GogSupportCopies.Variant? ArchiveVariant = null)
+{
+    internal GogSupportCopies.Expectations ResolveSupport(ISet<string> required, IEnumerable<string> basePaths,
+        CancellationToken ct) =>
+        ArchiveCopies != null
+            ? ArchiveCopies.Resolve(ArchiveVariant == null ? [] : [ArchiveVariant], required, basePaths, ct)
+            : InnoFiles?.ResolveSupport(required, basePaths, ct) ?? GogSupportCopies.Expectations.Empty;
+}
 
 internal static class GogPackageHashDbReader
 {
@@ -42,11 +51,30 @@ internal static class GogPackageHashDbReader
         {
             if (parts.Any(IsRar))
             {
-                var manifest = await TryReadRarAsync(parts, name, deadline.Token).ConfigureAwait(false);
-                return manifest == null ? null : new(HashDb: manifest);
+                var archive = await TryReadRarAsync(parts, name, gameId, deadline.Token, ct).ConfigureAwait(false);
+                if (archive != null)
+                {
+                    try
+                    {
+                        var bootstrap = await TryReadInnoAsync(installer, name, gameId, stem, parts, log, deadline.Token, ct,
+                            supportOnly: true).ConfigureAwait(false);
+                        if (archive.ArchiveCopies != null && bootstrap?.InnoFiles?.SupportCopies != null)
+                            return archive with { ArchiveCopies = GogSupportCopies.Unreadable() };
+                        return archive with { InnoFiles = bootstrap?.InnoFiles };
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or DecoderFallbackException or Win32Exception)
+                    {
+                        // RAR HashDB checks remain available if the executable is not readable as Inno.
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        return archive with { ArchiveCopies = GogSupportCopies.Unreadable() };
+                    }
+                }
+                return archive;
             }
 
-            return await TryReadInnoAsync(installer, name, stem, parts, log, deadline.Token).ConfigureAwait(false);
+            return await TryReadInnoAsync(installer, name, gameId, stem, parts, log, deadline.Token, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -61,7 +89,8 @@ internal static class GogPackageHashDbReader
         }
     }
 
-    private static async Task<GogPackageHashDb?> TryReadRarAsync(string[] parts, string name, CancellationToken ct)
+    private static async Task<GogPackageFileMetadata?> TryReadRarAsync(string[] parts, string name,
+        string gameId, CancellationToken ct, CancellationToken callerToken)
     {
         var sevenZip = AppImageToolResolver.ResolveBundledExecutable("7zz") ??
                        EnvironmentPathHelper.TryFindExecutableInCurrentPath("7zz") ??
@@ -70,6 +99,7 @@ internal static class GogPackageHashDbReader
             return null;
 
         var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var archiveFiles = new Dictionary<string, string>(StringComparer.Ordinal);
         string? hashDbArchive = null;
         foreach (var part in parts)
         {
@@ -79,7 +109,7 @@ internal static class GogPackageHashDbReader
             using var listing = await ReadToolOutputAsync(sevenZip,
                 ["l", "-slt", "-ba", "-sccUTF-8", "--", part], MaxListingBytes, ct).ConfigureAwait(false);
             using var reader = new StreamReader(listing, new UTF8Encoding(false, true));
-            if (ReadArchiveInventory(reader, name, sizes))
+            if (ReadArchiveInventory(reader, name, sizes, part, archiveFiles))
             {
                 if (hashDbArchive != null)
                     throw new InvalidDataException("The GOG package contains more than one matching HashDB.");
@@ -95,17 +125,65 @@ internal static class GogPackageHashDbReader
         if (hashDb.Length != sizes[name])
             throw new InvalidDataException("Extracted GOG HashDB size does not match the package archive.");
 
-        return GogPackageHashDb.Read(hashDb, name, sizes, allowArchiveRootMarker: true);
+        var manifest = GogPackageHashDb.Read(hashDb, name, sizes, allowArchiveRootMarker: true);
+        if (manifest == null)
+            return null;
+
+        var scriptName = Path.ChangeExtension(name, ".script");
+        if (!archiveFiles.TryGetValue(scriptName, out var scriptArchive))
+            return new(HashDb: manifest);
+
+        var sources = new Dictionary<string, GogFileContent>(StringComparer.Ordinal);
+        var variant = new GogSupportCopies.Variant("", sources, sizes.Keys.ToHashSet(StringComparer.Ordinal));
+        if (sizes[scriptName] is <= 0 or > GogSupportCopies.MaximumScriptBytes)
+            return new(manifest, ArchiveCopies: GogSupportCopies.Unreadable(), ArchiveVariant: variant);
+
+        try
+        {
+            using var script = await ReadRarMemberAsync(scriptName, scriptArchive, GogSupportCopies.MaximumScriptBytes)
+                .ConfigureAwait(false);
+            var copies = GogSupportCopies.Read(script, gameId, ct);
+            var remaining = MaxCombinedInnoListingsBytes;
+            foreach (var (path, size) in sizes)
+            {
+                if (!copies.MayReadSource(path))
+                    continue;
+                var limit = Math.Min(remaining, MaxListingBytes);
+                if (size > limit)
+                    return new(manifest, ArchiveCopies: GogSupportCopies.Unreadable(), ArchiveVariant: variant);
+                using var payload = await ReadRarMemberAsync(path, archiveFiles[path], limit).ConfigureAwait(false);
+                remaining -= (int)payload.Length;
+                var digest = await SHA256.HashDataAsync(payload, ct).ConfigureAwait(false);
+                sources.Add(path, new(size, "SHA-256", Convert.ToHexString(digest)));
+            }
+            return new(manifest, ArchiveCopies: copies, ArchiveVariant: variant);
+        }
+        catch (Exception ex) when (IsSupportMetadataFailure(ex, callerToken))
+        {
+            return new(manifest, ArchiveCopies: GogSupportCopies.Unreadable(), ArchiveVariant: variant);
+        }
+
+        async Task<MemoryStream> ReadRarMemberAsync(string path, string archive, int limit)
+        {
+            var result = await ReadToolOutputAsync(sevenZip, ["x", "-so", "-spd", "--", archive, "game/" + path],
+                limit, ct).ConfigureAwait(false);
+            if (result.Length == sizes[path])
+                return result;
+            result.Dispose();
+            throw new InvalidDataException("GOG archive member size does not match the inventory.");
+        }
     }
 
     private static async Task<GogPackageFileMetadata?> TryReadInnoAsync(
-        string installer, string name, string stem, string[] parts, Action<string> log, CancellationToken ct)
+        string installer, string name, string gameId, string stem, string[] parts, Action<string> log, CancellationToken ct,
+        CancellationToken callerToken, bool supportOnly = false)
     {
         var innoextract = AppImageToolResolver.ResolveBundledExecutable("innoextract") ??
                           EnvironmentPathHelper.TryFindExecutableInCurrentPath("innoextract");
         if (innoextract == null)
         {
-            log("[Package files] innoextract is not available in PATH.");
+            if (!supportOnly)
+                log("[Package files] innoextract is not available in PATH.");
             return null;
         }
 
@@ -117,11 +195,22 @@ internal static class GogPackageHashDbReader
             return null;
         }
 
-        async Task<GogPackageHashDb?> ReadHashDbAsync(string[] options)
+        var scriptName = Path.ChangeExtension(name, ".script");
+        if (supportOnly)
+        {
+            // Only inspect the bootstrap when it has a GOG script of its own.
+            using var scripts = await ReadToolOutputAsync(innoextract,
+                ["--silent", "--no-extract-unknown", "--exclude-temp", "--collisions=rename", "--list-sizes", "--include", "/" + scriptName,
+                    "--include", "/app/" + scriptName, "--", installer], MaxListingBytes, ct).ConfigureAwait(false);
+            if (scripts.Length == 0)
+                return null;
+        }
+
+        async Task<GogPackageHashDb?> ReadHashDbAsync(string[] options, Dictionary<string, long> sizes)
         {
             try
             {
-                return await TryReadInnoHashDbAsync(innoextract, installer, name, options, ct).ConfigureAwait(false);
+                return await TryReadInnoHashDbAsync(innoextract, installer, name, options, sizes, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or DecoderFallbackException)
             {
@@ -149,42 +238,89 @@ internal static class GogPackageHashDbReader
             }
         }
 
-        var variants = languages.Count == 0
-            ? [InnoOptions]
-            : languages.Select(language => (string[])[.. InnoOptions, "--language", language]).ToArray();
-        var common = await ReadHashDbAsync(variants[0]).ConfigureAwait(false);
-        for (var i = 1; common != null && i < variants.Length; i++)
+        var candidates = languages.Count == 0 ? [""] : languages.ToArray();
+        var variants = candidates.Select(language => language.Length == 0
+            ? InnoOptions : [.. InnoOptions, "--language", language]).ToArray();
+        var scriptFound = supportOnly;
+        GogPackageHashDb? common = null;
+        for (var i = 0; !supportOnly && i < variants.Length; i++)
         {
-            var current = await ReadHashDbAsync(variants[i]).ConfigureAwait(false);
-            if (current == null || !common.HasSameEntries(current))
+            using var inventory = await ReadToolOutputAsync(innoextract,
+                [.. variants[i], "--list-sizes", "--", installer], MaxListingBytes, ct).ConfigureAwait(false);
+            var sizes = ReadInnoInventory(inventory, ct);
+            scriptFound |= sizes.ContainsKey(scriptName) || sizes.ContainsKey("app/" + scriptName);
+            var current = await ReadHashDbAsync(variants[i], sizes).ConfigureAwait(false);
+            if (i == 0)
+                common = current;
+            else if (current == null || !common!.HasSameEntries(current))
                 common = null;
+            if (common == null)
+                break;
         }
-        if (common != null)
+        if (common != null && !scriptFound)
             return new(HashDb: common);
 
         var fileList = new GogInnoFileList();
         var remainingBytes = MaxCombinedInnoListingsBytes;
-        foreach (var options in variants)
+        try
         {
-            using var listing = await ReadToolOutputAsync(innoextract,
-                [.. options, "--dump", "--list-sizes", "--list-checksums", "--", installer],
-                Math.Min(MaxListingBytes, remainingBytes), ct).ConfigureAwait(false);
-            remainingBytes -= (int)listing.Length;
-            using var reader = new StreamReader(listing, new UTF8Encoding(false, true));
-            fileList.AddLanguage(reader, name);
+            for (var i = 0; i < variants.Length; i++)
+            {
+                using var listing = await ReadToolOutputAsync(innoextract,
+                    [.. variants[i], "--dump", "--list-sizes", "--list-checksums", "--", installer],
+                    Math.Min(MaxListingBytes, remainingBytes), ct).ConfigureAwait(false);
+                remainingBytes -= (int)listing.Length;
+                using var reader = new StreamReader(listing, new UTF8Encoding(false, true));
+                fileList.AddLanguage(reader, name, candidates[i], ct);
+            }
         }
-        return fileList.Count == 0 ? null : new(InnoFiles: fileList);
+        catch (Exception ex) when ((common != null || supportOnly) && IsSupportMetadataFailure(ex, callerToken))
+        {
+            log($"[Package files] GOG support declarations could not be verified: {ex.Message}");
+            fileList.SupportCopies = GogSupportCopies.Unreadable();
+            return new(common, fileList);
+        }
+
+        if (scriptFound || fileList.HasScript)
+        {
+            try
+            {
+                fileList.SupportCopies = await ReadInnoScriptAsync(innoextract, installer, scriptName, gameId,
+                    variants[0], fileList.CommonScript, ct).ConfigureAwait(false);
+                if (fileList.SupportCopies.HasCopies)
+                {
+                    for (var i = 0; i < variants.Length; i++)
+                    {
+                        using var listing = await ReadToolOutputAsync(innoextract,
+                            [.. variants[i].Where(option => option != "--exclude-temp"), "--list-sizes",
+                                "--list-checksums", "--include", "/app/__support", "--include", "/__support", "--", installer],
+                            Math.Min(MaxListingBytes, remainingBytes), ct).ConfigureAwait(false);
+                        remainingBytes -= (int)listing.Length;
+                        using var reader = new StreamReader(listing, new UTF8Encoding(false, true));
+                        fileList.AddTemporarySupport(reader, candidates[i], ct);
+                    }
+                }
+            }
+            catch (Exception ex) when (IsSupportMetadataFailure(ex, callerToken))
+            {
+                log($"[Package files] GOG support declarations could not be verified: {ex.Message}");
+                fileList.SupportCopies = GogSupportCopies.Unreadable();
+            }
+        }
+        return supportOnly || common != null || fileList.Count > 0 ? new(common, fileList) : null;
     }
 
-    private static async Task<GogPackageHashDb?> TryReadInnoHashDbAsync(
-        string innoextract, string installer, string name, string[] options, CancellationToken ct)
+    private static bool IsSupportMetadataFailure(Exception ex, CancellationToken callerToken) =>
+        ex is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException or Win32Exception
+        || ex is OperationCanceledException && !callerToken.IsCancellationRequested;
+
+    private static Dictionary<string, long> ReadInnoInventory(Stream listing, CancellationToken ct)
     {
-        using var listing = await ReadToolOutputAsync(innoextract,
-            [.. options, "--list-sizes", "--", installer], MaxListingBytes, ct).ConfigureAwait(false);
         using var reader = new StreamReader(listing, new UTF8Encoding(false, true));
         var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
         while (reader.ReadLine() is { } line)
         {
+            ct.ThrowIfCancellationRequested();
             // Innoextract lists explicit directories without a size, even with --list-sizes.
             if (line.EndsWith('/') && GogPackageHashDb.NormalizeRelativePath(line[..^1]) != null)
                 continue;
@@ -197,13 +333,46 @@ internal static class GogPackageHashDbReader
             }
 
             var path = GogPackageHashDb.NormalizeRelativePath(line[(separator + 1)..]);
-            if (path != null && path != name && path.Split('/').Contains(name, StringComparer.OrdinalIgnoreCase))
-                return null;
             if (path != null && !sizes.TryAdd(path, size))
                 throw new InvalidDataException("Duplicate path in the Inno Setup archive inventory.");
         }
+        return sizes;
+    }
 
-        if (!sizes.TryGetValue(name, out var expectedSize) || expectedSize is <= 0 or > MaxHashDbBytes)
+    private static async Task<GogSupportCopies> ReadInnoScriptAsync(string tool, string installer, string name,
+        string gameId, string[] options, GogFileContent? expected, CancellationToken ct)
+    {
+        if (expected is not { Size: > 0 and <= GogSupportCopies.MaximumScriptBytes })
+            return GogSupportCopies.Unreadable();
+
+        var output = Directory.CreateTempSubdirectory("retromind-gog-script-").FullName;
+        try
+        {
+            using var extracted = await ReadToolOutputAsync(tool, [.. options, "--extract", "--include", "/" + name,
+                "--include", "/app/" + name, "--output-dir", output, "--", installer], MaxListingBytes, ct)
+                .ConfigureAwait(false);
+            var paths = new[] { name, "app/" + name };
+            var directories = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var files = paths.Select(path => GogPackageHashDb.GetRegularFile(output, path, directories))
+                .OfType<FileInfo>().ToArray();
+            if (files.Length != 1 || !await GogFileContent.MatchesAsync(files[0], [expected], ct).ConfigureAwait(false))
+                return GogSupportCopies.Unreadable();
+
+            using var stream = files[0].OpenRead();
+            return GogSupportCopies.Read(stream, gameId, ct);
+        }
+        finally
+        {
+            GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(output);
+        }
+    }
+
+    private static async Task<GogPackageHashDb?> TryReadInnoHashDbAsync(
+        string innoextract, string installer, string name, string[] options,
+        Dictionary<string, long> sizes, CancellationToken ct)
+    {
+        if (!sizes.TryGetValue(name, out var expectedSize) || expectedSize is <= 0 or > MaxHashDbBytes ||
+            sizes.Keys.Any(path => path != name && path.Split('/').Contains(name, StringComparer.OrdinalIgnoreCase)))
         {
             return null;
         }
@@ -258,7 +427,8 @@ internal static class GogPackageHashDbReader
     }
 
     private static bool ReadArchiveInventory(
-        StreamReader reader, string name, Dictionary<string, long> sizes)
+        StreamReader reader, string name, Dictionary<string, long> sizes, string archive,
+        Dictionary<string, string> archiveFiles)
     {
         string? path = null;
         long length = -1;
@@ -310,6 +480,7 @@ internal static class GogPackageHashDbReader
                 var relative = GogPackageHashDb.NormalizeRelativePath(path[5..]);
                 if (relative == null || length < 0 || !sizes.TryAdd(relative, length))
                     throw new InvalidDataException("Invalid or duplicate game file in the GOG archive inventory.");
+                archiveFiles.Add(relative, archive);
             }
         }
     }
