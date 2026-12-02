@@ -425,6 +425,7 @@ public partial class SettingsViewModel
         _targetSettings.EnableGogGalaxyIntegration = committed.EnableGogGalaxyIntegration;
         _targetSettings.RootBigModeThemePath = committed.RootBigModeThemePath;
         _targetSettings.EnableBigModeHomeScreen = committed.EnableBigModeHomeScreen;
+        _targetSettings.RestoreBigModeNavigationOnStartup = committed.RestoreBigModeNavigationOnStartup;
         _targetSettings.ControllerBindings = committed.ControllerBindings;
         _targetSettings.KeyboardBindings = committed.KeyboardBindings;
         _targetSettings.EnableAutomaticMetadataBackups = committed.EnableAutomaticMetadataBackups;

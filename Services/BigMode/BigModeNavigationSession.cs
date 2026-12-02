@@ -93,7 +93,7 @@ public sealed class BigModeNavigationSession
 
     public BigModeNavigationResult Back()
     {
-        if (!CanGoBack) return RequestExit();
+        if (!CanGoBack) return new BigModeNavigationResult.NoAction();
         Remember(Current);
         _frames.RemoveAt(_frames.Count - 1);
         NotifyChanged();

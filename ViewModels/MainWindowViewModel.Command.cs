@@ -505,7 +505,8 @@ public partial class MainWindowViewModel
                 }
             }
 
-            if (node == null && _currentSettings.LastBigModeNavigationPath is { Count: > 0 })
+            if (node == null && _currentSettings.RestoreBigModeNavigationOnStartup &&
+                _currentSettings.LastBigModeNavigationPath is { Count: > 0 })
             {
                 var fallbackId = _currentSettings.LastBigModeNavigationPath.LastOrDefault();
                 if (!string.IsNullOrWhiteSpace(fallbackId))
@@ -517,7 +518,7 @@ public partial class MainWindowViewModel
 
             // Capture the intended item selection BEFORE UpdateContent may overwrite settings.
             var desiredItemId = _currentSettings.LastSelectedMediaId;
-            if (string.IsNullOrWhiteSpace(desiredItemId))
+            if (string.IsNullOrWhiteSpace(desiredItemId) && _currentSettings.RestoreBigModeNavigationOnStartup)
                 desiredItemId = _currentSettings.LastBigModeSelectedNodeId;
 
             // 2) Tree select + expand (UI Thread)

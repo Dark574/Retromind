@@ -31,33 +31,44 @@ public static class BigModeNavigationPersistence
             session.TryOpenNode(new(BigModeNavigationEntryKind.Node, nodeId));
     }
 
-    public static void Save(BigModeNavigationSession session, AppSettings settings)
+    public static void Save(BigModeNavigationSession session, AppSettings settings, bool saveBookmark = true)
     {
-        var state = session.CaptureState();
-        settings.BigModeNavigation = new()
+        if (saveBookmark)
         {
-            EnteredNodeIds = state.EnteredNodeIds.ToList(),
-            SelectedIndexHint = state.SelectedIndexHint,
-            SelectedNodeId = state.SelectedKey is { Kind: BigModeNavigationEntryKind.Node } node ? node.Id : null,
-            SelectedMediaId = state.SelectedKey is { Kind: BigModeNavigationEntryKind.MediaItem } media ? media.Id : null
+            var state = session.CaptureState();
+            settings.BigModeNavigation = new()
+            {
+                EnteredNodeIds = state.EnteredNodeIds.ToList(),
+                SelectedIndexHint = state.SelectedIndexHint,
+                SelectedNodeId = state.SelectedKey is { Kind: BigModeNavigationEntryKind.Node } node ? node.Id : null,
+                SelectedMediaId = state.SelectedKey is { Kind: BigModeNavigationEntryKind.MediaItem } media ? media.Id : null
+            };
+            settings.LastBigModeNavigationPath = state.EnteredNodeIds.ToList();
+            settings.LastBigModeSelectedNodeId = state.SelectedKey?.Id;
+            settings.LastBigModeWasItemView = state.SelectedKey?.Kind == BigModeNavigationEntryKind.MediaItem;
+        }
+
+        var selection = session.Current.SelectedEntry;
+        settings.LastSelectedNodeId = selection switch
+        {
+            BigModeMediaNavigationEntry item => item.SourceNode.Id,
+            BigModeNodeNavigationEntry node => node.Node.Id,
+            _ => session.Current.OpenedNode?.Id
         };
-        settings.LastBigModeNavigationPath = state.EnteredNodeIds.ToList();
-        settings.LastBigModeSelectedNodeId = state.SelectedKey?.Id;
-        settings.LastBigModeWasItemView = state.SelectedKey?.Kind == BigModeNavigationEntryKind.MediaItem;
-        settings.LastSelectedNodeId = session.Current.SelectedEntry is BigModeMediaNavigationEntry item
-            ? item.SourceNode.Id : (session.Current.SelectedEntry as BigModeNodeNavigationEntry)?.Node.Id
-              ?? session.Current.OpenedNode?.Id;
-        settings.LastSelectedMediaId = settings.BigModeNavigation.SelectedMediaId;
+        settings.LastSelectedMediaId = (selection as BigModeMediaNavigationEntry)?.Item.Id;
     }
 
     /// <summary>Record desktop intent without reindexing the library on every grid selection.
     /// The next session resolves the real owner once, through its existing snapshot.</summary>
     public static void RecordDesktopSelection(AppSettings settings, MediaNode node, MediaItem? item)
     {
-        settings.BigModeNavigation = null;
-        settings.LastBigModeNavigationPath = null;
-        settings.LastBigModeSelectedNodeId = null;
-        settings.LastBigModeWasItemView = false;
+        if (settings.RestoreBigModeNavigationOnStartup)
+        {
+            settings.BigModeNavigation = null;
+            settings.LastBigModeNavigationPath = null;
+            settings.LastBigModeSelectedNodeId = null;
+            settings.LastBigModeWasItemView = false;
+        }
         settings.LastSelectedNodeId = node.Id;
         settings.LastSelectedMediaId = item?.Id;
     }

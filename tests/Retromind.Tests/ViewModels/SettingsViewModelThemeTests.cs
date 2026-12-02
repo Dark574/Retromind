@@ -37,6 +37,25 @@ public sealed class SettingsViewModelThemeTests
     }
 
     [Fact]
+    public async Task StartupNavigationSetting_AppliesOnlyOnSaveAndKeepsExistingBookmark()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        var bookmark = new BigModeNavigationBookmark { EnteredNodeIds = ["category"], SelectedMediaId = "game" };
+        var settings = new AppSettings { BigModeNavigation = bookmark };
+        using var vm = CreateViewModel(settings);
+
+        Assert.True(vm.RestoreBigModeNavigationOnStartup);
+        vm.RestoreBigModeNavigationOnStartup = false;
+        Assert.True(settings.RestoreBigModeNavigationOnStartup);
+        await vm.SaveCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsSaved);
+        Assert.False(settings.RestoreBigModeNavigationOnStartup);
+        Assert.Same(bookmark, settings.BigModeNavigation);
+    }
+
+    [Fact]
     public async Task SelectingAnotherTheme_ExplicitlyChangesTheSavedAssignment()
     {
         using var temp = new TemporaryDirectory();

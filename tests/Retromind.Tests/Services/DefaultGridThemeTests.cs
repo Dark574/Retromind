@@ -124,6 +124,42 @@ public sealed class DefaultGridThemeTests
     }
 
     [Fact]
+    public async Task BackAtRootKeepsTheDefaultGridSelectionAndPreviewGeneration()
+    {
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "Themes", "Default", "theme.axaml");
+            var root = AvaloniaRuntimeXamlLoader.Parse<Control>(File.ReadAllText(path));
+            var theme = new Theme(root, new ThemeSounds(), AppContext.BaseDirectory,
+                primaryVideoEnabled: true, secondaryVideoEnabled: false);
+            using var fixture = new BigModeNavigationFixture([new MediaNode("Category"), new MediaNode("Other")]);
+            fixture.Set("_theme", theme);
+            fixture.Set("_previewPlayGeneration", 7);
+            var vm = fixture.Vm;
+            var entries = vm.NavigationEntries;
+            var selected = vm.SelectedEntry;
+            var exits = 0;
+            vm.RequestClose += () => { exits++; return Task.CompletedTask; };
+            var selectionChanges = 0;
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(vm.SelectedEntry)) selectionChanges++;
+            };
+            vm.IsInAttractMode = true;
+
+            for (var index = 0; index < 12; index++) vm.BackCommand.Execute(null);
+
+            Assert.False(vm.IsInAttractMode);
+            Assert.Equal(0, exits);
+            Assert.Equal(0, selectionChanges);
+            Assert.Same(entries, vm.NavigationEntries);
+            Assert.Same(selected, vm.SelectedEntry);
+            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
+            Assert.Equal(SceneMotionMode.Full, SceneMotion.GetMode(root));
+        });
+    }
+
+    [Fact]
     public async Task SharedCursorRetainsPreferredColumnAndProducesViewportPages()
     {
         await AvaloniaTestDispatcher.InvokeAsync(_ =>

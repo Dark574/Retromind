@@ -537,6 +537,9 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
     
     public ICommand ForceExitCommand { get; }
 
+    // Older themes use this name for the step-by-step Back action.
+    public ICommand ExitBigModeCommand => BackCommand;
+
     public event Func<Task>? RequestClose;
     public event Func<MediaItem, Task>? RequestPlay;
 

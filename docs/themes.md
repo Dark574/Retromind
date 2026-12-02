@@ -561,10 +561,14 @@ and does not alter or persist the real tree.
 
 The host owns input dispatch. The configured Home action (default Y/Triangle or
 keyboard Home) toggles Home against the previous library bookmark. The configured
-Back action (default B/Circle or Backspace) exits BigMode while Home is active;
-the separate Exit action defaults to Escape on the keyboard.
-Direct `--bigmode` startup opens Home; launching BigMode from the desktop keeps an explicit
-item selection and otherwise opens Home.
+Back action (default B/Circle or Backspace) leaves Home and the top library level in place.
+Bind `BackCommand` to navigate up one library level or go back within an overlay. Older themes can
+continue to use `ExitBigModeCommand` for the same behavior. Use `ForceExitCommand` for an explicit exit.
+The separate keyboard Exit action defaults to Escape.
+
+With startup position restoration enabled, direct `--bigmode` startup opens Home. Launching from the
+desktop keeps an explicit item selection and otherwise opens Home. Disabling position restoration
+starts BigMode at the top library level while keeping the configured Home action available.
 
 ### 6.5 Tuning: selection/focus (controller-friendly)
 

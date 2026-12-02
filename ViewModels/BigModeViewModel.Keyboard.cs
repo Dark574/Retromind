@@ -38,6 +38,9 @@ public partial class BigModeViewModel
 
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress)
             return true;
+        if (isRepeat && action == BigModeKeyboardAction.Back &&
+            InputContext is BigModeInputContext.Library or BigModeInputContext.Home)
+            return true;
 
         InvalidateSearchResultActivation();
         if (InputContext == BigModeInputContext.Search) return HandleSearchAction(action, isRepeat);
@@ -85,8 +88,7 @@ public partial class BigModeViewModel
                     PlayCurrentCommand.Execute(null);
                 break;
             case BigModeKeyboardAction.Back:
-                if (!HandleSystemMenuBack() && !CloseAchievementsOverlay())
-                    ExitBigModeCommand.Execute(null);
+                BackCommand.Execute(null);
                 break;
             case BigModeKeyboardAction.ExitBigMode:
                 if (!HandleSystemMenuBack() && !CloseAchievementsOverlay())

@@ -23,6 +23,26 @@ public sealed class SettingsServiceLoadTests
     }
 
     [Fact]
+    public async Task LegacySettings_RestoreBigModePositionByDefaultAndPersistOptOutWithBookmark()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var service = new SettingsService();
+        File.WriteAllText(temp.GetPath("app_settings.json"),
+            """{"BigModeNavigation":{"Version":1,"EnteredNodeIds":["category"],"SelectedMediaId":"game"}}""");
+
+        var settings = await service.LoadAsync();
+        Assert.True(settings.RestoreBigModeNavigationOnStartup);
+        settings.RestoreBigModeNavigationOnStartup = false;
+        await service.SaveAsync(settings);
+
+        var reloaded = await service.LoadAsync();
+        Assert.False(reloaded.RestoreBigModeNavigationOnStartup);
+        Assert.Equal(["category"], reloaded.BigModeNavigation!.EnteredNodeIds);
+        Assert.Equal("game", reloaded.BigModeNavigation.SelectedMediaId);
+    }
+
+    [Fact]
     public async Task LoadAsync_DoesNotInspectBackupWhenPrimarySettingsAreValid()
     {
         using var temp = new TemporaryDirectory();

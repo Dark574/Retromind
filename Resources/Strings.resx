@@ -978,7 +978,9 @@ This action cannot be undone.</value></data>
     <data name="Settings_RootBigModeTheme" xml:space="preserve"><value>BigMode theme for the main level</value></data>
     <data name="Settings_RootBigModeTheme_Hint" xml:space="preserve"><value>Controls the top-level category view only. Main categories keep their own themes.</value></data>
     <data name="Settings_EnableBigModeHomeScreen" xml:space="preserve"><value>Use the BigMode Home screen</value></data>
-    <data name="Settings_EnableBigModeHomeScreen_Hint" xml:space="preserve"><value>Shows Home when BigMode starts without an explicit media selection and enables switching with the configured Home action.</value></data>
+    <data name="Settings_EnableBigModeHomeScreen_Hint" xml:space="preserve"><value>Enables the configured Home action. With position restoration enabled, Home also opens on direct BigMode startup or when no media is selected on the desktop.</value></data>
+    <data name="Settings_RestoreBigModeNavigationOnStartup" xml:space="preserve"><value>Restore last navigation position on startup</value></data>
+    <data name="Settings_RestoreBigModeNavigationOnStartup_Hint" xml:space="preserve"><value>Turn this off to start at the top level of the library. You can still open Home with the configured Home action.</value></data>
     <data name="Settings_SectionScraperImport" xml:space="preserve"><value>Scraper import</value></data>
     <data name="Settings_ScraperImportHint" xml:space="preserve"><value>Choose which data is copied from scraper results. Not every provider supplies every field.</value></data>
     <data name="Settings_ScraperExistingDataMode" xml:space="preserve"><value>Default for existing metadata</value></data>

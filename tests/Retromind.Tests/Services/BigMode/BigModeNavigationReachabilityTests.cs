@@ -77,7 +77,7 @@ public sealed class BigModeNavigationReachabilityTests
         Assert.True(expectedNodes.SetEquals(reachedNodes));
         Assert.True(expectedOwners.Keys.ToHashSet().SetEquals(reachedItems));
         Assert.Null(session.Current.OpenedNode);
-        Assert.IsType<BigModeNavigationResult.ExitRequested>(session.Back());
+        Assert.IsType<BigModeNavigationResult.NoAction>(session.Back());
         Assert.Equal([empty, hidden, middle], root.Children);
         Assert.Equal([rootItem, protectedRootItem], root.Items);
         Assert.Empty(empty.Children);

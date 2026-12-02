@@ -66,7 +66,8 @@ public partial class BigModeViewModel
     private void InitializeNavigation()
     {
         _navigation = new BigModeNavigationSession(_rootNodes, _parentalFilterActive);
-        BigModeNavigationPersistence.Restore(_navigation, _settings);
+        if (_settings.RestoreBigModeNavigationOnStartup)
+            BigModeNavigationPersistence.Restore(_navigation, _settings);
         _navigation.Changed += OnNavigationChanged;
         MediaSortHelper.TitleSortRuleChanged += OnAlphabetSortRuleChanged;
         SynchronizeNavigation();
@@ -272,7 +273,8 @@ public partial class BigModeViewModel
         if (_stateSaved) return;
         _stateSaved = true;
         FlushNavigationChanges();
-        BigModeNavigationPersistence.Save(_navigation, _settings);
+        BigModeNavigationPersistence.Save(_navigation, _settings,
+            saveBookmark: _settings.RestoreBigModeNavigationOnStartup);
     }
 
     private void DisposeNavigation()

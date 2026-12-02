@@ -749,6 +749,9 @@ public partial class MainWindowViewModel : ViewModelBase
             }
         }
 
+        if (!_currentSettings.RestoreBigModeNavigationOnStartup)
+            return changed;
+
         // The canonical bookmark supports both entry kinds at every level.
         // Normalize with the same rules used when opening BigMode, including old settings.
         var oldBookmark = System.Text.Json.JsonSerializer.Serialize(_currentSettings.BigModeNavigation);

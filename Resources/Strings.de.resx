@@ -975,7 +975,9 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Settings_RootBigModeTheme" xml:space="preserve"><value>BigMode-Theme der Hauptebene</value></data>
     <data name="Settings_RootBigModeTheme_Hint" xml:space="preserve"><value>Gilt nur für die oberste Kategorieansicht. Die Hauptkategorien behalten ihre eigenen Themes.</value></data>
     <data name="Settings_EnableBigModeHomeScreen" xml:space="preserve"><value>BigMode-Startbildschirm verwenden</value></data>
-    <data name="Settings_EnableBigModeHomeScreen_Hint" xml:space="preserve"><value>Zeigt den Startbildschirm, wenn BigMode ohne ausgewähltes Medium startet, und aktiviert den Wechsel mit der konfigurierten Home-Aktion.</value></data>
+    <data name="Settings_EnableBigModeHomeScreen_Hint" xml:space="preserve"><value>Aktiviert den Wechsel über die konfigurierte Home-Aktion. Mit aktivierter Positionswiederherstellung erscheint der Startbildschirm auch beim direkten BigMode-Start oder wenn auf dem Desktop kein Medium ausgewählt ist.</value></data>
+    <data name="Settings_RestoreBigModeNavigationOnStartup" xml:space="preserve"><value>Letzte Navigationsposition beim Start wiederherstellen</value></data>
+    <data name="Settings_RestoreBigModeNavigationOnStartup_Hint" xml:space="preserve"><value>Deaktiviere diese Option, um auf der obersten Bibliotheksebene zu starten. Der Startbildschirm bleibt über die konfigurierte Home-Aktion erreichbar.</value></data>
     <data name="Settings_SectionScraperImport" xml:space="preserve"><value>Scraper-Import</value></data>
     <data name="Settings_ScraperImportHint" xml:space="preserve"><value>Lege fest, welche Daten aus Scraper-Treffern übernommen werden. Nicht jeder Anbieter liefert alle aufgeführten Inhalte.</value></data>
     <data name="Settings_ScraperExistingDataMode" xml:space="preserve"><value>Voreinstellung für vorhandene Metadaten</value></data>

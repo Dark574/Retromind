@@ -111,7 +111,7 @@ Default keyboard layout:
 | --- | --- |
 | Arrow keys | Navigate |
 | Enter / Space | Select, open, or start |
-| Backspace | Back one level |
+| Backspace | Back one library level or go back within the current overlay |
 | Esc | Exit BigMode directly |
 | I | Details and achievements |
 | Home | BigMode Home screen |
@@ -122,6 +122,12 @@ Default keyboard layout:
 
 Every keyboard action can also be reassigned under **Settings → Controls**. Assignments use individual keys;
 modifier combinations such as Ctrl+Key are not supported.
+
+At the top library level and on Home, the Back action keeps BigMode open. Use the dedicated Exit action
+or **Exit BigMode** in the system menu to return to the desktop.
+
+Under **Settings → General → Appearance**, turn off **Restore last navigation position on startup** to open BigMode
+at the top level of the library every time. Home remains available through its configured action.
 
 #### BigMode search
 

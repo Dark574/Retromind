@@ -78,6 +78,9 @@
                                 <CheckBox Content="{Binding EnableBigModeHomeScreenText}"
                                           IsChecked="{Binding EnableBigModeHomeScreen}"
                                           ToolTip.Tip="{Binding EnableBigModeHomeScreenHint}" />
+                                <CheckBox Content="{Binding RestoreBigModeNavigationOnStartupText}"
+                                          IsChecked="{Binding RestoreBigModeNavigationOnStartup}"
+                                          ToolTip.Tip="{Binding RestoreBigModeNavigationOnStartupHint}" />
                                 <StackPanel Spacing="4" Margin="0,6,0,0">
                                     <TextBlock Text="{Binding RootBigModeThemeText}"
                                                FontWeight="SemiBold" />

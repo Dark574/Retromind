@@ -21,6 +21,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - choose System Showcase in BigMode for a horizontal system shelf and a cinematic hardware presentation
 
 - assign and filter by 68 more game systems in the node and media editors and supported metadata providers
+- choose whether BigMode restores the last navigation position or starts at the top of the library
 
 ### Changed
 - browse BigMode's redesigned Default theme with a cover grid, large media previews and layered transitions. New categories use this layout
@@ -32,6 +33,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 - keep BigMode achievement and system-menu shortcuts clear of theme content and show the configured controls in the overlays
+- keep BigMode open when pressing Back at the top of the library or on Home
 - find games from ROM filenames with region or revision suffixes, and try shorter titles on empty game searches in the metadata dialog
 - find more ScreenScraper results for games with subtitles, and recognize language tags and additional ROM formats in imported game titles
 - distinguish ScreenScraper response, access and request-limit errors from empty search results

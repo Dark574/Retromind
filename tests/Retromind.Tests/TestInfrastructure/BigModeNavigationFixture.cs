@@ -22,7 +22,7 @@ internal sealed class BigModeNavigationFixture : IDisposable
 
     internal BigModeNavigationFixture(ObservableCollection<MediaNode> roots,
         NavigationPresentation presentation = NavigationPresentation.MixedEntries,
-        bool parentalFilter = false, bool home = false, AppSettings? settings = null)
+        bool parentalFilter = false, bool home = false, AppSettings? settings = null, bool startOnHome = false)
     {
         Vm = (BigModeViewModel)RuntimeHelpers.GetUninitializedObject(typeof(BigModeViewModel));
         // Populate managed collection initializers skipped by GetUninitializedObject.
@@ -55,7 +55,7 @@ internal sealed class BigModeNavigationFixture : IDisposable
         Set("<RetroAchievementsProgress>k__BackingField", new RetroAchievementsProgressViewModel(
             Settings, new Progress(), new Badges()));
         Call("InitializeNavigation");
-        Call("InitializeHome", false);
+        Call("InitializeHome", startOnHome);
     }
 
     internal void Call(string name, params object?[] args) =>

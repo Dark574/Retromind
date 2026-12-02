@@ -279,6 +279,19 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public bool RestoreBigModeNavigationOnStartup
+    {
+        get => _appSettings.RestoreBigModeNavigationOnStartup;
+        set
+        {
+            if (_appSettings.RestoreBigModeNavigationOnStartup == value)
+                return;
+
+            _appSettings.RestoreBigModeNavigationOnStartup = value;
+            OnPropertyChanged();
+        }
+    }
+
     private ScraperImportSettings ScraperImportSettings
     {
         get
@@ -480,7 +493,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         "Use the BigMode Home screen");
     public string EnableBigModeHomeScreenHint => T(
         "Settings_EnableBigModeHomeScreen_Hint",
-        "Shows Home when BigMode starts without an explicit media selection and enables switching with Y / Triangle.");
+        "Enables the configured Home action. With position restoration enabled, Home also opens on direct BigMode startup or when no media is selected on the desktop.");
+    public string RestoreBigModeNavigationOnStartupText => T(
+        "Settings_RestoreBigModeNavigationOnStartup", "Restore last navigation position on startup");
+    public string RestoreBigModeNavigationOnStartupHint => T(
+        "Settings_RestoreBigModeNavigationOnStartup_Hint",
+        "Turn this off to start at the top level of the library. You can still open Home with the configured Home action.");
     public string IgnoreLeadingArticlesInSortText =>
         T("Settings_IgnoreLeadingArticlesInSort", "Ignore leading articles in title sorting");
     public string IgnoreLeadingArticlesInSortHint =>

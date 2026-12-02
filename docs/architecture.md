@@ -835,6 +835,8 @@ BigMode is an overlay workflow with clear host/VM split:
   or the regular library cursor.
   Y/Triangle or the keyboard Home key toggles Home against an untouched library navigation snapshot, while direct
   BigMode startup opens Home and an explicit desktop item selection keeps the established library start position
+  when startup position restoration is enabled. Disabling it starts at the virtual library root. The saved
+  BigMode bookmark is retained for re-enabling, while desktop selection continues to synchronize on exit.
 - mirrors final BigMode selection back into core app settings on exit
 
 ### Mixed-library navigation (Stages A and B)
@@ -859,8 +861,8 @@ application launch path; no launcher, emulator, wrapper, or portable asset-path 
   index hints. Selection changes retain the frame/list; unchanged refreshes retain the list as well.
 - `BigModeNavigationSession` owns frames, per-location selection memory, wrap selection, activation, Back,
   direct open/reveal, capture/restore and refresh. Node activation opens that real node; media activation
-  returns a request containing the real media/owner. Back at virtual root requests exit; direct exit bypasses
-  history. Restore validates every parent-child edge and recovers the deepest valid visible prefix. Refresh
+  returns a request containing the real media/owner. Back stays at the virtual root and leaves Home open.
+  The explicit exit action bypasses history. Restore validates every parent-child edge and recovers the deepest valid visible prefix. Refresh
   preserves surviving keys and truncates invalid history after removals/moves/identity edits.
 - `BigModeLibraryObserver` observes collections, collection replacements, identities and protection. The VM
   coalesces edits on the UI dispatcher and calls Refresh/Rebind once; input flushes pending edits before
@@ -869,9 +871,10 @@ application launch path; no launcher, emulator, wrapper, or portable asset-path 
   notify replacement/identity changes; their serialized property names, types and tree structure are unchanged.
 - `BigModeNavigationPersistence` maps the session bookmark to versioned `AppSettings.BigModeNavigation` and
   migrates legacy path/selected-ID/mode settings. Selection retains its kind, ID and index hint. Legacy fields
-  are mirrored for compatibility. Desktop selection records intent in the existing desktop IDs and invalidates
-  the old bookmark without tree traversal; session entry resolves actual ownership through the index. Startup validation
-  uses the same restore contract, so a mixed frame's direct media selection remains valid. Startup and exit-sync
+  are mirrored for compatibility. Desktop selection records intent in the existing desktop IDs and, when
+  position restoration is active, invalidates the old bookmark without tree traversal. Session entry resolves
+  actual ownership through the index. When enabled, startup validation uses the same restore contract,
+  so a mixed frame's direct media selection remains valid. Startup and exit-sync
   selection notifications do not overwrite the bookmark. Final state mirrors
   the real selected media owner (or selected node) back to desktop settings.
 

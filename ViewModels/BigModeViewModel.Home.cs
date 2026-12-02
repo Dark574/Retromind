@@ -57,7 +57,7 @@ public partial class BigModeViewModel
 
         RefreshHomeSections(preserveSelection: false);
 
-        if (startOnHome)
+        if (startOnHome && _settings.RestoreBigModeNavigationOnStartup)
             EnterHomeImmediately();
     }
 

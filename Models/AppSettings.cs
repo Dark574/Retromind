@@ -97,6 +97,8 @@ public class AppSettings
     /// </summary>
     public bool EnableBigModeHomeScreen { get; set; } = true;
 
+    public bool RestoreBigModeNavigationOnStartup { get; set; } = true;
+
     /// <summary>
     /// User-configurable controller actions for BigMode and tracked-session stopping.
     /// </summary>

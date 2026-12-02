@@ -266,6 +266,31 @@ public sealed class BigModeNavigationIntegrationTests(ITestOutputHelper output)
         });
 
     [Fact]
+    public async Task StartupSanitizer_WithRestoreDisabledRetainsBookmarkForReenabling() =>
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var root = new MediaNode("Visible");
+            var bookmark = new BigModeNavigationBookmark { EnteredNodeIds = ["missing-category"], SelectedMediaId = "missing-media" };
+            var settings = new AppSettings
+            {
+                RestoreBigModeNavigationOnStartup = false,
+                BigModeNavigation = bookmark,
+                LastSelectedNodeId = "old-desktop-node",
+                LastSelectedMediaId = "old-desktop-item"
+            };
+            var type = typeof(Retromind.ViewModels.MainWindowViewModel);
+            var main = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            type.GetField("_currentSettings", flags)!.SetValue(main, settings);
+            type.GetField("_rootItems", flags)!.SetValue(main, new ObservableCollection<MediaNode> { root });
+
+            Assert.True((bool)type.GetMethod("SanitizeSelectionState", flags)!.Invoke(main, null)!);
+            Assert.Same(bookmark, settings.BigModeNavigation);
+            Assert.Null(settings.LastSelectedNodeId);
+            Assert.Null(settings.LastSelectedMediaId);
+        });
+
+    [Fact]
     public async Task Attract_SelectsOnlyDirectMediaAndUserNavigationCancelsPendingSpin()
     {
         BigModeNavigationFixture? fixture = null;

@@ -71,7 +71,7 @@ public sealed class BigModeNavigationSessionTests
         Assert.False(empty.MoveSelection(1));
         Assert.False(empty.TrySelect(0));
         Assert.IsType<BigModeNavigationResult.NoAction>(empty.ActivateSelected());
-        Assert.IsType<BigModeNavigationResult.ExitRequested>(empty.Back());
+        Assert.IsType<BigModeNavigationResult.NoAction>(empty.Back());
 
         var node = new MediaNode("Empty");
         var session = new BigModeNavigationSession(new[] { node }, true);
@@ -85,7 +85,7 @@ public sealed class BigModeNavigationSessionTests
         Assert.IsType<BigModeNavigationResult.NodeOpened>(session.Back());
         Assert.Null(session.Current.OpenedNode);
         Assert.False(session.CanGoBack);
-        Assert.IsType<BigModeNavigationResult.ExitRequested>(session.Back());
+        Assert.IsType<BigModeNavigationResult.NoAction>(session.Back());
     }
 
     [Fact]

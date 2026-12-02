@@ -96,6 +96,7 @@ public sealed class BigModeSystemMenuHintTests
                 keys.NavigateUp = "F1"; keys.NavigateDown = "F2"; keys.NavigateLeft = "F3"; keys.NavigateRight = "F4";
                 keys.Select = "F13"; keys.AlternateSelect = "F14";
                 keys.Home = "F6"; keys.Back = "F7"; keys.Details = "F8"; keys.Alphabet = "F9";
+                keys.ExitBigMode = "F12";
                 keys.PreviousPage = "F19"; keys.NextPage = "F20";
                 controller.Select = ControllerButton.Touchpad;
                 controller.Home = ControllerButton.Unassigned;
@@ -104,6 +105,14 @@ public sealed class BigModeSystemMenuHintTests
                 controller.SessionStopSecond = ControllerButton.Paddle4;
                 fixture.Call("RebuildControllerBindingOverview");
 
+                var backLabel = Strings.ResourceManager.GetString("Settings_ControllerBack", Strings.Culture);
+                var exitLabel = Strings.ResourceManager.GetString("Settings_ControllerExitBigMode", Strings.Culture);
+                var back = Assert.Single(vm.ControllerBindingOverview, row => row.Action == backLabel);
+                var exit = Assert.Single(vm.ControllerBindingOverview, row => row.Action == exitLabel);
+                Assert.Contains("F7", back.Input);
+                Assert.DoesNotContain("F12", back.Input);
+                Assert.Contains("F12", exit.Input);
+                Assert.DoesNotContain("F7", exit.Input);
                 Assert.Contains("F13 / F14", vm.LibrarySelectionHintText);
                 Assert.Contains("F13 / F14", vm.HomeHintText);
                 Assert.Contains("F6", vm.HomeHintText);

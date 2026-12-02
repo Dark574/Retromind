@@ -108,27 +108,7 @@ public partial class BigModeViewModel
         });
 
     private void OnGamepadBack()
-        => DispatchGamepadInput(() =>
-        {
-            if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress)
-                return;
-
-            ResetAttractIdleTimer();
-
-            if (HandleSystemMenuBack())
-                return;
-            if (IsSearchOpen) { Search!.Back(); return; }
-            if (CloseAlphabetNavigation()) return;
-
-            if (CloseAchievementsOverlay())
-            {
-                PlaySound(_theme.Sounds.Cancel);
-                return;
-            }
-
-            PlaySound(_theme.Sounds.Cancel);
-            _ = ExitBigMode();
-        });
+        => DispatchGamepadInput(() => NavigateBack(playSound: true));
 
     private void OnGamepadDetails()
         => DispatchGamepadInput(() =>
@@ -158,9 +138,7 @@ public partial class BigModeViewModel
         });
 
     /// <summary>
-    /// Immediately exits BigMode regardless of the current navigation depth.
-    /// Intended for keyboard ESC (quick way back to desktop UI),
-    /// while gamepad back keeps its step-by-step behavior.
+    /// Handles the explicit Exit action at any depth, with the existing overlay shortcuts.
     /// </summary>
     [RelayCommand]
     private Task HardExitBigMode() => CloseSearch() || CloseAlphabetNavigation() ? Task.CompletedTask : RequestBigModeCloseAsync();
@@ -574,22 +552,30 @@ public partial class BigModeViewModel
     }
 
     [RelayCommand]
-    private async Task ExitBigMode()
+    private void Back() => NavigateBack(playSound: false);
+
+    private void NavigateBack(bool playSound)
     {
-        if (IsSearchOpen) { Search!.Back(); return; }
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress)
             return;
 
+        InvalidateSearchResultActivation();
         ResetAttractIdleTimer();
 
-        if (IsHomeActive)
+        if (HandleSystemMenuBack()) return;
+        if (IsSearchOpen) { Search!.Back(); return; }
+        if (CloseAlphabetNavigation()) return;
+        if (CloseAchievementsOverlay())
         {
-            await RequestBigModeCloseAsync();
+            if (playSound) PlaySound(_theme.Sounds.Cancel);
             return;
         }
-        
+        if (IsHomeActive) return;
+
         FlushNavigationChanges();
-        if (_navigation.Back() is BigModeNavigationResult.ExitRequested)
-            await RequestBigModeCloseAsync();
+        if (!_navigation.CanGoBack) return;
+
+        if (playSound) PlaySound(_theme.Sounds.Cancel);
+        _navigation.Back();
     }
 }
