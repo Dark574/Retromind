@@ -5,9 +5,9 @@ artwork/video preview with quiet information rows on the right. The dark slate
 background and restrained teal selection keep attention on browsing. Artwork
 stays inside the preview instead of filling the screen.
 
-Navigator is the default for new root settings and library nodes. Saved theme
-assignments remain unchanged; the previous Default theme stays selectable and
-serves as a compatibility fallback if Navigator is unavailable.
+Navigator is the default for the library root. New categories use Default, the
+cover-grid theme. Saved Navigator assignments continue to open in Navigator,
+which is also the first fallback for unavailable normal themes.
 
 ## Layout and scaling
 

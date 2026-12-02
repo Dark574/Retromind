@@ -299,7 +299,17 @@ public partial class BigModeViewModel
         if (_gamepadRepeatDirection == null && _gamepadRepeatPageDirection == 0) return;
         ResetAttractIdleTimer();
         var clock = NavigationTimeProvider ?? TimeProvider.System;
-        var step = BigModeScrollProfile.GetStep(clock.GetElapsedTime(_gamepadRepeatStartedTimestamp),
+        var held = clock.GetElapsedTime(_gamepadRepeatStartedTimestamp);
+        if (_gridNavigationOwner != null)
+        {
+            if (_gamepadRepeatPageDirection != 0)
+                MoveGridSelection(_gamepadRepeatPageDirection < 0
+                    ? GamepadService.GamepadDirection.Up : GamepadService.GamepadDirection.Down, held, page: true);
+            else if (_gamepadRepeatDirection is { } gridDirection)
+                MoveGridSelection(gridDirection, held);
+            return;
+        }
+        var step = BigModeScrollProfile.GetStep(held,
             _navigation.Current.Entries.Count, page: _gamepadRepeatPageDirection != 0);
         var sign = _gamepadRepeatPageDirection != 0 ? _gamepadRepeatPageDirection :
             _gamepadRepeatDirection is GamepadService.GamepadDirection.Up or GamepadService.GamepadDirection.Left ? -1 : 1;
@@ -308,7 +318,9 @@ public partial class BigModeViewModel
         var current = _navigation.Current.SelectedIndex;
         // Repeats reach and remain at the edge. Only a fresh press may wrap.
         var target = (int)Math.Clamp((long)current + sign * step, 0, count - 1);
-        if (target != current) _navigation.TrySelect(target);
+        if (target != current)
+            SelectInDirection(target, _gamepadRepeatDirection ?? (sign < 0
+                ? GamepadService.GamepadDirection.Up : GamepadService.GamepadDirection.Down));
     }
 
     private void StopGamepadRepeat(GamepadService.GamepadDirection direction)
@@ -436,17 +448,13 @@ public partial class BigModeViewModel
             return;
         }
 
-        switch (direction)
+        if (_gridNavigationOwner != null)
         {
-            case GamepadService.GamepadDirection.Up:
-            case GamepadService.GamepadDirection.Left:
-                SelectPrevious();
-                break;
-            case GamepadService.GamepadDirection.Down:
-            case GamepadService.GamepadDirection.Right:
-                SelectNext();
-                break;
+            MoveGridSelection(direction, TimeSpan.Zero);
+            return;
         }
+
+        MoveLinearSelection(direction);
     }
 
     private void PlaySound(string? relativeSoundPath)
@@ -464,20 +472,12 @@ public partial class BigModeViewModel
     }
 
     [RelayCommand]
-    private void SelectPrevious()
-    {
-        if (InputContext != BigModeInputContext.Library) return;
-        if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress) return;
-
-        InvalidateSearchResultActivation();
-        ResetAttractIdleTimer();
-        
-        FlushNavigationChanges();
-        _navigation.MoveSelection(-1);
-    }
+    private void SelectPrevious() => MoveLinearSelection(GamepadService.GamepadDirection.Left);
 
     [RelayCommand]
-    private void SelectNext()
+    private void SelectNext() => MoveLinearSelection(GamepadService.GamepadDirection.Right);
+
+    private void MoveLinearSelection(GamepadService.GamepadDirection direction)
     {
         if (InputContext != BigModeInputContext.Library) return;
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress) return;
@@ -486,7 +486,12 @@ public partial class BigModeViewModel
         ResetAttractIdleTimer();
         
         FlushNavigationChanges();
-        _navigation.MoveSelection(1);
+        SelectionDirection = direction;
+        try
+        {
+            _navigation.MoveSelection(direction is GamepadService.GamepadDirection.Up or GamepadService.GamepadDirection.Left ? -1 : 1);
+        }
+        finally { SelectionDirection = null; }
     }
 
     [RelayCommand]

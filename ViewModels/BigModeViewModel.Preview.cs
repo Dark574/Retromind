@@ -240,8 +240,11 @@ public partial class BigModeViewModel
 
             var oldIndex = _activePreviewIndex;
             _activePreviewIndex = index;
+            var player = GetMediaPlayer(index);
+            GetSurface(index).DisplayAspectRatio = LibVlcVideoSurface.GetDisplayAspectRatio(
+                GetPreviewMedia(index)?.Tracks, player?.VideoTrack ?? -1);
             MainVideoActiveSurfaceIndex = index;
-            MediaPlayer = GetMediaPlayer(index);
+            MediaPlayer = player;
             _presentedPreviewVideoPath = _currentPreviewVideoPath;
             PresentPendingBezelForVideo(_presentedPreviewVideoPath);
             IsVideoOverlayVisible = true;

@@ -4,13 +4,12 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
-using Retromind.Models;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
 
 /// <summary>Lets the virtualizing panel recycle a row together with its tile controls.</summary>
-public sealed class CoverGridListBox : ListBox
+public class CoverGridListBox : ListBox
 {
     public static readonly StyledProperty<IDataTemplate?> TileTemplateProperty =
         AvaloniaProperty.Register<CoverGridListBox, IDataTemplate?>(nameof(TileTemplate));
@@ -25,7 +24,7 @@ public sealed class CoverGridListBox : ListBox
 
     protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
     {
-        if (item is MediaItemRow && TileTemplate is not null)
+        if (item is ICoverGridRow && TileTemplate is not null)
         {
             recycleKey = typeof(TileRowContainer);
             return true;
@@ -41,7 +40,7 @@ public sealed class CoverGridListBox : ListBox
 
     protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
     {
-        if (container is TileRowContainer row && item is MediaItemRow mediaRow && TileTemplate is { } template)
+        if (container is TileRowContainer row && item is ICoverGridRow mediaRow && TileTemplate is { } template)
             row.Prepare(mediaRow, template);
 
         base.PrepareContainerForItemOverride(container, item, index);
@@ -66,28 +65,28 @@ public sealed class CoverGridListBox : ListBox
 
         protected override Type StyleKeyOverride => typeof(ListBoxItem);
 
-        internal void Prepare(MediaItemRow row, IDataTemplate template)
+        internal void Prepare(ICoverGridRow row, IDataTemplate template)
         {
             // Reserve the same column slots even in an incomplete last row.
             _tiles.Columns = row.ColumnCount;
             Content = _tiles;
-            var items = row.Items;
             var children = _tiles.Children;
-            while (children.Count > items.Count)
+            while (children.Count > row.ItemCount)
                 children.RemoveAt(children.Count - 1);
 
-            for (var column = 0; column < items.Count; column++)
+            for (var column = 0; column < row.ItemCount; column++)
             {
+                var item = row.GetItem(column);
                 if (column == children.Count)
                 {
-                    var tile = template.Build(items[column])
+                    var tile = template.Build(item)
                         ?? throw new InvalidOperationException("The cover tile template must build a control.");
-                    tile.DataContext = items[column];
+                    tile.DataContext = item;
                     children.Add(tile);
                 }
                 else
                 {
-                    children[column].DataContext = items[column];
+                    children[column].DataContext = item;
                 }
             }
         }
@@ -102,7 +101,7 @@ public sealed class CoverGridListBox : ListBox
     }
 }
 
-internal sealed class CoverGridTile : Border
+public sealed class CoverGridTile : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
 

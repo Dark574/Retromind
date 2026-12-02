@@ -233,7 +233,12 @@ public class VideoSurfaceControl : Control
             return;
 
         var sourceSize = _bitmap.Size;
-        var destRect = CalculateDestRect(sourceSize, Bounds, Stretch);
+        // The vmem output buffer can have a different aspect from the visible video track.
+        // Use the display aspect for placement while sampling the full decoded frame.
+        var displaySize = Surface is LibVlcVideoSurface { DisplayAspectRatio: > 0 } surface
+            ? new Size(sourceSize.Height * surface.DisplayAspectRatio, sourceSize.Height)
+            : sourceSize;
+        var destRect = CalculateDestRect(displaySize, Bounds, Stretch);
 
         context.DrawImage(_bitmap, new Rect(sourceSize), destRect);
     }

@@ -1259,7 +1259,7 @@ Offsets:
 If offsets are `0`, the host uses reasonable defaults
 (e.g. `-420` for `"SlideFromLeft"`).
 
-**Example (Default theme – cover fly-in):**
+**Example (cover fly-in):**
 ```xml
 <UserControl ext:ThemeProperties.FadeDurationMs="900"
              ext:ThemeProperties.MoveDurationMs="900"
@@ -1629,11 +1629,16 @@ load AXAML previews directly.
 If the selection has no usable preview, the host tries the `Default` system ID and then its built-in
 generic preview. Directly selected media use their own artwork and metadata.
 
-Both theme selections apply to their own node. New settings and nodes use `Navigator/theme.axaml` as
-their normal theme. Explicitly saved assignments, including `Default/theme.axaml`, remain unchanged.
-Missing or invalid normal theme paths fall back to `Themes/Navigator/theme.axaml`, then
-`Themes/Default/theme.axaml` if Navigator is unavailable.
-This fallback does not rewrite the saved assignment, including when unrelated application settings are saved.
+Both theme selections apply to their own node. New categories use `Default/theme.axaml` for their
+cover grid. The virtual library root still defaults to Navigator. Missing or invalid normal theme
+paths try Navigator first and then Default. An assignment from a Gallery development build is
+resolved to Default when the local Gallery theme is unavailable. Saved assignments remain intact
+when opening BigMode or editing unrelated settings.
+
+On portable installations, the previous stock normal Default is updated in place. Retromind checks
+the AXAML contents before replacing the old single-file theme, including when its old manifest is
+missing or invalid. Edited layouts and Default folders with local assets are preserved. The Default
+system preview is a separate theme and follows the system preview rules above.
 
 ### 13.4 Assigning the browser and the preview in the UI
 
@@ -1675,3 +1680,105 @@ To publish a new **system subtheme**:
     - `Border x:Name="VideoSlot"` at the desired position.
 3. Optionally set `ext:ThemeProperties.Name` on the root for a friendly display name.
 4. Users can then choose the theme in the **System theme (system selection)** dropdown.
+
+## 14) Selection scene transitions
+
+Use `SceneMotion` from the existing `Retromind.Extensions` namespace on a BigMode theme.
+The settings apply to the active theme root and its layout. Existing entry transitions and
+video slots remain usable independently.
+
+```xml
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ext="clr-namespace:Retromind.Extensions;assembly=Retromind"
+             ext:SceneMotion.Mode="Full"
+             ext:SceneMotion.ReadySources="WallpaperImage,PreviewImage">
+    <Grid ClipToBounds="True">
+        <ext:CrossfadeImage x:Name="WallpaperImage"
+                            Url="{Binding ActiveWallpaperPath}"
+                            Stretch="UniformToFill"
+                            DecodeWidth="1280" LoadDelayMs="200" FadeDurationMs="280">
+            <ext:SceneMotion.Layer>
+                <ext:SceneMotionLayer Distance="12,12" DurationMs="280"
+                                      CoverViewport="True" Easing="SineEaseOut" />
+            </ext:SceneMotion.Layer>
+        </ext:CrossfadeImage>
+        <Image x:Name="PreviewImage" IsHitTestVisible="False"
+               HorizontalAlignment="Right" VerticalAlignment="Center"
+               Width="520" Stretch="Uniform"
+               helpers:AsyncImageHelper.Url="{Binding SystemMediaArtworkPath}"
+               xmlns:helpers="clr-namespace:Retromind.Helpers;assembly=Retromind">
+            <ext:SceneMotion.Layer>
+                <ext:SceneMotionLayer Distance="28,22" DurationMs="220" DelayMs="18"
+                                      StartScale="0.98" StartOpacity="0.75" />
+            </ext:SceneMotion.Layer>
+        </Image>
+    </Grid>
+</UserControl>
+```
+
+- **`Mode`** defaults to `Off`. `Full` enables the configured layer effects. `Reduced`
+  keeps short layer fades of up to 100 ms and disables shifts, scale changes and the
+  optional animated selection scale. `Off` disables the new effects. Your existing
+  image crossfades and static selection styles still apply in both modes.
+- **`ReadySources`** lists named `CrossfadeImage` controls or `Image` controls backed by
+  `AsyncImageHelper.Url`. Put your primary artwork first. The host skips empty and
+  unchanged sources, then waits for the first available new image to be ready. A
+  failed load advances to the next candidate. If no candidate loads, the scene
+  stays static. A new selection, overlay change or theme retirement cancels the
+  pending transition.
+- **`Layer`** marks a visual in the theme layout. Set `Distance` to horizontal and
+  vertical travel in logical pixels, `DurationMs` and `DelayMs` to milliseconds,
+  and `StartScale` and `StartOpacity` to multipliers. Transforms settle to the
+  normal layout state. `Easing` defaults to `CubicEaseOut`. Put other transform
+  animations on a separate wrapper so each effect owns its own transform.
+- **`CoverViewport`** scales the incoming visual just enough to cover the viewport
+  throughout a shift. Use it with a clipped viewport and fill-stretched artwork.
+  On a layered `CrossfadeImage` only the incoming image moves. Its original two
+  slots still manage opacity and image leases. A matching displayed wallpaper is reused.
+- **`SlideCrossfade`** pairs opacity and translation on both slots of a named
+  `CrossfadeImage` in `ReadySources`. It keeps the old image until the new one is
+  ready. The incoming image slides in from the direction of selection and the
+  outgoing one slides away along the same axis. Configure `Distance`, `DurationMs`
+  and `Easing`. This mode uses no scaling or start delay. The control measures
+  for both visible images while they overlap. Use `ImageHorizontalAlignment="Right"`
+  with `Stretch="Uniform"` to share a right edge across image proportions.
+- **`SelectionDurationMs`** adds a transform transition to a cover frame or similar
+  control whose styles set `RenderTransform` with syntax such as `scale(1.1)`. The
+  transition is active in `Full` mode and resets when the data context is recycled.
+  Keep the cover layout large enough for the final styled size.
+
+Directional inputs carry the actual horizontal or vertical direction. Direct jumps
+such as search results, alphabet jumps and restored selections have no translation.
+Keep the raster viewport, video slot and text outside moving layers when those
+elements should stay stationary. Name the readiness sources in the theme root's
+namescope and apply layer effects to fixed scene visuals. Use the selection-scale
+property for recycled controls inside data templates.
+
+## 15) Virtualized BigMode cover grids
+
+Use `BigModeCoverGrid` from `Retromind.Views` for a multi-row library such as the
+shipped Default theme. Set `ThemeProperties.NavigationPresentation="MixedEntries"`
+on the theme root and give the grid a finite viewport. The grid reads categories and
+media directly from `BigModeViewModel.NavigationEntries`. It keeps the shared selection
+used by the host, including search results, alphabet jumps and restored locations.
+
+```xml
+<views:BigModeCoverGrid xmlns:views="clr-namespace:Retromind.Views;assembly=Retromind"
+                        MinimumTileWidth="164" RowHeight="238">
+    <views:BigModeCoverGrid.TileTemplate>
+        <DataTemplate>
+            <views:CoverGridTile>
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+            </views:CoverGridTile>
+        </DataTemplate>
+    </views:BigModeCoverGrid.TileTemplate>
+</views:BigModeCoverGrid>
+```
+
+The viewport width determines the number of columns. Keep the virtualizing items
+panel and the `CoverGridTile` root so the rows can reuse tiles and release their artwork
+when recycled. Style the active tile with `:current`. You can apply
+`SceneMotion.SelectionDurationMs` to an inner cover frame. Allow enough space for its
+final scaled size. Set `EnableGridNavigation="False"` if the theme needs to keep the
+host's ordinary list navigation.

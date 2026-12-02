@@ -267,7 +267,7 @@ internal sealed class DesktopBigModeSession
     /// Resolves the effective theme file path for a navigation context. A null
     /// context represents the virtual library root and uses its dedicated setting.
     /// Every real node uses only its own ThemePath; themes are never inherited.
-    /// Missing or invalid assignments fall back to Navigator, then the legacy Default theme.
+    /// Missing or invalid assignments fall back to Navigator, then Default.
     /// </summary>
     private string GetEffectiveThemePath(MediaNode? startNode) =>
         ResolveEffectiveThemePath(
@@ -291,20 +291,26 @@ internal sealed class DesktopBigModeSession
             return assignedFullPath;
         }
 
+        if (ThemeDiscovery.IsFormerGalleryAssignment(assignedThemePath, themesRoot) &&
+            ThemePathResolver.TryResolveThemeFilePath(themesRoot, ThemeDiscovery.DefaultThemePath, out var gallerySuccessor))
+        {
+            return gallerySuccessor;
+        }
+
         if (!string.IsNullOrWhiteSpace(assignedThemePath))
             Debug.WriteLine($"[Theme] Assigned theme path is invalid or unavailable: '{assignedThemePath}'.");
 
         if (!ThemePathResolver.TryResolveThemeFilePath(
                 themesRoot,
-                ThemeDiscovery.DefaultThemePath,
+                ThemeDiscovery.RootFallbackThemePath,
                 out var fallbackThemePath) &&
             !ThemePathResolver.TryResolveThemeFilePath(
                 themesRoot,
-                ThemeDiscovery.LegacyDefaultThemePath,
+                ThemeDiscovery.DefaultThemePath,
                 out fallbackThemePath))
         {
             fallbackThemePath = Path.GetFullPath(
-                Path.Combine(themesRoot, ThemeDiscovery.DefaultThemePath));
+                Path.Combine(themesRoot, ThemeDiscovery.RootFallbackThemePath));
         }
         Debug.WriteLine($"[Theme] No valid local theme assigned, using fallback: {fallbackThemePath}");
         return fallbackThemePath;

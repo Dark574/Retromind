@@ -17,7 +17,7 @@ using Retromind.Extensions;
 
 namespace Retromind.Helpers;
 
-public static class ThemeTransitionHelper
+public static partial class ThemeTransitionHelper
 {
     private sealed class AnimationState
     {

@@ -118,9 +118,9 @@ public partial class MediaNode : ObservableObject
 
     /// <summary>
     /// Theme file (.axaml) used for this node. Themes are not inherited.
-    /// New nodes and null or empty legacy values use the current application default (Navigator).
+    /// New nodes select Default. Persisted nodes without an assignment use the library fallback.
     /// </summary>
-    public string? ThemePath { get; set; } = ThemeDiscovery.DefaultThemePath;
+    public string? ThemePath { get; set; } = ThemeDiscovery.RootFallbackThemePath;
     
     // --- Presentation Metadata ---
 
@@ -275,11 +275,11 @@ public partial class MediaNode : ObservableObject
         _assets.CollectionChanged += OnAssetsChanged;
     } // For JSON Deserializer
 
-    public MediaNode(string name)
+    public MediaNode(string name) : this()
     {
         Name = name;
+        ThemePath = ThemeDiscovery.DefaultThemePath;
         IsExpanded = true; // Expand new nodes by default for better UX
-        _assets.CollectionChanged += OnAssetsChanged;
     }
     
     private void OnAssetsChanged(object? sender, NotifyCollectionChangedEventArgs e)

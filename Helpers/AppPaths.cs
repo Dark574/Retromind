@@ -12,6 +12,11 @@ namespace Retromind.Helpers;
 public static class AppPaths
 {
     private const string ThemeManifestFileName = ".retromind-theme.json";
+    private const int DefaultThemeContentManifestVersion = 2;
+    // Stock single-file Default from 0.2.4-alpha, including portable copies
+    // whose manifest is missing or still uses file metadata.
+    private const string PreviousDefaultThemeHash =
+        "E284D171B54DF3BA692F237CFC208DE767F4E1C651B51D927F7F14D982AB7517";
 
     private const string SystemHostManifest = ".retromind-system-host.sha256";
     // Exact contents of the previously shipped root layouts. Legacy subthemes
@@ -99,6 +104,8 @@ public static class AppPaths
                 {
                     if (name == "System")
                         EnsurePortableSystemHost(entry, target);
+                    else if (name == "Default")
+                        EnsurePortableDefaultTheme(entry, target);
                     else if (name != SystemResourceCatalog.DirectoryName || !Directory.Exists(target))
                         EnsurePortableThemeDirectory(entry, target);
                 }
@@ -143,10 +150,10 @@ public static class AppPaths
             if (IsThemeLink(target) || IsThemeLink(marker))
                 return;
 
-            var sourceHash = GetSystemHostHash(source);
+            var sourceHash = GetThemeXamlHash(source);
             if (sourceHash == null)
                 return;
-            var targetHash = GetSystemHostHash(target);
+            var targetHash = GetThemeXamlHash(target);
             var installedHash = File.Exists(marker) && new FileInfo(marker).Length == 64
                 ? File.ReadAllText(marker) : null;
 
@@ -169,7 +176,7 @@ public static class AppPaths
         }
     }
 
-    private static string? GetSystemHostHash(string path)
+    private static string? GetThemeXamlHash(string path)
     {
         if (!File.Exists(path))
             return null;
@@ -178,6 +185,61 @@ public static class AppPaths
     }
 
     private static bool IsThemeLink(string path) => new FileInfo(path).LinkTarget != null;
+
+    internal static void EnsurePortableDefaultTheme(string shippedDir, string targetDir)
+    {
+        if (FileSystemPathIdentity.Equals(shippedDir, targetDir))
+            return;
+
+        try
+        {
+            if (IsThemeLink(Path.GetDirectoryName(targetDir)!) || IsThemeLink(targetDir))
+                return;
+            RecoverInterruptedThemeUpdate(targetDir);
+
+            var shippedHash = GetStandaloneThemeHash(shippedDir);
+            if (shippedHash == null)
+                return;
+
+            if (!Directory.Exists(targetDir))
+            {
+                PublishPortableThemeDirectory(shippedDir, targetDir, shippedHash);
+                return;
+            }
+
+            var targetHash = GetStandaloneThemeHash(targetDir);
+            if (targetHash == null)
+                return;
+            var manifest = TryReadThemeManifest(targetDir);
+            var verified = manifest?.SchemaVersion == DefaultThemeContentManifestVersion &&
+                string.Equals(targetHash, manifest.InstalledHash, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(targetHash, manifest.SourceHash, StringComparison.OrdinalIgnoreCase);
+
+            if (targetHash == shippedHash)
+            {
+                if (!verified)
+                    WriteThemeManifestOrThrow(targetDir, shippedDir, shippedHash);
+                return;
+            }
+
+            if (verified || targetHash == PreviousDefaultThemeHash)
+                PublishPortableThemeDirectory(shippedDir, targetDir, shippedHash);
+        }
+        catch
+        {
+            // A portable theme update must not prevent startup.
+        }
+    }
+
+    private static string? GetStandaloneThemeHash(string directory)
+    {
+        var files = Directory.EnumerateFileSystemEntries(directory);
+        if (files.Any(path => IsThemeLink(path) || !File.Exists(path) ||
+            Path.GetFileName(path) is not ("theme.axaml" or ThemeManifestFileName)))
+            return null;
+
+        return GetThemeXamlHash(Path.Combine(directory, "theme.axaml"));
+    }
 
     private static void WriteSystemHostFile(string target, Action<string> write)
     {
@@ -246,7 +308,7 @@ public static class AppPaths
             Path.Combine(transactionDirectory, "backup"));
     }
 
-    private static void PublishPortableThemeDirectory(string shippedDir, string targetDir)
+    private static void PublishPortableThemeDirectory(string shippedDir, string targetDir, string? contentHash = null)
     {
         var paths = GetThemeUpdatePaths(targetDir);
         Directory.CreateDirectory(paths.TransactionDirectory);
@@ -255,8 +317,8 @@ public static class AppPaths
             Directory.Delete(paths.StagingDirectory, recursive: true);
 
         CopyDirectoryRecursive(shippedDir, paths.StagingDirectory);
-        WriteThemeManifestOrThrow(paths.StagingDirectory, shippedDir);
-        ValidatePreparedThemeOrThrow(paths.StagingDirectory, shippedDir);
+        WriteThemeManifestOrThrow(paths.StagingDirectory, shippedDir, contentHash);
+        ValidatePreparedThemeOrThrow(paths.StagingDirectory, shippedDir, contentHash);
 
         var movedExistingTheme = false;
         try
@@ -335,7 +397,7 @@ public static class AppPaths
         }
     }
 
-    private static void ValidatePreparedThemeOrThrow(string stagingDir, string shippedDir)
+    private static void ValidatePreparedThemeOrThrow(string stagingDir, string shippedDir, string? contentHash)
     {
         if (!AreDirectoryContentsEquivalent(stagingDir, shippedDir))
             throw new IOException("Prepared theme content does not match the shipped theme.");
@@ -344,7 +406,7 @@ public static class AppPaths
         if (!IsThemeManifestUsable(manifest))
             throw new IOException("Prepared theme manifest is missing or invalid.");
 
-        var installedHash = ComputeDirectoryHash(stagingDir);
+        var installedHash = contentHash == null ? ComputeDirectoryHash(stagingDir) : GetStandaloneThemeHash(stagingDir);
         if (!string.Equals(installedHash, manifest!.InstalledHash, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Prepared theme manifest does not match its content.");
     }
@@ -452,8 +514,8 @@ public static class AppPaths
                 continue;
 
             var relativeThemeDir = Path.GetRelativePath(shippedThemesRoot, shippedThemeDir);
-            if (relativeThemeDir == "System")
-                continue; // Its root AXAML is updated independently of its children.
+            if (relativeThemeDir is "System" or "Default")
+                continue; // Their root layouts are synchronized independently.
             var targetThemeDir = Path.Combine(ThemesRoot, relativeThemeDir);
             if (relativeThemeDir.StartsWith("System" + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
                 (IsThemeLink(Path.Combine(ThemesRoot, "System")) || IsThemeLink(targetThemeDir)))
@@ -509,13 +571,16 @@ public static class AppPaths
         }
     }
 
-    private static void WriteThemeManifestOrThrow(string themeDir, string shippedDir)
+    private static void WriteThemeManifestOrThrow(string themeDir, string shippedDir, string? contentHash = null)
     {
-        var shippedHash = ComputeDirectoryHash(shippedDir);
-        var installedHash = ComputeDirectoryHash(themeDir);
+        var shippedHash = contentHash ?? ComputeDirectoryHash(shippedDir);
+        var installedHash = contentHash == null ? ComputeDirectoryHash(themeDir) : GetStandaloneThemeHash(themeDir);
+        if (installedHash == null || (contentHash != null && installedHash != contentHash))
+            throw new IOException("Prepared Default theme does not match the shipped content.");
 
         var manifest = new ThemeManifest
         {
+            SchemaVersion = contentHash == null ? 1 : DefaultThemeContentManifestVersion,
             SourceHash = shippedHash,
             InstalledHash = installedHash,
             InstalledUtc = DateTime.UtcNow

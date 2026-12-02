@@ -90,7 +90,7 @@ public class AppSettings
     /// BigMode theme used for the virtual library root. Unlike node themes,
     /// this setting is not inherited by top-level nodes.
     /// </summary>
-    public string RootBigModeThemePath { get; set; } = ThemeDiscovery.DefaultThemePath;
+    public string RootBigModeThemePath { get; set; } = ThemeDiscovery.RootFallbackThemePath;
 
     /// <summary>
     /// Enables the optional BigMode Home screen when the configured root theme supports it.

@@ -88,7 +88,7 @@ Die Darstellung legst du für jede Kategorie einzeln fest. Die Schritte findest 
 
 1. Öffne bei „Games“ per Rechtsklick „Einstellungen / Umbenennen...“ → „Darstellung &amp; Assets“. Wähle unter „BigMode Theme“ „System Navigator“ für eine vertikale Liste oder „System Showcase“ für eine horizontale Leiste. Speichere. Diese Ansicht erscheint beim Öffnen von „Games“.
 2. Öffne „Darstellung &amp; Assets“ bei „Commodore 64“. Wähle unter „System-Theme (System-Auswahl)“ „Commodore 64“. Wenn du diese Kategorie in der Systemliste markierst, siehst du ihre Hardwarevorschau. Beide Systemdarstellungen nutzen dieselbe Zuordnung.
-3. Stelle bei „Commodore 64“ unter „BigMode Theme“ zum Beispiel „Navigator“ ein. Dieses Layout erscheint, sobald du die Kategorie öffnest und ihre Spiele siehst.
+3. Wähle bei „Commodore 64“ unter „BigMode Theme“ zum Beispiel „Default“ für ein mehrzeiliges Cover-Raster mit großer Vorschau oder „Navigator“ für eine vertikale Liste. Neue Kategorien verwenden „Default“. Bereits gespeicherte Zuordnungen bleiben erhalten.
 
 Mit „Default“ unter „System-Theme (System-Auswahl)“ erhältst du eine allgemeine Vorschau mit vorhandenen Kategoriebildern. System Showcase kann bei fehlendem Kategoriebild auch ein Bild aus den Medien dieser Kategorie wählen. Das „Spielsystem für die Spieleerkennung“ stellst du separat unter „Allgemein“ ein.
 

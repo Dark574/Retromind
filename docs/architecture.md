@@ -807,9 +807,10 @@ BigMode is an overlay workflow with clear host/VM split:
   its normal final-save and close-failure workflow
 - the virtual library root uses `AppSettings.RootBigModeThemePath`; its selected top-level node remains
   preview content only, so the root theme is never inherited into that node
-- new settings and library nodes default to Navigator; explicitly saved root/node theme assignments remain intact
+- new settings default to Navigator at the library root and new categories select Default; saved root and
+  category assignments remain intact
 - every real library node resolves only its own `ThemePath`; missing or invalid values use Navigator (or the
-  legacy Default theme if Navigator is unavailable) and never inherit a normal or System Host theme from a parent
+  Default theme if Navigator is unavailable) and never inherit a normal or System Host theme from a parent
   node. `SystemPreviewThemeId` follows the same local
   rule and independently falls back to its Default system subtheme
 - node-aware artwork resolution and fallback overrides (logo/marquee etc.)

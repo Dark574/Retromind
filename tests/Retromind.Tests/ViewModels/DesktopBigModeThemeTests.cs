@@ -14,8 +14,8 @@ public sealed class DesktopBigModeThemeTests
         var node = new MediaNode("New category");
 
         Assert.Equal(ThemeDiscovery.DefaultThemePath, node.ThemePath);
-        Assert.Equal("Navigator/theme.axaml", node.ThemePath);
-        Assert.Equal(node.ThemePath, new AppSettings().RootBigModeThemePath);
+        Assert.Equal("Default/theme.axaml", node.ThemePath);
+        Assert.Equal("Navigator/theme.axaml", new AppSettings().RootBigModeThemePath);
         Assert.Equal(SystemThemeDiscovery.DefaultThemeId, node.SystemPreviewThemeId);
     }
 
@@ -23,7 +23,8 @@ public sealed class DesktopBigModeThemeTests
     public void ResolveEffectiveThemePath_NodeWithoutLocalThemeDoesNotUseRootTheme()
     {
         using var temp = new TemporaryDirectory();
-        var defaultTheme = temp.CreateFile(ThemeDiscovery.DefaultThemePath, string.Empty);
+        var navigator = temp.CreateFile("Navigator/theme.axaml", string.Empty);
+        temp.CreateFile("Default/theme.axaml", string.Empty);
         temp.CreateFile("Arcade/theme.axaml", string.Empty);
         var node = new MediaNode("Legacy category")
         {
@@ -35,17 +36,18 @@ public sealed class DesktopBigModeThemeTests
             "Arcade/theme.axaml",
             temp.RootPath);
 
-        Assert.Equal(Path.GetFullPath(defaultTheme), resolved);
+        Assert.Equal(Path.GetFullPath(navigator), resolved);
     }
 
     [Theory]
     [InlineData("Missing/theme.axaml")]
     [InlineData("../outside/theme.axaml")]
     [InlineData("")]
-    public void ResolveEffectiveThemePath_InvalidLocalThemeFallsBackToDefault(string assigned)
+    public void ResolveEffectiveThemePath_InvalidLocalThemeFallsBackToNavigatorFirst(string assigned)
     {
         using var temp = new TemporaryDirectory();
-        var defaultTheme = temp.CreateFile(ThemeDiscovery.DefaultThemePath, string.Empty);
+        var navigator = temp.CreateFile("Navigator/theme.axaml", string.Empty);
+        temp.CreateFile("Default/theme.axaml", string.Empty);
         temp.CreateFile("Arcade/theme.axaml", string.Empty);
         var node = new MediaNode("Category")
         {
@@ -57,7 +59,7 @@ public sealed class DesktopBigModeThemeTests
             "Arcade/theme.axaml",
             temp.RootPath);
 
-        Assert.Equal(Path.GetFullPath(defaultTheme), resolved);
+        Assert.Equal(Path.GetFullPath(navigator), resolved);
         Assert.Equal(assigned, node.ThemePath);
     }
 
@@ -65,7 +67,7 @@ public sealed class DesktopBigModeThemeTests
     public void ResolveEffectiveThemePath_UsesTheNodesOwnTheme()
     {
         using var temp = new TemporaryDirectory();
-        temp.CreateFile(ThemeDiscovery.DefaultThemePath, string.Empty);
+        temp.CreateFile("Navigator/theme.axaml", string.Empty);
         var arcadeTheme = temp.CreateFile("Arcade/theme.axaml", string.Empty);
         var node = new MediaNode("Category")
         {
@@ -100,10 +102,12 @@ public sealed class DesktopBigModeThemeTests
     [InlineData("Default/theme.axaml", true)]
     [InlineData("Cinematic/theme.axaml", false)]
     [InlineData("Cinematic/theme.axaml", true)]
+    [InlineData("Navigator/theme.axaml", false)]
+    [InlineData("Navigator/theme.axaml", true)]
     public void ResolveEffectiveThemePath_PreservesAssignedThemesWhenNavigatorIsAvailable(string assigned, bool root)
     {
         using var temp = new TemporaryDirectory();
-        temp.CreateFile(ThemeDiscovery.DefaultThemePath, string.Empty);
+        temp.CreateFile("Navigator/theme.axaml", string.Empty);
         var expected = temp.CreateFile(assigned, string.Empty);
         var node = root ? null : new MediaNode("Existing") { ThemePath = assigned };
 
@@ -115,15 +119,34 @@ public sealed class DesktopBigModeThemeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ResolveEffectiveThemePath_MissingNavigatorFallsBackToLegacyDefault(bool root)
+    public void ResolveEffectiveThemePath_MissingNavigatorFallsBackToDefault(bool root)
     {
         using var temp = new TemporaryDirectory();
         var legacy = temp.CreateFile("Default/theme.axaml", string.Empty);
-        var node = root ? null : new MediaNode("New category");
+        var node = root ? null : new MediaNode("Existing category") { ThemePath = "Navigator/theme.axaml" };
 
         Assert.Equal(Path.GetFullPath(legacy), DesktopBigModeSession.ResolveEffectiveThemePath(
             node, new AppSettings().RootBigModeThemePath, temp.RootPath));
         if (node != null) Assert.Equal("Navigator/theme.axaml", node.ThemePath);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ResolveEffectiveThemePath_GalleryUsesLocalFileOrDefaultWithoutRewriting(bool root, bool galleryInstalled)
+    {
+        using var temp = new TemporaryDirectory();
+        const string gallery = "Gallery/theme.axaml";
+        var expected = temp.CreateFile("Default/theme.axaml", string.Empty);
+        temp.CreateFile("Navigator/theme.axaml", string.Empty);
+        if (galleryInstalled)
+            expected = temp.CreateFile(gallery, string.Empty);
+        var node = root ? null : new MediaNode("Existing category") { ThemePath = gallery };
+
+        Assert.Equal(expected, DesktopBigModeSession.ResolveEffectiveThemePath(node, gallery, temp.RootPath));
+        if (node != null) Assert.Equal(gallery, node.ThemePath);
     }
 
     [Fact]

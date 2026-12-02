@@ -905,7 +905,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         LoadAvailableRootBigModeThemes();
         // A displayed fallback must not overwrite a saved, temporarily unavailable
         // theme when unrelated settings are saved. Only user selection writes it.
-        _selectedRootBigModeTheme = ResolveRootBigModeThemeSelection(_appSettings.RootBigModeThemePath);
+        _selectedRootBigModeTheme = ThemeDiscovery.ResolveThemeSelection(AvailableRootBigModeThemes, _appSettings.RootBigModeThemePath);
         InitializeControllerBindings();
         InitializeKeyboardBindings();
 
@@ -1255,19 +1255,6 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         AvailableRootBigModeThemes.Clear();
         foreach (var themePath in ThemeDiscovery.GetAvailableThemePaths())
             AvailableRootBigModeThemes.Add(themePath);
-    }
-
-    private string? ResolveRootBigModeThemeSelection(string? configuredPath)
-    {
-        var selected = AvailableRootBigModeThemes.FirstOrDefault(path =>
-            FileSystemPathIdentity.Equals(path, configuredPath));
-        if (selected != null)
-            return selected;
-
-        return AvailableRootBigModeThemes.FirstOrDefault(path =>
-                   FileSystemPathIdentity.Equals(path, ThemeDiscovery.DefaultThemePath))
-               ?? AvailableRootBigModeThemes.FirstOrDefault(path =>
-                   FileSystemPathIdentity.Equals(path, ThemeDiscovery.LegacyDefaultThemePath));
     }
 
     partial void OnSelectedRootBigModeThemeChanged(string? value)

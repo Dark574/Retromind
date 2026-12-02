@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using LibVLCSharp.Shared;
 using Retromind.Helpers.Video;
 using Retromind.Models;
 
@@ -6,6 +7,19 @@ namespace Retromind.Tests.Helpers;
 
 public sealed class LibVlcVideoSurfaceTests
 {
+    [Theory]
+    [InlineData(840U, 360U, 1U, 1U, VideoOrientation.TopLeft, 7d / 3)]
+    [InlineData(720U, 576U, 16U, 15U, VideoOrientation.TopLeft, 4d / 3)]
+    [InlineData(720U, 576U, 16U, 15U, VideoOrientation.LeftBottom, 3d / 4)]
+    [InlineData(640U, 480U, 0U, 0U, VideoOrientation.TopLeft, 4d / 3)]
+    [InlineData(0U, 480U, 1U, 1U, VideoOrientation.TopLeft, 0d)]
+    public void DisplayAspectRatio_UsesVisibleTrackSizeAndAccountsForPixelAspectAndRotation(
+        uint width, uint height, uint sarNum, uint sarDen, VideoOrientation orientation, double expected)
+    {
+        var aspect = LibVlcVideoSurface.GetDisplayAspectRatio(width, height, sarNum, sarDen, orientation);
+        Assert.Equal(expected, aspect, precision: 8);
+    }
+
     [Theory]
     [InlineData(0U, 1080U)]
     [InlineData(1920U, 0U)]

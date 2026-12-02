@@ -278,17 +278,15 @@ public partial class BigModeViewModel
             return;
         }
 
-        switch (direction)
+        if (_gridNavigationOwner != null)
         {
-            case GamepadService.GamepadDirection.Up:
-            case GamepadService.GamepadDirection.Left:
-                SelectPreviousCommand.Execute(null);
-                break;
-            case GamepadService.GamepadDirection.Down:
-            case GamepadService.GamepadDirection.Right:
-                SelectNextCommand.Execute(null);
-                break;
+            ResetAttractIdleTimer();
+            if (MoveGridSelection(direction, TimeSpan.Zero))
+                PlaySound(_theme.Sounds.Navigate);
+            return;
         }
+
+        MoveLinearSelection(direction);
     }
 
     private void NavigateHome(GamepadService.GamepadDirection direction)

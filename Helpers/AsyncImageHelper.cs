@@ -194,6 +194,11 @@ public partial class AsyncImageHelper : AvaloniaObject
     public static bool GetIsLoaded(Image element) => element.GetValue(IsLoadedProperty);
     public static void SetIsLoaded(Image element, bool value) => element.SetValue(IsLoadedProperty, value);
 
+    internal static readonly AttachedProperty<bool> LoadFailedProperty =
+        AvaloniaProperty.RegisterAttached<AsyncImageHelper, Image, bool>("LoadFailed");
+
+    internal static bool GetLoadFailed(Image image) => image.GetValue(LoadFailedProperty);
+
     // Private property to store the Cancellation Token Source for the current load operation on this Image control
     private static readonly AttachedProperty<CancellationTokenSource?> CurrentLoadCtsProperty =
         AvaloniaProperty.RegisterAttached<AsyncImageHelper, Image, CancellationTokenSource?>("CurrentLoadCts");
@@ -219,6 +224,7 @@ public partial class AsyncImageHelper : AvaloniaObject
         image.Source = PlaceholderImage;
         ReleaseImageLease(image);
         image.SetValue(IsLoadedProperty, false);
+        image.ClearValue(LoadFailedProperty);
         image.SetValue(CurrentLoadCtsProperty, null);
     }
     
@@ -235,15 +241,34 @@ public partial class AsyncImageHelper : AvaloniaObject
 
         var cts = new CancellationTokenSource();
         image.SetValue(CurrentLoadCtsProperty, cts);
+        var token = cts.Token;
+
+        void SetLoadFailed()
+        {
+            if (token.IsCancellationRequested)
+                return;
+
+            void Apply()
+            {
+                if (!token.IsCancellationRequested && image.GetValue(CurrentLoadCtsProperty) == cts)
+                    image.SetValue(LoadFailedProperty, true);
+            }
+
+            if (image.CheckAccess()) Apply();
+            else image.Dispatcher.Post(Apply);
+        }
 
         try
         {
-            var token = cts.Token;
             var lease = disableCache
                 ? await LoadUncachedAsync(url, decodeWidth, useSerialDecode, token).ConfigureAwait(false)
                 : await AcquireBitmapAsync(url, decodeWidth, useSerialDecode, token,
                     systemPreview: image.GetValue(UseSystemPreviewCacheBudgetProperty)).ConfigureAwait(false);
-            if (lease == null) return;
+            if (lease == null)
+            {
+                SetLoadFailed();
+                return;
+            }
             if (token.IsCancellationRequested)
             {
                 lease.Dispose();
@@ -279,6 +304,7 @@ public partial class AsyncImageHelper : AvaloniaObject
         catch (Exception ex)
         {
             ReportLoadFailure(url, "Load", ex);
+            SetLoadFailed();
         }
     }
 

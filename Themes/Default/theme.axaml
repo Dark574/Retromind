@@ -1,531 +1,312 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Retromind.ViewModels"
+             xmlns:nav="clr-namespace:Retromind.Services.BigMode;assembly=Retromind"
+             xmlns:views="clr-namespace:Retromind.Views;assembly=Retromind"
              xmlns:ext="clr-namespace:Retromind.Extensions;assembly=Retromind"
-             xmlns:helpers="using:Retromind.Helpers"
-             xmlns:resources="using:Retromind.Resources"
-             xmlns:video="using:Retromind.Helpers.Video"
-             x:DataType="vm:BigModeViewModel"
-             Background="#090B11"
-
+             xmlns:helpers="clr-namespace:Retromind.Helpers;assembly=Retromind"
+             xmlns:converters="using:Avalonia.Data.Converters"
+             x:Name="ThemeRoot" x:DataType="vm:BigModeViewModel" Background="#10141C"
              ext:ThemeProperties.Name="Default"
              ext:ThemeProperties.Author="Retromind"
-             ext:ThemeProperties.Version="0.5.1"
-             ext:ThemeProperties.SupportsHome="True"
+             ext:ThemeProperties.Version="0.1.0"
              ext:ThemeProperties.NavigationPresentation="MixedEntries"
+             ext:ThemeProperties.SupportsHome="True"
+             ext:ThemeProperties.ProvidesSystemMenuHint="True"
+             ext:ThemeProperties.ProvidesAchievementsHint="True"
+             ext:ThemeProperties.ProvidesEmptyState="True"
+             ext:ThemeProperties.AccentColor="#A6D8EB"
+             ext:ThemeProperties.DynamicAccentEnabled="True"
+             ext:ThemeProperties.DynamicAccentColor="#A6D8EB"
+             ext:ThemeProperties.DynamicSecondaryAccentColor="#B6A1EC"
+             ext:ThemeProperties.DynamicAccentTransitionMs="220"
+             ext:SceneMotion.Mode="Full"
+             ext:SceneMotion.ReadySources="WallpaperImage,PreviewArtwork,PreviewCover,PreviewLogo"
              ext:ThemeProperties.PrimaryVideoEnabled="True"
              ext:ThemeProperties.VideoSlotName="VideoSlot"
-             ext:ThemeProperties.VideoFadeDurationMs="600"
-             ext:ThemeProperties.VideoRetainPreviousFrameDuringFade="False"
-             ext:ThemeProperties.FadeDurationMs="320"
-             ext:ThemeProperties.MoveDurationMs="1100"
-             ext:ThemeProperties.PrimaryVisualElementName="CoverPanel"
-             ext:ThemeProperties.PrimaryVisualEnterMode="SlideFromLeft"
-             ext:ThemeProperties.PrimaryVisualEnterOffsetX="-220"
-             ext:ThemeProperties.PrimaryVisualEnterOffsetY="0"
-             ext:ThemeProperties.BackgroundVisualElementName="BackgroundVisual"
-             ext:ThemeProperties.BackgroundVisualEnterMode="None">
+             ext:ThemeProperties.VideoStretchMode="UniformToFill"
+             ext:ThemeProperties.VideoCornerRadius="10"
+             ext:ThemeProperties.VideoFadeDurationMs="240"
+             ext:ThemeProperties.VideoRetainPreviousFrameDuringFade="False">
 
     <UserControl.Resources>
-        <x:Double x:Key="LogoHeight">80</x:Double>
-
-        <SolidColorBrush x:Key="AccentBrush" Color="#7BA3FF" />
-        <SolidColorBrush x:Key="MutedTextBrush" Color="#C8D2E5" />
-        <SolidColorBrush x:Key="PanelBorderBrush" Color="#38FFFFFF" />
-        <SolidColorBrush x:Key="PreviewBorderBrush" Color="#467BA3FF" />
-        <SolidColorBrush x:Key="DetailPanelBrush" Color="#E0131721" />
-        <SolidColorBrush x:Key="PreviewSurfaceBrush" Color="#E00B0E15" />
-
-        <LinearGradientBrush x:Key="PanelBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#E01B202C" Offset="0" />
-            <GradientStop Color="#C811151E" Offset="1" />
+        <x:Int32 x:Key="CoverDecodeWidth">288</x:Int32>
+        <helpers:BoolToOpacityConverter x:Key="SelectionFrameOpacity" FalseOpacity="0" TrueOpacity="1" />
+        <SolidColorBrush x:Key="MutedText" Color="#C1CCD8" />
+        <SolidColorBrush x:Key="SoftText" Color="#DEE5ED" />
+        <LinearGradientBrush x:Key="BackdropShade" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#B810141C" Offset="0" />
+            <GradientStop Color="#6810141C" Offset="0.52" />
+            <GradientStop Color="#DC10141C" Offset="1" />
         </LinearGradientBrush>
-
-        <LinearGradientBrush x:Key="BackgroundWash" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#E8070910" Offset="0" />
-            <GradientStop Color="#94121A2A" Offset="0.52" />
-            <GradientStop Color="#DB070910" Offset="1" />
+        <LinearGradientBrush x:Key="EmptyCover" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#FF333F50" Offset="0" />
+            <GradientStop Color="#FF222B38" Offset="0.58" />
+            <GradientStop Color="#FF17202C" Offset="1" />
         </LinearGradientBrush>
-
-        <!-- Soft slide+fade animation for the main title -->
-        <Transitions x:Key="TitleTransitions">
-            <DoubleTransition Property="{x:Static Visual.OpacityProperty}"
-                              Duration="0:0:0.80" />
-            <TransformOperationsTransition Property="{x:Static Visual.RenderTransformProperty}"
-                                           Duration="0:0:0.80" />
-        </Transitions>
-
-        <!-- Playtime formatting -->
-        <helpers:TimeSpanToHumanReadableConverter x:Key="TimeConverter" />
+        <LinearGradientBrush x:Key="EmptyPreview" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#842D3949" Offset="0" />
+            <GradientStop Color="#96121925" Offset="1" />
+        </LinearGradientBrush>
     </UserControl.Resources>
 
     <UserControl.Styles>
-        <Style Selector="ListBox.bm-nav-list ListBoxItem">
+        <Style Selector="ListBox.gallery ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="10,5" />
-            <Setter Property="Margin" Value="0,2" />
-            <Setter Property="MinHeight" Value="40" />
-            <Setter Property="CornerRadius" Value="6" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Focusable" Value="False" />
         </Style>
+        <Style Selector="ListBox.gallery ListBoxItem /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.gallery-cover">
+            <Setter Property="Opacity" Value="0.80" />
+            <Setter Property="Background" Value="{StaticResource EmptyCover}" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Margin" Value="1" />
+        </Style>
+        <Style Selector="Border.gallery-cover.has-artwork">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="CornerRadius" Value="3" />
+        </Style>
+        <Style Selector="Border.gallery-cover.logo">
+            <Setter Property="Margin" Value="11" />
+        </Style>
+        <Style Selector="Border.gallery-tile:pointerover Border.gallery-cover">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.gallery-tile:current Border.gallery-cover">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="RenderTransform" Value="scale(1.1)" />
+            <Setter Property="BoxShadow" Value="0 0 7 0 #526E8799" />
+        </Style>
+        <Style Selector="Border.gallery-video.playing">
+            <Setter Property="Background" Value="#10141C" />
+        </Style>
     </UserControl.Styles>
 
-    <!-- Background layer + actual content -->
-    <Grid>
-        <!-- Use a screenshot only when the current game has no wallpaper. -->
-        <ext:CrossfadeImage Url="{Binding ActiveScreenshotFallbackPath}"
-                            ext:ThemeProperties.ContributesToPreviewMediaReadiness="True"
-                            DecodeWidth="1920"
-                            DisableCache="True"
-                            LoadDelayMs="220"
-                            FadeDurationMs="700"
-                            Stretch="UniformToFill"
-                            Opacity="0.38"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding ActiveScreenshotFallbackPath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}"
-                            IsHitTestVisible="False" />
-
-        <!-- Soft wallpaper from the current item -->
-        <ext:CrossfadeImage x:Name="BackgroundVisual"
-                            ext:ThemeProperties.ContributesToPreviewMediaReadiness="True"
-                            Url="{Binding ActiveWallpaperPath}"
-                            DecodeWidth="1920"
-                            DisableCache="True"
-                            LoadDelayMs="220"
-                            FadeDurationMs="700"
-                            Stretch="UniformToFill"
-                            Opacity="0.42"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding ActiveWallpaperPath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}"
-                            IsHitTestVisible="False" />
-
-        <Rectangle Fill="{StaticResource BackgroundWash}"
-                   IsHitTestVisible="False" />
-
-        <!-- Two-column layout: navigation on the left, video + details on the right -->
-        <Grid ColumnDefinitions="0.24*,0.76*"
-              Margin="32,24">
-
-            <!-- LEFT COLUMN: category, big title, list -->
-            <Border Grid.Column="0"
-                    Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource PreviewBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="16"
-                    Padding="24,28,20,24">
-                <Grid RowDefinitions="Auto,Auto,*,Auto">
-
-                    <!-- Category label -->
-                    <TextBlock Grid.Row="0"
-                               Text="{Binding CategoryTitle}"
-                               FontSize="20"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource AccentBrush}"
-                               Margin="0,0,0,12"
-                               TextTrimming="CharacterEllipsis" />
-
-                    <!-- Selected game or category identity -->
-                    <Border Grid.Row="1"
-                            MinHeight="{StaticResource LogoHeight}"
-                            Margin="0,0,0,24">
-                        <Grid>
-                            <StackPanel Spacing="6"
-                                        IsVisible="{Binding IsGameListActive}">
-                            <!-- Item logo only -->
-                            <Grid MinHeight="{StaticResource LogoHeight}"
-                                  IsVisible="{Binding SelectedItem.ItemLogoPath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
-                                <ext:CrossfadeImage Url="{Binding SelectedItem.PrimaryLogoPath}"
-                                                    DecodeWidth="512"
-                                                    DisableCache="True"
-                                                    FadeDelayMs="120"
-                                                    FadeDurationMs="1000"
-                                                    MaxHeight="{StaticResource LogoHeight}"
-                                                    Stretch="Uniform"
-                                                    HorizontalAlignment="Stretch"
-                                                    VerticalAlignment="Center">
-                                    <ext:CrossfadeImage.RenderTransform>
-                                        <TranslateTransform X="0" />
-                                    </ext:CrossfadeImage.RenderTransform>
-                                    <ext:CrossfadeImage.Transitions>
-                                        <StaticResource ResourceKey="TitleTransitions" />
-                                    </ext:CrossfadeImage.Transitions>
-                                </ext:CrossfadeImage>
-                            </Grid>
-
-                            <!-- No item-logo: show optional node fallback logo first, then title -->
-                            <StackPanel Spacing="2"
-                                        IsVisible="{Binding SelectedItem.ItemLogoPath, Converter={x:Static helpers:StringConverters.IsNullOrEmpty}}">
-                                <ext:CrossfadeImage Url="{Binding ActiveLogoPath}"
-                                                    DecodeWidth="512"
-                                                    DisableCache="True"
-                                                    FadeDelayMs="120"
-                                                    FadeDurationMs="1000"
-                                                    MaxHeight="40"
-                                                    Stretch="Uniform"
-                                                    HorizontalAlignment="Stretch"
-                                                    VerticalAlignment="Center"
-                                                    IsVisible="{Binding ActiveLogoPath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}">
-                                    <ext:CrossfadeImage.RenderTransform>
-                                        <TranslateTransform X="0" />
-                                    </ext:CrossfadeImage.RenderTransform>
-                                    <ext:CrossfadeImage.Transitions>
-                                        <StaticResource ResourceKey="TitleTransitions" />
-                                    </ext:CrossfadeImage.Transitions>
-                                </ext:CrossfadeImage>
-
-                                <TextBlock Text="{Binding SelectedItem.Title}"
-                                           FontSize="20"
-                                           FontWeight="Bold"
-                                           Foreground="White"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left"
-                                           TextWrapping="Wrap"
-                                           MaxLines="2"
-                                           TextTrimming="CharacterEllipsis">
-                                    <TextBlock.RenderTransform>
-                                        <TranslateTransform X="0" />
-                                    </TextBlock.RenderTransform>
-                                    <TextBlock.Transitions>
-                                        <StaticResource ResourceKey="TitleTransitions" />
-                                    </TextBlock.Transitions>
-                                </TextBlock>
-                            </StackPanel>
-                            </StackPanel>
-
-                            <StackPanel Spacing="6"
-                                        IsVisible="{Binding IsCategorySelectionActive}">
-                                <ext:CrossfadeImage Url="{Binding SelectedCategory.PrimaryLogoAbsolutePath}"
-                                                    DecodeWidth="512"
-                                                    DisableCache="True"
-                                                    LoadDelayMs="220"
-                                                    FadeDurationMs="1000"
-                                                    MaxHeight="{StaticResource LogoHeight}"
-                                                    Stretch="Uniform"
-                                                    HorizontalAlignment="Stretch"
-                                                    VerticalAlignment="Center"
-                                                    IsVisible="{Binding SelectedCategory.PrimaryLogoAbsolutePath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
-
-                                <TextBlock Text="{Binding SelectedCategory.Name}"
-                                           FontSize="22"
-                                           FontWeight="Bold"
-                                           Foreground="White"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left"
-                                           TextWrapping="Wrap"
-                                           MaxLines="2"
-                                           TextTrimming="CharacterEllipsis"
-                                           IsVisible="{Binding SelectedCategory.PrimaryLogoAbsolutePath, Converter={x:Static helpers:StringConverters.IsNullOrEmpty}}" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-
-                    <!-- Mixed direct library entries -->
-                    <ListBox Grid.Row="2"
-                             Classes="bm-nav-list"
-                             ItemsSource="{Binding NavigationEntries}"
-                             SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
-                             Background="#44101620"
-                             BorderThickness="0"
-                             Padding="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ext:ThemeProperties.FadeDurationMs="220"
-                             ext:ThemeProperties.MoveDurationMs="220"
-                             ext:ThemeProperties.AccentColor="#7BA3FF"
-                             ext:ThemeProperties.SelectedScale="1.02"
-                             ext:ThemeProperties.UnselectedOpacity="0.78"
-                             ext:ThemeProperties.SelectedGlowOpacity="0.30"
-                             ext:ThemeProperties.SelectedGlowRadius="14"
-                             helpers:ListBoxBehaviors.CenterSelectedItem="True">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}"
-                                           FontSize="18"
-                                           Foreground="White"
-                                           TextTrimming="CharacterEllipsis" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <StackPanel Grid.Row="3"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Margin="0,12,4,0"
-                                IsVisible="{Binding IsGameListActive}">
-                        <TextBlock Text="{Binding CurrentGameNumber}"
-                                   Foreground="White"
-                                   FontSize="16"
-                                   FontWeight="Bold" />
-                        <TextBlock Text=" / "
-                                   Foreground="#80FFFFFF"
-                                   FontSize="16" />
-                        <TextBlock Text="{Binding TotalGames}"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="16" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- RIGHT COLUMN: big video on top + details below -->
-            <Grid Grid.Column="1"
-                  Margin="28,0,0,0">
-                <Border Background="{StaticResource PanelBrush}"
-                        BorderBrush="{StaticResource PanelBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="16"
-                        Padding="16"
-                        HorizontalAlignment="Stretch"
-                        VerticalAlignment="Stretch">
-
-                    <!-- Single container grid for video (top) and details (bottom) -->
-                    <Grid RowDefinitions="3*,2*">
-                        <!-- VIDEO AREA -->
-                        <Grid Grid.Row="0">
-                            <!-- Stable artwork layer shown underneath the video surface. -->
-                            <Border Background="{StaticResource PreviewSurfaceBrush}"
-                                    BorderBrush="{StaticResource PreviewBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    ClipToBounds="True"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Stretch">
-                                <Grid>
-                                    <ext:CrossfadeImage Url="{Binding SelectedItem.PrimaryScreenshotPath}"
-                                                        ext:ThemeProperties.ContributesToPreviewMediaReadiness="True"
-                                                        DecodeWidth="1280"
-                                                        DisableCache="True"
-                                                        LoadDelayMs="220"
-                                                        FadeDurationMs="700"
-                                                        RetainCurrentImageUntilLoaded="False"
-                                                        Stretch="UniformToFill"
-                                                        IsVisible="{Binding IsGameListActive}" />
-
-                                    <ext:CrossfadeImage Url="{Binding SelectedCategory.PrimaryWallpaperAbsolutePath}"
-                                                        ext:ThemeProperties.ContributesToPreviewMediaReadiness="True"
-                                                        DecodeWidth="1280"
-                                                        DisableCache="True"
-                                                        LoadDelayMs="220"
-                                                        FadeDurationMs="700"
-                                                        RetainCurrentImageUntilLoaded="False"
-                                                        Stretch="UniformToFill"
-                                                        IsVisible="{Binding IsCategorySelectionActive}" />
-
-                                    <Rectangle Fill="#26000000" />
-
-                                    <Border Background="#D0141822"
-                                            BorderBrush="{StaticResource PanelBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="12"
-                                            Padding="16,9"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center"
-                                            IsVisible="{Binding !MainVideoHasContent}">
-                                        <TextBlock Text="{x:Static resources:ThemeStrings.NoPreviewVideo}"
-                                                   Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="16" />
-                                    </Border>
-                                </Grid>
-                            </Border>
-
-                            <!-- The host replaces this slot's content with the VLC surface. -->
-                            <Border x:Name="VideoSlot"
-                                    Background="{StaticResource PreviewSurfaceBrush}"
-                                    BorderBrush="{StaticResource PreviewBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    ClipToBounds="True"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Stretch"
-                                    IsVisible="{Binding IsVideoVisible}" />
-
-                            <!-- Cover overlay -->
-                            <Border x:Name="CoverPanel"
-                                    Width="220"
-                                    Height="330"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Top"
-                                    Margin="-58,28,0,0"
-                                    CornerRadius="10"
-                                    ClipToBounds="True"
-                                    Background="#00000000"
-                                    IsHitTestVisible="False"
-                                    ext:ThemeProperties.WaitForAsyncImageBeforeEnter="True"
-                                    ext:ThemeProperties.WaitForPreviewMediaBeforeEnter="True"
-                                    ext:ThemeProperties.UseCompositorEnterAnimation="True">
-                                <Grid>
-                                    <Image helpers:AsyncImageHelper.Url="{Binding SelectedItem.PrimaryCoverPath}"
-                                           helpers:AsyncImageHelper.DecodeWidth="256"
-                                           Stretch="Uniform"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding IsGameListActive}" />
-
-                                    <Image helpers:AsyncImageHelper.Url="{Binding SelectedCategory.PrimaryCoverAbsolutePath}"
-                                           helpers:AsyncImageHelper.DecodeWidth="256"
-                                           Stretch="Uniform"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding IsCategorySelectionActive}" />
-                                </Grid>
-                            </Border>
-                        </Grid>
-
-                        <!-- DETAILS: always fill the available width of the right column -->
-                        <Border Grid.Row="1"
-                                Margin="0,14,0,0"
-                                Background="{StaticResource DetailPanelBrush}"
-                                BorderBrush="{StaticResource PanelBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="18"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          HorizontalAlignment="Stretch"
-                                          HorizontalContentAlignment="Stretch">
-                                <StackPanel>
-                                    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto"
-                                          ColumnDefinitions="*,*"
-                                          ColumnSpacing="16"
-                                          RowSpacing="10"
-                                          IsVisible="{Binding IsGameListActive}">
-                                    <!-- Compact achievement summary -->
-                                    <Border Grid.Row="0"
-                                            Grid.ColumnSpan="2"
-                                            Background="#52101620"
-                                            BorderBrush="#557BA3FF"
-                                            BorderThickness="1"
-                                            CornerRadius="10"
-                                            Padding="10,8"
-                                            IsVisible="{Binding RetroAchievementsProgress.IsVisible}">
-                                        <StackPanel Spacing="5">
-                                            <Grid ColumnDefinitions="Auto,16,*">
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding RetroAchievementsProgress.Title}"
-                                                           Foreground="{StaticResource AccentBrush}"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold" />
-                                                <TextBlock Grid.Column="2"
-                                                           Text="{Binding RetroAchievementsProgress.SummaryText}"
-                                                           Foreground="White"
-                                                           FontSize="12"
-                                                           HorizontalAlignment="Right"
-                                                           IsVisible="{Binding RetroAchievementsProgress.HasProgress}" />
-                                            </Grid>
-                                            <ProgressBar Minimum="0"
-                                                         Maximum="{Binding RetroAchievementsProgress.ProgressMaximum}"
-                                                         Value="{Binding RetroAchievementsProgress.ProgressValue}"
-                                                         Height="5"
-                                                         Foreground="{StaticResource AccentBrush}"
-                                                         IsVisible="{Binding RetroAchievementsProgress.HasProgress}" />
-                                            <ProgressBar IsIndeterminate="{Binding RetroAchievementsProgress.IsLoading}"
-                                                         Height="4"
-                                                         IsVisible="{Binding RetroAchievementsProgress.IsLoading}" />
-                                            <TextBlock Text="{Binding RetroAchievementsProgress.HardcoreSummaryText}"
-                                                       Foreground="{StaticResource MutedTextBrush}"
-                                                       FontSize="11"
-                                                       IsVisible="{Binding RetroAchievementsProgress.HasProgress}" />
-                                            <TextBlock Text="{Binding RetroAchievementsProgress.StatusText}"
-                                                       Foreground="{StaticResource MutedTextBrush}"
-                                                       FontSize="11"
-                                                       TextWrapping="Wrap"
-                                                       IsVisible="{Binding RetroAchievementsProgress.ShowStatus}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <!-- Node / item description -->
-                                    <StackPanel Grid.Row="1"
-                                                Grid.ColumnSpan="2"
-                                                Spacing="6">
-                                        <TextBlock Text="{x:Static resources:Strings.Common_Description}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-
-                                        <TextBlock Text="{Binding SelectedItem.Description}"
-                                                   Foreground="#DDFFFFFF"
-                                                   TextWrapping="Wrap" />
-                                    </StackPanel>
-
-                                    <!-- Release date -->
-                                    <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
-                                        <TextBlock Text="{x:Static resources:Strings.Common_ReleaseDate}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedItem.ReleaseDate, StringFormat={}{0:yyyy-MM-dd}}"
-                                                   Foreground="White" />
-                                    </StackPanel>
-
-                                    <!-- Developer -->
-                                    <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
-                                        <TextBlock Text="{x:Static resources:Strings.Common_Developer}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedDeveloper}"
-                                                   Foreground="White"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-
-                                    <!-- Played count -->
-                                    <StackPanel Grid.Row="3" Grid.Column="0" Spacing="4">
-                                        <TextBlock Text="{x:Static resources:Strings.Media_PlayCount}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedItem.PlayCount}"
-                                                   Foreground="White" />
-                                    </StackPanel>
-
-                                    <!-- Last played -->
-                                    <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
-                                        <TextBlock Text="{x:Static resources:Strings.Media_LastPlayed}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedItem.LastPlayed, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
-                                                   Foreground="White" />
-                                    </StackPanel>
-
-                                    <!-- Play time -->
-                                    <StackPanel Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-                                        <TextBlock Text="{x:Static resources:Strings.Media_PlayTime}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedItem.TotalPlayTime, Converter={StaticResource TimeConverter}}"
-                                                   Foreground="White" />
-                                    </StackPanel>
-                                    </Grid>
-
-                                    <StackPanel Spacing="6"
-                                                IsVisible="{Binding IsCategorySelectionActive}">
-                                        <TextBlock Text="{x:Static resources:Strings.Common_Description}"
-                                                   Foreground="{StaticResource AccentBrush}"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="14" />
-                                        <TextBlock Text="{Binding SelectedCategory.Description}"
-                                                   Foreground="#DDFFFFFF"
-                                                   TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Border>
-                    </Grid>
-                </Border>
-            </Grid>
+    <Grid ClipToBounds="True">
+        <!-- Independent visual layers keep scene motion out of layout. -->
+        <Grid x:Name="WallpaperLayer" IsHitTestVisible="False">
+            <ext:CrossfadeImage x:Name="WallpaperImage" DecodeWidth="1280" Stretch="UniformToFill"
+                                LoadDelayMs="200" FadeDurationMs="400" RetainCurrentImageUntilLoaded="False">
+                <ext:SceneMotion.Layer>
+                    <ext:SceneMotionLayer Distance="48,48" DurationMs="400"
+                                          CoverViewport="True" Easing="SineEaseOut" />
+                </ext:SceneMotion.Layer>
+                <ext:CrossfadeImage.Url>
+                    <MultiBinding Converter="{x:Static helpers:ObjectConverters.FirstNonBlankPath}">
+                        <Binding Path="ActiveWallpaperPath" />
+                        <Binding Path="ActiveScreenshotFallbackPath" />
+                        <Binding Path="SelectedCategory.PrimaryWallpaperAbsolutePath" />
+                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.WhenTrue}">
+                            <Binding Path="IsNavigationEmpty" />
+                            <Binding Path="CurrentNode.PrimaryWallpaperAbsolutePath" />
+                        </MultiBinding>
+                    </MultiBinding>
+                </ext:CrossfadeImage.Url>
+            </ext:CrossfadeImage>
+            <Rectangle Fill="{StaticResource BackdropShade}" />
         </Grid>
+        <Rectangle x:Name="AmbientLightLayer" IsHitTestVisible="False" Opacity="0.19">
+            <ext:SceneMotion.Layer>
+                <ext:SceneMotionLayer Distance="72,72" DurationMs="240"
+                                      StartOpacity="0.82" CoverViewport="True" />
+            </ext:SceneMotion.Layer>
+            <Rectangle.Fill>
+                <RadialGradientBrush Center="80%,24%" GradientOrigin="80%,24%" RadiusX="74%" RadiusY="80%">
+                    <GradientStop Color="{Binding ElementName=ThemeRoot, Path=(ext:ThemeProperties.DynamicAccentColor)}" Offset="0" />
+                    <GradientStop Color="#0010141C" Offset="1" />
+                </RadialGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
 
+        <Viewbox Stretch="Uniform">
+            <Grid Width="1920" Height="1080" Margin="0" RowDefinitions="143,*,75">
+                <StackPanel Margin="68,38,70,19" Spacing="6">
+                    <TextBlock Text="{Binding NavigationBreadcrumb}" FontSize="20" FontWeight="Medium"
+                               Foreground="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding CategoryTitle}" FontSize="45" FontWeight="SemiBold"
+                               Foreground="White" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Grid Grid.Row="1" Margin="62,0,66,0" ColumnDefinitions="1048,*" ColumnSpacing="52">
+                    <Grid x:Name="GalleryLayer">
+                        <views:BigModeCoverGrid x:Name="CoverGrid" Classes="gallery"
+                                                MinimumTileWidth="172" RowHeight="238"
+                                                Focusable="False" IsTabStop="False" AutoScrollToSelectedItem="False"
+                                                Background="Transparent" BorderThickness="0" Padding="0" ClipToBounds="True"
+                                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                                                ext:ThemeProperties.UseHostListGuardrails="False"
+                                                ext:ThemeProperties.UseHostSelectionEffects="False">
+                            <views:BigModeCoverGrid.ItemsPanel>
+                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                            </views:BigModeCoverGrid.ItemsPanel>
+                            <views:BigModeCoverGrid.TileTemplate>
+                                <DataTemplate x:DataType="nav:BigModeNavigationEntry">
+                                    <views:CoverGridTile Classes="gallery-tile" Height="238"
+                                                        Background="Transparent" Padding="12,14"
+                                                        AutomationProperties.Name="{Binding Title}">
+                                        <views:CoverGridTile.IsCurrent>
+                                            <MultiBinding Converter="{x:Static helpers:ObjectConverters.NavigationTileIsCurrent}">
+                                                <Binding />
+                                                <ReflectionBinding Path="DataContext.SelectedEntry"
+                                                                   RelativeSource="{RelativeSource AncestorType=views:BigModeCoverGrid}" />
+                                            </MultiBinding>
+                                        </views:CoverGridTile.IsCurrent>
+                                        <Border Classes="gallery-cover" BorderThickness="3"
+                                                ext:SceneMotion.SelectionDurationMs="200"
+                                                Classes.logo="{Binding HasNodeLogoFallback}"
+                                                Classes.has-artwork="{Binding ElementName=TileArtwork, Path=(helpers:AsyncImageHelper.IsLoaded)}">
+                                            <Border.BorderBrush>
+                                                <SolidColorBrush Color="{ReflectionBinding Path=(ext:ThemeProperties.DynamicAccentColor),
+                                                                                          RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                 Opacity="{ReflectionBinding $parent[views:CoverGridTile].IsCurrent, Converter={StaticResource SelectionFrameOpacity}, FallbackValue=0}" />
+                                            </Border.BorderBrush>
+                                            <Grid>
+                                                <TextBlock Text="{Binding Title}" Foreground="{StaticResource SoftText}"
+                                                           IsVisible="{Binding ElementName=TileArtwork, Path=(helpers:AsyncImageHelper.IsLoaded), Converter={x:Static converters:BoolConverters.Not}}"
+                                                           VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                                           FontSize="23" FontWeight="SemiBold" MaxLines="4"
+                                                           TextTrimming="CharacterEllipsis" Margin="12" />
+                                                <Image x:Name="TileArtwork" Stretch="Uniform"
+                                                       helpers:AsyncImageHelper.DecodeWidth="{StaticResource CoverDecodeWidth}">
+                                                    <helpers:AsyncImageHelper.Url>
+                                                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.FirstNonBlankPath}">
+                                                            <Binding Path="CoverPath" />
+                                                            <MultiBinding Converter="{x:Static helpers:ObjectConverters.WhenTrue}">
+                                                                <Binding Path="HasNodeLogoFallback" />
+                                                                <Binding Path="LogoPath" />
+                                                            </MultiBinding>
+                                                        </MultiBinding>
+                                                    </helpers:AsyncImageHelper.Url>
+                                                </Image>
+                                                <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                                                    <Border x:Name="FolderBadge" Background="#E810141C" CornerRadius="5"
+                                                            Width="28" Height="28" Canvas.Left="4" Canvas.Top="4">
+                                                        <Border.IsVisible>
+                                                            <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
+                                                                <Binding Path="IsCategory" />
+                                                                <MultiBinding Converter="{x:Static converters:BoolConverters.Or}">
+                                                                    <Binding Path="!HasNodeLogoFallback" />
+                                                                    <Binding ElementName="TileArtwork" Path="(helpers:AsyncImageHelper.IsLoaded)"
+                                                                             Converter="{x:Static converters:BoolConverters.Not}" />
+                                                                </MultiBinding>
+                                                            </MultiBinding>
+                                                        </Border.IsVisible>
+                                                        <PathIcon Data="M 2,4 L 8,4 L 10,7 L 18,7 L 18,17 L 2,17 Z"
+                                                                  Foreground="#E3ECF6" Width="18" Height="18"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <Border x:Name="FavoriteBadge" IsVisible="{Binding IsFavorite}"
+                                                            Background="#E810141C" CornerRadius="5" Width="29" Height="29"
+                                                            Canvas.Right="4" Canvas.Top="4">
+                                                        <TextBlock Text="★" Foreground="#FFD577" FontSize="21"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </Canvas>
+                                            </Grid>
+                                        </Border>
+                                    </views:CoverGridTile>
+                                </DataTemplate>
+                            </views:BigModeCoverGrid.TileTemplate>
+                        </views:BigModeCoverGrid>
+
+                        <TextBlock Text="{Binding EmptyLibraryText}" IsVisible="{Binding IsNavigationEmpty}"
+                                   Margin="6,78,40,0" Foreground="{StaticResource SoftText}"
+                                   FontSize="30" FontWeight="Medium" HorizontalAlignment="Left"
+                                   VerticalAlignment="Top" TextWrapping="Wrap" />
+                    </Grid>
+
+                    <Grid x:Name="PreviewLayer" Grid.Column="1" RowDefinitions="410,Auto,Auto,*,Auto"
+                          Margin="0,9,0,15" RowSpacing="16"
+                          IsVisible="{Binding SelectedEntry, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
+                        <Border Background="{StaticResource EmptyPreview}" CornerRadius="10" ClipToBounds="True">
+                            <Grid>
+                                <Image x:Name="PreviewCover" helpers:AsyncImageHelper.DecodeWidth="{StaticResource CoverDecodeWidth}"
+                                       Stretch="Uniform" IsHitTestVisible="False">
+                                    <helpers:AsyncImageHelper.Url>
+                                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.FallbackArtworkPath}">
+                                            <Binding Path="SelectedEntry.CoverPath" />
+                                            <Binding Path="SelectedItem.PrimaryScreenshotPath" />
+                                            <Binding Path="ActiveWallpaperPath" />
+                                            <Binding Path="SelectedCategory.PrimaryWallpaperAbsolutePath" />
+                                        </MultiBinding>
+                                    </helpers:AsyncImageHelper.Url>
+                                </Image>
+                                <ext:CrossfadeImage x:Name="PreviewArtwork" DecodeWidth="1280" Stretch="Uniform"
+                                                    LoadDelayMs="190" FadeDurationMs="240" RetainCurrentImageUntilLoaded="False">
+                                    <ext:CrossfadeImage.Url>
+                                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.FirstNonBlankPath}">
+                                            <Binding Path="SelectedItem.PrimaryScreenshotPath" />
+                                            <Binding Path="ActiveWallpaperPath" />
+                                            <Binding Path="SelectedCategory.PrimaryWallpaperAbsolutePath" />
+                                        </MultiBinding>
+                                    </ext:CrossfadeImage.Url>
+                                </ext:CrossfadeImage>
+                                <Border x:Name="VideoSlot" Classes="gallery-video"
+                                        Classes.playing="{Binding IsVideoVisible}" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <Grid Grid.Row="1" Height="82" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <TextBlock Text="{Binding SelectedEntry.Title}"
+                                       Foreground="White" FontSize="37" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <ext:CrossfadeImage x:Name="PreviewLogo" Grid.Column="1" Url="{Binding SelectedEntry.ItemLogoAbsolutePath}"
+                                                DecodeWidth="460" LoadDelayMs="80" MaxWidth="210" Stretch="Uniform"
+                                                HorizontalAlignment="Right" ImageHorizontalAlignment="Right" IsHitTestVisible="False">
+                                <ext:SceneMotion.Layer>
+                                    <ext:SceneMotionLayer SlideCrossfade="True" Distance="32,32" DurationMs="300"
+                                                          Easing="CubicEaseOut" />
+                                </ext:SceneMotion.Layer>
+                            </ext:CrossfadeImage>
+                        </Grid>
+
+                        <WrapPanel Grid.Row="2" ItemSpacing="18" IsVisible="{Binding IsGameListActive}">
+                            <WrapPanel.Resources>
+                                <SolidColorBrush x:Key="MetadataText" Color="#BCD8E4" />
+                            </WrapPanel.Resources>
+                            <TextBlock Text="★" Foreground="{StaticResource MetadataText}" FontSize="19"
+                                       IsVisible="{Binding SelectedItem.IsFavorite, FallbackValue=False, TargetNullValue=False}" />
+                            <TextBlock Text="{Binding SelectedYear}" Foreground="{StaticResource MetadataText}" FontSize="20"
+                                       IsVisible="{Binding SelectedYear, Converter={x:Static helpers:ObjectConverters.IsNotNull}}" />
+                            <TextBlock Text="{Binding SelectedDeveloper}" Foreground="{StaticResource MetadataText}" FontSize="20"
+                                       MaxWidth="520" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding RetroAchievementsProgress.SummaryText}" Foreground="{StaticResource MetadataText}" FontSize="20"
+                                       IsVisible="{Binding RetroAchievementsProgress.HasProgress}" />
+                        </WrapPanel>
+
+                        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Hidden">
+                            <TextBlock Text="{Binding SelectedEntry.Description}" Foreground="{StaticResource SoftText}"
+                                       FontSize="22" LineHeight="31" TextWrapping="Wrap" />
+                        </ScrollViewer>
+
+                        <Button Grid.Row="4" Content="{Binding LibrarySelectionHintText}"
+                                Command="{Binding PlayCurrentCommand}" Focusable="False" Padding="14,8"
+                                FontWeight="Medium" FontSize="19" Foreground="#10141C" CornerRadius="6">
+                            <Button.Background>
+                                <SolidColorBrush Color="{Binding ElementName=ThemeRoot, Path=(ext:ThemeProperties.DynamicAccentColor)}" />
+                            </Button.Background>
+                        </Button>
+                    </Grid>
+                </Grid>
+
+                <Grid Grid.Row="2" Margin="68,0,66,6" ColumnDefinitions="*,*" ColumnSpacing="28">
+                    <TextBlock Text="{Binding LibraryHomeHintText}" IsVisible="{Binding SupportsHome}"
+                               Foreground="{StaticResource MutedText}"
+                               FontSize="18" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding LibraryMenuHintsText}" Foreground="{StaticResource MutedText}"
+                               FontSize="18" TextWrapping="Wrap" TextAlignment="Right"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </Grid>
+        </Viewbox>
     </Grid>
 </UserControl>

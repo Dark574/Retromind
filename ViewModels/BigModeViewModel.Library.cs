@@ -138,6 +138,9 @@ public partial class BigModeViewModel
 
     private void OnNavigationChanged(object? sender, EventArgs args)
     {
+        if (!_movingGridSelection || !ReferenceEquals(_projectedEntries, _navigation.Current.Entries))
+            _gridPreferredColumn = null;
+
         // Home restores its own cursor while still active. Subsequent library
         // cursor changes (including pointer selection) supersede pending search actions.
         if (!IsHomeActive) InvalidateSearchResultActivation();

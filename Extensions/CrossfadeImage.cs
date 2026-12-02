@@ -5,13 +5,15 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Retromind.Helpers;
 
 namespace Retromind.Extensions;
 
-public class CrossfadeImage : Grid
+public partial class CrossfadeImage : Grid
 {
     public static readonly StyledProperty<string?> UrlProperty =
         AvaloniaProperty.Register<CrossfadeImage, string?>(nameof(Url));
@@ -24,6 +26,9 @@ public class CrossfadeImage : Grid
 
     public static readonly StyledProperty<Stretch> StretchProperty =
         AvaloniaProperty.Register<CrossfadeImage, Stretch>(nameof(Stretch), Stretch.Uniform);
+
+    public static readonly StyledProperty<HorizontalAlignment> ImageHorizontalAlignmentProperty =
+        AvaloniaProperty.Register<CrossfadeImage, HorizontalAlignment>(nameof(ImageHorizontalAlignment), HorizontalAlignment.Stretch);
 
     public static readonly StyledProperty<int> FadeDurationMsProperty =
         AvaloniaProperty.Register<CrossfadeImage, int>(nameof(FadeDurationMs), 0);
@@ -47,6 +52,9 @@ public class CrossfadeImage : Grid
             nameof(IsCurrentImageReady),
             image => image.IsCurrentImageReady);
 
+    internal static readonly DirectProperty<CrossfadeImage, bool> CurrentImageFailedProperty =
+        AvaloniaProperty.RegisterDirect<CrossfadeImage, bool>(nameof(CurrentImageFailed), image => image.CurrentImageFailed);
+
     private readonly Image _imageA;
     private readonly Image _imageB;
     private int _activeIndex;
@@ -58,6 +66,7 @@ public class CrossfadeImage : Grid
     private bool _resumeLoadOnAttach;
     private bool _keepHomeSlots;
     private bool _isCurrentImageReady = true;
+    private bool _currentImageFailed;
     private static readonly TimeSpan LoadHoldDelay = TimeSpan.FromMilliseconds(140);
 
     static CrossfadeImage()
@@ -73,6 +82,9 @@ public class CrossfadeImage : Grid
 
         StretchProperty.Changed.AddClassHandler<CrossfadeImage>((c, e) =>
             c.ApplyStretch((Stretch)e.NewValue!));
+
+        ImageHorizontalAlignmentProperty.Changed.AddClassHandler<CrossfadeImage>((c, _) =>
+            c._imageA.HorizontalAlignment = c._imageB.HorizontalAlignment = c.ImageHorizontalAlignment);
 
         FadeDurationMsProperty.Changed.AddClassHandler<CrossfadeImage>((c, _) =>
             c.UpdateTransitions());
@@ -120,6 +132,12 @@ public class CrossfadeImage : Grid
     {
         get => GetValue(StretchProperty);
         set => SetValue(StretchProperty, value);
+    }
+
+    public HorizontalAlignment ImageHorizontalAlignment
+    {
+        get => GetValue(ImageHorizontalAlignmentProperty);
+        set => SetValue(ImageHorizontalAlignmentProperty, value);
     }
 
     public int FadeDurationMs
@@ -171,13 +189,29 @@ public class CrossfadeImage : Grid
         private set => SetAndRaise(IsCurrentImageReadyProperty, ref _isCurrentImageReady, value);
     }
 
+    internal int PresentedImageVersion { get; private set; }
+    internal bool CurrentImageFailed
+    {
+        get => _currentImageFailed;
+        private set => SetAndRaise(CurrentImageFailedProperty, ref _currentImageFailed, value);
+    }
+
+    internal Image? PresentedImage => IsCurrentImageReady && !string.IsNullOrWhiteSpace(_currentUrl)
+        ? GetActiveImage()
+        : null;
+
+    private bool HoldSceneArtwork => SceneMotion.GetLayer(this) != null && SceneMotion.GetMode(this) != SceneMotionMode.Off;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         _imageA.Measure(availableSize);
         _imageB.Measure(availableSize);
 
         var active = _activeIndex == 0 ? _imageA : _imageB;
-        var desired = active.DesiredSize;
+        var desired = UsesSlidingCrossfade
+            ? new Size(Math.Max(_imageA.DesiredSize.Width, _imageB.DesiredSize.Width),
+                Math.Max(_imageA.DesiredSize.Height, _imageB.DesiredSize.Height))
+            : active.DesiredSize;
 
         var hasWidth = !double.IsNaN(Width);
         var hasHeight = !double.IsNaN(Height);
@@ -246,17 +280,40 @@ public class CrossfadeImage : Grid
         AsyncImageHelper.CancelPendingLoad(_imageA);
         AsyncImageHelper.CancelPendingLoad(_imageB);
         IsCurrentImageReady = string.IsNullOrWhiteSpace(url);
+        CurrentImageFailed = false;
+
+        if (HoldSceneArtwork && !forceReload && !string.IsNullOrWhiteSpace(url) &&
+            FileSystemPathIdentity.Equals(AsyncImageHelper.GetUrl(GetActiveImage()), url) &&
+            AsyncImageHelper.GetIsLoaded(GetActiveImage()) &&
+            (!UsesSlidingCrossfade || _incomingSceneFade != null || GetActiveImage().Opacity == 1))
+        {
+            if (IsSceneFadeRunning)
+                ReleaseSceneSlotAfterFade(generation, _activeIndex);
+            else
+            {
+                var unused = GetInactiveImage(out _);
+                unused.Opacity = 0;
+                AsyncImageHelper.SetUrl(unused, null);
+                GetActiveImage().Opacity = 1;
+            }
+            IsCurrentImageReady = true;
+            return;
+        }
 
         if (urlChanged &&
             !string.IsNullOrWhiteSpace(url) &&
-            !RetainCurrentImageUntilLoaded)
+            !RetainCurrentImageUntilLoaded &&
+            !HoldSceneArtwork)
         {
             ClearImagesImmediately();
         }
 
         if (string.IsNullOrWhiteSpace(url))
         {
-            BeginClearImages(generation);
+            if (UsesSlidingCrossfade)
+                AfterSceneFade(generation, () => ClearSlidingCrossfade(generation));
+            else
+                BeginClearImages(generation);
             return;
         }
 
@@ -314,6 +371,7 @@ public class CrossfadeImage : Grid
     {
         if (!_keepHomeSlots)
         {
+            CancelSceneCrossfade();
             _resumeLoadOnAttach = !string.IsNullOrWhiteSpace(Url);
             _loadDelayCts?.Cancel();
             _loadDelayCts?.Dispose();
@@ -339,6 +397,12 @@ public class CrossfadeImage : Grid
         if (generation != _loadGeneration)
             return;
 
+        if (IsSceneFadeRunning)
+        {
+            AfterSceneFade(generation, () => StartCrossfadeToUrlCore(url, forceReload, generation));
+            return;
+        }
+
         EnsureImagesVisible();
 
         var target = GetInactiveImage(out var targetIndex);
@@ -352,7 +416,8 @@ public class CrossfadeImage : Grid
         UpdateTransitions();
 
         target.Opacity = 0;
-        old.Opacity = 1;
+        if (!UsesSlidingCrossfade)
+            old.Opacity = 1;
 
         ApplyImageSettings(target);
 
@@ -366,7 +431,8 @@ public class CrossfadeImage : Grid
         }
 
         AsyncImageHelper.SetUrl(target, url);
-        ScheduleFallbackFadeOut(old, generation, targetIndex, ResolveFallbackHoldDelay());
+        if (!HoldSceneArtwork)
+            ScheduleFallbackFadeOut(old, generation, targetIndex, ResolveFallbackHoldDelay());
     }
 
     private void BeginClearImages(int generation)
@@ -437,13 +503,12 @@ public class CrossfadeImage : Grid
 
     private void OnInternalImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property != AsyncImageHelper.IsLoadedProperty)
-            return;
-
         if (sender is not Image image)
             return;
 
-        if (!AsyncImageHelper.GetIsLoaded(image))
+        var loaded = e.Property == AsyncImageHelper.IsLoadedProperty && AsyncImageHelper.GetIsLoaded(image);
+        var failed = e.Property == AsyncImageHelper.LoadFailedProperty && AsyncImageHelper.GetLoadFailed(image);
+        if (!loaded && !failed)
             return;
 
         var generation = ReferenceEquals(image, _imageA) ? _imageAGeneration : _imageBGeneration;
@@ -451,7 +516,18 @@ public class CrossfadeImage : Grid
             return;
 
         var targetIndex = ReferenceEquals(image, _imageA) ? 0 : 1;
-        _ = ApplyLoadedImageAsync(image, targetIndex, generation);
+        if (loaded)
+        {
+            _ = ApplyLoadedImageAsync(image, targetIndex, generation);
+        }
+        else if (FileSystemPathIdentity.Equals(AsyncImageHelper.GetUrl(image), _currentUrl))
+        {
+            if (UsesSlidingCrossfade)
+                AfterSceneFade(generation, () => ClearSlidingCrossfade(generation));
+            else if (HoldSceneArtwork)
+                GetActiveImage().Opacity = 0;
+            CurrentImageFailed = true;
+        }
     }
 
     private async void ScheduleFallbackFadeOut(Image old, int generation, int targetIndex, TimeSpan holdDelay)
@@ -497,19 +573,33 @@ public class CrossfadeImage : Grid
 
         var other = targetIndex == 0 ? _imageB : _imageA;
 
-        PostToDispatcher(() =>
+        void Present()
         {
             if (generation != _loadGeneration)
                 return;
 
-            image.Opacity = 1;
-            other.Opacity = 0;
+            if (UsesSlidingCrossfade)
+                PresentSlidingCrossfade(image, other);
+            else
+            {
+                image.Opacity = 1;
+                other.Opacity = 0;
+            }
 
             _activeIndex = targetIndex;
+            PresentedImageVersion++;
             IsCurrentImageReady = true;
-            ScheduleDeactivateInactiveImage(generation, targetIndex);
+            if (UsesSlidingCrossfade)
+                ReleaseSceneSlotAfterFade(generation, targetIndex);
+            else
+                ScheduleDeactivateInactiveImage(generation, targetIndex);
             InvalidateMeasure();
-        });
+        }
+
+        if (UsesSlidingCrossfade)
+            Dispatcher.Post(Present, DispatcherPriority.Render);
+        else
+            PostToDispatcher(Present);
     }
 
     private TimeSpan ResolveFallbackHoldDelay()
@@ -539,6 +629,12 @@ public class CrossfadeImage : Grid
 
     private void UpdateTransitions()
     {
+        if (UsesSlidingCrossfade)
+        {
+            _imageA.Transitions = _imageB.Transitions = null;
+            return;
+        }
+
         var duration = ResolveFadeDuration();
         EnsureOpacityTransition(_imageA, duration);
         EnsureOpacityTransition(_imageB, duration);

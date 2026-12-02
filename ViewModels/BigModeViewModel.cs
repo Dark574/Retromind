@@ -1011,6 +1011,7 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             return;
 
         _theme = newTheme ?? throw new ArgumentNullException(nameof(newTheme));
+        ClearGridNavigation(owner: null);
         ResetThemeWindowUsage();
         OnPropertyChanged(nameof(NavigationPresentation));
         OnPropertyChanged(nameof(ShowHostNavigation));

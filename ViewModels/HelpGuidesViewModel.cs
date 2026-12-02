@@ -50,7 +50,7 @@ public sealed class HelpGuidesViewModel : ViewModelBase
 
                 1. Right-click Games and open Settings / Rename... → Presentation & assets. Under BigMode theme, choose System Navigator for a vertical list or System Showcase for a horizontal shelf. Save to use that layout when you open Games.
                 2. Open Presentation & assets for Commodore 64. Under System theme (system selection), choose Commodore 64. Its hardware preview appears when you highlight the category in the system list. Both system browsers use the same assignment.
-                3. Under BigMode theme on Commodore 64, choose a layout such as Navigator. This layout shows the games when you open the category.
+                3. Under BigMode theme on Commodore 64, choose Default for a multi-row cover grid with a large preview or Navigator for a vertical list. New categories use Default. Existing assignments are kept.
 
                 Choose Default under System theme (system selection) for a generic preview with available category artwork. If the category has no artwork, System Showcase can use an image from its media. Set Game system for game identification separately under General.
 

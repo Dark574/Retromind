@@ -157,4 +157,14 @@ public partial class ThemeProperties
 
     public static void SetProvidesAchievementsHint(AvaloniaObject element, bool value) =>
         element.SetValue(ProvidesAchievementsHintProperty, value);
+
+    public static readonly AttachedProperty<bool> ProvidesEmptyStateProperty =
+        AvaloniaProperty.RegisterAttached<ThemeProperties, AvaloniaObject, bool>(
+            "ProvidesEmptyState", defaultValue: false);
+
+    public static bool GetProvidesEmptyState(AvaloniaObject element) =>
+        element.GetValue(ProvidesEmptyStateProperty);
+
+    public static void SetProvidesEmptyState(AvaloniaObject element, bool value) =>
+        element.SetValue(ProvidesEmptyStateProperty, value);
 }

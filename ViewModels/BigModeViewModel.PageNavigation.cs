@@ -1,5 +1,7 @@
+using System;
 using System.Threading;
 using Retromind.Helpers;
+using Retromind.Services;
 
 namespace Retromind.ViewModels;
 
@@ -71,10 +73,15 @@ public partial class BigModeViewModel
 
     private bool NavigateLibraryPage(int direction)
     {
+        if (_gridNavigationOwner != null)
+            return MoveGridSelection(direction < 0 ? GamepadService.GamepadDirection.Up :
+                GamepadService.GamepadDirection.Down, TimeSpan.Zero, page: true);
+
         FlushNavigationChanges();
         var target = BigModePageNavigationHelper.GetTargetIndex(
             _navigation.Current.SelectedIndex, _navigation.Current.Entries.Count, LibraryPageSize, direction);
-        return target >= 0 && target != _navigation.Current.SelectedIndex && _navigation.TrySelect(target);
+        return target >= 0 && target != _navigation.Current.SelectedIndex && SelectInDirection(target,
+            direction < 0 ? GamepadService.GamepadDirection.Up : GamepadService.GamepadDirection.Down);
     }
 
     private bool NavigateAchievementPage(int direction)

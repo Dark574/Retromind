@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Retromind.Models;
+using Retromind.Services.BigMode;
 
 namespace Retromind.Helpers;
 
@@ -48,6 +49,37 @@ public static class ObjectConverters
             return entries.MoveNext() && UnwrapValue(entries.Current) is MediaItem tile &&
                    entries.MoveNext() && UnwrapValue(entries.Current) is MediaItem current &&
                    AreSameItem(tile, current);
+        });
+
+    public static readonly IMultiValueConverter NavigationTileIsCurrent =
+        new FuncMultiValueConverter<object?, bool>(values =>
+        {
+            using var entries = values.GetEnumerator();
+            return entries.MoveNext() && UnwrapValue(entries.Current) is BigModeNavigationEntry tile &&
+                   entries.MoveNext() && UnwrapValue(entries.Current) is BigModeNavigationEntry current &&
+                   tile.Key == current.Key;
+        });
+
+    public static readonly IMultiValueConverter FirstNonBlankPath =
+        new FuncMultiValueConverter<object?, string?>(values =>
+        {
+            foreach (var value in values)
+                if (UnwrapValue(value) is string path && !string.IsNullOrWhiteSpace(path))
+                    return path;
+            return null;
+        });
+
+    /// <summary>Returns the first input only when no higher-priority artwork path is available.</summary>
+    public static readonly IMultiValueConverter FallbackArtworkPath =
+        new FuncMultiValueConverter<object?, string?>(values =>
+        {
+            using var paths = values.GetEnumerator();
+            if (!paths.MoveNext() || UnwrapValue(paths.Current) is not string fallback)
+                return null;
+            while (paths.MoveNext())
+                if (UnwrapValue(paths.Current) is string path && !string.IsNullOrWhiteSpace(path))
+                    return null;
+            return fallback;
         });
 
     /// <summary>

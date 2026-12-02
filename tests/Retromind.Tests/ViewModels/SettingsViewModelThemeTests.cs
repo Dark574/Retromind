@@ -16,6 +16,7 @@ public sealed class SettingsViewModelThemeTests
     [InlineData("Navigator/theme.axaml", "Navigator/theme.axaml")]
     [InlineData("Default/theme.axaml", "Default/theme.axaml")]
     [InlineData("Prism/theme.axaml", "Prism/theme.axaml")]
+    [InlineData("Gallery/theme.axaml", "Default/theme.axaml")]
     [InlineData("Missing/theme.axaml", "Navigator/theme.axaml")]
     public async Task SavingUnrelatedSettings_PreservesConfiguredRootTheme(string configured, string displayed)
     {

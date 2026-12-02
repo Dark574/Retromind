@@ -101,6 +101,72 @@ public sealed class AppPathsThemeSyncTests
     }
 
     [Fact]
+    public void DefaultThemeSync_UsesContentsEvenWhenTimestampsChange()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shippedDir = CreateShippedTheme(temp, "stock theme");
+        var targetDir = Path.Combine(AppPaths.ThemesRoot, "Default");
+        AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+        var layout = Path.Combine(targetDir, "theme.axaml");
+        File.SetLastWriteTimeUtc(layout, DateTime.UnixEpoch);
+        File.WriteAllText(Path.Combine(shippedDir, "theme.axaml"), "updated theme");
+
+        AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+
+        Assert.Equal("updated theme", File.ReadAllText(layout));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{broken")]
+    [InlineData("legacy")]
+    [InlineData("managed")]
+    public void DefaultThemeSync_PreservesCustomLayoutWithSameFileMetadata(string? manifest)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shippedDir = CreateShippedTheme(temp, "stock!");
+        var targetDir = Path.Combine(AppPaths.ThemesRoot, "Default");
+        if (manifest == "legacy")
+            AppPaths.EnsurePortableThemeDirectory(shippedDir, targetDir);
+        else
+            AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+
+        var manifestPath = Path.Combine(targetDir, ".retromind-theme.json");
+        if (manifest == null)
+            File.Delete(manifestPath);
+        else if (manifest == "{broken")
+            File.WriteAllText(manifestPath, manifest);
+        var layout = Path.Combine(targetDir, "theme.axaml");
+        var installedTime = File.GetLastWriteTimeUtc(layout);
+        File.WriteAllText(layout, "custom");
+        File.SetLastWriteTimeUtc(layout, installedTime);
+        File.WriteAllText(Path.Combine(shippedDir, "theme.axaml"), "updated theme");
+
+        AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+
+        Assert.Equal("custom", File.ReadAllText(layout));
+    }
+
+    [Fact]
+    public void DefaultThemeSync_PreservesLocalAssetsBesideTheLayout()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shippedDir = CreateShippedTheme(temp, "stock layout");
+        var targetDir = Path.Combine(AppPaths.ThemesRoot, "Default");
+        AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+        var localAsset = temp.CreateFile("Themes/Default/Art/custom.png", "local");
+        File.WriteAllText(Path.Combine(shippedDir, "theme.axaml"), "updated theme");
+
+        AppPaths.EnsurePortableDefaultTheme(shippedDir, targetDir);
+
+        Assert.Equal("stock layout", File.ReadAllText(Path.Combine(targetDir, "theme.axaml")));
+        Assert.Equal("local", File.ReadAllText(localAsset));
+    }
+
+    [Fact]
     public void SystemHostSync_UpdatesManagedRootWithoutReplacingCustomSubtheme()
     {
         using var temp = new TemporaryDirectory();

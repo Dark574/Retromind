@@ -15,6 +15,106 @@ namespace Retromind.Tests.Helpers;
 public sealed class CrossfadeImageTests
 {
     [Fact]
+    public async Task SlidingCrossfadeKeepsTheDisplayedImageWhileLoadingAndPresentsOnlyTheLatestRequest()
+    {
+        using var temp = new TemporaryDirectory();
+        var first = temp.GetPath("first.png");
+        var skipped = temp.GetPath("skipped.png");
+        var final = temp.GetPath("final.png");
+        WritePng(first, 16, 8);
+        WritePng(skipped, 16, 16);
+        WritePng(final, 8, 8);
+        await OnDispatcher(dispatcher =>
+        {
+            // The test dispatcher has no rendering clock. Run the same slot and
+            // generation logic with animation disabled.
+            var image = new CrossfadeImage { DisableCache = true, LoadDelayMs = 30 };
+            SceneMotion.SetMode(image, SceneMotionMode.Full);
+            SceneMotion.SetLayer(image, new SceneMotionLayer
+            {
+                SlideCrossfade = true, DurationMs = 0, Distance = new Vector(32, 32)
+            });
+            image.Url = first;
+            PumpUntil(dispatcher, () => image.PresentedImage?.Opacity == 1);
+            var outgoing = image.PresentedImage!;
+
+            image.Url = skipped;
+            Assert.False(image.IsCurrentImageReady);
+            Assert.Equal(1, outgoing.Opacity);
+            image.Url = final;
+            Assert.Equal(first, AsyncImageHelper.GetUrl(outgoing));
+            PumpUntil(dispatcher, () => image.PresentedImage is { } current &&
+                AsyncImageHelper.GetUrl(current) == final && current.RenderTransform == null);
+            Assert.Equal(2, image.PresentedImageVersion);
+            image.Url = null;
+            PumpUntil(dispatcher, () => image.Children.OfType<Image>().All(slot => !AsyncImageHelper.GetIsLoaded(slot)));
+        });
+    }
+
+    [Fact]
+    public async Task SceneWallpaper_ReturnToPresentedUrlReusesTheActiveImage()
+    {
+        using var temp = new TemporaryDirectory();
+        var first = temp.GetPath("first.png");
+        WritePng(first, 16, 8);
+        await OnDispatcher(dispatcher =>
+        {
+            var image = new CrossfadeImage
+            {
+                FadeDurationMs = 50, LoadDelayMs = 35, RetainCurrentImageUntilLoaded = false
+            };
+            SceneMotion.SetMode(image, SceneMotionMode.Full);
+            SceneMotion.SetLayer(image, new SceneMotionLayer());
+            image.Url = first;
+            PumpUntil(dispatcher, () => image.IsCurrentImageReady);
+            var revision = image.PresentedImageVersion;
+            var active = image.PresentedImage!;
+            var bitmap = active.Source;
+
+            image.Url = temp.GetPath("missing.png");
+            Assert.False(image.IsCurrentImageReady);
+            Assert.Same(bitmap, active.Source);
+            image.Url = first;
+            Assert.True(image.IsCurrentImageReady);
+            Assert.Same(active, image.PresentedImage);
+            Assert.Same(bitmap, active.Source);
+            Assert.Equal(revision, image.PresentedImageVersion);
+            image.Url = null;
+            AsyncImageHelper.InvalidateCache(first);
+        });
+    }
+
+    [Fact]
+    public async Task SceneWallpaper_AFailedLoadHidesOldArtworkAndAllowsNextRequest()
+    {
+        using var temp = new TemporaryDirectory();
+        var first = temp.GetPath("first.png");
+        var next = temp.GetPath("next.png");
+        WritePng(first, 16, 8);
+        WritePng(next, 8, 16);
+        await OnDispatcher(dispatcher =>
+        {
+            var image = new CrossfadeImage { FadeDurationMs = 20, DisableCache = true };
+            SceneMotion.SetMode(image, SceneMotionMode.Full);
+            SceneMotion.SetLayer(image, new SceneMotionLayer());
+            image.Url = first;
+            PumpUntil(dispatcher, () => image.IsCurrentImageReady);
+            var active = image.PresentedImage!;
+
+            image.Url = temp.GetPath("missing.png");
+            PumpUntil(dispatcher, () => image.CurrentImageFailed && active.Opacity == 0);
+            Assert.False(image.IsCurrentImageReady);
+            Assert.Null(image.PresentedImage);
+
+            image.Url = next;
+            PumpUntil(dispatcher, () => image.IsCurrentImageReady);
+            Assert.False(image.CurrentImageFailed);
+            Assert.Equal(new PixelSize(8, 16), ((Bitmap)image.PresentedImage!.Source!).PixelSize);
+            image.Url = null;
+        });
+    }
+
+    [Fact]
     public async Task RapidChanges_CancelPendingTargetWithoutReleasingLastValidImage()
     {
         using var temp = new TemporaryDirectory();

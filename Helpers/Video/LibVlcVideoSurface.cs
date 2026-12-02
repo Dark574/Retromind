@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using LibVLCSharp.Shared;
 using Retromind.Models;
 
 namespace Retromind.Helpers.Video;
@@ -42,8 +43,44 @@ public sealed class LibVlcVideoSurface : IVideoSurface, IFrameCopySource
 
     public int Width { get; private set; }
     public int Height { get; private set; }
+    // Set on the UI thread when the owner presents the first frame of a preview.
+    internal double DisplayAspectRatio { get; set; }
 
     public event Action? FrameReady;
+
+    internal static double GetDisplayAspectRatio(MediaTrack[]? tracks, int selectedTrack)
+    {
+        if (tracks == null)
+            return 0;
+
+        foreach (var track in tracks)
+        {
+            if (track.TrackType != TrackType.Video || (selectedTrack >= 0 && track.Id != selectedTrack))
+                continue;
+
+            var video = track.Data.Video;
+            return GetDisplayAspectRatio(video.Width, video.Height, video.SarNum, video.SarDen, video.Orientation);
+        }
+
+        return 0;
+    }
+
+    internal static double GetDisplayAspectRatio(uint width, uint height, uint sarNum, uint sarDen, VideoOrientation orientation)
+    {
+        if (width == 0 || height == 0)
+            return 0;
+
+        var pixelAspect = sarNum == 0 || sarDen == 0 ? 1 : (double)sarNum / sarDen;
+        var aspect = width * pixelAspect / height;
+        if (aspect < 1d / MaximumFrameDimension || aspect > MaximumFrameDimension)
+            return 0;
+
+        // LibVLC applies the track orientation before filling the pixel buffer.
+        return orientation is VideoOrientation.LeftTop or VideoOrientation.LeftBottom
+            or VideoOrientation.RightTop or VideoOrientation.RightBottom
+            ? 1 / aspect
+            : aspect;
+    }
 
     /// <summary>
     /// VideoFormat callback for LibVLC.

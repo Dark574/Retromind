@@ -109,6 +109,7 @@ public partial class NodeSettingsViewModel : ViewModelBase
     private GameSystemSelectionOption? _selectedGameSystem;
 
     [ObservableProperty] private string? _selectedTheme;
+    private string? _initialThemeSelection;
 
     [ObservableProperty] private bool _applyDefaultEmulatorToExistingItems;
     [ObservableProperty] private bool _applyDefaultEmulatorIncludeChildren;
@@ -387,9 +388,8 @@ public partial class NodeSettingsViewModel : ViewModelBase
         LoadSystemThemes();
         InitializeSystemThemeSelection();
 
-        SelectedTheme = string.IsNullOrWhiteSpace(_node.ThemePath)
-            ? ThemeDiscovery.DefaultThemePath
-            : _node.ThemePath;
+        _initialThemeSelection = ThemeDiscovery.ResolveThemeSelection(AvailableThemes, _node.ThemePath);
+        SelectedTheme = _initialThemeSelection;
 
         SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
         CancelCommand = new RelayCommand(() => RequestClose?.Invoke(false));
@@ -1167,9 +1167,11 @@ public partial class NodeSettingsViewModel : ViewModelBase
         _node.RandomizeMusic = RandomizeMusic;
         _node.GameSystemId = GameSystemCatalog.NormalizeId(SelectedGameSystem?.Id);
 
-        _node.ThemePath = string.IsNullOrWhiteSpace(SelectedTheme)
-            ? ThemeDiscovery.DefaultThemePath
-            : SelectedTheme;
+        if (SelectedTheme is { Length: > 0 } theme && !FileSystemPathIdentity.Equals(theme, _initialThemeSelection))
+        {
+            _node.ThemePath = theme;
+            _initialThemeSelection = theme;
+        }
 
         // Persist selected system preview theme (used by the BigMode system browser).
         // Convention: Id matches the folder name under Themes/System (e.g. "Default", "C64").

@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.LogicalTree;
@@ -7,6 +10,7 @@ using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.BigMode;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
 using Retromind.Views;
 
 namespace Retromind.Tests.Services.BigMode;
@@ -38,15 +42,24 @@ public sealed class BigModeThemeNavigationTests
             if (expected != NavigationPresentation.MediaItemsOnly)
             {
                 var list = Assert.Single(lists);
-                Assert.Equal(2, list.ItemCount);
-                Assert.Contains(list.Items, entry => entry is BigModeNodeNavigationEntry);
-                Assert.Contains(list.Items, entry => entry is BigModeMediaNavigationEntry);
-                if (name != "Wheel") Assert.Same(fixture.Vm.SelectedEntry, list.SelectedItem);
+                AttachCoverGrid(list);
+                var entries = ReadListEntries(list).ToArray();
+                Assert.Equal(2, entries.Length);
+                Assert.Contains(entries, entry => entry is BigModeNodeNavigationEntry);
+                Assert.Contains(entries, entry => entry is BigModeMediaNavigationEntry);
+                if (list is not BigModeCoverGrid && name != "Wheel") Assert.Same(fixture.Vm.SelectedEntry, list.SelectedItem);
             }
             fixture.Vm.SelectNextCommand.Execute(null);
             Assert.Equal("Direct", fixture.Vm.SelectedItem!.Title);
             if (expected is NavigationPresentation.MixedEntries or NavigationPresentation.NodeBrowser && name != "Wheel")
-                Assert.Same(fixture.Vm.SelectedEntry, Assert.Single(lists).SelectedItem);
+            {
+                var list = Assert.Single(lists);
+                if (list is BigModeCoverGrid)
+                    Assert.Contains(fixture.Vm.SelectedEntry, ReadListEntries(list));
+                else
+                    Assert.Same(fixture.Vm.SelectedEntry, list.SelectedItem);
+                DetachCoverGrid(list);
+            }
             if (expected == NavigationPresentation.MediaItemsOnly) Assert.True(fixture.Vm.ShowHostNavigation);
             view.DataContext = null;
         });
@@ -144,6 +157,9 @@ public sealed class BigModeThemeNavigationTests
             var presentation = ThemeProperties.GetNavigationPresentation(view);
             using var fixture = new BigModeNavigationFixture([root], presentation, parentalFilter: true);
             view.DataContext = fixture.Vm;
+            var list = presentation == NavigationPresentation.MediaItemsOnly
+                ? null : Assert.Single(view.GetLogicalDescendants().OfType<ListBox>());
+            if (list != null) AttachCoverGrid(list);
             var vm = fixture.Vm;
             var visited = new HashSet<BigModeNavigationKey>();
             var stack = new Stack<int>();
@@ -163,7 +179,7 @@ public sealed class BigModeThemeNavigationTests
                 if (presentation == NavigationPresentation.MediaItemsOnly)
                     Assert.True(vm.ShowHostNavigation || entry is BigModeMediaNavigationEntry);
                 else
-                    Assert.Contains(entry, Assert.Single(view.GetLogicalDescendants().OfType<ListBox>()).Items);
+                    Assert.Contains(entry, ReadListEntries(list!));
                 if (entry is BigModeNodeNavigationEntry)
                 {
                     vm.PlayCurrentCommand.Execute(null);
@@ -172,8 +188,39 @@ public sealed class BigModeThemeNavigationTests
             }
             Assert.Equal(7, visited.Count); // four real nodes, three direct media
             Assert.DoesNotContain(new BigModeNavigationKey(BigModeNavigationEntryKind.MediaItem, hidden.Id), visited);
+            if (list != null) DetachCoverGrid(list);
             view.DataContext = null;
         });
+
+    private static IEnumerable<object?> ReadListEntries(ListBox list) =>
+        list is BigModeCoverGrid
+            ? list.Items.Cast<ICoverGridRow>().SelectMany(row => Enumerable.Range(0, row.ItemCount)
+                .Select(column => (object?)row.GetItem(column)))
+            : list.Items;
+
+    private static void AttachCoverGrid(ListBox list)
+    {
+        if (list is not BigModeCoverGrid grid) return;
+        var viewport = new Size(1000, 800);
+        grid.Measure(viewport);
+        grid.Arrange(new Rect(viewport));
+        NotifyCoverGridLifecycle(grid, "OnAttachedToVisualTree");
+    }
+
+    private static void DetachCoverGrid(ListBox list)
+    {
+        if (list is BigModeCoverGrid grid)
+            NotifyCoverGridLifecycle(grid, "OnDetachedFromVisualTree");
+    }
+
+    private static void NotifyCoverGridLifecycle(BigModeCoverGrid grid, string callback)
+    {
+        // The managed dispatcher has no platform window. Exercise the same
+        // attachment callback used to initialize the measured grid at runtime.
+        var args = RuntimeHelpers.GetUninitializedObject(typeof(VisualTreeAttachmentEventArgs));
+        typeof(BigModeCoverGrid).GetMethod(callback, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(grid, [args]);
+    }
 
     private static Control Parse(string name) => AvaloniaRuntimeXamlLoader.Parse<Control>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Themes", name, "theme.axaml")));

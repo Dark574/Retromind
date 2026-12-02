@@ -22,6 +22,8 @@ public abstract class BigModeNavigationEntry : INotifyPropertyChanged
 
     public BigModeNavigationKey Key { get; }
     public BigModeNavigationEntryKind Kind => Key.Kind;
+    public bool IsCategory => Kind == BigModeNavigationEntryKind.Node;
+    public virtual bool IsFavorite => false;
     public abstract string Title { get; }
     public abstract string Description { get; }
     public abstract string? CoverPath { get; }
@@ -32,6 +34,7 @@ public abstract class BigModeNavigationEntry : INotifyPropertyChanged
         string.IsNullOrWhiteSpace(CoverPath) && !string.IsNullOrWhiteSpace(LogoPath);
     public bool ShowCoverTitle => string.IsNullOrWhiteSpace(CoverPath) && !HasNodeLogoFallback;
     public virtual string? ItemLogoPath => LogoPath;
+    public virtual string? ItemLogoAbsolutePath => LogoPath;
 
     protected abstract INotifyPropertyChanged Model { get; }
     protected virtual INotifyPropertyChanged? OwnerModel => null;
@@ -95,7 +98,11 @@ public sealed class BigModeMediaNavigationEntry : BigModeNavigationEntry
     protected override INotifyPropertyChanged Model => Item;
     protected override INotifyPropertyChanged? OwnerModel => SourceNode;
     public MediaNode SourceNode { get; }
+    public override bool IsFavorite => Item.IsFavorite;
     public override string? ItemLogoPath => Item.ItemLogoPath;
+    public override string? ItemLogoAbsolutePath => Item.ItemLogoPath is { Length: > 0 } path
+        ? AppPaths.ResolveDataPathInsideRootOrEmpty(path)
+        : null;
     public override string Title => Item.Title;
     public override string Description => Item.Description;
     public override string? CoverPath => AssetResolver.ResolveAssetPath(Item, SourceNode, AssetType.Cover);

@@ -32,6 +32,7 @@ public partial class BigModeHostView : UserControl
     private Grid _libraryPresentation = null!;
     private Border _themeSwapBackdrop = null!;
     private bool _themeSwapPending;
+    private SceneTransition? _sceneTransition;
     private BigModeHomeView _homeView = null!;
     private Border _systemMenuHint = null!;
     private Border _achievementsHint = null!;
@@ -162,6 +163,7 @@ public partial class BigModeHostView : UserControl
         StopMouseCursorAutoHide();
         _systemTransitionTimer.Stop();
         CancelDynamicAccentUpdates();
+        _sceneTransition?.Cancel();
         base.OnDetachedFromVisualTree(e);
 
         if (_vmNotifications != null)
@@ -303,6 +305,13 @@ public partial class BigModeHostView : UserControl
         var vm = DataContext as Retromind.ViewModels.BigModeViewModel;
 
         if (e.PropertyName is nameof(Retromind.ViewModels.BigModeViewModel.IsHomeActive)
+            or nameof(Retromind.ViewModels.BigModeViewModel.IsSearchOpen)
+            or nameof(Retromind.ViewModels.BigModeViewModel.IsAlphabetNavigationOpen)
+            or nameof(Retromind.ViewModels.BigModeViewModel.IsSystemMenuOpen)
+            or nameof(Retromind.ViewModels.BigModeViewModel.IsAchievementsOverlayOpen))
+            _sceneTransition?.Cancel();
+
+        if (e.PropertyName is nameof(Retromind.ViewModels.BigModeViewModel.IsHomeActive)
             or nameof(Retromind.ViewModels.BigModeViewModel.ShowSystemMenuHint)
             or nameof(Retromind.ViewModels.BigModeViewModel.ShowAchievementsHint))
         {
@@ -356,6 +365,7 @@ public partial class BigModeHostView : UserControl
                 StartPrimaryMediaGate(currentThemeRoot, vm);
 
             AnimateVisualSlots(currentThemeRoot);
+            _sceneTransition?.Request(vm?.SelectionDirection);
             RequestSelectionArtifactRepaint(currentThemeRoot);
             RequestDynamicAccentUpdate(currentThemeRoot);
         }
@@ -579,6 +589,7 @@ public partial class BigModeHostView : UserControl
     internal void BeginThemeSwap()
     {
         _themeSwapPending = true;
+        _sceneTransition?.Cancel();
         ++_viewReadyGeneration;
         CancelSystemPresentation();
         CancelPrimaryMediaGate();
@@ -614,6 +625,8 @@ public partial class BigModeHostView : UserControl
 
     internal void RetireThemeContent()
     {
+        _sceneTransition?.Dispose();
+        _sceneTransition = null;
         _homeView.RetireWallpaper();
         ++_viewReadyGeneration;
         ++_systemLayoutTransitionGeneration;
@@ -659,6 +672,8 @@ public partial class BigModeHostView : UserControl
         // Ensure bindings in the theme root resolve to the BigModeViewModel
         themeRoot.DataContext = DataContext;
         themeRoot.UseLayoutRounding = true;
+        _sceneTransition?.Dispose();
+        _sceneTransition = SceneTransition.Create(themeRoot);
 
         _themeProvidesSystemMenuHint = ThemeProperties.GetProvidesSystemMenuHint(themeRoot);
         _themeProvidesAchievementsHint = ThemeProperties.GetProvidesAchievementsHint(themeRoot);
@@ -673,7 +688,8 @@ public partial class BigModeHostView : UserControl
         _systemLayoutHost = themeRoot.FindControl<ContentControl>("SystemLayoutHost");
         _isSystemHostTheme = _systemLayoutHost != null;
         _useSharedSystemPreview = ThemeProperties.GetUseSharedSystemPreview(themeRoot);
-        this.FindControl<Panel>("HostEmptyLibraryOverlay")!.IsVisible = !_useSharedSystemPreview;
+        this.FindControl<Panel>("HostEmptyLibraryOverlay")!.IsVisible =
+            !_useSharedSystemPreview && !ThemeProperties.GetProvidesEmptyState(themeRoot);
 
         var vm = DataContext as Retromind.ViewModels.BigModeViewModel;
 

@@ -74,6 +74,7 @@ especially before installing a new release.
 ### BigMode (controller-friendly UI)
 
 - Large, readable layout for couch / TV usage
+- New categories use the Default theme with a multi-row cover grid, a large artwork or video preview, and layered transitions when moving between items
 - Gamepad input support with freely assignable BigMode action buttons
 - Design and add your own themes through AXAML files
 

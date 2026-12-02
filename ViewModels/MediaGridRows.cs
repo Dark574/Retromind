@@ -4,7 +4,7 @@ using Retromind.Models;
 
 namespace Retromind.ViewModels;
 
-public sealed class MediaItemRow
+public sealed class MediaItemRow : ICoverGridRow
 {
     public MediaItemRow(IReadOnlyList<MediaItem> items, int columnCount)
     {
@@ -14,6 +14,9 @@ public sealed class MediaItemRow
 
     public IReadOnlyList<MediaItem> Items { get; }
     public int ColumnCount { get; }
+
+    int ICoverGridRow.ItemCount => Items.Count;
+    object ICoverGridRow.GetItem(int column) => Items[column];
 }
 
 internal static class MediaGridRows

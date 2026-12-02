@@ -90,6 +90,30 @@ public sealed class NodeSettingsViewModelAssetTests
         Assert.Equal(SystemThemeDiscovery.DefaultThemeId, node.SystemPreviewThemeId);
     }
 
+    [Theory]
+    [InlineData("Gallery/theme.axaml", "Default/theme.axaml")]
+    [InlineData("Navigator/theme.axaml", "Navigator/theme.axaml")]
+    [InlineData("Missing/theme.axaml", "Navigator/theme.axaml")]
+    [InlineData(null, "Navigator/theme.axaml")]
+    public async Task Save_OnlyChangesTheThemeWhenItsSelectionWasChanged(string? assigned, string selected)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        foreach (var theme in new[] { "Default", "Navigator", "Arcade" })
+            temp.CreateFile($"Themes/{theme}/theme.axaml", string.Empty);
+        var node = new MediaNode("Library") { ThemePath = assigned };
+        var editor = CreateViewModel(node);
+
+        Assert.Equal(selected, editor.SelectedTheme);
+        editor.Description = "New description";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(assigned, node.ThemePath);
+
+        editor.SelectedTheme = "Arcade/theme.axaml";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("Arcade/theme.axaml", node.ThemePath);
+    }
+
     private static NodeSettingsViewModel CreateViewModel(MediaNode node, AppSettings? settings = null)
     {
         var roots = new ObservableCollection<MediaNode> { node };
