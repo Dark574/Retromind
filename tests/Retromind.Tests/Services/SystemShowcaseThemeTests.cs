@@ -47,7 +47,7 @@ public sealed class SystemShowcaseThemeTests
     }
 
     [Fact]
-    public async Task ShowcaseGivesLongDescriptionsTheSpaceBelowTheRaisedIdentity() =>
+    public async Task ShowcaseCentersTheIdentityAndDescriptionAsOneBlock() =>
         await AvaloniaTestDispatcher.InvokeAsync(_ =>
         {
             var node = new MediaNode("Handheld")
@@ -70,8 +70,10 @@ public sealed class SystemShowcaseThemeTests
             identity.Measure(reference);
             identity.Arrange(new Rect(reference));
 
-            Assert.InRange(titleArea.Bounds.Y, 164, 165);
-            Assert.InRange(description.Bounds.Height, 656, 657);
+            var spaceBelow = identity.Bounds.Height - description.Bounds.Bottom - description.Margin.Bottom;
+            Assert.InRange(titleArea.Bounds.Y, 210, 211);
+            Assert.InRange(Math.Abs(titleArea.Bounds.Y - spaceBelow), 0, 1);
+            Assert.Equal(400, description.Bounds.Height);
             Assert.Equal(730, description.Bounds.Width);
             Assert.False(ScrollViewerBehaviors.GetAutoVerticalScrollLoop(description));
         });

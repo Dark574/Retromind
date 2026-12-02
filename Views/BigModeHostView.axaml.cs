@@ -885,6 +885,9 @@ public partial class BigModeHostView : UserControl
         int generation)
     {
         var state = vm.GetPreviewPresentationState();
+        if (_currentSystemPreview is SystemPreviewView preview)
+            preview.Stage.VideoSlot.Background = state.HasTargetVideo ? Brushes.Black : null;
+
         if (!state.HasTargetVideo)
         {
             _waitingForSystemVideoFrame = false;

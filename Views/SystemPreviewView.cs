@@ -137,8 +137,7 @@ internal sealed class SystemPreviewView : UserControl
     private sealed class ShowcaseIdentityPanel : Panel
     {
         private const double DescriptionGap = 30;
-        private const double PreviousDescriptionHeight = 252;
-        private const double IdentityLift = 120;
+        private const double MinimumVerticalClearance = 72;
         private readonly Control _title;
         private readonly ScrollViewer _description;
 
@@ -153,24 +152,27 @@ internal sealed class SystemPreviewView : UserControl
         protected override Size MeasureOverride(Size availableSize)
         {
             _title.Measure(availableSize);
-            _description.Measure(availableSize);
+            var titleHeight = _title.DesiredSize.Height;
+            var gap = _description.IsVisible ? DescriptionGap : 0;
+            _description.Measure(new Size(availableSize.Width, DescriptionSpace(availableSize.Height, titleHeight, gap)));
             return new Size(Math.Max(_title.DesiredSize.Width, _description.DesiredSize.Width),
-                Math.Min(availableSize.Height, _title.DesiredSize.Height + DescriptionGap + _description.DesiredSize.Height));
+                Math.Min(availableSize.Height, titleHeight + gap + _description.DesiredSize.Height));
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
             var titleHeight = _title.DesiredSize.Height;
-            var oldDescriptionHeight = Math.Min(_description.DesiredSize.Height,
-                PreviousDescriptionHeight + _description.Margin.Top + _description.Margin.Bottom);
-            // Move the previous centered identity up by the same reference distance for
-            // short and long descriptions, then give the text the remaining viewport.
-            var titleTop = Math.Max(0, (finalSize.Height - titleHeight - DescriptionGap - oldDescriptionHeight) / 2 - IdentityLift);
-            var descriptionTop = titleTop + titleHeight + DescriptionGap;
+            var gap = _description.IsVisible ? DescriptionGap : 0;
+            var descriptionHeight = Math.Min(_description.DesiredSize.Height, DescriptionSpace(finalSize.Height, titleHeight, gap));
+            var titleTop = Math.Max(0, (finalSize.Height - titleHeight - gap - descriptionHeight) / 2);
+            var descriptionTop = titleTop + titleHeight + gap;
             _title.Arrange(new Rect(0, titleTop, finalSize.Width, titleHeight));
-            _description.Arrange(new Rect(0, descriptionTop, finalSize.Width, Math.Max(0, finalSize.Height - descriptionTop)));
+            _description.Arrange(new Rect(0, descriptionTop, finalSize.Width, descriptionHeight));
             return finalSize;
         }
+
+        private static double DescriptionSpace(double height, double titleHeight, double gap) =>
+            Math.Max(0, height - titleHeight - gap - 2 * MinimumVerticalClearance);
     }
 
     private void StartDescriptionReading(object? sender, ScrollChangedEventArgs args)
