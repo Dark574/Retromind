@@ -817,33 +817,11 @@ public partial class MainWindowViewModel
                 return null;
             }
 
-            EmulatorConfig? emulator = null;
-            if (item.MediaType == MediaType.Emulator && !string.IsNullOrEmpty(item.EmulatorId))
-            {
-                emulator = _currentSettings.Emulators.FirstOrDefault(e => e.Id == item.EmulatorId);
-            }
-
             var trueParent = FindParentNode(RootItems, item) ?? SelectedNode;
             if (trueParent == null) return null;
 
             var nodePath = PathHelper.GetNodePath(trueParent, RootItems);
-
-            if (item.MediaType == MediaType.Emulator &&
-                emulator == null &&
-                string.IsNullOrWhiteSpace(item.LauncherPath))
-            {
-                // Traverse up the tree to find inherited emulator config
-                var nodeChain = PathHelper.GetNodeChain(trueParent, RootItems, matchById: true);
-                nodeChain.Reverse();
-                foreach (var node in nodeChain)
-                {
-                    if (!string.IsNullOrEmpty(node.DefaultEmulatorId))
-                    {
-                        emulator = _currentSettings.Emulators.FirstOrDefault(e => e.Id == node.DefaultEmulatorId);
-                        if (emulator != null) break;
-                    }
-                }
-            }
+            var emulator = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, trueParent, RootItems);
 
             var runnerValidationError = GetRunnerValidationError(item, emulator);
             if (runnerValidationError != null)

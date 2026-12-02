@@ -89,7 +89,8 @@ internal sealed partial class DesktopEpicWorkflow
                         Interlocked.Exchange(ref nonemptyDirectoryReported, 1);
                     AppendProcessLog(progressVm, line);
                 },
-                progressVm.Token);
+                progressVm.Token,
+                path => IsPrefixUsedByAnotherItemAsync(path, item));
 
             if (!stateSaved)
             {
@@ -177,9 +178,10 @@ internal sealed partial class DesktopEpicWorkflow
     // persist it even when cleanup was cancelled. The cleanup token must not cancel this required save.
     internal static async Task<(EpicUninstallResult Result, bool StateSaved)> UninstallEpicAndPersistAsync(
         EpicInstallService service, MediaItem item, bool deletePrefix, Func<Task<bool>> persistState,
-        Action<string>? outputReceived = null, CancellationToken ct = default)
+        Action<string>? outputReceived = null, CancellationToken ct = default,
+        Func<string, Task<bool>>? preserveReferencedPrefix = null)
     {
-        var result = await service.UninstallAsync(item, deletePrefix, outputReceived, ct);
+        var result = await service.UninstallAsync(item, deletePrefix, outputReceived, ct, preserveReferencedPrefix);
         var saved = await persistState();
         return (result, saved);
     }

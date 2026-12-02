@@ -12,6 +12,33 @@ namespace Retromind.Helpers;
 /// </summary>
 public static class LaunchInheritanceResolver
 {
+    internal static EmulatorConfig? ResolveEmulator(
+        AppSettings settings, MediaItem item, MediaNode parentNode, ObservableCollection<MediaNode> rootNodes)
+    {
+        if (item.MediaType != MediaType.Emulator)
+            return null;
+
+        var emulator = string.IsNullOrEmpty(item.EmulatorId)
+            ? null
+            : settings.Emulators.FirstOrDefault(e => e.Id == item.EmulatorId);
+        if (emulator != null || !string.IsNullOrWhiteSpace(item.LauncherPath))
+            return emulator;
+
+        var chain = PathHelper.GetNodeChain(parentNode, rootNodes, matchById: true);
+        for (var index = chain.Count - 1; index >= 0; index--)
+        {
+            var emulatorId = chain[index].DefaultEmulatorId;
+            if (string.IsNullOrEmpty(emulatorId))
+                continue;
+
+            emulator = settings.Emulators.FirstOrDefault(e => e.Id == emulatorId);
+            if (emulator != null)
+                return emulator;
+        }
+
+        return null;
+    }
+
     public static List<LaunchWrapper> ResolveNativeWrappers(
         EmulatorConfig? emulator,
         MediaNode? parentNode,

@@ -285,7 +285,8 @@ internal sealed partial class DesktopGogWorkflow
                     RequireCachedPayload: queuedPayload != null,
                     ResolvedPrefix: windowsPrefix,
                     TrackBaseGameInstallation: true,
-                    ValidatePackageFiles: operation != GogInstallOperation.Update),
+                    ValidatePackageFiles: operation != GogInstallOperation.Update,
+                    ContainsSharedPrefix: path => IsPrefixUsedByAnotherItemAsync(path, item, separatePrefix: false)),
                 line => AppendProcessLog(progressLogVm, line),
                 progressLogVm.Token,
                 installationStarted);

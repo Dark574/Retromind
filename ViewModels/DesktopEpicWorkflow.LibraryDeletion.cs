@@ -56,7 +56,8 @@ internal sealed partial class DesktopEpicWorkflow
                 await Task.Yield();
                 (uninstallResult, stateSaved) = await UninstallEpicAndPersistAsync(
                     _epicInstallService, item,
-                    deletePrefix: !preserveSharedEpicPrefix, PersistEpicUninstallStateAsync);
+                    deletePrefix: !preserveSharedEpicPrefix, PersistEpicUninstallStateAsync,
+                    preserveReferencedPrefix: path => IsPrefixUsedByAnotherItemAsync(path, item));
                 preservedEpicInstallDirectory = uninstallResult.PreservedInstallDirectory;
             }
             // SaveData already owns persistence-error notification and keeps the model dirty.

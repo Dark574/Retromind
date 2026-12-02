@@ -148,7 +148,8 @@ public sealed class EpicInstallService
         MediaItem item,
         bool deletePrefix = true,
         Action<string>? outputReceived = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task<bool>>? preserveReferencedPrefix = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ct.ThrowIfCancellationRequested();
@@ -247,14 +248,20 @@ public sealed class EpicInstallService
 
             operation = "DeletePrefix";
             ct.ThrowIfCancellationRequested();
-            if (prefixPath != null)
-            {
-                if (EntryExists(prefixPath))
+            if (prefixPath != null && await Task.Run(async () =>
                 {
-                    await Task.Run(() => _deletePrefix(prefixPath, ct), ct).ConfigureAwait(false);
+                    if (preserveReferencedPrefix != null &&
+                        await preserveReferencedPrefix(prefixPath).ConfigureAwait(false))
+                        return false;
+
+                    ct.ThrowIfCancellationRequested();
+                    if (EntryExists(prefixPath))
+                        _deletePrefix(prefixPath, ct);
                     if (EntryExists(prefixPath))
                         throw new IOException("The Epic prefix remains after the requested deletion.");
-                }
+                    return true;
+                }, ct).ConfigureAwait(false))
+            {
                 prefixPreserved = false;
                 item.PrefixPath = null;
             }

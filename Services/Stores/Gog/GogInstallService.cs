@@ -15,6 +15,7 @@ using System.Xml.Linq;
 using Retromind.Services.Downloads;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Stores.Gog.Auth;
 
 namespace Retromind.Services.Stores.Gog;
@@ -412,7 +413,8 @@ public sealed class GogInstallService
     public async Task UninstallGogGameAsync(
         MediaItem item,
         CancellationToken ct = default,
-        bool deletePrefix = true)
+        bool deletePrefix = true,
+        Func<string, bool, Task<bool>>? preserveReferencedPath = null)
     {
         if (item == null)
             throw new ArgumentNullException(nameof(item));
@@ -501,9 +503,11 @@ public sealed class GogInstallService
                 $"Refusing to delete install path '{installPath}': path is outside allowed boundaries.");
         }
 
+        bool installRemoved;
         try
         {
-            await DeleteDirectoryAsync(installPath, ct).ConfigureAwait(false);
+            installRemoved = await DeleteDirectoryAsync(installPath, ct, preserveReferencedPath, separatePrefix: false)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -511,12 +515,19 @@ public sealed class GogInstallService
                 $"Failed to delete install directory '{installPath}'. The game may still be running or files are locked.",
                 ex);
         }
+        if (!installRemoved)
+        {
+            var message = Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
+                ?? "The game folder is also used by another library item and will not be deleted:\n{0}";
+            throw new InvalidOperationException(string.Format(message, installPath));
+        }
 
-        if (!string.IsNullOrWhiteSpace(prefixPath) && Directory.Exists(prefixPath))
+        if (!string.IsNullOrWhiteSpace(prefixPath))
         {
             try
             {
-                await DeleteDirectoryAsync(prefixPath, ct).ConfigureAwait(false);
+                prefixSkippedForSafety = !await DeleteDirectoryAsync(prefixPath, ct, preserveReferencedPath,
+                    separatePrefix: true).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -572,41 +583,35 @@ public sealed class GogInstallService
     /// Recursively deletes a directory and all its contents.
     /// Uses retry logic for files that may be temporarily locked.
     /// </summary>
-    private static async Task DeleteDirectoryAsync(string path, CancellationToken ct)
+    private static async Task<bool> DeleteDirectoryAsync(string path, CancellationToken ct,
+        Func<string, bool, Task<bool>>? preserveReferencedPath, bool separatePrefix)
     {
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-            return;
+            return true;
 
         // Retry up to 3 times with short delays for locked files.
-        var maxRetries = 3;
-        for (var attempt = 0; attempt < maxRetries; attempt++)
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
 
             try
             {
                 // Run the synchronous deletion on a background thread to avoid blocking UI
-                await Task.Run(() =>
+                return await Task.Run(async () =>
                 {
+                    if (preserveReferencedPath != null &&
+                        await preserveReferencedPath(path, separatePrefix).ConfigureAwait(false))
+                        return false;
+
                     GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(path, ct);
-                }, ct);
-                return; // Success
+                    return true;
+                }, ct).ConfigureAwait(false);
             }
-            catch (IOException ex) when (ex.HResult == -2147024864)
+            catch (IOException ex) when (ex.HResult == -2147024864 && attempt < maxAttempts)
             {
                 // HResult 0x80070020 = Sharing violation (file in use)
-                if (attempt < maxRetries - 1)
-                {
-                    await Task.Delay(500 * (attempt + 1), ct).ConfigureAwait(false);
-                    continue;
-                }
-
-                throw; // Re-throw on last attempt
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Permission denied – no point retrying
-                throw;
+                await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
             }
         }
     }

@@ -134,7 +134,8 @@ internal sealed partial class DesktopGogWorkflow
 
         if (item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) &&
             GogInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var installPath) &&
-            IsInstallDirectoryUsedByAnotherItem(installPath, item))
+            (IsInstallDirectoryUsedByAnotherItem(installPath, item) ||
+             IsPrefixUsedByAnotherItem(installPath, item, separatePrefix: false)))
         {
             await ShowInfoDialog(
                 owner,
@@ -166,7 +167,14 @@ internal sealed partial class DesktopGogWorkflow
         {
             await _gogInstallService.UninstallGogGameAsync(
                 item,
-                deletePrefix: !preserveSharedPrefix);
+                deletePrefix: !preserveSharedPrefix,
+                preserveReferencedPath: async (path, separatePrefix) =>
+                {
+                    var inUse = await IsPrefixUsedByAnotherItemAsync(path, item, separatePrefix).ConfigureAwait(false);
+                    if (separatePrefix && inUse)
+                        preserveSharedPrefix = true;
+                    return inUse;
+                });
 
             // after successfull deinstall: reload the library
             Workspace.MarkLibraryDirty();

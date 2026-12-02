@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
@@ -42,7 +43,8 @@ internal sealed record GogInstallerWorkflowRequest(
     bool RequireCachedPayload = false,
     PrefixResolution? ResolvedPrefix = null,
     bool TrackBaseGameInstallation = false,
-    bool ValidatePackageFiles = false);
+    bool ValidatePackageFiles = false,
+    Func<string, Task<bool>>? ContainsSharedPrefix = null);
 
 internal sealed record GogInstallerWorkflowResult(
     bool Success,
@@ -328,6 +330,14 @@ public sealed class GogInstallerWorkflowService
 
             if (request.CleanInstall)
             {
+                if (request.ContainsSharedPrefix != null &&
+                    await request.ContainsSharedPrefix(request.InstallPath).ConfigureAwait(false))
+                {
+                    var message = Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
+                        ?? "The game folder is also used by another library item and will not be deleted:\n{0}";
+                    return Fail(string.Format(message, request.InstallPath));
+                }
+
                 AppendInstallerLog("Clean install requested: removing existing target files.");
                 if (!TryPrepareCleanInstallDirectory(
                         request.Item,

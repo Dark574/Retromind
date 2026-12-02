@@ -925,27 +925,40 @@ public sealed class LauncherService
             ((environmentOverrides == null) &&
              ((inheritedConfig?.EnvironmentOverrides?.Count ?? 0) > 0 ||
               (item.EnvironmentOverrides?.Count ?? 0) > 0));
-        var knownRuntime = WinePrefixService.RuntimeForExecutable(item.LauncherPath is { Length: > 0 } itemLauncher
-            ? itemLauncher : inheritedConfig?.Path ?? launchFilePath);
-        var prefixRuntime = knownRuntime ??
-            (IsUmuBased(item, inheritedConfig, nativeWrappers, environmentOverrides) ? WinePrefixRuntime.Umu :
-                IsProtonBased(item, inheritedConfig, nativeWrappers, environmentOverrides)
-                    ? WinePrefixRuntime.Proton : WinePrefixRuntime.Wine);
-
-        // Prefix management rules:
-        // - explicit item PrefixPath -> always apply
-        // - emulator profile with UsesWinePrefix=true -> apply
-        var shouldApplyPrefix = ShouldManagePrefix(item, inheritedConfig);
         var isAppImageRuntime = environmentService.IsRunningInsideAppImageRuntime;
 
         // Ensure env vars + wrapper arguments are honored (shell exec can drop env vars).
         var requiresDirectExec = isAppImageRuntime ||
-                                 shouldApplyPrefix ||
+                                 ShouldManagePrefix(item, inheritedConfig) ||
                                  hasEnvOverrides ||
                                  (nativeWrappers is { Count: > 0 }) ||
                                  !string.IsNullOrWhiteSpace(args);
 
         startInfo.UseShellExecute = requiresDirectExec ? false : useShellExecute;
+
+        var prefix = PrepareNativeOrEmulatorPrefix(startInfo, item, inheritedConfig, nativeWrappers, launchFilePath,
+            environmentOverrides, environmentService, winePrefixService, scaffold: !preview);
+        startInfo.Arguments = args ?? string.Empty;
+        return (startInfo, prefix);
+    }
+
+    internal static WinePrefixRuntime? GetKnownPrefixRuntime(
+        MediaItem item, EmulatorConfig? inheritedConfig, string? launchFilePath) =>
+        WinePrefixService.RuntimeForExecutable(item.LauncherPath is { Length: > 0 } itemLauncher
+            ? itemLauncher : inheritedConfig?.Path ?? launchFilePath);
+
+    internal static PrefixResolution? PrepareNativeOrEmulatorPrefix(
+        ProcessStartInfo startInfo, MediaItem item, EmulatorConfig? inheritedConfig,
+        IReadOnlyList<LaunchWrapper>? nativeWrappers, string? launchFilePath,
+        IReadOnlyDictionary<string, string>? environmentOverrides, LaunchEnvironmentService environmentService,
+        WinePrefixService winePrefixService, bool scaffold)
+    {
+        var knownRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath);
+        var prefixRuntime = knownRuntime ??
+            (IsUmuBased(item, inheritedConfig, nativeWrappers, environmentOverrides) ? WinePrefixRuntime.Umu :
+                IsProtonBased(item, inheritedConfig, nativeWrappers, environmentOverrides)
+                    ? WinePrefixRuntime.Proton : WinePrefixRuntime.Wine);
+        var shouldApplyPrefix = ShouldManagePrefix(item, inheritedConfig);
 
         environmentService.PrepareNativeOrEmulator(
             startInfo,
@@ -953,17 +966,14 @@ public sealed class LauncherService
             inheritedConfig,
             environmentOverrides);
 
-        startInfo.Arguments = args ?? string.Empty;
         var wineOverride = HasExplicitOverride("WINEPREFIX");
         var compatOverride = HasExplicitOverride("STEAM_COMPAT_DATA_PATH");
-        var prefix = shouldApplyPrefix || knownRuntime.HasValue || wineOverride || compatOverride
-            ? winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix, scaffold: !preview,
+        return shouldApplyPrefix || knownRuntime.HasValue || wineOverride || compatOverride
+            ? winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix, scaffold,
                 wineOverride: wineOverride, compatOverride: compatOverride,
                 runtimeUncertain: !knownRuntime.HasValue || nativeWrappers is { Count: > 0 },
                 allowNewPortableProfile: knownRuntime.HasValue)
             : null;
-        return (startInfo, prefix);
-
         bool HasExplicitOverride(string key) => environmentOverrides is { Count: > 0 }
             ? ContainsOverride(environmentOverrides, key)
             : ContainsOverride(inheritedConfig?.EnvironmentOverrides, key) ||
@@ -973,7 +983,7 @@ public sealed class LauncherService
             variables?.Keys.Any(candidate => string.Equals(candidate?.Trim(), key, StringComparison.Ordinal)) == true;
     }
 
-    private static bool ShouldManagePrefix(MediaItem item, EmulatorConfig? emulator) =>
+    internal static bool ShouldManagePrefix(MediaItem item, EmulatorConfig? emulator) =>
         !string.IsNullOrWhiteSpace(item.PrefixPath) ||
         item.MediaType == MediaType.Emulator && emulator?.UsesWinePrefix == true;
 

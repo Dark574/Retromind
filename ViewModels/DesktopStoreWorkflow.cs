@@ -166,56 +166,21 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
         string fullPrefixPath;
         try
         {
-            fullPrefixPath = ResolvePrefixOwnershipRoot(prefixPath);
+            fullPrefixPath = PrefixPathHelper.ResolveAbsolutePrefixPath(prefixPath, AppPaths.LibraryRoot);
         }
-        catch
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return false;
+            return true;
         }
 
-        foreach (var root in RootItems)
-        {
-            if (IsPrefixUsedByAnotherItemRecursive(root, fullPrefixPath, linkedItem))
-                return true;
-        }
-
-        return false;
+        return IsPrefixUsedByAnotherItem(fullPrefixPath, linkedItem, separatePrefix: true);
     }
 
-    private static bool IsPrefixUsedByAnotherItemRecursive(
-        MediaNode node,
-        string fullPrefixPath,
-        MediaItem linkedItem)
-    {
-        foreach (var candidate in node.Items)
-        {
-            if (ReferenceEquals(candidate, linkedItem) || string.IsNullOrWhiteSpace(candidate.PrefixPath))
-                continue;
+    protected bool IsPrefixUsedByAnotherItem(string path, MediaItem linkedItem, bool separatePrefix) =>
+        new StorePrefixUsage(path, separatePrefix, Workspace.Settings).IsUsedByAnotherItem(RootItems, linkedItem);
 
-            try
-            {
-                var candidatePrefixPath = ResolvePrefixOwnershipRoot(candidate.PrefixPath);
-                if (FileSystemPathIdentity.Equals(candidatePrefixPath, fullPrefixPath))
-                    return true;
-            }
-            catch
-            {
-                // Invalid prefix paths cannot establish shared ownership.
-            }
-        }
-
-        return node.Children.Any(child =>
-            IsPrefixUsedByAnotherItemRecursive(child, fullPrefixPath, linkedItem));
-    }
-
-    private static string ResolvePrefixOwnershipRoot(string prefixPath)
-    {
-        var resolvedPath = PrefixPathHelper.ResolveAbsolutePrefixPath(prefixPath, AppPaths.LibraryRoot);
-        if (!PrefixPathHelper.IsPfxPath(resolvedPath))
-            return resolvedPath;
-
-        return Directory.GetParent(resolvedPath)?.FullName ?? resolvedPath;
-    }
+    protected Task<bool> IsPrefixUsedByAnotherItemAsync(string path, MediaItem linkedItem, bool separatePrefix = true) =>
+        UiThreadHelper.InvokeAsync(() => IsPrefixUsedByAnotherItem(path, linkedItem, separatePrefix));
 
     private static bool IsInstallDirectoryUsedByAnotherItemRecursive(
         MediaNode node,

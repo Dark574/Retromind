@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Services.Stores.Security;
@@ -508,8 +510,10 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.True(File.Exists(Path.Combine(installPath, "dlc-data.bin")));
     }
 
-    [Fact]
-    public async Task RunAsync_CleanInstallPreservesNestedStagingAndRemovesOldPayload()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_CleanInstallChecksForSharedPrefixesAndPreservesNestedStaging(bool sharedPrefix)
     {
         using var temporaryDirectory = new TemporaryDirectory();
         var installPath = temporaryDirectory.CreateDirectory("Library", "Games", "Clean Workflow Game");
@@ -537,6 +541,15 @@ public sealed class GogInstallerWorkflowServiceTests
         item.CustomFields["Store.GameId"] = "456";
         GogInstallDirectorySafety.WriteMarker(installPath, item);
         var service = CreateService(temporaryDirectory.RootPath);
+        var other = new MediaItem("Other game") { LauncherPath = "wine" };
+        var save = Path.Combine(installPath, "windows-prefix", "save.dat");
+        if (sharedPrefix)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(save)!);
+            File.WriteAllText(save, "keep");
+            other.EnvironmentOverrides["WINEPREFIX"] = Path.GetDirectoryName(save)!;
+        }
+        ObservableCollection<MediaNode> roots = [new MediaNode { Items = [item, other] }];
 
         var result = await service.RunAsync(
             new GogInstallerWorkflowRequest(
@@ -551,13 +564,16 @@ public sealed class GogInstallerWorkflowServiceTests
                 CreateStartMenuShortcuts: false,
                 CleanInstall: true,
                 UseTemporaryLinuxDestination: true,
-                RequireLinuxPayloadChange: true),
+                RequireLinuxPayloadChange: true,
+                ContainsSharedPrefix: path => Task.FromResult(
+                    new StorePrefixUsage(path, false, new AppSettings()).IsUsedByAnotherItem(roots, item))),
             _ => { });
 
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.False(File.Exists(oldPayloadPath));
+        Assert.Equal(!sharedPrefix, result.Success);
+        Assert.Equal(sharedPrefix, File.Exists(oldPayloadPath));
+        Assert.Equal(sharedPrefix, File.Exists(save));
         Assert.True(File.Exists(installerPath));
-        Assert.True(File.Exists(Path.Combine(installPath, "game.x86_64")));
+        Assert.Equal(!sharedPrefix, File.Exists(Path.Combine(installPath, "game.x86_64")));
     }
 
     [Fact]

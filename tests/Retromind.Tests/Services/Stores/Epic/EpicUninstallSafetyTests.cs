@@ -14,6 +14,39 @@ namespace Retromind.Tests.Services.Stores.Epic;
 
 public sealed class EpicUninstallSafetyTests
 {
+    [Fact]
+    public async Task PrefixReferencedWhileLegendaryUninstallsIsPreservedBeforeCleanup()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp);
+        var item = CreateInstalledItem(temp);
+        var prefix = item.PrefixPath;
+        var candidate = new MediaItem("Uninstalled game") { LauncherPath = "proton" };
+        ObservableCollection<MediaNode> roots = [new MediaNode { Items = [item, candidate] }];
+        var backend = new Backend
+        {
+            AfterMainConfirmation = () =>
+                candidate.EnvironmentOverrides["STEAM_COMPAT_DATA_PATH"] = "Library/Prefixes/epic_ExampleGame"
+        };
+        var service = CreateService(backend);
+        service.WriteMarker(InstallPath(temp), item);
+        var settings = new AppSettings();
+        Assert.False(new StorePrefixUsage(temp.GetPath("Library", prefix!), true, settings)
+            .IsUsedByAnotherItem(roots, item));
+
+        var (result, saved) = await DesktopEpicWorkflow.UninstallEpicAndPersistAsync(
+            service, item, deletePrefix: true, () => Task.FromResult(true),
+            preserveReferencedPrefix: path => Task.FromResult(
+                new StorePrefixUsage(path, true, settings).IsUsedByAnotherItem(roots, item)));
+
+        Assert.True(saved);
+        AssertUninstalled(item);
+        Assert.True(result.PrefixPreserved);
+        Assert.False(result.CleanupFailed);
+        Assert.Equal(prefix, item.PrefixPath);
+        Assert.True(File.Exists(temp.GetPath("Library", "Prefixes", "epic_ExampleGame", "save.dat")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
