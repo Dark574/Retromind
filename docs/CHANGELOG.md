@@ -22,6 +22,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 - assign and filter by 68 more game systems in the node and media editors and supported metadata providers
 - choose whether BigMode restores the last navigation position or starts at the top of the library
+- optionally include files without an extension when importing a ROM folder, including imports that select only those files
 
 ### Changed
 - browse BigMode's redesigned Default theme with a cover grid, large media previews and layered transitions. New categories use this layout

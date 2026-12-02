@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Retromind.ViewModels"
+        xmlns:p="clr-namespace:Retromind.Resources"
+        x:Class="Retromind.Views.FolderImportOptionsView"
+        x:DataType="vm:FolderImportOptionsViewModel"
+        Title="{Binding Title}"
+        WindowStartupLocation="CenterOwner"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        CanMaximize="False">
+    <StackPanel Margin="20" Spacing="10" Width="430">
+        <TextBlock Text="{x:Static p:Strings.Dialog_FileExtensionsPrompt}" FontSize="16" />
+        <TextBox x:Name="ExtensionsBox"
+                 Text="{Binding ExtensionsText, UpdateSourceTrigger=PropertyChanged}" />
+        <CheckBox Content="{Binding IncludeFilesWithoutExtensionText}"
+                  IsChecked="{Binding IncludeFilesWithoutExtension}" />
+        <TextBlock Text="{Binding SelectionRequiredText}" TextWrapping="Wrap"
+                   IsVisible="{Binding !CanImport}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="{x:Static p:Strings.Button_Ok}" IsDefault="True"
+                    Command="{Binding ConfirmCommand}" CommandParameter="{Binding $parent[Window]}" />
+            <Button Content="{x:Static p:Strings.Button_Cancel}" IsCancel="True"
+                    Command="{Binding CancelCommand}" CommandParameter="{Binding $parent[Window]}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

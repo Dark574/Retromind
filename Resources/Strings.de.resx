@@ -115,7 +115,7 @@ Ein Wrapper ist ein Zusatzprogramm, das den eigentlichen Startbefehl umschließt
     <data name="Help.Workflow.RomBulk.Title" xml:space="preserve"><value>ROM-Ordner importieren und Metadaten ergänzen</value></data>
     <data name="Help.Workflow.RomBulk.Description" xml:space="preserve"><value>Bereite die Kategorie vor und ergänze anschließend Informationen und Bilder für mehrere Spiele.</value></data>
     <data name="Help.Workflow.RomBulk.Details" xml:space="preserve"><value>1. Richte das Spielsystem und den Standard-Emulator vor dem Import ein. Klicke mit der rechten Maustaste auf die Zielkategorie und öffne „Einstellungen / Umbenennen...“. Setze unter „Allgemein“ das „Spielsystem für die Spieleerkennung“ und unter „Startoptionen“ den „Standard Emulator (für diesen Ordner)“.
-2. Wähle im Kontextmenü der Kategorie „Importieren“ → „Lokaler Ordner (ROMs)...“. Wähle den Ordner mit den Spieldateien und bestätige oder ändere die durch Kommas getrennte Liste der Dateiendungen. Retromind durchsucht auch Unterordner, überspringt Datendateien, die in CUE-Dateien bereits als Disc-Spuren aufgeführt sind, und fasst erkannte Disc-Sätze zusammen.
+2. Wähle im Kontextmenü der Kategorie „Importieren“ → „Lokaler Ordner (ROMs)...“. Wähle den Ordner und bestätige oder ändere die kommagetrennte Liste der Dateiendungen. Aktiviere bei Bedarf „Auch Dateien ohne Dateiendung importieren“. Lass die Liste leer, wenn du ausschließlich Dateien ohne Endung importieren willst. Retromind durchsucht auch Unterordner, überspringt Datendateien, die in CUE-Dateien bereits als Disc-Spuren aufgeführt sind, und fasst erkannte Disc-Sätze zusammen.
 3. Richte unter „Einstellungen“ → „Metadaten“ → „Anbieter“ einen passenden Dienst ein. Wähle unter „Übernahme“, welche Spielinformationen und Medien ergänzt werden und wann Retromind vorhandene Werte ersetzen darf.
 4. Klicke mit der rechten Maustaste auf die Kategorie und wähle „Metadaten suchen (alle)...“. Wähle die Quelle und klicke auf „Starten“. Die Suche umfasst die Kategorie und ihre Unterkategorien.
 
@@ -419,6 +419,8 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Dialog.SelectXdgBaseFolder" xml:space="preserve"><value>XDG-Basisordner auswählen</value></data>
     <data name="Dialog_FileExtensionsPrompt" xml:space="preserve"><value>Dateiendungen (kommagetrennt):</value></data>
     <data name="FolderImport.Title" xml:space="preserve"><value>ROM-Ordner importieren</value></data>
+    <data name="FolderImport.IncludeFilesWithoutExtension" xml:space="preserve"><value>Auch Dateien ohne Dateiendung importieren</value></data>
+    <data name="FolderImport.SelectionRequired" xml:space="preserve"><value>Gib mindestens eine Dateiendung an oder aktiviere den Import von Dateien ohne Dateiendung.</value></data>
     <data name="FolderImport.Description" xml:space="preserve"><value>Retromind sucht nach passenden Dateien und vorhandenen Medien. Bis zum Abschluss dieses Schritts wird nichts hinzugefügt.</value></data>
     <data name="FolderImport.Scanning" xml:space="preserve"><value>Der ausgewählte Ordner wird durchsucht...</value></data>
     <data name="FolderImport.ScanningFormat" xml:space="preserve"><value>{0:N0} Dateien geprüft, {1:N0} passende Dateien gefunden.</value></data>

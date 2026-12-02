@@ -115,7 +115,7 @@ A wrapper is an extra program that runs around the launch command, such as gamem
     <data name="Help.Workflow.RomBulk.Title" xml:space="preserve"><value>Import a ROM folder and add metadata</value></data>
     <data name="Help.Workflow.RomBulk.Description" xml:space="preserve"><value>Prepare the category, then add game information and artwork in one pass.</value></data>
     <data name="Help.Workflow.RomBulk.Details" xml:space="preserve"><value>1. Set the game system and default emulator before importing. Right-click the target category and open Settings / Rename... Under General, set Game system for game identification. Under Launch options, set Default emulator (for this folder).
-2. In the category’s context menu, choose Import → Local folder (ROMs)... Select the folder of game files and confirm or edit the comma-separated list of file extensions. Retromind searches subfolders, skips data files already listed as disc tracks in CUE files and groups recognized disc sets.
+2. In the category’s context menu, choose Import → Local folder (ROMs)... Select the folder and confirm or edit the comma-separated extensions. To add files without an extension, enable Include files without a file extension. Leave the extension list empty to import only those files. Retromind searches subfolders, skips data files already listed as disc tracks in CUE files and groups recognized disc sets.
 3. Under Settings → Metadata → Providers, configure a suitable service. Under Import, choose the game information and artwork to add and when Retromind may replace existing values.
 4. Right-click the category and choose Search metadata (all)... Select the source and click Launch. The search covers the category and its child categories.
 
@@ -422,6 +422,8 @@ This action cannot be undone.</value></data>
     <data name="Dialog.SelectXdgBaseFolder" xml:space="preserve"><value>Select XDG base folder</value></data>
     <data name="Dialog_FileExtensionsPrompt" xml:space="preserve"><value>File extensions (comma separated):</value></data>
     <data name="FolderImport.Title" xml:space="preserve"><value>Import ROM folder</value></data>
+    <data name="FolderImport.IncludeFilesWithoutExtension" xml:space="preserve"><value>Include files without a file extension</value></data>
+    <data name="FolderImport.SelectionRequired" xml:space="preserve"><value>Enter at least one file extension or enable importing files without an extension.</value></data>
     <data name="FolderImport.Description" xml:space="preserve"><value>Retromind is finding matching files and existing media. Nothing is added until this step finishes.</value></data>
     <data name="FolderImport.Scanning" xml:space="preserve"><value>Scanning the selected folder...</value></data>
     <data name="FolderImport.ScanningFormat" xml:space="preserve"><value>{0:N0} files checked, {1:N0} matching files found.</value></data>

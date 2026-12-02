@@ -27,12 +27,16 @@ public class ImportService
     /// </summary>
     /// <param name="sourceFolder">The root directory path to scan.</param>
     /// <param name="extensions">List of file extensions to include (e.g., ".iso", "rom").</param>
+    /// <param name="progress">Optional scan and preparation progress.</param>
+    /// <param name="cancellationToken">Cancellation token for the import.</param>
+    /// <param name="includeFilesWithoutExtension">Also include regular files without a file extension.</param>
     /// <returns>A list of created <see cref="MediaItem"/> objects.</returns>
     public Task<List<MediaItem>> ImportFromFolderAsync(
         string sourceFolder,
         string[] extensions,
         IProgress<FolderImportProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeFilesWithoutExtension = false)
     {
         return Task.Run(() =>
         {
@@ -54,12 +58,15 @@ public class ImportService
             {
                 var selectedFiles = new List<string>();
                 long filesScanned = 0;
-                foreach (var file in Directory.EnumerateFiles(sourceFolder, "*.*", enumOptions))
+                var searchPattern = includeFilesWithoutExtension ? "*" : "*.*";
+                foreach (var file in Directory.EnumerateFiles(sourceFolder, searchPattern, enumOptions))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     filesScanned++;
 
-                    if (validExtensions.Contains(Path.GetExtension(file)))
+                    var extension = Path.GetExtension(file);
+                    var matches = validExtensions.Contains(extension) || (includeFilesWithoutExtension && extension.Length == 0);
+                    if (matches && (!includeFilesWithoutExtension || LinuxFileSystemHelper.IsRegularFile(file)))
                         selectedFiles.Add(file);
 
                     if (filesScanned == 1 || filesScanned % 256 == 0)

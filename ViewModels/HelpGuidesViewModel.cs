@@ -92,7 +92,7 @@ public sealed class HelpGuidesViewModel : ViewModelBase
                 "Help.Workflow.RomBulk.Details",
                 """
                 1. Set the game system and default emulator before importing. Right-click the target category and open Settings / Rename... Under General, set Game system for game identification. Under Launch options, set Default emulator (for this folder).
-                2. In the category’s context menu, choose Import → Local folder (ROMs)... Select the folder of game files and confirm or edit the comma-separated list of file extensions. Retromind searches subfolders, skips data files already listed as disc tracks in CUE files and groups recognized disc sets.
+                2. In the category’s context menu, choose Import → Local folder (ROMs)... Select the folder and confirm or edit the comma-separated extensions. To add files without an extension, enable Include files without a file extension. Leave the extension list empty to import only those files. Retromind searches subfolders, skips data files already listed as disc tracks in CUE files and groups recognized disc sets.
                 3. Under Settings → Metadata → Providers, configure a suitable service. Under Import, choose the game information and artwork to add and when Retromind may replace existing values.
                 4. Right-click the category and choose Search metadata (all)... Select the source and click Launch. The search covers the category and its child categories.
 

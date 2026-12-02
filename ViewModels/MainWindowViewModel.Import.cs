@@ -65,15 +65,9 @@ public partial class MainWindowViewModel
         if (folders.Count == 0) return;
         var sourcePath = folders[0].Path.LocalPath;
 
-        var defaultExt = "iso,bin,cue,img,chd,rom,smc,sfc,nes,gb,gba,nds,md,n64,z64,v64,exe,sh";
-        var extensionsStr = await PromptForName(
-            owner,
-            Strings.Dialog_FileExtensionsPrompt,
-            initialText: defaultExt);
-        if (extensionsStr == null) return;
-        if (string.IsNullOrWhiteSpace(extensionsStr)) return;
-
-        var extensions = extensionsStr.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var options = new FolderImportOptionsViewModel();
+        var optionsDialog = new FolderImportOptionsView { DataContext = options };
+        if (!await optionsDialog.ShowDialog<bool>(owner)) return;
 
         // Snapshot node path once (stable, avoids repeated computation)
         var nodePath = PathHelper.GetNodePath(targetNode, RootItems);
@@ -97,25 +91,16 @@ public partial class MainWindowViewModel
             {
                 var importedItems = await _importService.ImportFromFolderAsync(
                     sourcePath,
-                    extensions,
+                    options.Extensions,
                     progress,
-                    progressViewModel.Token);
+                    progressViewModel.Token,
+                    includeFilesWithoutExtension: options.IncludeFilesWithoutExtension);
 
                 if (importedItems.Count == 0)
                     return;
 
                 // Decide what to add without changing bound collections.
-                itemsToAdd = importedItems
-                    .Where(item =>
-                    {
-                        var incoming = item.GetPrimaryLaunchPath();
-                        if (string.IsNullOrWhiteSpace(incoming))
-                            return false;
-
-                        return !targetNode.Items.Any(existing =>
-                            FileSystemPathIdentity.Equals(existing.GetPrimaryLaunchPath(), incoming));
-                    })
-                    .ToList();
+                itemsToAdd = GetNewFolderImportItems(importedItems, targetNode.Items);
 
                 if (itemsToAdd.Count == 0)
                     return;
@@ -174,6 +159,14 @@ public partial class MainWindowViewModel
         // 4) Persist (IO; ok to await from here)
         await SaveData();
     }
+
+    internal static List<MediaItem> GetNewFolderImportItems(IEnumerable<MediaItem> importedItems, IEnumerable<MediaItem> existingItems) =>
+        importedItems.Where(item =>
+        {
+            var incoming = item.GetPrimaryLaunchPath();
+            return !string.IsNullOrWhiteSpace(incoming) && !existingItems.Any(existing =>
+                FileSystemPathIdentity.Equals(existing.GetPrimaryLaunchPath(), incoming));
+        }).ToList();
     
     private async Task ImportSteamAsync(MediaNode? targetNode)
     {
