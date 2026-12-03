@@ -108,7 +108,7 @@ public sealed class EpicUninstallSafetyTests
         });
         service.WriteMarker(InstallPath(temp), item);
 
-        var result = await service.UninstallAsync(item);
+        var result = await service.UninstallAsync(item, preserveReferencedPrefix: _ => Task.FromResult(false));
 
         Assert.True(result.CleanupFailed);
         Assert.True(result.PrefixPreserved);
@@ -248,7 +248,8 @@ public sealed class EpicUninstallSafetyTests
         });
         service.WriteMarker(InstallPath(temp), item);
 
-        var result = await service.UninstallAsync(item, ct: cts.Token);
+        var result = await service.UninstallAsync(item, ct: cts.Token,
+            preserveReferencedPrefix: _ => Task.FromResult(false));
 
         AssertUninstalled(item);
         Assert.True(result.CleanupCancelled);
@@ -289,7 +290,7 @@ public sealed class EpicUninstallSafetyTests
             Assert.Equal(mode == "Cancelled", cts.IsCancellationRequested);
             await data.SaveJsonAsync(data.Serialize(data.CreateSnapshot(roots)));
             return true;
-        }, ct: cts.Token);
+        }, ct: cts.Token, preserveReferencedPrefix: _ => Task.FromResult(false));
 
         Assert.True(saved);
         Assert.Equal(1, saves);
@@ -385,11 +386,47 @@ public sealed class EpicUninstallSafetyTests
         Assert.Equal("ValidateInstallDirectory", Assert.Single(errors.Reports).Context!["Operation"]);
     }
 
+    [Fact]
+    public async Task Uninstall_MissingGameDirectoryDoesNotCallBackendOrRemoveOwnedPrefix()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp);
+        var item = CreateInstalledItem(temp);
+        Directory.Delete(InstallPath(temp));
+        var backend = new Backend();
+        var service = CreateService(backend);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UninstallAsync(item,
+            preserveReferencedPrefix: _ => Task.FromResult(false)));
+
+        Assert.Empty(backend.UninstallAttempts);
+        Assert.True(File.Exists(temp.GetPath("Library/Prefixes/epic_ExampleGame/save.dat")));
+        Assert.True(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallPath));
+        Assert.NotNull(item.PrefixPath);
+    }
+
+    [Fact]
+    public async Task Uninstall_NewInstallReferenceBeforeLegendaryPreventsMutation()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp);
+        var item = CreateInstalledItem(temp);
+        var backend = new Backend();
+        var service = CreateService(backend);
+        service.WriteMarker(InstallPath(temp), item);
+
+        await Assert.ThrowsAsync<IOException>(() => service.UninstallAsync(item,
+            preserveReferencedInstall: _ => Task.FromResult(true)));
+
+        Assert.Empty(backend.UninstallAttempts);
+        Assert.True(Directory.Exists(InstallPath(temp)));
+        Assert.True(EpicMediaItemStateHelper.CanUninstall(item));
+    }
+
     private static MediaItem CreateInstalledItem(TemporaryDirectory temp)
     {
         temp.CreateDirectory("Library", "Games", "Epic", "ExampleGame");
-        temp.CreateFile("Library/Prefixes/epic_ExampleGame/save.dat", "prefix contents");
-        return new MediaItem("Example Game")
+        var item = new MediaItem("Example Game")
         {
             PrefixPath = Path.Combine("Prefixes", "epic_ExampleGame"),
             Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = Path.Combine(InstallPath(temp), "Game.exe") }],
@@ -407,6 +444,9 @@ public sealed class EpicUninstallSafetyTests
                 [CustomFieldKeyHelper.StoreInstalledVersion] = "1.0"
             }
         };
+        ManagedPrefixFixture.Create(temp.GetPath("Library/Prefixes/epic_ExampleGame"), AppPaths.LibraryRoot, item.Id);
+        temp.CreateFile("Library/Prefixes/epic_ExampleGame/save.dat", "prefix contents");
+        return item;
     }
 
     private static void AssertUninstalled(MediaItem item)

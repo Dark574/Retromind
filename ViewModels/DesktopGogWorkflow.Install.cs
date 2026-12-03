@@ -251,7 +251,8 @@ internal sealed partial class DesktopGogWorkflow
             return false;
         }
 
-        if (!await PrepareGogInstallDirectoryAsync(owner, item, installRequest))
+        var confirmedDirectory = await PrepareGogInstallDirectoryAsync(owner, item, installRequest);
+        if (confirmedDirectory == null)
             return false;
 
         var progressTitle = string.Format(
@@ -286,7 +287,8 @@ internal sealed partial class DesktopGogWorkflow
                     ResolvedPrefix: windowsPrefix,
                     TrackBaseGameInstallation: true,
                     ValidatePackageFiles: operation != GogInstallOperation.Update,
-                    ContainsSharedPrefix: path => IsPrefixUsedByAnotherItemAsync(path, item, separatePrefix: false)),
+                    IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item),
+                    ConfirmedDirectory: confirmedDirectory),
                 line => AppendProcessLog(progressLogVm, line),
                 progressLogVm.Token,
                 installationStarted);
@@ -504,15 +506,15 @@ internal sealed partial class DesktopGogWorkflow
         return (confirmed, confirmed ? prefix : null);
     }
 
-    private async Task<bool> PrepareGogInstallDirectoryAsync(
+    private async Task<StoreDirectoryDeletionHelper.DirectoryIdentity?> PrepareGogInstallDirectoryAsync(
         Window owner,
         MediaItem item,
         GogInstallDialogViewModel.GogInstallDialogResult request)
     {
-        var assessment = GogInstallDirectorySafety.Assess(
+        var assessment = await Task.Run(() => GogInstallDirectorySafety.Assess(
             request.InstallPath,
             item,
-            rejectSymbolicLinks: request.CleanInstall);
+            rejectSymbolicLinks: request.CleanInstall));
 
         if (!assessment.IsAllowed)
         {
@@ -546,10 +548,10 @@ internal sealed partial class DesktopGogWorkflow
             };
 
             await ShowInfoDialog(owner, message);
-            return false;
+            return null;
         }
 
-        if (IsInstallDirectoryUsedByAnotherItem(assessment.FullPath, item))
+        if (await IsInstallDirectoryUsedByAnotherItemAsync(assessment.FullPath, item))
         {
             await ShowInfoDialog(
                 owner,
@@ -558,30 +560,42 @@ internal sealed partial class DesktopGogWorkflow
                         "Gog.Install.DirectorySharedFormat",
                         "The selected install directory is also used by another library item and cannot be managed safely:\n{0}"),
                     assessment.FullPath));
-            return false;
-        }
-
-        if (request.CleanInstall && assessment.Status == GogInstallDirectoryStatus.OwnedDirectory)
-        {
-            var confirmed = await ShowConfirmDialog(
-                owner,
-                string.Format(
-                    T(
-                        "Gog.Install.CleanInstallConfirmFormat",
-                        "Clean install will permanently delete the contents of this Retromind-managed game directory, including mods and other files stored there. The separate Wine/Proton prefix is preserved:\n{0}\n\nContinue?"),
-                    assessment.FullPath));
-            if (!confirmed)
-                return false;
+            return null;
         }
 
         try
         {
-            // Claim a new/empty directory before download data is written into it.
-            // A later clean-install check can then prove that the directory belongs
-            // to this exact GOG item.
-            if (assessment.Status != GogInstallDirectoryStatus.OwnedDirectory)
-                GogInstallDirectorySafety.WriteMarker(assessment.FullPath, item, incomplete: true);
-            return true;
+            var existing = await Task.Run(() =>
+                assessment.Status == GogInstallDirectoryStatus.NewDirectory
+                    ? (StoreDirectoryDeletionHelper.DirectoryIdentity?)null
+                    : StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false));
+            if (request.CleanInstall && assessment.Status == GogInstallDirectoryStatus.OwnedDirectory)
+            {
+                var confirmed = await ShowConfirmDialog(
+                    owner,
+                    string.Format(
+                        T(
+                            "Gog.Install.CleanInstallConfirmFormat",
+                            "Clean install will permanently delete the contents of this Retromind-managed game directory, including mods and other files stored there. The separate Wine/Proton prefix is preserved:\n{0}\n\nContinue?"),
+                        assessment.FullPath));
+                if (!confirmed)
+                    return null;
+            }
+
+            if (await IsInstallDirectoryUsedByAnotherItemAsync(assessment.FullPath, item))
+                throw new IOException($"The game folder is also used by another library item: '{assessment.FullPath}'.");
+
+            return await Task.Run(() =>
+            {
+                existing?.Verify();
+                var current = GogInstallDirectorySafety.Assess(assessment.FullPath, item, rejectSymbolicLinks: request.CleanInstall);
+                if (!current.IsAllowed || current.Status != assessment.Status)
+                    throw new IOException($"The game folder changed before installation: '{assessment.FullPath}'.");
+
+                if (current.Status != GogInstallDirectoryStatus.OwnedDirectory)
+                    GogInstallDirectorySafety.WriteMarker(assessment.FullPath, item, incomplete: true);
+                return StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false);
+            });
         }
         catch (Exception ex)
         {
@@ -593,7 +607,7 @@ internal sealed partial class DesktopGogWorkflow
                         "Gog.Install.MarkerWriteFailedFormat",
                         "Retromind could not safely claim the install directory: {0}"),
                     BuildShortErrorDetail(ex)));
-            return false;
+            return null;
         }
     }
 

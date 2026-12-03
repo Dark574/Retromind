@@ -233,7 +233,8 @@ internal sealed partial class DesktopEpicWorkflow
                 directoryAssessment.FullPath,
                 line => AppendProcessLog(progressVm, line),
                 progressVm.Token,
-                repair: isRepair);
+                repair: isRepair,
+                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
 
             if (!ApplyEpicExecutablePath(item, installed))
             {

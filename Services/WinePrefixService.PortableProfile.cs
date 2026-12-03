@@ -8,6 +8,7 @@ namespace Retromind.Services;
 public sealed partial class WinePrefixService
 {
     private const string PortableProfileMarker = ".retromind-prefix-v2";
+    internal const string PrefixDeletionOwnerMarker = ".retromind-prefix-owner-v1";
     internal const string PortableProfileUser = "steamuser";
     internal const string PortableProfileConflictMessage =
         "The portable Windows profile is incomplete or conflicts with the selected prefix. Check the profile and prefix paths.";
@@ -34,7 +35,7 @@ public sealed partial class WinePrefixService
         return nested with { PortableProfile = true, CreatePortableProfile = true };
     }
 
-    internal static void PreparePortableProfile(PrefixResolution prefix, string libraryRoot)
+    internal static void PreparePortableProfile(PrefixResolution prefix, string libraryRoot, string? deletionOwnerId = null)
     {
         if (!prefix.PortableProfile)
             return;
@@ -70,6 +71,12 @@ public sealed partial class WinePrefixService
                 throw new IOException("Could not prepare the standard Wine drives C: and Z:.");
 
             File.WriteAllText(Path.Combine(staging, PortableProfileMarker), string.Empty);
+            if (!string.IsNullOrWhiteSpace(deletionOwnerId) && !prefix.FromOverride &&
+                IsManagedPrefixDeletionLocation(root, libraryRoot) &&
+                FileSystemPathIdentity.Equals(root, prefix.CompatRoot))
+            {
+                File.WriteAllText(Path.Combine(staging, PrefixDeletionOwnerMarker), deletionOwnerId);
+            }
             try
             {
                 Directory.Move(staging, root);
@@ -84,6 +91,21 @@ public sealed partial class WinePrefixService
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
         }
+    }
+
+    internal static bool IsManagedPrefixDeletionLocation(string root, string libraryRoot)
+    {
+        var managedRoot = Path.Combine(libraryRoot, "Prefixes");
+        return !FileSystemPathIdentity.Equals(root, managedRoot) && IsInsideOrEqual(root, managedRoot);
+    }
+
+    internal static bool ConfirmsPrefixDeletionOwner(string root, string itemId)
+    {
+        var marker = Path.Combine(root, PrefixDeletionOwnerMarker);
+        return !string.IsNullOrWhiteSpace(itemId) && HasPortableProfileMarker(root) &&
+               IsRealDirectory(Path.Combine(root, "pfx")) && ReadLink(marker) == null &&
+               LinuxFileSystemHelper.IsRegularFile(marker) && new FileInfo(marker).Length <= 1024 &&
+               string.Equals(File.ReadAllText(marker), itemId, StringComparison.Ordinal);
     }
 
     private static void CreateProfileDirectories(string profile, string[] folders)

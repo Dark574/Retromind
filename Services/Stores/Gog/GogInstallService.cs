@@ -228,69 +228,6 @@ public sealed class GogInstallService
         return new GogInstallerPackage(gameId, platform, installerName, installerVersion, resolvedFiles);
     }
 
-    /// <summary>
-    /// Validates whether an install path is safe for uninstall deletion.
-    /// Rules:
-    /// - Block dangerous targets (root, home, common system paths).
-    /// - Never allow deleting DataRoot or LibraryRoot themselves.
-    /// - Require a valid ownership marker (.retromind-install.json) for deletable directories.
-    /// - If the install directory is already missing, allow metadata-only cleanup.
-    /// </summary>
-    private static bool IsSafeToDeletePath(string installPath, MediaItem item)
-    {
-        if (string.IsNullOrWhiteSpace(installPath))
-            return false;
-
-        string fullPath;
-        try
-        {
-            fullPath = Path.GetFullPath(installPath);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (GogInstallDirectorySafety.IsDangerousPath(fullPath))
-            return false;
-
-        var dataRoot = Path.GetFullPath(AppPaths.DataRoot);
-        if (string.Equals(fullPath, dataRoot, StringComparison.Ordinal))
-            return false;
-
-        var libraryRoot = Path.GetFullPath(AppPaths.LibraryRoot);
-        if (string.Equals(fullPath, libraryRoot, StringComparison.Ordinal))
-            return false;
-
-        try
-        {
-            if (GogInstallDirectorySafety.ContainsSymbolicLinkInPath(fullPath))
-                return false;
-        }
-        catch
-        {
-            // If the complete path cannot be inspected, it is not safe to delete.
-            return false;
-        }
-
-        // If the folder no longer exists, no physical deletion can happen.
-        // Allow metadata cleanup to proceed.
-        if (!Directory.Exists(fullPath))
-            return true;
-
-        if (AppPaths.IsPathInsideDataRoot(fullPath))
-            return GogInstallDirectorySafety.HasOwnershipMarker(fullPath, item);
-
-        var libraryRootWithSep = libraryRoot.EndsWith(Path.DirectorySeparatorChar.ToString())
-            ? libraryRoot
-            : libraryRoot + Path.DirectorySeparatorChar;
-
-        if (fullPath.StartsWith(libraryRootWithSep, StringComparison.Ordinal))
-            return GogInstallDirectorySafety.HasOwnershipMarker(fullPath, item);
-
-        return GogInstallDirectorySafety.HasOwnershipMarker(fullPath, item);
-    }
-    
     public async Task<IReadOnlyList<GogInstallPlatform>> GetAvailableInstallerPlatformsAsync(
         string gameId,
         CancellationToken ct = default)
@@ -432,113 +369,47 @@ public sealed class GogInstallService
                 $"Cannot uninstall: install path '{storedInstallPath}' is invalid or escapes the portable data root.");
         }
         
-        var prefixPath = item.PrefixPath;
-        bool prefixSkippedForSafety = false;
-
-        if (!deletePrefix && !string.IsNullOrWhiteSpace(prefixPath))
+        var storedPrefix = item.PrefixPath;
+        var prefixSkippedForSafety = !string.IsNullOrWhiteSpace(storedPrefix);
+        await Task.Run(async () =>
         {
-            prefixPath = null;
-            prefixSkippedForSafety = true;
-        }
-        
-        if (!string.IsNullOrWhiteSpace(prefixPath))
-        {
-            // 1. Normalize path (handles ../ sequences and redundant separators)
-            var resolvedPrefix = PrefixPathHelper.ResolveAbsolutePrefixPath(
-                prefixPath,
-                AppPaths.LibraryRoot);
-            
-            // 2. Safety Check: Ensure resolved path is inside LibraryRoot
-            var libraryRoot = Path.GetFullPath(AppPaths.LibraryRoot);
-            var libraryRootWithSep = libraryRoot.EndsWith(Path.DirectorySeparatorChar.ToString())
-                ? libraryRoot
-                : libraryRoot + Path.DirectorySeparatorChar;
-
-            var protectedLibraryDirectories = new[]
+            StoreDirectoryDeletionHelper.DirectoryIdentity install;
+            try { install = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: true); }
+            catch (IOException ex) when (ex is not DirectoryNotFoundException)
             {
-                Path.Combine(libraryRoot, "Prefixes"),
-                Path.Combine(libraryRoot, "Games")
-            };
-            var isProtectedLibraryDirectory = protectedLibraryDirectories.Any(path =>
-                FileSystemPathIdentity.Equals(resolvedPrefix, path));
-
-            // CRITICAL: resolvedPrefix must be a STRICT subdirectory of LibraryRoot.
-            // Never allow deleting LibraryRoot itself or shared library roots such as Prefixes/Games.
-            var isSafePrefix =
-                !isProtectedLibraryDirectory &&
-                resolvedPrefix.StartsWith(libraryRootWithSep, FileSystemPathIdentity.Comparison);
-
-            if (isSafePrefix)
-            {
-                try
-                {
-                    isSafePrefix = !GogInstallDirectorySafety.ContainsSymbolicLinkInPath(resolvedPrefix);
-                }
-                catch
-                {
-                    isSafePrefix = false;
-                }
+                throw new InvalidOperationException(ex.Message, ex);
             }
+            var prefix = StoreMutationSafety.FindOwnedPrefix(item, install.Path,
+                deletePrefix && preserveReferencedPath != null);
+            if (StoreInstallPathSafety.IsDangerousInstallPath(install.Path) ||
+                !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
+                throw new InvalidOperationException($"The GOG installation is no longer owned by this item: '{install.Path}'.");
 
-            if (!isSafePrefix)
+            if (!string.IsNullOrWhiteSpace(storedPrefix) &&
+                StoreMutationSafety.Contains(install.Path,
+                    PrefixPathHelper.ResolveAbsolutePrefixPath(storedPrefix, AppPaths.LibraryRoot)))
+                throw new IOException($"The installation contains the configured Wine/Proton prefix: '{install.Path}'.");
+
+            if (preserveReferencedPath != null &&
+                await preserveReferencedPath(install.Path, false).ConfigureAwait(false))
+                throw new InvalidOperationException($"The game folder is also used by another library item: '{install.Path}'.");
+
+            ct.ThrowIfCancellationRequested();
+            if (storedInstallPath != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ||
+                storedPrefix != item.PrefixPath || !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
+                throw new IOException($"The GOG installation configuration changed: '{install.Path}'.");
+
+            StoreDirectoryDeletionHelper.DeleteDirectoryTree(install, ct);
+            if (prefix is not { } target ||
+                preserveReferencedPath != null && await preserveReferencedPath(target.Path, true).ConfigureAwait(false))
+                return;
+
+            if (storedPrefix == item.PrefixPath && StoreMutationSafety.FindOwnedPrefix(item, install.Path, true) == target)
             {
-                Debug.WriteLine($"[Warning] Prefix path '{prefixPath}' is outside LibraryRoot, is a protected library directory, or contains a symbolic link ('{resolvedPrefix}'). Skipping prefix deletion for safety.");
-                prefixPath = null; // Abort prefix deletion
-                prefixSkippedForSafety = true;
+                StoreDirectoryDeletionHelper.DeleteDirectoryTree(target, ct);
+                prefixSkippedForSafety = false;
             }
-            else
-            {
-                prefixPath = resolvedPrefix;
-            }
-        }
-
-        // --- Phase B: Physical deletion ---
-        // Delete install directory first, then prefix.
-        // If any deletion fails, we abort and do NOT touch metadata (Phase C).
-
-        // --- Safety validation before deletion ---
-        if (!IsSafeToDeletePath(installPath, item))
-        {
-            throw new InvalidOperationException(
-                $"Refusing to delete install path '{installPath}': path is outside allowed boundaries.");
-        }
-
-        bool installRemoved;
-        try
-        {
-            installRemoved = await DeleteDirectoryAsync(installPath, ct, preserveReferencedPath, separatePrefix: false)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException(
-                $"Failed to delete install directory '{installPath}'. The game may still be running or files are locked.",
-                ex);
-        }
-        if (!installRemoved)
-        {
-            var message = Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
-                ?? "The game folder is also used by another library item and will not be deleted:\n{0}";
-            throw new InvalidOperationException(string.Format(message, installPath));
-        }
-
-        if (!string.IsNullOrWhiteSpace(prefixPath))
-        {
-            try
-            {
-                prefixSkippedForSafety = !await DeleteDirectoryAsync(prefixPath, ct, preserveReferencedPath,
-                    separatePrefix: true).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                // Install directory is already gone, but prefix deletion failed.
-                // This is a partial failure – throw to prevent Phase C.
-                throw new InvalidOperationException(
-                    $"Install directory deleted, but failed to delete prefix directory '{prefixPath}'. " +
-                    "The prefix may still be in use or files are locked.",
-                    ex);
-            }
-        }
+        }, ct).ConfigureAwait(false);
 
         // --- Phase C: Logical cleanup (metadata) ---
         // Only reached if Phase B succeeded completely.
@@ -577,43 +448,6 @@ public sealed class GogInstallService
         }
 
         GogLaunchConfigurationHelper.ClearAfterUninstall(item);
-    }
-
-    /// <summary>
-    /// Recursively deletes a directory and all its contents.
-    /// Uses retry logic for files that may be temporarily locked.
-    /// </summary>
-    private static async Task<bool> DeleteDirectoryAsync(string path, CancellationToken ct,
-        Func<string, bool, Task<bool>>? preserveReferencedPath, bool separatePrefix)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-            return true;
-
-        // Retry up to 3 times with short delays for locked files.
-        const int maxAttempts = 3;
-        for (var attempt = 1; ; attempt++)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            try
-            {
-                // Run the synchronous deletion on a background thread to avoid blocking UI
-                return await Task.Run(async () =>
-                {
-                    if (preserveReferencedPath != null &&
-                        await preserveReferencedPath(path, separatePrefix).ConfigureAwait(false))
-                        return false;
-
-                    GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(path, ct);
-                    return true;
-                }, ct).ConfigureAwait(false);
-            }
-            catch (IOException ex) when (ex.HResult == -2147024864 && attempt < maxAttempts)
-            {
-                // HResult 0x80070020 = Sharing violation (file in use)
-                await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
-            }
-        }
     }
 
     public Task<GogDownloadedInstallerPackage> DownloadInstallerPackageAsync(

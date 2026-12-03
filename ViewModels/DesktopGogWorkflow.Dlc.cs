@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Stores;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 using Retromind.Views;
@@ -143,6 +144,10 @@ internal sealed partial class DesktopGogWorkflow
             {
                 try
                 {
+                    var target = await Task.Run(() => StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: false), ct);
+                    if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+                        throw new IOException($"The game folder is also used by another library item: '{target.Path}'.");
+                    target.Verify();
                     var repairedFiles = GogLinuxInstallRelocationRepair.RepairFromManifest(installPath);
                     if (repairedFiles > 0)
                     {
@@ -247,7 +252,8 @@ internal sealed partial class DesktopGogWorkflow
                         UseTemporaryLinuxDestination: false,
                         RequireLinuxPayloadChange: platform == GogInstallPlatform.Linux,
                         DownloadSettings: downloadSettings,
-                        ResolvedPrefix: windowsPrefix),
+                        ResolvedPrefix: windowsPrefix,
+                        IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item)),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
                 if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Cancelled)

@@ -14,8 +14,8 @@ public sealed class StorePrefixUsageTests
     [InlineData(null, "WINEPREFIX", "{shared}", "wine", true)]
     [InlineData(null, "WINEPREFIX", "{shared}/pfx", "wine", true)]
     [InlineData(null, "WINEPREFIX", "{other}", "wine", false)]
-    [InlineData(null, "WINEPREFIX", "relative/wine", "wine", true)]
-    [InlineData(null, "WINEPREFIX", "", "wine", true)]
+    [InlineData(null, "WINEPREFIX", "relative/wine", "wine", false)]
+    [InlineData(null, "WINEPREFIX", "", "wine", false)]
     [InlineData(null, "STEAM_COMPAT_DATA_PATH", "Library/Prefixes/Shared", "proton", true)]
     [InlineData(null, "STEAM_COMPAT_DATA_PATH", "Library/Prefixes/Shared", "wine", false)]
     [InlineData(null, "STEAM_COMPAT_DATA_PATH", "{shared}", "custom-runner", true)]
@@ -104,7 +104,70 @@ public sealed class StorePrefixUsageTests
         Assert.False(usage.IsUsedByAnotherItem(roots, uninstalling));
         Directory.CreateSymbolicLink(root.GetPath("broken"), "missing-target");
         candidate.EnvironmentOverrides["WINEPREFIX"] = root.GetPath("broken");
-        Assert.True(usage.IsUsedByAnotherItem(roots, uninstalling));
+        Assert.False(usage.IsUsedByAnotherItem(roots, uninstalling));
+    }
+
+    [Theory]
+    [InlineData("install")]
+    [InlineData("launch")]
+    [InlineData("asset")]
+    [InlineData("category-asset")]
+    public void ProtectsPhysicalInstallReferences(string kind)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root);
+        var target = root.CreateDirectory("Library/Games/Target/Subgame");
+        Directory.CreateSymbolicLink(root.GetPath("alias"), root.GetPath("Library/Games/Target"));
+        var item = new MediaItem("Target");
+        var other = new MediaItem("Other");
+        var category = new MediaNode { Items = [item, other] };
+        switch (kind)
+        {
+            case "install": other.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = "alias/Subgame"; break;
+            case "launch": other.Files = [new MediaFileRef { Path = root.GetPath("alias/Subgame/game.exe") }]; break;
+            case "asset": other.Assets.Add(new MediaAsset { RelativePath = "alias/Subgame/cover.png" }); break;
+            case "category-asset": category.Assets.Add(new MediaAsset { RelativePath = "alias/Subgame/cover.png" }); break;
+        }
+
+        var settings = new AppSettings();
+        Assert.True(new StorePrefixUsage(Path.GetDirectoryName(target)!, false, settings).IsUsedByAnotherItem([category], item));
+        Assert.True(new StorePrefixUsage(root.GetPath("alias"), false, settings).IsUsedByAnotherItem([category], item));
+    }
+
+    [Theory]
+    [InlineData("WINEPREFIX")]
+    [InlineData("STEAM_COMPAT_DATA_PATH")]
+    public void ReadsLiteralEnvWrapperAssignments(string variable)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root);
+        var target = root.CreateDirectory("Library/Prefixes/Shared Prefix");
+        var item = new MediaItem("Target");
+        var other = new MediaItem("Other") { MediaType = MediaType.Native };
+        var category = new MediaNode
+        {
+            Items = [item, other],
+            NativeWrappersOverride = [new LaunchWrapper { Path = "/usr/bin/env", Args = $"{variable}=\"{target}\" {{file}}" }]
+        };
+
+        Assert.True(new StorePrefixUsage(target, true, new AppSettings()).IsUsedByAnotherItem([category], item));
+    }
+
+    [Fact]
+    public void ProtectsKnownTargetOfDanglingReferenceWithoutBlockingUnrelatedPaths()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root);
+        var target = root.CreateDirectory("Library/Games/Target");
+        var broken = root.GetPath("alias");
+        Directory.CreateSymbolicLink(broken, Path.Combine(target, "offline-prefix"));
+        var item = new MediaItem("Target");
+        var other = new MediaItem("Other") { PrefixPath = broken };
+        ObservableCollection<MediaNode> roots = [new MediaNode { Items = [item, other] }];
+
+        Assert.True(new StorePrefixUsage(target, false, new AppSettings()).IsUsedByAnotherItem(roots, item));
+        Assert.False(new StorePrefixUsage(root.GetPath("Library/Games/Independent"), false, new AppSettings())
+            .IsUsedByAnotherItem(roots, item));
     }
 
     private static EnvironmentVariableScope UseDataRoot(TemporaryDirectory root) =>

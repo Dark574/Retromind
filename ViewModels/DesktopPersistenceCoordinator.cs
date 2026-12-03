@@ -27,6 +27,7 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
     private readonly object _stateLock = new();
     private CancellationTokenSource? _settingsSaveCancellation;
     private int _settingsDirtyVersion;
+    internal int SettingsVersion => Volatile.Read(ref _settingsDirtyVersion);
     private int _settingsSaveFailureVersion;
     private bool _librarySaveFailed;
     private bool _settingsSaveFailed;

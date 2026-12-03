@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -30,31 +31,29 @@ internal sealed partial class DesktopEpicWorkflow
         if (!CanUninstallEpicMedia(item))
             return false;
 
-        if (item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) &&
-            StoreInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var installPath) &&
-            IsInstallDirectoryUsedByAnotherItem(installPath, item))
+        using var operation = TryBeginStoreOperation();
+        if (operation == null)
+            return false;
+
+        StoreDirectoryDeletionHelper.DirectoryIdentity target;
+        try
         {
-            await ShowInfoDialog(
-                owner,
-                string.Format(
-                    CultureInfo.CurrentCulture,
-                    T(
-                        "Epic.Uninstall.SharedInstallDirectoryFormat",
-                        "The game folder is also used by another library item and will not be deleted:\n{0}"),
-                    installPath));
+            target = await CaptureUninstallTargetAsync(item);
+            if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+            {
+                await ShowInfoDialog(owner, string.Format(T("Epic.Uninstall.SharedInstallDirectoryFormat",
+                    "The game folder is also used by another library item and will not be deleted:\n{0}"), target.Path));
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ShowInfoDialog(owner, BuildShortErrorDetail(ex));
             return false;
         }
 
-        var preserveSharedPrefix = IsPrefixUsedByAnotherItem(item.PrefixPath, item);
-        var confirmMessage = string.Format(
-            CultureInfo.CurrentCulture,
-            preserveSharedPrefix
-                ? T(
-                    "Epic.Uninstall.ConfirmSharedPrefixFormat",
-                    "Uninstall \"{0}\"?\n\nThe managed game files will be deleted and the installation will be unregistered from Legendary. Unrecognized files such as mods or saves will remain in the game folder. Its Wine/Proton prefix is also used by another item and will be preserved. The Retromind library item, media and metadata remain available.\n\nThis action cannot be undone.")
-                : T(
-                    "Epic.Uninstall.ConfirmFormat",
-                    "Uninstall \"{0}\"?\n\nThe managed game files and its Wine/Proton prefix will be deleted, and the installation will be unregistered from Legendary. Unrecognized files such as mods or saves will remain in the game folder. The Retromind library item, media and metadata remain available.\n\nThis action cannot be undone."),
+        var confirmMessage = string.Format(CultureInfo.CurrentCulture, T("Epic.Uninstall.ConfirmManagedPrefixFormat",
+            "Uninstall \"{0}\"?\n\nLegendary will remove the managed game files and registration. The Wine/Proton prefix will only be deleted if Retromind owns it and it is not shared.\n\nThis action cannot be undone."),
             item.Title);
         if (!await ShowConfirmDialog(owner, confirmMessage))
             return false;
@@ -71,7 +70,6 @@ internal sealed partial class DesktopEpicWorkflow
         await UiThreadHelper.InvokeAsync(() => progressView.Show(owner));
         progressVm.EnableCancel();
 
-        IsLaunchInProgress = true;
         var nonemptyDirectoryReported = 0;
         try
         {
@@ -81,7 +79,7 @@ internal sealed partial class DesktopEpicWorkflow
                     "Epic.Uninstall.Starting",
                     "Uninstalling the Epic Games title and removing its Legendary registration..."));
             var (result, stateSaved) = await UninstallEpicAndPersistAsync(
-                _epicInstallService, item, deletePrefix: !preserveSharedPrefix,
+                _epicInstallService, item, deletePrefix: true,
                 PersistEpicUninstallStateAsync,
                 line =>
                 {
@@ -90,7 +88,11 @@ internal sealed partial class DesktopEpicWorkflow
                     AppendProcessLog(progressVm, line);
                 },
                 progressVm.Token,
-                path => IsPrefixUsedByAnotherItemAsync(path, item));
+                path => IsPrefixUsedByAnotherItemAsync(path, item),
+                path => CheckConfirmedUninstallTargetAsync(target, item, path));
+
+            if (result.PrefixPreserved && !string.IsNullOrWhiteSpace(item.PrefixPath))
+                AppendProcessLog(progressVm, PreservedPrefixMessage(item.PrefixPath));
 
             if (!stateSaved)
             {
@@ -126,10 +128,6 @@ internal sealed partial class DesktopEpicWorkflow
                             "The game folder still contains files or could not be removed safely. It was preserved in:\n{0}"),
                         result.PreservedInstallDirectory));
             }
-            if (result.PrefixPreserved && !string.IsNullOrWhiteSpace(item.PrefixPath))
-                AppendProcessLog(progressVm, string.Format(CultureInfo.CurrentCulture,
-                    T("Epic.Uninstall.PrefixPathPreservedFormat", "Preserved Wine/Proton prefix: {0}"), item.PrefixPath));
-
             return true;
         }
         catch (OperationCanceledException)
@@ -153,7 +151,6 @@ internal sealed partial class DesktopEpicWorkflow
         {
             progressVm.MarkFinished();
             UiThreadHelper.Post(() => progressVm.IsRunning = false);
-            IsLaunchInProgress = false;
         }
     }
 
@@ -179,9 +176,11 @@ internal sealed partial class DesktopEpicWorkflow
     internal static async Task<(EpicUninstallResult Result, bool StateSaved)> UninstallEpicAndPersistAsync(
         EpicInstallService service, MediaItem item, bool deletePrefix, Func<Task<bool>> persistState,
         Action<string>? outputReceived = null, CancellationToken ct = default,
-        Func<string, Task<bool>>? preserveReferencedPrefix = null)
+        Func<string, Task<bool>>? preserveReferencedPrefix = null,
+        Func<string, Task<bool>>? preserveReferencedInstall = null)
     {
-        var result = await service.UninstallAsync(item, deletePrefix, outputReceived, ct, preserveReferencedPrefix);
+        var result = await service.UninstallAsync(item, deletePrefix, outputReceived, ct,
+            preserveReferencedPrefix, preserveReferencedInstall);
         var saved = await persistState();
         return (result, saved);
     }

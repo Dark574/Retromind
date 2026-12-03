@@ -146,98 +146,61 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
         return usageByGameId;
     }
 
-    protected bool IsInstallDirectoryUsedByAnotherItem(string installRoot, MediaItem linkedItem)
-    {
-        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installRoot));
-        foreach (var root in RootItems)
-        {
-            if (IsInstallDirectoryUsedByAnotherItemRecursive(root, fullRoot, linkedItem))
-                return true;
-        }
+    protected Task<bool> IsInstallDirectoryUsedByAnotherItemAsync(string installRoot, MediaItem linkedItem) =>
+        IsPrefixUsedByAnotherItemAsync(installRoot, linkedItem, separatePrefix: false);
 
-        return false;
+    protected async Task<StoreDirectoryDeletionHelper.DirectoryIdentity> CaptureUninstallTargetAsync(MediaItem item)
+    {
+        if (!StoreInstallPathHelper.TryResolveStoredPath(
+                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), out var path))
+            throw new IOException(T("Store.InstallPathUnavailable", "The saved game folder is missing or invalid."));
+        return await Task.Run(() => StoreMutationSafety.CaptureInstallDirectory(path, removeRoot: true));
     }
 
-    protected bool IsPrefixUsedByAnotherItem(string? prefixPath, MediaItem linkedItem)
+    protected async Task<bool> CheckConfirmedUninstallTargetAsync(
+        StoreDirectoryDeletionHelper.DirectoryIdentity confirmed, MediaItem item, string path)
     {
-        if (string.IsNullOrWhiteSpace(prefixPath))
-            return false;
-
-        string fullPrefixPath;
-        try
-        {
-            fullPrefixPath = PrefixPathHelper.ResolveAbsolutePrefixPath(prefixPath, AppPaths.LibraryRoot);
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            return true;
-        }
-
-        return IsPrefixUsedByAnotherItem(fullPrefixPath, linkedItem, separatePrefix: true);
+        if (!FileSystemPathIdentity.Equals(confirmed.Path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))))
+            throw new IOException(string.Format(T("Store.InstallPathChangedFormat",
+                "The game folder changed after confirmation: {0}"), path));
+        await Task.Run(confirmed.Verify);
+        return await IsInstallDirectoryUsedByAnotherItemAsync(confirmed.Path, item);
     }
 
-    protected bool IsPrefixUsedByAnotherItem(string path, MediaItem linkedItem, bool separatePrefix) =>
-        new StorePrefixUsage(path, separatePrefix, Workspace.Settings).IsUsedByAnotherItem(RootItems, linkedItem);
+    protected static string PreservedPrefixMessage(string prefixPath) => string.Format(T("Store.PrefixPreservedFormat",
+        "The Wine/Proton prefix was kept for safety. It may be shared or lack proof that Retromind owns it:\n{0}"),
+        prefixPath);
 
-    protected Task<bool> IsPrefixUsedByAnotherItemAsync(string path, MediaItem linkedItem, bool separatePrefix = true) =>
-        UiThreadHelper.InvokeAsync(() => IsPrefixUsedByAnotherItem(path, linkedItem, separatePrefix));
-
-    private static bool IsInstallDirectoryUsedByAnotherItemRecursive(
-        MediaNode node,
-        string fullRoot,
-        MediaItem linkedItem)
+    protected async Task<bool> IsPrefixUsedByAnotherItemAsync(string path, MediaItem linkedItem, bool separatePrefix = true)
     {
-        foreach (var candidate in node.Items)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (ReferenceEquals(candidate, linkedItem))
-                continue;
-
-            if (candidate.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) &&
-                StoreInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var candidateInstallPath))
-            {
-                try
-                {
-                    if (FileSystemPathIdentity.Equals(
-                            Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidateInstallPath)),
-                            fullRoot))
-                    {
-                        return true;
-                    }
-                }
-                catch
-                {
-                    // Invalid stored paths cannot establish shared ownership.
-                }
-            }
-
-            foreach (var file in candidate.Files)
-            {
-                var filePath = file.Kind == MediaFileKind.LibraryRelative
-                    ? AppPaths.ResolveDataPathInsideRootOrEmpty(file.Path)
-                    : file.Path;
-                if (string.IsNullOrWhiteSpace(filePath))
-                    continue;
-
-                try
-                {
-                    var fullFilePath = Path.GetFullPath(filePath);
-                    var relative = Path.GetRelativePath(fullRoot, fullFilePath);
-                    if (relative != ".." &&
-                        !relative.StartsWith($"..{Path.DirectorySeparatorChar}", FileSystemPathIdentity.Comparison) &&
-                        !Path.IsPathRooted(relative))
-                    {
-                        return true;
-                    }
-                }
-                catch
-                {
-                    // Invalid launch paths cannot establish shared ownership.
-                }
-            }
+            var (snapshot, version) = await UiThreadHelper.InvokeAsync(() =>
+                (StorePrefixUsage.Capture(RootItems, linkedItem, Workspace.Settings), CurrentVersion()));
+            var referenced = await Task.Run(() => new StorePrefixUsage(path, separatePrefix,
+                new AppSettings { PreferPortableLaunchPaths = snapshot.PreferPortableLaunchPaths }).IsUsed(snapshot));
+            if (referenced || version == await UiThreadHelper.InvokeAsync(CurrentVersion))
+                return referenced;
         }
 
-        return node.Children.Any(child =>
-            IsInstallDirectoryUsedByAnotherItemRecursive(child, fullRoot, linkedItem));
+        // A library which continues changing cannot authorize a destructive operation.
+        return true;
+
+        (int? Library, int? Settings) CurrentVersion() =>
+            (Workspace.GetLibraryVersion?.Invoke(), Workspace.GetSettingsVersion?.Invoke());
+    }
+
+    protected IDisposable? TryBeginStoreOperation()
+    {
+        if (IsLaunchInProgress)
+            return null;
+        IsLaunchInProgress = true;
+        return new StoreOperation(this);
+    }
+
+    private sealed class StoreOperation(DesktopStoreWorkflow owner) : IDisposable
+    {
+        public void Dispose() => owner.IsLaunchInProgress = false;
     }
 
     protected static string BuildShortErrorDetail(Exception ex) =>

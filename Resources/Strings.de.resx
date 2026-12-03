@@ -2093,4 +2093,35 @@ Für diese GOG-Installation verwenden?</value>
   <data name="BigModeSearch_Controls" xml:space="preserve"><value>Steuerkreuz / {14} · Navigieren    {0} / {1} · {2}    {3} / {4} · {5}    {6} / {7} · Zurück
 {8} / {9} · Tastatur / Ergebnisse    {10} / {11} · Zeichen löschen (halten)    {12} / {13} · Suchbereich</value></data>
   <data name="BigModeSearch_MenuTitle" xml:space="preserve"><value>Suche</value></data>
+  <data name="Store.InstallPathUnavailable" xml:space="preserve">
+    <value>Der gespeicherte Spielordner fehlt oder ist ungültig.</value>
+  </data>
+  <data name="Store.InstallPathChangedFormat" xml:space="preserve">
+    <value>Der Spielordner hat sich nach der Bestätigung geändert: {0}</value>
+  </data>
+  <data name="Store.PrefixPreservedFormat" xml:space="preserve">
+    <value>Der Wine-/Proton-Prefix wurde aus Sicherheitsgründen beibehalten. Er wird möglicherweise gemeinsam genutzt oder Retromind kann seinen Besitz nicht nachweisen:
+{0}</value>
+  </data>
+  <data name="Gog.Uninstall.ConfirmManagedPrefixFormat" xml:space="preserve">
+    <value>„{0}“ deinstallieren?
+
+Der Spielordner und sein Inhalt werden gelöscht. Ein Wine-/Proton-Prefix wird nur gelöscht, wenn er Retromind gehört und nicht gemeinsam genutzt wird.
+
+Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
+  </data>
+  <data name="Epic.Uninstall.ConfirmManagedPrefixFormat" xml:space="preserve">
+    <value>„{0}“ deinstallieren?
+
+Legendary entfernt die verwalteten Spieldateien und die Registrierung. Der Wine-/Proton-Prefix wird nur gelöscht, wenn er Retromind gehört und nicht gemeinsam genutzt wird.
+
+Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
+  </data>
+  <data name="Epic.Delete.ManagedPrefixOwnershipFormat" xml:space="preserve">
+    <value>„{0}“ aus der Bibliothek löschen?
+
+Legendary entfernt die verwalteten Spieldateien und die Registrierung. Falls der Wine-/Proton-Prefix erhalten bleiben muss, bleibt der Bibliothekseintrag samt Prefix-Pfad erhalten.
+
+Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
+  </data>
 </root>

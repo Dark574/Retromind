@@ -326,10 +326,10 @@ public sealed partial class WinePrefixService
 
     private readonly record struct DirectoryTarget(string? Path, bool Exists, bool BrokenLink);
 
-    internal static string? ResolvePrefixReferencePath(string path)
+    internal static string? ResolvePrefixReferencePath(string path, bool includeBroken = false)
     {
         var target = ResolveDirectory(path);
-        return target.BrokenLink ? null : target.Path;
+        return target.BrokenLink && !includeBroken ? null : target.Path;
     }
 
     private static DirectoryTarget ResolveDirectory(string path)

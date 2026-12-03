@@ -2091,4 +2091,35 @@ Use it for this GOG installation?</value>
   <data name="BigModeSearch_Controls" xml:space="preserve"><value>D-pad / {14} · Navigate    {0} / {1} · {2}    {3} / {4} · {5}    {6} / {7} · Back
 {8} / {9} · Keyboard / results    {10} / {11} · Delete character (hold)    {12} / {13} · Search scope</value></data>
   <data name="BigModeSearch_MenuTitle" xml:space="preserve"><value>Search</value></data>
+  <data name="Store.InstallPathUnavailable" xml:space="preserve">
+    <value>The saved game folder is missing or invalid.</value>
+  </data>
+  <data name="Store.InstallPathChangedFormat" xml:space="preserve">
+    <value>The game folder changed after confirmation: {0}</value>
+  </data>
+  <data name="Store.PrefixPreservedFormat" xml:space="preserve">
+    <value>The Wine/Proton prefix was kept for safety. It may be shared or lack proof that Retromind owns it:
+{0}</value>
+  </data>
+  <data name="Gog.Uninstall.ConfirmManagedPrefixFormat" xml:space="preserve">
+    <value>Uninstall "{0}"?
+
+The game folder and its contents will be deleted. A Wine/Proton prefix will only be deleted if Retromind owns it and it is not shared.
+
+This action cannot be undone.</value>
+  </data>
+  <data name="Epic.Uninstall.ConfirmManagedPrefixFormat" xml:space="preserve">
+    <value>Uninstall "{0}"?
+
+Legendary will remove the managed game files and registration. The Wine/Proton prefix will only be deleted if Retromind owns it and it is not shared.
+
+This action cannot be undone.</value>
+  </data>
+  <data name="Epic.Delete.ManagedPrefixOwnershipFormat" xml:space="preserve">
+    <value>Delete "{0}" from the library?
+
+Legendary will remove the managed game files and registration. If the Wine/Proton prefix must be kept, the library entry will remain with its path.
+
+This action cannot be undone.</value>
+  </data>
 </root>

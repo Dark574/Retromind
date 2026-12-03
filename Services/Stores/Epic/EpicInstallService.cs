@@ -63,7 +63,7 @@ public sealed class EpicInstallService
     private const string MarkerFileName = ".retromind-install.json";
     private readonly LegendaryCliClient _client;
     private readonly IErrorService _errorService;
-    private readonly Action<string, CancellationToken> _deletePrefix;
+    private readonly Action<string, CancellationToken>? _deletePrefix;
     private readonly Action<string> _deleteInstallMarker;
     private readonly Action<string> _deleteEmptyInstallDirectory;
 
@@ -74,7 +74,7 @@ public sealed class EpicInstallService
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _errorService = errorService ?? throw new ArgumentNullException(nameof(errorService));
-        _deletePrefix = deletePrefix ?? StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks;
+        _deletePrefix = deletePrefix;
         _deleteInstallMarker = deleteInstallMarker ?? File.Delete;
         _deleteEmptyInstallDirectory = deleteEmptyInstallDirectory ?? (path => Directory.Delete(path, recursive: false));
     }
@@ -108,14 +108,17 @@ public sealed class EpicInstallService
         MediaItem item,
         string dlcAppName,
         Action<string>? outputReceived = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task<bool>>? preserveReferencedInstall = null)
     {
         var (baseAppName, installPath) = ResolveOwnedInstallation(item);
+        var target = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: false);
         var validatedDlcAppName = await ValidateDlcAppNameAsync(baseAppName, dlcAppName, ct)
             .ConfigureAwait(false);
 
         return await _client
-            .InstallAsync(validatedDlcAppName, installPath, outputReceived, ct)
+            .InstallAsync(validatedDlcAppName, installPath, outputReceived, ct,
+                beforeInstall: () => VerifyInstallMutationAsync(target, item, preserveReferencedInstall, ct))
             .ConfigureAwait(false);
     }
 
@@ -123,12 +126,15 @@ public sealed class EpicInstallService
         MediaItem item,
         string dlcAppName,
         Action<string>? outputReceived = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task<bool>>? preserveReferencedInstall = null)
     {
         var (baseAppName, installPath) = ResolveOwnedInstallation(item);
+        var target = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: false);
         var validatedDlcAppName = await ValidateDlcAppNameAsync(baseAppName, dlcAppName, ct)
             .ConfigureAwait(false);
 
+        await VerifyInstallMutationAsync(target, item, preserveReferencedInstall, ct).ConfigureAwait(false);
         await _client
             .UninstallAsync(validatedDlcAppName, keepFiles: false, outputReceived, ct)
             .ConfigureAwait(false);
@@ -149,7 +155,8 @@ public sealed class EpicInstallService
         bool deletePrefix = true,
         Action<string>? outputReceived = null,
         CancellationToken ct = default,
-        Func<string, Task<bool>>? preserveReferencedPrefix = null)
+        Func<string, Task<bool>>? preserveReferencedPrefix = null,
+        Func<string, Task<bool>>? preserveReferencedInstall = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ct.ThrowIfCancellationRequested();
@@ -162,17 +169,13 @@ public sealed class EpicInstallService
             throw new InvalidOperationException("The Epic Games install path is missing or invalid.");
         }
 
+        StoreDirectoryDeletionHelper.DirectoryIdentity install;
         try
         {
-            if (EntryExists(installPath))
-            {
-                var assessment = AssessDirectory(installPath, item);
-                if (assessment.Status != EpicInstallDirectoryStatus.OwnedDirectory)
-                {
-                    throw new InvalidOperationException(
-                        $"Retromind cannot safely remove the Epic Games install directory '{assessment.FullPath}'.");
-                }
-            }
+            if (AssessDirectory(installPath, item).Status != EpicInstallDirectoryStatus.OwnedDirectory)
+                throw new InvalidOperationException(
+                    $"The Epic Games install directory is unavailable or no longer owned by this item: '{installPath}'.");
+            install = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: true);
         }
         catch (Exception ex)
         {
@@ -181,11 +184,10 @@ public sealed class EpicInstallService
             throw;
         }
 
-        var hadPrefix = !string.IsNullOrWhiteSpace(item.PrefixPath);
-        var prefixPath = ResolveSafePrefixForDeletion(item.PrefixPath, deletePrefix);
-        // A prefix must not recursively consume an install root whose unknown files must be preserved.
-        if (prefixPath != null && IsEqualToOrBelow(installPath, prefixPath))
-            prefixPath = null;
+        var storedPrefix = item.PrefixPath;
+        var hadPrefix = !string.IsNullOrWhiteSpace(storedPrefix);
+        var prefix = StoreMutationSafety.FindOwnedPrefix(item, install.Path,
+            deletePrefix && preserveReferencedPrefix != null);
         var prefixPreserved = hadPrefix;
         var removedDlcCount = 0;
         var operation = "LoadDlcCatalog";
@@ -197,14 +199,14 @@ public sealed class EpicInstallService
             foreach (var dlc in installedDlcs)
             {
                 operation = "UninstallDlc";
-                ct.ThrowIfCancellationRequested();
+                await VerifyInstallMutationAsync(install, item, preserveReferencedInstall, ct, removeRoot: true).ConfigureAwait(false);
                 outputReceived?.Invoke($"[Retromind] Removing installed DLC '{dlc.Title}'...");
                 await _client.UninstallAsync(dlc.AppName, keepFiles: false, outputReceived, ct).ConfigureAwait(false);
                 removedDlcCount++;
             }
 
             operation = "UninstallMainGame";
-            ct.ThrowIfCancellationRequested();
+            await VerifyInstallMutationAsync(install, item, preserveReferencedInstall, ct, removeRoot: true).ConfigureAwait(false);
             await _client.UninstallAsync(appName, keepFiles: false, outputReceived, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -233,6 +235,12 @@ public sealed class EpicInstallService
             ct.ThrowIfCancellationRequested();
             if (EntryExists(installPath))
             {
+                install.Verify();
+                StoreDirectoryDeletionHelper.RequireNoMountedEntries(install.Path, includeRoot: true);
+                if (preserveReferencedInstall != null &&
+                    await preserveReferencedInstall(install.Path).ConfigureAwait(false))
+                    throw new IOException($"The Epic game directory is now in use: '{install.Path}'.");
+                install.Verify();
                 var remainingAssessment = AssessDirectory(installPath, item);
                 if (remainingAssessment.Status != EpicInstallDirectoryStatus.OwnedDirectory)
                     throw new IOException("The remaining Epic install directory no longer passes ownership/path checks.");
@@ -248,16 +256,21 @@ public sealed class EpicInstallService
 
             operation = "DeletePrefix";
             ct.ThrowIfCancellationRequested();
-            if (prefixPath != null && await Task.Run(async () =>
+            if (prefix is { } target && await Task.Run(async () =>
                 {
                     if (preserveReferencedPrefix != null &&
-                        await preserveReferencedPrefix(prefixPath).ConfigureAwait(false))
+                        await preserveReferencedPrefix(target.Path).ConfigureAwait(false))
                         return false;
 
                     ct.ThrowIfCancellationRequested();
-                    if (EntryExists(prefixPath))
-                        _deletePrefix(prefixPath, ct);
-                    if (EntryExists(prefixPath))
+                    if (storedPrefix != item.PrefixPath ||
+                        StoreMutationSafety.FindOwnedPrefix(item, install.Path, true) != target)
+                        throw new IOException($"The Wine/Proton prefix changed before cleanup: '{target.Path}'.");
+                    if (_deletePrefix == null)
+                        StoreDirectoryDeletionHelper.DeleteDirectoryTree(target, ct);
+                    else
+                        _deletePrefix(target.Path, ct);
+                    if (EntryExists(target.Path))
                         throw new IOException("The Epic prefix remains after the requested deletion.");
                     return true;
                 }, ct).ConfigureAwait(false))
@@ -286,6 +299,19 @@ public sealed class EpicInstallService
             item.CustomFields = fields;
         }
         return new EpicUninstallResult(prefixPreserved, preservedInstallDirectory, cleanupFailed, cleanupCancelled);
+    }
+
+    private async Task VerifyInstallMutationAsync(StoreDirectoryDeletionHelper.DirectoryIdentity target,
+        MediaItem item, Func<string, Task<bool>>? preserveReferencedInstall, CancellationToken ct,
+        bool removeRoot = false)
+    {
+        if (preserveReferencedInstall != null && await preserveReferencedInstall(target.Path).ConfigureAwait(false))
+            throw new IOException($"The game folder is also used by another library item: '{target.Path}'.");
+        ct.ThrowIfCancellationRequested();
+        target.Verify();
+        StoreDirectoryDeletionHelper.RequireNoMountedEntries(target.Path, includeRoot: removeRoot);
+        if (!HasValidMarker(target.Path, item))
+            throw new IOException($"The Epic game directory no longer has the expected ownership marker: '{target.Path}'.");
     }
 
     private static bool EntryExists(string path)
@@ -395,42 +421,6 @@ public sealed class EpicInstallService
         return matchingDlc.AppName;
     }
 
-    private static string? ResolveSafePrefixForDeletion(string? storedPrefixPath, bool deletePrefix)
-    {
-        if (!deletePrefix || string.IsNullOrWhiteSpace(storedPrefixPath))
-            return null;
-
-        string resolvedPrefix;
-        try
-        {
-            resolvedPrefix = PrefixPathHelper.ResolveAbsolutePrefixPath(
-                storedPrefixPath,
-                AppPaths.LibraryRoot);
-            var libraryRoot = Path.GetFullPath(AppPaths.LibraryRoot);
-            var protectedPaths = new[]
-            {
-                libraryRoot,
-                Path.Combine(libraryRoot, "Prefixes"),
-                Path.Combine(libraryRoot, "Games")
-            };
-            if (protectedPaths.Any(path => FileSystemPathIdentity.Equals(path, resolvedPrefix)) ||
-                !IsEqualToOrBelow(resolvedPrefix, libraryRoot) ||
-                ContainsSymbolicLinkInPath(resolvedPrefix))
-            {
-                Debug.WriteLine(
-                    $"[Epic] Prefix '{resolvedPrefix}' is outside the managed library, protected, or contains a symbolic link. It will be preserved.");
-                return null;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[Epic] Prefix path could not be validated and will be preserved: {ex.Message}");
-            return null;
-        }
-
-        return resolvedPrefix;
-    }
-
     internal EpicInstallSpaceAssessment AssessSpace(
         string installPath,
         LegendaryInstallEstimate? estimate)
@@ -526,7 +516,8 @@ public sealed class EpicInstallService
         Action<string>? outputReceived,
         CancellationToken ct = default,
         bool repair = false,
-        bool updateOnly = false)
+        bool updateOnly = false,
+        Func<string, Task<bool>>? preserveReferencedInstall = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         var appName = EpicMediaItemStateHelper.TryGetGameId(item);
@@ -540,8 +531,10 @@ public sealed class EpicInstallService
                 $"Retromind cannot safely install into the Epic Games directory '{assessment.FullPath}'.");
         }
 
+        var target = StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false);
         var installed = await _client
-            .InstallAsync(appName, assessment.FullPath, outputReceived, ct, repair, updateOnly)
+            .InstallAsync(appName, assessment.FullPath, outputReceived, ct, repair, updateOnly,
+                beforeInstall: () => VerifyInstallMutationAsync(target, item, preserveReferencedInstall, ct))
             .ConfigureAwait(false);
         return installed;
     }
@@ -604,18 +597,6 @@ public sealed class EpicInstallService
 
     private static bool ContainsSymbolicLinkInPath(string path)
         => StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path);
-
-    private static bool IsEqualToOrBelow(string path, string root)
-    {
-        var fullRoot = Path.GetFullPath(root);
-        if (FileSystemPathIdentity.Equals(path, fullRoot))
-            return true;
-
-        var rootWithSeparator = Path.EndsInDirectorySeparator(fullRoot)
-            ? fullRoot
-            : fullRoot + Path.DirectorySeparatorChar;
-        return path.StartsWith(rootWithSeparator, FileSystemPathIdentity.Comparison);
-    }
 
     private sealed record InstallMarker(string ProviderId, string StoreGameId, string MediaItemId);
 }

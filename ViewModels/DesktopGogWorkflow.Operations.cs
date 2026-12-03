@@ -132,64 +132,39 @@ internal sealed partial class DesktopGogWorkflow
         if (!CanUninstallGogMedia(item))
             return false;
 
-        if (item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) &&
-            GogInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var installPath) &&
-            (IsInstallDirectoryUsedByAnotherItem(installPath, item) ||
-             IsPrefixUsedByAnotherItem(installPath, item, separatePrefix: false)))
-        {
-            await ShowInfoDialog(
-                owner,
-                string.Format(
-                    T(
-                        "Gog.Uninstall.SharedInstallDirectoryFormat",
-                        "The game folder is also used by another library item and will not be deleted:\n{0}"),
-                    installPath));
-            return false;
-        }
-
-        var preserveSharedPrefix = IsPrefixUsedByAnotherItem(item.PrefixPath, item);
-        var confirmMessage = preserveSharedPrefix
-            ? string.Format(
-                T(
-                    "Gog.Uninstall.ConfirmSharedPrefixFormat",
-                    "Uninstall \"{0}\"?\n\nThe game files will be deleted. Its Wine/Proton prefix is also used by another item and will be preserved.\n\nThis action cannot be undone."),
-                item.Title)
-            : string.Format(
-                Strings.Gog_Uninstall_ConfirmMessage,
-                item.Title);
-
-        var confirmed = await ShowConfirmDialog(owner, confirmMessage);
-        if (!confirmed)
+        using var operation = TryBeginStoreOperation();
+        if (operation == null)
             return false;
 
-        IsLaunchInProgress = true;
         try
         {
-            await _gogInstallService.UninstallGogGameAsync(
-                item,
-                deletePrefix: !preserveSharedPrefix,
-                preserveReferencedPath: async (path, separatePrefix) =>
-                {
-                    var inUse = await IsPrefixUsedByAnotherItemAsync(path, item, separatePrefix).ConfigureAwait(false);
-                    if (separatePrefix && inUse)
-                        preserveSharedPrefix = true;
-                    return inUse;
-                });
+            var target = await CaptureUninstallTargetAsync(item);
+            if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+            {
+                await ShowInfoDialog(owner, string.Format(T("Gog.Uninstall.SharedInstallDirectoryFormat",
+                    "The game folder is also used by another library item and will not be deleted:\n{0}"), target.Path));
+                return false;
+            }
+
+            var message = string.Format(T("Gog.Uninstall.ConfirmManagedPrefixFormat",
+                "Uninstall \"{0}\"?\n\nThe game folder and its contents will be deleted. A Wine/Proton prefix will only be deleted if Retromind owns it and it is not shared.\n\nThis action cannot be undone."),
+                item.Title);
+            if (!await ShowConfirmDialog(owner, message))
+                return false;
+
+            await _gogInstallService.UninstallGogGameAsync(item,
+                preserveReferencedPath: (path, separatePrefix) => separatePrefix
+                    ? IsPrefixUsedByAnotherItemAsync(path, item)
+                    : CheckConfirmedUninstallTargetAsync(target, item, path));
 
             // after successfull deinstall: reload the library
             Workspace.MarkLibraryDirty();
             var saved = await SaveData();
             NotifyPlayAvailabilityChanged();
 
-            if (!saved)
-                return true; // Confirms the physical uninstall; the central notice explains the pending save.
-
-            await ShowInfoDialog(
-                owner,
-                preserveSharedPrefix
-                    ? T(
-                        "Gog.Uninstall.SuccessSharedPrefix",
-                        "Game uninstalled successfully. The shared Wine/Proton prefix was preserved.")
+            if (saved || !string.IsNullOrWhiteSpace(item.PrefixPath))
+                await ShowInfoDialog(owner, item.PrefixPath is { Length: > 0 } prefix
+                    ? PreservedPrefixMessage(prefix)
                     : Strings.Gog_Uninstall_Success);
             return true;
         }
@@ -199,10 +174,6 @@ internal sealed partial class DesktopGogWorkflow
             await ShowInfoDialog(owner,
                 string.Format(Strings.Gog_Uninstall_FailedWithMessage, ex.Message));
             return false;
-        }
-        finally
-        {
-            IsLaunchInProgress = false;
         }
     }
 }

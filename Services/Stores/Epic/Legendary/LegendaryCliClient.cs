@@ -489,7 +489,8 @@ internal sealed partial class LegendaryCliClient
         Action<string>? outputReceived = null,
         CancellationToken ct = default,
         bool repair = false,
-        bool updateOnly = false)
+        bool updateOnly = false,
+        Func<Task>? beforeInstall = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appName);
         ArgumentException.ThrowIfNullOrWhiteSpace(installPath);
@@ -536,6 +537,9 @@ internal sealed partial class LegendaryCliClient
             installArguments.Add("--repair");
         if (updateOnly)
             installArguments.Add("--update-only");
+
+        if (beforeInstall != null)
+            await beforeInstall().ConfigureAwait(false);
 
         await ExecuteAsync(
                 new LegendaryCliCommand(

@@ -2,11 +2,11 @@ using System.Collections.ObjectModel;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Services.Stores.Security;
 using Retromind.Tests.TestInfrastructure;
-using Retromind.ViewModels;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
@@ -22,10 +22,11 @@ public sealed class GogInstallServicePortabilityTests
         const string relativeInstall = "Library/Games/GOG/Game A";
         var installPath = root.CreateDirectory(relativeInstall);
         var otherInstallPath = root.CreateDirectory("Library/Games/Game B");
-        var prefixPath = root.CreateDirectory("Library/Prefixes/Shared");
-        var save = root.CreateFile("Library/Prefixes/Shared/drive_c/users/test/Saved Games/game-b.sav", "save B");
+        var prefixPath = root.GetPath("Library/Prefixes/Shared");
         var item = CreateInstalledItem(relativeInstall);
         item.PrefixPath = "Prefixes/Shared";
+        ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
+        var save = root.CreateFile("Library/Prefixes/Shared/pfx/drive_c/users/test/Saved Games/game-b.sav", "save B");
         GogInstallDirectorySafety.WriteMarker(installPath, item);
         var other = new MediaItem("Game B")
         {
@@ -41,15 +42,15 @@ public sealed class GogInstallServicePortabilityTests
         Assert.True(File.Exists(save));
 
         var node = new MediaNode { Items = referenceAddedAfterConfirmation ? [item] : [item, other] };
-        var workflow = new PrefixTestWorkflow(new ObservableCollection<MediaNode> { node }, settings);
-        var preserveAtConfirmation = workflow.IsShared(item);
+        ObservableCollection<MediaNode> roots = [node];
+        var preserveAtConfirmation = new StorePrefixUsage(prefixPath, true, settings).IsUsedByAnotherItem(roots, item);
         Assert.Equal(!referenceAddedAfterConfirmation, preserveAtConfirmation);
         await CreateInstallService().UninstallGogGameAsync(item, deletePrefix: !preserveAtConfirmation,
             preserveReferencedPath: (path, separatePrefix) =>
             {
                 if (!separatePrefix && referenceAddedAfterConfirmation)
                     node.Items.Add(other);
-                return Task.FromResult(workflow.IsShared(path, item, separatePrefix));
+                return Task.FromResult(new StorePrefixUsage(path, separatePrefix, settings).IsUsedByAnotherItem(roots, item));
             });
 
         Assert.False(Directory.Exists(installPath));
@@ -73,42 +74,34 @@ public sealed class GogInstallServicePortabilityTests
             LauncherPath = "wine",
             EnvironmentOverrides = new() { ["WINEPREFIX"] = Path.Combine(installPath, "shared-prefix") }
         };
-        var workflow = new PrefixTestWorkflow([new MediaNode { Items = [item, other] }], new AppSettings());
+        ObservableCollection<MediaNode> roots = [new MediaNode { Items = [item, other] }];
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => CreateInstallService().UninstallGogGameAsync(item,
-            preserveReferencedPath: (path, separatePrefix) => Task.FromResult(workflow.IsShared(path, item, separatePrefix))));
+            preserveReferencedPath: (path, separatePrefix) =>
+                Task.FromResult(new StorePrefixUsage(path, separatePrefix, new AppSettings()).IsUsedByAnotherItem(roots, item))));
 
         Assert.True(File.Exists(save));
         Assert.True(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallPath));
     }
 
-    private sealed class PrefixTestWorkflow(ObservableCollection<MediaNode> roots, AppSettings settings)
-        : DesktopStoreWorkflow(new DesktopStoreWorkspace(settings, () => null, () => null, () => roots,
-            () => false, () => false, _ => { }, _ => null, _ => null, () => Task.FromResult(true),
-            () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask))
-    {
-        internal bool IsShared(MediaItem item) => IsPrefixUsedByAnotherItem(item.PrefixPath, item);
-        internal bool IsShared(string path, MediaItem item, bool separatePrefix) =>
-            IsPrefixUsedByAnotherItem(path, item, separatePrefix);
-    }
-
-    [Fact]
-    public async Task Uninstall_RelativePrefixWithTrailingSeparators_DeletesCanonicalPrefix()
+    [Theory]
+    [InlineData("Prefixes/Slash Game//")]
+    [InlineData("Prefixes/Slash Game/pfx//")]
+    public async Task Uninstall_RelativeOwnedPrefixWithTrailingSeparators_DeletesCanonicalPrefix(string storedPrefix)
     {
         using var portableRoot = new TemporaryDirectory();
         var installPath = portableRoot.CreateDirectory("Library", "Games", "GOG", "Slash Game");
-        var prefixPath = portableRoot.CreateDirectory("Library", "Prefixes", "Slash Game");
+        var prefixPath = portableRoot.GetPath("Library", "Prefixes", "Slash Game");
         var item = CreateInstalledItem(Path.Combine("Library", "Games", "GOG", "Slash Game"));
-        item.PrefixPath = "Prefixes/Slash Game//";
+        item.PrefixPath = storedPrefix;
         GogInstallDirectorySafety.WriteMarker(installPath, item);
-        portableRoot.CreateFile("Library/Prefixes/Slash Game/prefix-state.txt", "delete with prefix");
 
         using (UseDataRoot(portableRoot.RootPath))
         {
-            var workflow = new PrefixTestWorkflow([new MediaNode { Items = [item] }], new AppSettings());
+            ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
+            portableRoot.CreateFile("Library/Prefixes/Slash Game/prefix-state.txt", "delete with prefix");
             await CreateInstallService().UninstallGogGameAsync(item,
-                preserveReferencedPath: (path, separatePrefix) =>
-                    Task.FromResult(workflow.IsShared(path, item, separatePrefix)));
+                preserveReferencedPath: (_, _) => Task.FromResult(false));
         }
 
         Assert.False(Directory.Exists(installPath));
@@ -333,6 +326,54 @@ public sealed class GogInstallServicePortabilityTests
         Assert.True(Directory.Exists(externalPrefix));
         Assert.True(File.Exists(externalSentinel));
         Assert.Equal(Path.Combine("prefix-link", "prefix"), item.PrefixPath);
+    }
+
+    [Theory]
+    [InlineData("Personal Media", false)]
+    [InlineData("Prefixes/Legacy", true)]
+    public async Task Uninstall_PreservesOrdinaryDirectoryAndLegacyV2WithoutOwner(string storedPrefix, bool legacyV2)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root.RootPath);
+        var installPath = root.CreateDirectory("Library/Games/Game");
+        var item = CreateInstalledItem(installPath);
+        item.PrefixPath = storedPrefix;
+        var prefix = root.GetPath("Library", storedPrefix);
+        if (legacyV2)
+        {
+            ManagedPrefixFixture.Create(prefix, AppPaths.LibraryRoot, ownerId: null);
+            ManagedPrefixFixture.Create(prefix, AppPaths.LibraryRoot, item.Id);
+        }
+        var keep = root.CreateFile($"Library/{storedPrefix}/keep.dat");
+        GogInstallDirectorySafety.WriteMarker(installPath, item);
+
+        await CreateInstallService().UninstallGogGameAsync(item,
+            preserveReferencedPath: (_, _) => Task.FromResult(false));
+
+        Assert.False(Directory.Exists(installPath));
+        Assert.True(File.Exists(keep));
+        Assert.Equal(storedPrefix, item.PrefixPath);
+        Assert.False(File.Exists(Path.Combine(prefix, WinePrefixService.PrefixDeletionOwnerMarker)));
+    }
+
+    [Fact]
+    public async Task Uninstall_MissingInstallationPreservesPrefixAndRecoveryMetadata()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root.RootPath);
+        var item = CreateInstalledItem(root.GetPath("offline-volume/Game"));
+        item.PrefixPath = "Prefixes/Available";
+        var prefix = root.GetPath("Library/Prefixes/Available");
+        ManagedPrefixFixture.Create(prefix, AppPaths.LibraryRoot, item.Id);
+        var save = root.CreateFile("Library/Prefixes/Available/pfx/save.dat");
+
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => CreateInstallService().UninstallGogGameAsync(item,
+            preserveReferencedPath: (_, _) => Task.FromResult(false)));
+
+        Assert.True(File.Exists(save));
+        Assert.Equal("Prefixes/Available", item.PrefixPath);
+        Assert.True(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallPath));
+        Assert.Single(item.GogDlcInstallations!);
     }
 
     private static MediaItem CreateInstalledItem(string storedInstallPath)

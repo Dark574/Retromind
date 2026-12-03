@@ -154,6 +154,19 @@ internal sealed partial class DesktopEpicWorkflow
             return false;
         }
 
+        StoreDirectoryDeletionHelper.DirectoryIdentity? existingInstall;
+        try
+        {
+            existingInstall = await Task.Run(() => directoryAssessment.Status == EpicInstallDirectoryStatus.NewDirectory
+                ? (StoreDirectoryDeletionHelper.DirectoryIdentity?)null
+                : StoreMutationSafety.CaptureInstallDirectory(directoryAssessment.FullPath, removeRoot: false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ShowInfoDialog(owner, BuildShortErrorDetail(ex));
+            return false;
+        }
+
         LegendaryInstallEstimate? estimate = null;
         try
         {
@@ -183,6 +196,12 @@ internal sealed partial class DesktopEpicWorkflow
 
         try
         {
+            if (await IsInstallDirectoryUsedByAnotherItemAsync(directoryAssessment.FullPath, item))
+                throw new IOException($"The game folder is also used by another library item: '{directoryAssessment.FullPath}'.");
+            existingInstall?.Verify();
+            var current = _epicInstallService.AssessDirectory(directoryAssessment.FullPath, item);
+            if (directoryAssessment.Status != current.Status)
+                throw new IOException($"The game folder changed before installation: '{directoryAssessment.FullPath}'.");
             // Claim the empty target before Legendary writes data. If the user cancels,
             // the matching marker makes the partial directory eligible for resume.
             _epicInstallService.WriteMarker(directoryAssessment.FullPath, item);
@@ -219,7 +238,8 @@ internal sealed partial class DesktopEpicWorkflow
                 item,
                 directoryAssessment.FullPath,
                 line => AppendProcessLog(progressVm, line),
-                progressVm.Token);
+                progressVm.Token,
+                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
 
             if (!ApplyEpicLaunchConfiguration(
                     item,

@@ -126,7 +126,8 @@ internal sealed partial class DesktopEpicWorkflow
                 item,
                 entry.AppName,
                 line => AppendProcessLog(progressVm, line),
-                linkedCancellation.Token);
+                linkedCancellation.Token,
+                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
             AppendProcessLog(
                 progressVm,
                 entry.IsInstalled
@@ -198,7 +199,8 @@ internal sealed partial class DesktopEpicWorkflow
                 item,
                 entry.AppName,
                 line => AppendProcessLog(progressVm, line),
-                linkedCancellation.Token);
+                linkedCancellation.Token,
+                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
             AppendProcessLog(progressVm, T("Epic.Dlc.UninstallSuccess", "DLC uninstalled."));
             return true;
         }

@@ -520,9 +520,13 @@ change the caller's return/throw/recovery policy; no additional services are mig
   only when its `goggame-<id>.info` matches the selected owned game, the item's launch file is contained in
   that directory, and no other item references the same install root; linking itself preserves item assets
   and metadata
-- GOG uninstall removes a separate prefix only when it is a non-shared subdirectory inside `LibraryRoot`
-  without symbolic-link traversal; external prefixes and the shared `Library/Prefixes` or `Library/Games`
-  roots are preserved together with their metadata for manual cleanup
+- GOG and Epic uninstall may remove a separate prefix under `Library/Prefixes` when its V2 compatibility
+  root has an owner marker for the item and an independent library reference check clears the target.
+  The owner marker is published with a newly provisioned V2 prefix. Existing V2, legacy, and external
+  prefixes retain their paths and layout. A missing or unverified game directory blocks uninstall and
+  preserves install metadata. Store tree deletions check mount boundaries, including bind mounts, and
+  verify the directory identity before mutation. The desktop captures effective launch and reference
+  inputs on the UI thread and checks the filesystem in a worker using the current library revision.
 - moving an item between nodes stages its referenced assets and rolls back the staged files and collection
   assignment if publication fails. Desktop item and category relocations use hard links where supported and
   fall back to copies. A failed or interrupted save can leave an extra path. A linked source and destination

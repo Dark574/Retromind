@@ -24,4 +24,6 @@ internal sealed record DesktopStoreWorkspace(
     Action MarkLibraryDirtyAndSaveSoon,
     Action RefreshActions,
     Func<MediaNode, Task> RefreshItemAsync,
-    Func<MediaNode, IReadOnlyList<MediaItem>, Task> PublishImportAsync);
+    Func<MediaNode, IReadOnlyList<MediaItem>, Task> PublishImportAsync,
+    Func<int>? GetLibraryVersion = null,
+    Func<int>? GetSettingsVersion = null);

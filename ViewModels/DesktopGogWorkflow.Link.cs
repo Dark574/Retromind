@@ -120,7 +120,7 @@ internal sealed partial class DesktopGogWorkflow
                 FindAdoptableLegacyGogInstallRoot(item, selectedGame.StoreGameId));
         }
 
-        if (legacyInstallRoot != null && IsInstallDirectoryUsedByAnotherItem(legacyInstallRoot, item))
+        if (legacyInstallRoot != null && await IsInstallDirectoryUsedByAnotherItemAsync(legacyInstallRoot, item))
         {
             Debug.WriteLine($"[GOG] Legacy install directory is shared by another item and will not be adopted: '{legacyInstallRoot}'.");
             legacyInstallRoot = null;
@@ -166,6 +166,10 @@ internal sealed partial class DesktopGogWorkflow
                 return false;
         }
 
+        using var operation = legacyInstallRoot == null ? null : TryBeginStoreOperation();
+        if (legacyInstallRoot != null && operation == null)
+            return false;
+
         var updatedFields = StoreLinkChangeService.BuildChangedFields(
             item.CustomFields,
             GogProviderId,
@@ -181,6 +185,11 @@ internal sealed partial class DesktopGogWorkflow
         var markerWritten = false;
         try
         {
+            if (legacyInstallRoot != null &&
+                (await IsInstallDirectoryUsedByAnotherItemAsync(legacyInstallRoot, item) ||
+                 !GogInstallDirectorySafety.CanAdoptLegacyInstall(legacyInstallRoot, item, selectedGame.StoreGameId)))
+                throw new IOException($"The GOG installation changed or is now shared: '{legacyInstallRoot}'.");
+
             await StoreLinkChangeService.ApplyAndSaveAsync(
                 item,
                 updatedFields,

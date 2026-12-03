@@ -565,7 +565,7 @@ public sealed class GogInstallerWorkflowServiceTests
                 CleanInstall: true,
                 UseTemporaryLinuxDestination: true,
                 RequireLinuxPayloadChange: true,
-                ContainsSharedPrefix: path => Task.FromResult(
+                IsInstallDirectoryReferenced: path => Task.FromResult(
                     new StorePrefixUsage(path, false, new AppSettings()).IsUsedByAnotherItem(roots, item))),
             _ => { });
 

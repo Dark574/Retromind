@@ -32,7 +32,7 @@ internal sealed partial class DesktopGogWorkflow
             if (!item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var stored) ||
                 !StoreInstallPathHelper.TryResolveStoredPath(stored, out installPath) ||
                 GogInstallDirectorySafety.Assess(installPath, item, rejectSymbolicLinks: false).Status !=
-                    GogInstallDirectoryStatus.OwnedDirectory || IsInstallDirectoryUsedByAnotherItem(installPath, item))
+                    GogInstallDirectoryStatus.OwnedDirectory || await IsInstallDirectoryUsedByAnotherItemAsync(installPath, item))
                 return new(DownloadState.Failed, DownloadReason.UnsafeDirectory);
 
             revision = GogInstallerArchive.GetRevision(

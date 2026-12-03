@@ -86,7 +86,7 @@ public sealed partial class WinePrefixService
 
         if (scaffold && applyManagedPrefix && prefix.CanPrepare && !prefix.FromOverride)
         {
-            ScaffoldPrefix(prefix);
+            ScaffoldPrefix(prefix, item.Id);
             if (pathToSave != null)
                 item.PrefixPath = pathToSave;
         }
@@ -126,9 +126,9 @@ public sealed partial class WinePrefixService
         };
     }
 
-    private void ScaffoldPrefix(PrefixResolution prefix)
+    private void ScaffoldPrefix(PrefixResolution prefix, string itemId)
     {
-        PreparePortableProfile(prefix, _libraryRootPath);
+        PreparePortableProfile(prefix, _libraryRootPath, itemId);
         var target = prefix.ResolvedWindowsPrefix!;
         Directory.CreateDirectory(target);
 

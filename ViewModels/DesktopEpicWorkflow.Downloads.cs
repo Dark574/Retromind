@@ -119,7 +119,8 @@ internal sealed partial class DesktopEpicWorkflow
     {
         // This part runs through the desktop's UI dispatcher. Claim the same guard as manual
         // maintenance and launch before any operation that can mutate the installation.
-        if (!TryGetQueuedUpdateLocation(item, out var appName, out var installPath))
+        if (!TryGetQueuedUpdateLocation(item, out var appName, out var installPath) ||
+            await IsInstallDirectoryUsedByAnotherItemAsync(installPath, item))
             return new(DownloadState.Failed, DownloadReason.UnsafeDirectory);
         if (IsLaunchInProgress)
             return new(DownloadState.WaitingForGame, DownloadReason.GameActive);
@@ -167,7 +168,8 @@ internal sealed partial class DesktopEpicWorkflow
         {
             var progress = new LegendaryDownloadProgress(execution.Progress);
             var installed = await _epicInstallService.InstallAsync(item, installPath, progress.Read,
-                CancellationToken.None, repair: execution.Job.RepairRequested, updateOnly: true);
+                CancellationToken.None, repair: execution.Job.RepairRequested, updateOnly: true,
+                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
             if (string.IsNullOrWhiteSpace(installed.Version) ||
                 !execution.Job.RepairRequested && installed.Version == status.InstalledVersion)
                 throw new LegendaryCliException("Legendary did not report a newer installed build.");
@@ -199,7 +201,6 @@ internal sealed partial class DesktopEpicWorkflow
         return appName.Length > 0 &&
             item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var stored) &&
             StoreInstallPathHelper.TryResolveStoredPath(stored, out path) &&
-            _epicInstallService.AssessDirectory(path, item).Status == EpicInstallDirectoryStatus.OwnedDirectory &&
-            !IsInstallDirectoryUsedByAnotherItem(path, item);
+            _epicInstallService.AssessDirectory(path, item).Status == EpicInstallDirectoryStatus.OwnedDirectory;
     }
 }

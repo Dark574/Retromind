@@ -15,40 +15,28 @@ internal sealed partial class DesktopEpicWorkflow
     internal async Task<(bool CanDelete, string? PreservedDirectory)> PrepareLibraryItemDeletionAsync(
         MediaItem item, Window owner)
     {
+        using var operation = TryBeginStoreOperation();
+        if (operation == null)
+            return (false, null);
+
         string? preservedEpicInstallDirectory;
-        var preserveSharedEpicPrefix = IsPrefixUsedByAnotherItem(item.PrefixPath, item);
-        if (item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) &&
-            StoreInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var installPath) &&
-            IsInstallDirectoryUsedByAnotherItem(installPath, item))
-        {
-            await ShowInfoDialog(
-                owner,
-                string.Format(
-                    CultureInfo.CurrentCulture,
-                    T(
-                        "Epic.Uninstall.SharedInstallDirectoryFormat",
-                        "The game folder is also used by another library item and will not be deleted:\n{0}"),
-                    installPath));
-            return (false, null);
-        }
-
-        var confirmMessage = string.Format(
-                CultureInfo.CurrentCulture,
-                preserveSharedEpicPrefix
-                    ? T(
-                        "Epic.Delete.ManagedSharedPrefixConfirmFormat",
-                        "Delete \"{0}\" from the library?\n\nThe Retromind-managed Epic Games installation will be unregistered from Legendary and its managed game files will be deleted. Unrecognized files such as mods or saves will remain in the game folder. Its Wine/Proton prefix is used by another item and will be preserved.\n\nThis action cannot be undone.")
-                    : T(
-                        "Epic.Delete.ManagedConfirmFormat",
-                        "Delete \"{0}\" from the library?\n\nThe Retromind-managed Epic Games installation will be unregistered from Legendary, its managed game files and its Wine/Proton prefix will be deleted. Unrecognized files such as mods or saves will remain in the game folder.\n\nThis action cannot be undone."),
-                item.Title);
-        if (!await ShowConfirmDialog(owner, confirmMessage)) return (false, null);
-
-        if (!await EnsureEpicSignInAsync(owner))
-            return (false, null);
-
         try
         {
+            var target = await CaptureUninstallTargetAsync(item);
+            if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+            {
+                await ShowInfoDialog(owner, string.Format(CultureInfo.CurrentCulture,
+                    T("Epic.Uninstall.SharedInstallDirectoryFormat",
+                        "The game folder is also used by another library item and will not be deleted:\n{0}"), target.Path));
+                return (false, null);
+            }
+
+            var message = string.Format(CultureInfo.CurrentCulture, T("Epic.Delete.ManagedPrefixOwnershipFormat",
+                "Delete \"{0}\" from the library?\n\nLegendary will remove the managed game files and registration. If the Wine/Proton prefix must be kept, the library entry will remain with its path.\n\nThis action cannot be undone."),
+                item.Title);
+            if (!await ShowConfirmDialog(owner, message) || !await EnsureEpicSignInAsync(owner))
+                return (false, null);
+
             EpicUninstallResult uninstallResult;
             bool stateSaved;
             using (BeginBusyCursor(owner))
@@ -56,9 +44,16 @@ internal sealed partial class DesktopEpicWorkflow
                 await Task.Yield();
                 (uninstallResult, stateSaved) = await UninstallEpicAndPersistAsync(
                     _epicInstallService, item,
-                    deletePrefix: !preserveSharedEpicPrefix, PersistEpicUninstallStateAsync,
-                    preserveReferencedPrefix: path => IsPrefixUsedByAnotherItemAsync(path, item));
+                    deletePrefix: true, PersistEpicUninstallStateAsync,
+                    preserveReferencedPrefix: path => IsPrefixUsedByAnotherItemAsync(path, item),
+                    preserveReferencedInstall: path => CheckConfirmedUninstallTargetAsync(target, item, path));
                 preservedEpicInstallDirectory = uninstallResult.PreservedInstallDirectory;
+            }
+            if (uninstallResult.PrefixPreserved && item.PrefixPath is { Length: > 0 } prefix)
+            {
+                await ShowInfoDialog(owner, PreservedPrefixMessage(prefix));
+                await ShowPreservedInstallDirectoryAsync(owner, preservedEpicInstallDirectory);
+                return (false, null);
             }
             // SaveData already owns persistence-error notification and keeps the model dirty.
             if (!stateSaved)

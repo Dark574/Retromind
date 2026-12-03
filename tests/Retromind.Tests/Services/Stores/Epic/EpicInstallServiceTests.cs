@@ -225,12 +225,12 @@ public sealed class EpicInstallServiceTests
             ("APPIMAGE", temp.GetPath("Retromind.AppImage")),
             ("APPDIR", null));
         var installPath = temp.CreateDirectory("Library", "Games", "Epic", "Example Game");
-        var prefixPath = temp.CreateDirectory("Library", "Prefixes", "epic_ExampleGame");
-        File.WriteAllText(Path.Combine(prefixPath, "prefix.dat"), "prefix data");
+        var prefixPath = temp.GetPath("Library", "Prefixes", "epic_ExampleGame");
         var item = CreateEpicItem();
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] =
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
+        ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
         var runner = new QueueProcessRunner(
             new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
             new LegendaryCliResult(0, "[]", string.Empty),
@@ -239,7 +239,8 @@ public sealed class EpicInstallServiceTests
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
-        var result = await service.UninstallAsync(item, deletePrefix);
+        var result = await service.UninstallAsync(item, deletePrefix,
+            preserveReferencedPrefix: _ => Task.FromResult(false));
 
         Assert.Equal(expectedPrefixExists, Directory.Exists(prefixPath));
         Assert.Equal(expectedPrefixExists, result.PrefixPreserved);
@@ -284,17 +285,18 @@ public sealed class EpicInstallServiceTests
             ("APPIMAGE", temp.GetPath("Retromind.AppImage")),
             ("APPDIR", null));
         var installPath = temp.CreateDirectory("Library", "Games", "Epic", "Example Game");
-        var prefixPath = temp.CreateDirectory("Library", "Prefixes", "epic_ExampleGame");
+        var prefixPath = temp.GetPath("Library", "Prefixes", "epic_ExampleGame");
         var externalSentinel = external.CreateFile("must-remain.txt", "external prefix data");
-        Directory.CreateSymbolicLink(Path.Combine(prefixPath, "external-link"), external.RootPath);
         var item = CreateEpicItem();
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] =
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
+        ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
+        Directory.CreateSymbolicLink(Path.Combine(prefixPath, "external-link"), external.RootPath);
         var service = CreateService(CreateSuccessfulUninstallRunner());
         service.WriteMarker(installPath, item);
 
-        var result = await service.UninstallAsync(item);
+        var result = await service.UninstallAsync(item, preserveReferencedPrefix: _ => Task.FromResult(false));
 
         Assert.False(result.PrefixPreserved);
         Assert.False(Directory.Exists(prefixPath));
@@ -340,7 +342,7 @@ public sealed class EpicInstallServiceTests
             ("APPDIR", null));
         var installPath = temp.CreateDirectory("Library", "Games", "Epic", "Example Game");
         var prefixParent = temp.CreateDirectory("Library", "Prefixes");
-        var prefixPath = temp.CreateDirectory("Library", "Prefixes", "epic_ExampleGame");
+        var prefixPath = temp.GetPath("Library", "Prefixes", "epic_ExampleGame");
         var externalPrefix = external.CreateDirectory("epic_ExampleGame");
         var externalSentinel = external.CreateFile(
             "epic_ExampleGame/must-remain.txt",
@@ -349,6 +351,7 @@ public sealed class EpicInstallServiceTests
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] =
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
+        ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
         var changed = false;
         var runner = CreateSuccessfulUninstallRunner();
         runner.CommandReceived = _ =>
@@ -364,7 +367,7 @@ public sealed class EpicInstallServiceTests
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
-        var result = await service.UninstallAsync(item);
+        var result = await service.UninstallAsync(item, preserveReferencedPrefix: _ => Task.FromResult(false));
 
         Assert.True(result.CleanupFailed);
         Assert.True(result.PrefixPreserved);

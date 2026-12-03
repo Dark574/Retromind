@@ -44,7 +44,8 @@ internal sealed record GogInstallerWorkflowRequest(
     PrefixResolution? ResolvedPrefix = null,
     bool TrackBaseGameInstallation = false,
     bool ValidatePackageFiles = false,
-    Func<string, Task<bool>>? ContainsSharedPrefix = null);
+    Func<string, Task<bool>>? IsInstallDirectoryReferenced = null,
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null);
 
 internal sealed record GogInstallerWorkflowResult(
     bool Success,
@@ -99,6 +100,34 @@ public sealed class GogInstallerWorkflowService
         ArgumentNullException.ThrowIfNull(appendLog);
 
         await Task.Yield();
+        StoreDirectoryDeletionHelper.DirectoryIdentity? install = null;
+        if (request.TrackBaseGameInstallation || request.CleanInstall || request.IsInstallDirectoryReferenced != null)
+        {
+            try
+            {
+                if (request.ConfirmedDirectory is { } confirmed)
+                {
+                    if (!FileSystemPathIdentity.Equals(confirmed.Path,
+                            Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.InstallPath))))
+                        throw new IOException($"The game folder changed after confirmation: '{request.InstallPath}'.");
+                    confirmed.Verify();
+                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(confirmed.Path, includeRoot: false);
+                    install = confirmed;
+                }
+                else if (Directory.Exists(request.InstallPath))
+                    install = StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
+                else
+                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
+                if (request.IsInstallDirectoryReferenced != null &&
+                    await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
+                    return new(false, GogInstallerWorkflowFailureStage.Execution, SharedDirectoryMessage(request.InstallPath));
+                install?.Verify();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new(false, GogInstallerWorkflowFailureStage.Execution, ex.Message);
+            }
+        }
         var spaceAssessment = GogInstallSpaceService.Assess(
             request.InstallerPackage,
             request.StagingDirectory,
@@ -209,6 +238,7 @@ public sealed class GogInstallerWorkflowService
                 request,
                 downloadedPackage,
                 appendLog,
+                install,
                 cancellationToken)
             .ConfigureAwait(false);
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending };
@@ -293,6 +323,7 @@ public sealed class GogInstallerWorkflowService
         GogInstallerWorkflowRequest request,
         GogDownloadedInstallerPackage downloadedPackage,
         Action<string> appendLog,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? install,
         CancellationToken cancellationToken)
     {
         string? installerLogPath = null;
@@ -325,25 +356,19 @@ public sealed class GogInstallerWorkflowService
                     return Fail("The Windows prefix is inside the game directory. A clean installation would delete it.");
             }
 
+            await VerifyInstallMutationAsync().ConfigureAwait(false);
             Directory.CreateDirectory(request.InstallPath);
             Directory.CreateDirectory(downloadedPackage.StagingDirectory);
 
             if (request.CleanInstall)
             {
-                if (request.ContainsSharedPrefix != null &&
-                    await request.ContainsSharedPrefix(request.InstallPath).ConfigureAwait(false))
-                {
-                    var message = Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
-                        ?? "The game folder is also used by another library item and will not be deleted:\n{0}";
-                    return Fail(string.Format(message, request.InstallPath));
-                }
-
                 AppendInstallerLog("Clean install requested: removing existing target files.");
                 if (!TryPrepareCleanInstallDirectory(
                         request.Item,
                         request.InstallPath,
                         downloadedPackage.StagingDirectory,
                         AppendInstallerLog,
+                        cancellationToken,
                         out var cleanError))
                 {
                     return Fail(cleanError ?? "Clean install preparation failed.");
@@ -353,6 +378,7 @@ public sealed class GogInstallerWorkflowService
             GogInstallerExecutionResult result;
             if (request.Platform == GogInstallPlatform.Linux)
             {
+                await VerifyInstallMutationAsync().ConfigureAwait(false);
                 MarkBaseGameIncomplete();
                 result = await _executionService.RunLinuxAsync(
                         new GogLinuxInstallerExecutionRequest(
@@ -402,6 +428,7 @@ public sealed class GogInstallerWorkflowService
                     }
                 }
 
+                await VerifyInstallMutationAsync().ConfigureAwait(false);
                 MarkBaseGameIncomplete();
                 result = await _executionService.RunWindowsAsync(
                         new GogWindowsInstallerExecutionRequest(
@@ -416,7 +443,8 @@ public sealed class GogInstallerWorkflowService
                             request.CreateStartMenuShortcuts,
                             windowsPrefix,
                             logDirectory,
-                            request.ValidatePackageFiles),
+                            request.ValidatePackageFiles,
+                            request.TrackBaseGameInstallation ? request.Item.Id : null),
                         AppendInstallerLog,
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -450,6 +478,17 @@ public sealed class GogInstallerWorkflowService
         {
             Debug.WriteLine($"[GOG] Installer execution failed: {ex.Message}");
             return Fail(ex.Message);
+        }
+
+        async Task VerifyInstallMutationAsync()
+        {
+            if (request.IsInstallDirectoryReferenced != null &&
+                await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
+                throw new IOException(SharedDirectoryMessage(request.InstallPath));
+
+            cancellationToken.ThrowIfCancellationRequested();
+            install?.Verify();
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
         }
 
         void MarkBaseGameIncomplete()
@@ -539,11 +578,16 @@ public sealed class GogInstallerWorkflowService
                $"{GogInstallSpaceService.FormatByteSize(assessment.AvailableBytes.GetValueOrDefault())} is available.";
     }
 
+    private static string SharedDirectoryMessage(string path) => string.Format(
+        Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
+            ?? "The game folder is also used by another library item and will not be modified:\n{0}", path);
+
     private static bool TryPrepareCleanInstallDirectory(
         MediaItem item,
         string installPath,
         string? preservePath,
         Action<string> appendLog,
+        CancellationToken cancellationToken,
         out string? errorMessage)
     {
         errorMessage = null;
@@ -562,6 +606,9 @@ public sealed class GogInstallerWorkflowService
             return false;
         }
 
+        var root = StoreMutationSafety.CaptureInstallDirectory(fullInstallPath, removeRoot: false);
+        root.Verify();
+        cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(fullInstallPath);
         try
         {
@@ -594,12 +641,10 @@ public sealed class GogInstallerWorkflowService
 
             try
             {
-                if (Directory.Exists(entry))
-                    Directory.Delete(entry, recursive: true);
-                else if (File.Exists(entry))
-                    File.Delete(entry);
+                root.Verify();
+                StoreDirectoryDeletionHelper.DeleteDirectoryEntryWithoutFollowingLinks(entry, root.Entry, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errorMessage = $"Failed to remove '{entry}': {ex.Message}";
                 appendLog(errorMessage);

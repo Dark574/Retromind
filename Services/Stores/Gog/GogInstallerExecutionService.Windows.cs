@@ -27,7 +27,8 @@ internal sealed record GogWindowsInstallerExecutionRequest(
     bool CreateStartMenuShortcuts,
     PrefixResolution? ResolvedPrefix = null,
     string? LogDirectory = null,
-    bool ValidatePackageFiles = false);
+    bool ValidatePackageFiles = false,
+    string? PrefixDeletionOwnerId = null);
 
 public sealed partial class GogInstallerExecutionService
 {
@@ -48,7 +49,7 @@ public sealed partial class GogInstallerExecutionService
         var prefix = request.ResolvedPrefix ?? ResolveWindowsPrefix(request.StoreGameId, request.ItemTitle, request.PrefixPath);
         if (!prefix.CanPrepare || prefix.FromOverride && !WinePrefixService.StillSelectsSameTree(prefix))
             return Fail("The Windows prefix could not be safely selected. Check the prefix layout and overrides.");
-        WinePrefixService.PreparePortableProfile(prefix, _libraryRoot);
+        WinePrefixService.PreparePortableProfile(prefix, _libraryRoot, request.PrefixDeletionOwnerId);
         var prefixRoot = prefix.ResolvedWindowsPrefix!;
         Directory.CreateDirectory(request.InstallPath);
         Directory.CreateDirectory(request.DownloadedPackage.StagingDirectory);

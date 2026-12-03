@@ -514,7 +514,9 @@ public partial class MainWindowViewModel : ViewModelBase
             MarkLibraryDirtyAndSaveSoon: _libraryTracker.MarkDirtyAndSaveSoon,
             RefreshActions: NotifyPlayAvailabilityChanged,
             RefreshItemAsync: RefreshItemPresentationAsync,
-            PublishImportAsync: PublishStoreImportAsync));
+            PublishImportAsync: PublishStoreImportAsync,
+            GetLibraryVersion: () => _libraryTracker.DirtyVersion,
+            GetSettingsVersion: () => _persistence.SettingsVersion));
         _downloads.QueueChanged += OnDownloadQueueChanged;
         
         // Seed layout values early so bindings are stable before LoadData completes.
