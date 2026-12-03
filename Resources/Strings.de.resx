@@ -2235,6 +2235,7 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Epic.Launch.RegistrationMismatch" xml:space="preserve"><value>Der erwartete Installationsordner lässt sich der Legendary-Registrierung nicht zuordnen.&#10;&#10;Retromind: {0}&#10;Legendary: {1}</value></data>
     <data name="Epic.Launch.RegistrationUnavailable" xml:space="preserve"><value>Gespeicherter Installationspfad nicht verfügbar.</value></data>
     <data name="Epic.Launch.IdentityMismatch" xml:space="preserve"><value>Legendary konnte die Startparameter für die Epic-App „{0}“ nicht bestätigen.</value></data>
+    <data name="Launch.Prefix.WrapperUnclear" xml:space="preserve"><value>Retromind konnte nicht prüfen, welchen Prefix der Wrapper an UMU oder Proton übergibt. Überprüfe die Wrapper-Optionen und Prefix-Pfade.</value></data>
     <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Bibliothek erneut speichern</value></data>
     <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>Der DLC-Status wurde in der Bibliothek gespeichert.</value></data>
 </root>

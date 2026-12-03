@@ -39,6 +39,91 @@ public sealed class LaunchStage3aTests
         Assert.False(Directory.Exists(root.GetPath("unused default")));
     }
 
+    [Theory]
+    [InlineData("-C \"branch here\"")]
+    [InlineData("\"-Cbranch here\"")]
+    [InlineData("--chdir \"branch here\"")]
+    [InlineData("\"--chdir=branch here\"")]
+    [InlineData("-iuPROTONPATH -C missing -C \"branch here\" --")]
+    public async Task UmuEnvWorkingDirectoryOptionsRejectEffectiveRelativeAlias(string options)
+    {
+        using var root = new TemporaryDirectory();
+        var target = root.CreateDirectory("external");
+        var marker = root.CreateFile("external/save", "unchanged");
+        var prefix = root.CreateDirectory("work", "branch here", "compat");
+        var link = Path.Combine(prefix, "pfx");
+        Directory.CreateSymbolicLink(link, target);
+        var executable = Executable(root, "umu-run", "#!/bin/sh\nprintf started > \"$1\"\n");
+        var item = Item(executable);
+        item.WorkingDirectory = root.GetPath("work");
+        item.PrefixPath = root.GetPath("unused default");
+        var started = root.GetPath("started");
+        var result = await Launcher(root).LaunchAsync(item,
+            nativeWrappers: [new() { Path = "/usr/bin/env", Args = $"{options} WINEPREFIX=compat STEAM_COMPAT_DATA_PATH=compat {{file}}" }],
+            additionalLaunchArguments: [started], recordStatistics: false);
+
+        Assert.Equal(LaunchOutcome.StartFailed, result.Outcome);
+        Assert.False(File.Exists(started));
+        Assert.Equal(target, new DirectoryInfo(link).LinkTarget);
+        Assert.Equal("unchanged", File.ReadAllText(marker));
+        Assert.False(Directory.Exists(item.PrefixPath));
+    }
+
+    [Fact]
+    public async Task NestedEnvUsesPhysicalWorkingDirectoryAndAppliesEnvironmentInOrder()
+    {
+        using var root = new TemporaryDirectory();
+        var work = root.CreateDirectory("work");
+        var inner = root.CreateDirectory("work", "physical", "inner");
+        Directory.CreateSymbolicLink(root.GetPath("work", "alias"), inner);
+        root.CreateDirectory("work", "physical", "compat");
+        var executable = Executable(root, "umu-run", """
+            #!/bin/sh
+            printf '%s\n' "$(pwd -P)" "$WINEPREFIX" "$STEAM_COMPAT_DATA_PATH" "$PROTONPATH" "$WINE" > "$1"
+            """);
+        var item = Item(executable);
+        item.WorkingDirectory = work;
+        item.PrefixPath = root.GetPath("unused default");
+        var received = root.GetPath("received");
+
+        var result = await Launcher(root).LaunchAsync(item,
+            nativeWrappers:
+            [
+                new() { Path = "/usr/bin/env", Args = "-iC alias/.. -- PROTONPATH=discard WINE=discard {file}" },
+                new() { Path = "/usr/bin/env", Args = "-uPROTONPATH --unset WINE -Cinner WINEPREFIX=../compat STEAM_COMPAT_DATA_PATH=../compat {file}" }
+            ],
+            additionalLaunchArguments: [received], recordStatistics: false);
+
+        Assert.Equal(LaunchOutcome.Started, result.Outcome);
+        Assert.Equal([inner, "../compat", "../compat", "", ""], File.ReadAllLines(received));
+        Assert.False(Directory.Exists(item.PrefixPath));
+        Assert.False(Directory.Exists(root.GetPath("work", "physical", "compat", "drive_c")));
+    }
+
+    [Theory]
+    [InlineData("umu-run", "-S \"AUDIT_FIXTURE=1\"")]
+    [InlineData("proton", "-S \"AUDIT_FIXTURE=1\"")]
+    [InlineData("umu-run", "--unset WINEPREFIX")]
+    [InlineData("proton", "--unset STEAM_COMPAT_DATA_PATH")]
+    [InlineData("umu-run", "WINEPREFIX=relative STEAM_COMPAT_DATA_PATH=different")]
+    public async Task KnownRuntimeRejectsIncompleteInspectionsAndUncertainWrapperPrefixes(string runner, string options)
+    {
+        using var root = new TemporaryDirectory();
+        var marker = root.CreateFile("kept/save", "unchanged");
+        var item = Item(Executable(root, runner, "#!/bin/sh\nprintf started > \"$1\"\n"));
+        item.PrefixPath = root.GetPath("unused");
+        var started = root.GetPath("started");
+
+        var result = await Launcher(root).LaunchAsync(item,
+            nativeWrappers: [new() { Path = "/usr/bin/env", Args = options + " {file}" }],
+            additionalLaunchArguments: [started], recordStatistics: false);
+
+        Assert.Equal(LaunchOutcome.StartFailed, result.Outcome);
+        Assert.False(File.Exists(started));
+        Assert.False(Directory.Exists(item.PrefixPath));
+        Assert.Equal("unchanged", File.ReadAllText(marker));
+    }
+
     [Fact]
     public async Task OpaqueWrapperDoesNotScaffoldOrBypassKnownProtonConflict()
     {
@@ -60,9 +145,14 @@ public sealed class LaunchStage3aTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RealProcessPreservesTemplateAndEpicArgumentsThroughNestedWrappers(bool shellWrapper)
+    [InlineData(null)]
+    [InlineData("-c")]
+    [InlineData("-ec")]
+    [InlineData("-e -c")]
+    [InlineData("-c -e --")]
+    [InlineData("-elc")]
+    [InlineData("-o errexit -c")]
+    public async Task RealProcessPreservesTemplateAndEpicArgumentsThroughNestedWrappers(string? shellOptions)
     {
         using var root = new TemporaryDirectory();
         const string filename = "two  blanks\tquote\" and ' ; $ \\ {file}.iso";
@@ -75,7 +165,7 @@ public sealed class LaunchStage3aTests
         item.LauncherPath = program;
         item.LauncherArgs = $"\"{capture}\" \"{{file}}\" --name={{fileName}} \"{{fileDir}}\" \"base:{{fileBase}}\" \"\"";
         string[] epic = ["value  with\ttabs", "\"", "literal \\", "$;{fileName}", ""];
-        LaunchWrapper outer = shellWrapper ? new() { Path = "/bin/sh", Args = "-c \"exec {file}\"" }
+        LaunchWrapper outer = shellOptions != null ? new() { Path = "/bin/sh", Args = $"{shellOptions} \"exec {{file}}\"" }
             : new() { Path = "/usr/bin/env" };
         var result = await Launcher(root).LaunchAsync(item, nativeWrappers: [outer, new() { Path = inner }],
             additionalLaunchArguments: epic, recordStatistics: false);
@@ -165,6 +255,56 @@ public sealed class LaunchStage3aTests
             Stop(independent);
             Stop(preexisting);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BootstrapTrackingFollowsReplacementAndCanCancel(bool cancel)
+    {
+        using var root = new TemporaryDirectory();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var tracking = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var executable = Executable(root, "phases.sh", """
+            #!/bin/sh
+            case "$1" in
+                start)
+                    /usr/bin/sleep 0.2 </dev/null >/dev/null 2>&1 &
+                    "$0" first "$2" </dev/null >/dev/null 2>&1 &
+                    ;;
+                first)
+                    /usr/bin/sleep 0.45
+                    "$0" second "$2" </dev/null >/dev/null 2>&1 &
+                    ;;
+                second)
+                    printf ready > "$2/second.ready"
+                    while [ ! -f "$2/release" ]; do /usr/bin/sleep 0.05; done
+                    printf done > "$2/second.done"
+                    ;;
+            esac
+            """);
+        var item = Item(executable);
+        var launch = Launcher(root).LaunchAsync(item, additionalLaunchArguments: ["start", root.RootPath],
+            cancellationToken: tracking.Token);
+        try
+        {
+            await WaitForFile(root.GetPath("second.ready"), deadline.Token);
+            Assert.False(launch.IsCompleted);
+            if (cancel)
+            {
+                tracking.Cancel();
+                Assert.False((await launch.WaitAsync(deadline.Token)).WasSessionTracked);
+                Assert.False(File.Exists(root.GetPath("second.done")));
+            }
+        }
+        finally
+        {
+            root.CreateFile("release");
+            await WaitForFile(root.GetPath("second.done"), deadline.Token);
+        }
+
+        if (!cancel)
+            Assert.True((await launch.WaitAsync(deadline.Token)).WasSessionTracked);
     }
 
     private static void Stop(Process? process)

@@ -1,9 +1,10 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using Retromind.Models;
+using Retromind.Services;
 
 namespace Retromind.Helpers;
 
@@ -44,7 +45,7 @@ public static partial class RunnerVersionPathHelper
                    (HasWineRuntime(resolvedPath, "files") || HasWineRuntime(resolvedPath, "dist"))
                 ? proton : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return null;
         }
@@ -94,27 +95,20 @@ public static partial class RunnerVersionPathHelper
         var count = reader.ReadBlock(content, 0, content.Length);
         if (count > maximumLength)
             return false;
-        var manifest = ManifestBlock().Match(RemoveComments().Replace(new string(content, 0, count), ""));
-        if (!manifest.Success)
+        var metadata = new SteamKeyValues(new string(content, 0, count)).Read();
+        if (metadata is not [{ Key: "manifest", Children: { } entries }] ||
+            entries.Any(entry => entry.Children != null))
             return false;
-        var entries = ManifestEntry().Matches(manifest.Groups["body"].Value).ToArray();
-        return entries.Count(entry => entry.Groups["key"].Value == "version") == 1 &&
-               entries.Any(entry => entry.Groups["key"].Value == "version" &&
-                   int.TryParse(entry.Groups["value"].Value, out var version) && version > 0) &&
-               entries.Count(entry => entry.Groups["key"].Value == "commandline") == 1 &&
-               entries.Any(entry => entry.Groups["key"].Value == "commandline" &&
-                   entry.Groups["value"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                       is ["/proton" or "./proton" or "proton", "%verb%", ..]);
+
+        var versions = entries.Where(entry => entry.Key.Equals("version", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var commands = entries.Where(entry => entry.Key.Equals("commandline", StringComparison.OrdinalIgnoreCase)).ToArray();
+        return versions is [{ Value: { } versionText }] &&
+               int.TryParse(versionText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) &&
+               version > 0 &&
+               commands is [{ Value: { } command }] &&
+               command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                   is ["/proton" or "./proton" or "proton", "%verb%", ..];
     }
-
-    [GeneratedRegex(@"\A\s*""manifest""\s*\{(?<body>[^{}]*)\}\s*\z")]
-    private static partial Regex ManifestBlock();
-
-    [GeneratedRegex(@"(?m)^\s*""(?<key>[^""\r\n]+)""\s*""(?<value>[^""\r\n]*)""")]
-    private static partial Regex ManifestEntry();
-
-    [GeneratedRegex(@"(?m)^\s*//[^\r\n]*")]
-    private static partial Regex RemoveComments();
 
     [LibraryImport("libc", EntryPoint = "access", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Access(string path, int mode);

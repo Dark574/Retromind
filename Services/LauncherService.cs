@@ -849,7 +849,7 @@ public sealed class LauncherService
             usePlaylistForMultiDisc);
         var (startInfo, prefix) = PrepareNativeOrEmulatorStartInfo(item, inheritedConfig,
             nativeWrappers, launchFilePath, environmentOverrides, _launchEnvironmentService, _winePrefixService,
-            additionalLaunchArguments);
+            out var plan, additionalLaunchArguments);
 
         launchLog.CaptureProcessStart(startInfo, launchFilePath, environmentOverrides, prefix);
         var knownRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath).HasValue ||
@@ -889,8 +889,21 @@ public sealed class LauncherService
         var diagnosticCommand = LaunchSecretRedactor.RedactArguments(
             LaunchProcessService.BuildCommandDisplay(startInfo));
         Debug.WriteLine($"[Launcher] START: {diagnosticCommand}");
-        if (prefix != null)
+        var wrapper = LaunchWrapperInspection.Inspect(plan, nativeWrappers is { Count: > 0 }, startInfo.WorkingDirectory);
+        var runtime = WinePrefixService.RuntimeForExecutable(wrapper.Executable) ??
+                      GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath) ?? prefix?.Runtime;
+        ValidateWrapperInspection(wrapper, runtime);
+        if (runtime is { } known && wrapper.ChangesPrefixContext)
+        {
+            var effective = ObserveWrapperPrefix(startInfo, wrapper, known,
+                HasExplicitPrefixOverride(SecondaryPrefixVariable(known), item, inheritedConfig, environmentOverrides));
+            ValidateWrapperPrefix(effective, known);
+            ValidateLaunchPrefix(effective, knownRuntime: true);
+        }
+        else if (prefix != null)
+        {
             ValidateLaunchPrefix(WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime), knownRuntime);
+        }
         return _launchProcessService.Start(startInfo, ownership);
     }
 
@@ -898,9 +911,17 @@ public sealed class LauncherService
         MediaItem item, EmulatorConfig? inheritedConfig, IReadOnlyList<LaunchWrapper>? nativeWrappers,
         string? launchFilePath, IReadOnlyDictionary<string, string>? environmentOverrides,
         LaunchEnvironmentService environmentService, WinePrefixService winePrefixService,
+        IReadOnlyList<string>? additionalLaunchArguments = null, bool preview = false, bool plannedPlaylist = false) =>
+        PrepareNativeOrEmulatorStartInfo(item, inheritedConfig, nativeWrappers, launchFilePath, environmentOverrides,
+            environmentService, winePrefixService, out _, additionalLaunchArguments, preview, plannedPlaylist);
+
+    private static (ProcessStartInfo StartInfo, PrefixResolution? Prefix) PrepareNativeOrEmulatorStartInfo(
+        MediaItem item, EmulatorConfig? inheritedConfig, IReadOnlyList<LaunchWrapper>? nativeWrappers,
+        string? launchFilePath, IReadOnlyDictionary<string, string>? environmentOverrides,
+        LaunchEnvironmentService environmentService, WinePrefixService winePrefixService, out LaunchPlan plan,
         IReadOnlyList<string>? additionalLaunchArguments = null, bool preview = false, bool plannedPlaylist = false)
     {
-        var plan = LaunchPlanBuilder.Build(item, inheritedConfig, nativeWrappers, launchFilePath, additionalLaunchArguments);
+        plan = LaunchPlanBuilder.Build(item, inheritedConfig, nativeWrappers, launchFilePath, additionalLaunchArguments);
 
         var startInfo = new ProcessStartInfo
         {
@@ -943,78 +964,114 @@ public sealed class LauncherService
         IReadOnlyDictionary<string, string>? environmentOverrides, LaunchEnvironmentService environmentService,
         WinePrefixService winePrefixService, bool scaffold, LaunchPlan? launchPlan = null)
     {
-        var wrapperEnvironment = new Dictionary<string, string?>(StringComparer.Ordinal);
-        string? effectiveExecutable = null;
-        var clearsEnvironment = false;
-        var transparent = launchPlan is { } plan
-            ? TryInspectWrapperChain(plan, nativeWrappers, wrapperEnvironment, out effectiveExecutable, out clearsEnvironment)
-            : nativeWrappers is not { Count: > 0 };
-        var knownRuntime = WinePrefixService.RuntimeForExecutable(effectiveExecutable) ??
+        var hasWrappers = nativeWrappers is { Count: > 0 };
+        var wrapper = launchPlan is { } plan
+            ? LaunchWrapperInspection.Inspect(plan, hasWrappers, startInfo.WorkingDirectory) : null;
+        var knownRuntime = WinePrefixService.RuntimeForExecutable(wrapper?.Executable) ??
                            GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath);
         var prefixRuntime = knownRuntime ??
             (IsUmuBased(item, inheritedConfig, nativeWrappers, environmentOverrides) ? WinePrefixRuntime.Umu :
                 IsProtonBased(item, inheritedConfig, nativeWrappers, environmentOverrides)
                     ? WinePrefixRuntime.Proton : WinePrefixRuntime.Wine);
+        if (scaffold && wrapper != null)
+            ValidateWrapperInspection(wrapper, prefixRuntime);
+
         var shouldApplyPrefix = ShouldManagePrefix(item, inheritedConfig);
+        environmentService.PrepareNativeOrEmulator(startInfo, item, inheritedConfig, environmentOverrides);
 
-        environmentService.PrepareNativeOrEmulator(
-            startInfo,
-            item,
-            inheritedConfig,
-            environmentOverrides);
-
-        var wineOverride = HasExplicitOverride("WINEPREFIX");
-        var compatOverride = HasExplicitOverride("STEAM_COMPAT_DATA_PATH");
-        var runtimeUncertain = !knownRuntime.HasValue || !transparent;
-        var wrapperOverridesPrefix = clearsEnvironment || wrapperEnvironment.ContainsKey("WINEPREFIX") ||
-                                     wrapperEnvironment.ContainsKey("STEAM_COMPAT_DATA_PATH");
-        var wrapperOverridesRunner = wrapperEnvironment.ContainsKey("PROTONPATH") ||
-                                     wrapperEnvironment.ContainsKey("WINE");
-        if (!shouldApplyPrefix && !knownRuntime.HasValue && !wineOverride && !compatOverride && !wrapperOverridesPrefix)
+        var wineOverride = HasExplicitPrefixOverride("WINEPREFIX", item, inheritedConfig, environmentOverrides);
+        var compatOverride = HasExplicitPrefixOverride("STEAM_COMPAT_DATA_PATH", item, inheritedConfig, environmentOverrides);
+        var runtimeUncertain = !knownRuntime.HasValue ||
+            (wrapper == null ? hasWrappers : wrapper.Transparency != LaunchWrapperTransparency.Transparent);
+        var changesPrefix = wrapper is { ChangesPrefixContext: true };
+        var changesRunner = wrapper is { ChangesRunner: true };
+        if (!shouldApplyPrefix && !knownRuntime.HasValue && !wineOverride && !compatOverride && !changesPrefix)
             return null;
 
         var prefix = winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix,
             scaffold: false, wineOverride, compatOverride, runtimeUncertain, allowNewPortableProfile: !runtimeUncertain);
-        if (wrapperOverridesPrefix)
+        if (wrapper is { ChangesPrefixContext: true, Transparency: LaunchWrapperTransparency.Transparent })
         {
-            var observed = new ProcessStartInfo();
-            observed.Environment.Clear();
-            if (!clearsEnvironment)
-                foreach (var (key, value) in startInfo.Environment)
-                    observed.Environment[key] = value;
-            foreach (var (key, value) in wrapperEnvironment)
-            {
-                if (value == null)
-                {
-                    observed.Environment.Remove(key);
-                    continue;
-                }
-                observed.Environment[key] = (key is "WINEPREFIX" or "STEAM_COMPAT_DATA_PATH") &&
-                    value.Length != 0 && !Path.IsPathFullyQualified(value)
-                    ? Path.GetFullPath(value, string.IsNullOrEmpty(startInfo.WorkingDirectory)
-                        ? Environment.CurrentDirectory : startInfo.WorkingDirectory)
-                    : value;
-            }
-            prefix = WinePrefixService.ObserveLaunch(observed, prefixRuntime, fromOverride: true, runtimeUncertain);
+            prefix = ObserveWrapperPrefix(startInfo, wrapper, prefixRuntime,
+                prefixRuntime == WinePrefixRuntime.Proton ? wineOverride : compatOverride, runtimeUncertain);
+            if (scaffold)
+                ValidateWrapperPrefix(prefix, prefixRuntime);
         }
-        if (wrapperOverridesRunner && prefix != null)
+        if (changesRunner && prefix != null)
             prefix = prefix with { FromOverride = true };
         if (!scaffold)
             return prefix;
 
-        if (GetLaunchPrefixError(prefix, knownRuntime.HasValue) == null &&
-            !runtimeUncertain && !wrapperOverridesPrefix && !wrapperOverridesRunner)
+        // A blocked layout must reach the launch log for the planned-prefix
+        // diagnostic, with the read-only result and without scaffolding.
+        if (!runtimeUncertain && !changesPrefix && !changesRunner &&
+            GetLaunchPrefixError(prefix, knownRuntime.HasValue) == null)
             return winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix,
                 scaffold: true, wineOverride, compatOverride, runtimeUncertain);
         return prefix;
-        bool HasExplicitOverride(string key) => environmentOverrides is { Count: > 0 }
-            ? ContainsOverride(environmentOverrides, key)
-            : ContainsOverride(inheritedConfig?.EnvironmentOverrides, key) ||
-              ContainsOverride(item.EnvironmentOverrides, key);
-
-        static bool ContainsOverride(IReadOnlyDictionary<string, string>? variables, string key) =>
-            variables?.Keys.Any(candidate => string.Equals(candidate?.Trim(), key, StringComparison.Ordinal)) == true;
     }
+
+    private static bool HasExplicitPrefixOverride(string key, MediaItem item, EmulatorConfig? inheritedConfig,
+        IReadOnlyDictionary<string, string>? overrides) => overrides is { Count: > 0 }
+        ? ContainsOverride(overrides, key)
+        : ContainsOverride(inheritedConfig?.EnvironmentOverrides, key) || ContainsOverride(item.EnvironmentOverrides, key);
+
+    private static bool ContainsOverride(IReadOnlyDictionary<string, string>? variables, string key) =>
+        variables?.Keys.Any(candidate => string.Equals(candidate?.Trim(), key, StringComparison.Ordinal)) == true;
+
+    private static string SecondaryPrefixVariable(WinePrefixRuntime runtime) =>
+        runtime == WinePrefixRuntime.Proton ? "WINEPREFIX" : "STEAM_COMPAT_DATA_PATH";
+
+    private static PrefixResolution? ObserveWrapperPrefix(ProcessStartInfo startInfo,
+        LaunchWrapperInspection wrapper, WinePrefixRuntime runtime, bool secondaryExplicit, bool runtimeUncertain = false)
+    {
+        var observed = new ProcessStartInfo();
+        observed.Environment.Clear();
+        if (!wrapper.ClearsEnvironment)
+            foreach (var (key, value) in startInfo.Environment)
+                observed.Environment[key] = value;
+        foreach (var (key, value) in wrapper.EnvironmentChanges)
+        {
+            if (value == null)
+                observed.Environment.Remove(key);
+            else
+                observed.Environment[key] = value;
+        }
+
+        foreach (var key in new[] { "WINEPREFIX", "STEAM_COMPAT_DATA_PATH" })
+        {
+            if (observed.Environment.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
+                observed.Environment[key] = runtime == WinePrefixRuntime.Umu && value.StartsWith('~')
+                    ? null
+                    : WinePrefixService.ResolvePrefixReferencePath(Path.Combine(wrapper.WorkingDirectory, value));
+        }
+
+        var prefix = WinePrefixService.ObserveLaunch(observed, runtime, fromOverride: true, runtimeUncertain);
+        var secondary = SecondaryPrefixVariable(runtime);
+        if (prefix != null && runtime != WinePrefixRuntime.Wine &&
+            (secondaryExplicit || wrapper.EnvironmentChanges.ContainsKey(secondary)) &&
+            observed.Environment.TryGetValue(secondary, out var secondaryPath))
+            prefix = WinePrefixService.CheckForConflictingOverrides(prefix, secondaryPath);
+        return prefix;
+    }
+
+    private static void ValidateWrapperInspection(LaunchWrapperInspection wrapper, WinePrefixRuntime? runtime)
+    {
+        if (runtime is WinePrefixRuntime.Proton or WinePrefixRuntime.Umu &&
+            wrapper.Transparency != LaunchWrapperTransparency.Transparent)
+            throw new InvalidOperationException(WrapperPrefixError());
+    }
+
+    private static void ValidateWrapperPrefix(PrefixResolution? prefix, WinePrefixRuntime runtime)
+    {
+        if (runtime is WinePrefixRuntime.Proton or WinePrefixRuntime.Umu &&
+            (prefix == null || prefix.ConflictingOverrides))
+            throw new InvalidOperationException(WrapperPrefixError());
+    }
+
+    private static string WrapperPrefixError() =>
+        Strings.ResourceManager.GetString("Launch.Prefix.WrapperUnclear", Strings.Culture) ??
+        "Retromind could not verify which prefix the wrapper will pass to UMU or Proton. Check the wrapper options and prefix paths.";
 
     private static void ValidateLaunchPrefix(PrefixResolution? prefix, bool knownRuntime)
     {
@@ -1036,69 +1093,6 @@ public sealed class LauncherService
             return Strings.ResourceManager.GetString("Launch.Prefix.UmuAliasBlocked", Strings.Culture) ??
                 "UMU would replace the existing pfx link. Select a compatible prefix before starting the game.";
         return null;
-    }
-
-    private static bool TryInspectWrapperChain(LaunchPlan plan, IReadOnlyList<LaunchWrapper>? wrappers,
-        Dictionary<string, string?> assignments, out string executable, out bool clearsEnvironment)
-    {
-        executable = plan.FileName;
-        clearsEnvironment = false;
-        var tokens = plan.ArgumentList;
-        var next = 0;
-        while (next < tokens.Count)
-        {
-            switch (Path.GetFileName(executable))
-            {
-                case "env":
-                    while (next < tokens.Count && tokens[next].StartsWith('-'))
-                    {
-                        var option = tokens[next++];
-                        if (option == "--")
-                            break;
-                        if (option is "-i" or "-" or "--ignore-environment")
-                        {
-                            clearsEnvironment = true;
-                            assignments.Clear();
-                        }
-                        else if (option is "-u" or "--unset" && next < tokens.Count)
-                            assignments[tokens[next++]] = null;
-                        else if (option.StartsWith("--unset=", StringComparison.Ordinal))
-                            assignments[option["--unset=".Length..]] = null;
-                        else
-                            return false;
-                    }
-                    while (next < tokens.Count)
-                    {
-                        var token = tokens[next];
-                        var equals = token.IndexOf('=');
-                        if (equals <= 0 || !char.IsAsciiLetter(token[0]) && token[0] != '_' ||
-                            !token[..equals].All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-                            break;
-                        assignments[token[..equals]] = token[(equals + 1)..];
-                        next++;
-                    }
-                    if (next == tokens.Count || tokens[next].StartsWith('-'))
-                        return false;
-                    break;
-                case "gamemoderun":
-                    break;
-                case "mangohud":
-                    if (tokens[next] == "--dlsym")
-                        next++;
-                    break;
-                case "gamescope":
-                    while (next < tokens.Count && tokens[next] != "--")
-                        next++;
-                    next++;
-                    break;
-                default:
-                    return wrappers is not { Count: > 0 } || executable == plan.InnerFileName;
-            }
-            if (next >= tokens.Count)
-                return false;
-            executable = tokens[next++];
-        }
-        return wrappers is not { Count: > 0 } || executable == plan.InnerFileName;
     }
 
     internal static bool ShouldManagePrefix(MediaItem item, EmulatorConfig? emulator) =>

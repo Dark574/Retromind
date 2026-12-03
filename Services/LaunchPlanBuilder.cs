@@ -93,7 +93,7 @@ internal static class LaunchPlanBuilder
 
             IReadOnlyList<string> child = [executable, .. arguments];
             var template = LaunchCommandLineHelper.SplitArguments(wrapper.Args);
-            var shell = Path.GetFileName(resolvedPath) is "sh" or "bash" or "dash" or "zsh" or "ksh";
+            var shellCommand = FindShellCommandArgument(Path.GetFileName(resolvedPath), template);
             var folded = new List<string>();
             var foundChild = false;
             for (var argumentIndex = 0; argumentIndex < template.Count; argumentIndex++)
@@ -106,7 +106,7 @@ internal static class LaunchPlanBuilder
                 }
 
                 foundChild = true;
-                var script = shell && argumentIndex > 0 && IsShellCommandOption(template[argumentIndex - 1]);
+                var script = argumentIndex == shellCommand;
                 if (!script && argument == "{file}")
                     folded.AddRange(child);
                 else
@@ -126,8 +126,59 @@ internal static class LaunchPlanBuilder
         return new LaunchPlan(executable, arguments, useShellExecute, fileName);
     }
 
-    private static bool IsShellCommandOption(string argument) =>
-        argument is "-c" or "-lc" or "-cl";
+    private static int FindShellCommandArgument(string shell, IReadOnlyList<string> arguments)
+    {
+        if (shell is not ("sh" or "bash" or "dash" or "zsh" or "ksh"))
+            return -1;
+
+        var command = false;
+        for (var index = 0; index < arguments.Count; index++)
+        {
+            var option = arguments[index];
+            if (option is "--" or "-" or "+")
+                return command && index + 1 < arguments.Count ? index + 1 : -1;
+            if (option.Length == 0 || option[0] is not ('-' or '+'))
+                return command ? index : -1;
+
+            if (option.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (shell == "zsh")
+                {
+                    if (option == "--emulate" && ++index >= arguments.Count)
+                        return -1;
+                    continue;
+                }
+                if (shell is not ("sh" or "bash"))
+                    return -1;
+                if (option is "--rcfile" or "--init-file")
+                {
+                    if (++index >= arguments.Count)
+                        return -1;
+                }
+                else if (option is not ("--login" or "--noprofile" or "--norc" or "--posix" or "--restricted" or
+                         "--verbose" or "--debugger" or "--noediting" or "--pretty-print" or "--dump-strings" or "--dump-po-strings"))
+                    return -1;
+                continue;
+            }
+
+            for (var offset = 1; offset < option.Length; offset++)
+            {
+                var flag = option[offset];
+                if (flag == 'c')
+                    command = true;
+                else if (flag == 'o' || flag == 'O' && (shell is "sh" or "bash"))
+                {
+                    if (shell == "zsh" && offset + 1 < option.Length)
+                        break;
+                    if (++index >= arguments.Count || arguments[index].StartsWith('-'))
+                        return -1;
+                }
+                else if (!"abBCeEfFhHiIklmnpPrsStTuvxX".Contains(flag))
+                    return -1;
+            }
+        }
+        return -1;
+    }
 }
 
 internal static partial class LaunchCommandLineHelper

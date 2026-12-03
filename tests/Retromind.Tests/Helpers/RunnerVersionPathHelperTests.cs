@@ -20,6 +20,23 @@ public sealed class RunnerVersionPathHelperTests
         Assert.Equal(protonExecutable, resolved);
     }
 
+    [Theory]
+    [InlineData(""" "manifest" { "version" "2" "commandline" "/proton %verb%" } """, true)]
+    [InlineData("manifest { version 2 // detail\n commandline \"/proton\t%verb%\" }", true)]
+    [InlineData(""" "manifest" { "version" "2" "VERSION" "3" "commandline" "/proton %verb%" } """, false)]
+    [InlineData(""" "manifest" { "version" "2" "commandline" "/proton %verb%" "commandline" "other" } """, false)]
+    [InlineData(""" "manifest" { "version" "2" "commandline" "/proton %wrong%" } """, false)]
+    [InlineData(""" "manifest" { "version" "2" "commandline" "/proton %verb%" """, false)]
+    [InlineData(""" "other" { "version" "2" "commandline" "/proton %verb%" } """, false)]
+    public void ResolveExecutablePath_ParsesAnUnambiguousManifestRegardlessOfLineBreaks(string manifest, bool accepted)
+    {
+        using var temp = new TemporaryDirectory();
+        var runner = ProtonRunnerFixture.Create(temp, "GE-Proton");
+        File.WriteAllText(Path.Combine(runner, "toolmanifest.vdf"), manifest);
+        var result = RunnerVersionPathHelper.ResolveExecutablePath(RunnerVersionKind.Proton, runner);
+        Assert.Equal(accepted ? Path.Combine(runner, "proton") : null, result);
+    }
+
     [Fact]
     public void ResolveExecutablePath_RejectsNonExecutableOrMissingRuntimeWithValidManifest()
     {

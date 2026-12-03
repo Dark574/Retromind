@@ -215,14 +215,14 @@ public sealed partial class DownloadManagerTests
             Assert.True(manager.Enqueue("game", DownloadStore.Gog, DownloadKind.Update));
             var waiting = Assert.Single(manager.Snapshot()).Job.Id;
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.WaitingForWindow);
-            var timer = await clock.TakeTimerAsync();
+            var timer = await clock.TakeWindowTimerAfterQueueWakeAsync();
             Assert.Equal(DownloadManagerService.WindowRecheckInterval, timer.Delay);
             if (changeZone)
                 clock.Zone = TimeZoneInfo.CreateCustomTimeZone("Fixture+2", TimeSpan.FromHours(2), "Fixture+2", "Fixture+2");
             else
                 clock.SetHour(19);
             Assert.False(launched.Task.IsCompleted);
-            timer.Fire();
+            Assert.True(timer.TryFire());
             await launched.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.Completed);
         }
@@ -272,7 +272,7 @@ public sealed partial class DownloadManagerTests
             }
             else
             {
-                (await clock.TakeTimerAsync()).Fire();
+                Assert.True((await clock.TakeTimerAsync()).TryFire());
                 await ObserveJobAsync(manager, job.Id, row => row.State == DownloadState.WaitingForWindow);
             }
         }
@@ -304,9 +304,9 @@ public sealed partial class DownloadManagerTests
             Assert.True(manager.Enqueue("waiting", DownloadStore.Gog, DownloadKind.Update));
             var waiting = manager.Snapshot().Single(row => row.Job.ItemId == "waiting").Job.Id;
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.WaitingForWindow);
-            var timer = await clock.TakeTimerAsync();
+            var timer = await clock.TakeWindowTimerAfterQueueWakeAsync();
             clock.SetHour(19);
-            timer.Fire();
+            Assert.True(timer.TryFire());
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.Completed);
             Assert.Equal(DownloadState.Paused, manager.Snapshot().Single(row => row.Job.Id == paused.Id).Job.State);
             clock.SetHour(17);
@@ -410,7 +410,22 @@ public sealed partial class DownloadManagerTests
         internal async Task<ManualTimer> TakeTimerAsync()
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (await _timers.Reader.ReadAsync(timeout.Token) is { } timer)
+            return await TakeTimerAsync(timeout.Token);
+        }
+
+        internal async Task<ManualTimer> TakeWindowTimerAfterQueueWakeAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            // Publishing WaitingForWindow signals the queue. Its first timer is
+            // discarded by that wake even if it is still live when we read it.
+            var queueWakeTimer = await _timers.Reader.ReadAsync(timeout.Token);
+            await queueWakeTimer.Disposal.WaitAsync(timeout.Token);
+            return await TakeTimerAsync(timeout.Token);
+        }
+
+        private async Task<ManualTimer> TakeTimerAsync(CancellationToken ct)
+        {
+            while (await _timers.Reader.ReadAsync(ct) is { } timer)
                 if (!timer.Disposed)
                     return timer;
             throw new UnreachableException();
@@ -419,15 +434,26 @@ public sealed partial class DownloadManagerTests
 
     private sealed class ManualTimer(TimerCallback callback, object? state, TimeSpan delay) : ITimer
     {
-        private int _disposed;
+        private const int Pending = 0;
+        private const int Fired = 1;
+        private const int DisposedState = 2;
+        private int _state;
+        private readonly TaskCompletionSource _disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TimeSpan Delay { get; } = delay;
-        internal bool Disposed => Volatile.Read(ref _disposed) != 0;
-        internal void Fire()
+        internal bool Disposed => Volatile.Read(ref _state) == DisposedState;
+        internal Task Disposal => _disposal.Task;
+        internal bool TryFire()
         {
-            if (!Disposed)
-                callback(state);
+            if (Interlocked.CompareExchange(ref _state, Fired, Pending) != Pending)
+                return false;
+            callback(state);
+            return true;
         }
-        public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _state, DisposedState);
+            _disposal.TrySetResult();
+        }
         public ValueTask DisposeAsync()
         {
             Dispose();

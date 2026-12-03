@@ -479,10 +479,10 @@ public sealed class LaunchProcessService
             cancellationToken.ThrowIfCancellationRequested();
 
             var detected = CaptureProcessStartTicks(GetProcessIds(cleanName));
-            var owned = ownership?.GetOwnedProcesses().Where(process => detected.ContainsKey(process.Pid)).ToArray() ?? [];
-            if (owned.Length != 0)
+            if (ownership != null &&
+                detected.Where(entry => ownership.OwnsProcess(entry.Key)).ToDictionary() is { Count: > 0 } owned)
             {
-                watched = detected.Where(entry => owned.Any(process => process.Pid == entry.Key)).ToDictionary();
+                watched = owned;
                 verified = true;
                 onProcessesDetected?.Invoke(watched.Keys);
                 break;
@@ -512,9 +512,9 @@ public sealed class LaunchProcessService
             var observed = CaptureProcessStartTicks(GetProcessIds(cleanName));
             if (verified)
             {
-                var ids = ownership!.GetOwnedProcesses().Select(process => process.Pid).ToHashSet();
                 foreach (var pair in observed)
-                    if (ids.Contains(pair.Key))
+                    if ((!watched.TryGetValue(pair.Key, out var ticks) || ticks != pair.Value) &&
+                        ownership!.OwnsProcess(pair.Key))
                         watched[pair.Key] = pair.Value;
             }
             if (!watched.Any(process => observed.TryGetValue(process.Key, out var ticks) && ticks == process.Value))
