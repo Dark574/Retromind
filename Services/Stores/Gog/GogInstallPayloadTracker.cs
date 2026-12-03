@@ -25,7 +25,12 @@ internal static class GogInstallPayloadTracker
             long totalSize = 0;
             var latestWriteUtc = DateTimeOffset.MinValue;
             ulong metadataFingerprint = 0;
-            foreach (var file in Directory.EnumerateFiles(installPath, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(installPath, "*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false
+            }))
             {
                 var relativePath = Path.GetRelativePath(installPath, file);
                 if (IsInsideInstallerStaging(file) ||

@@ -112,16 +112,13 @@ internal static class GogInstallDirectorySafety
     private static InstallMarker? ReadOwnedMarker(string fullPath, MediaItem item)
     {
         var markerPath = Path.Combine(fullPath, MarkerFileName);
-        if (!File.Exists(markerPath))
-        {
-            // Read-only install-state checks also reach this method. Missing
-            // markers are normal for legacy installs or stale install metadata.
-            return null;
-        }
-
         InstallMarker? marker;
         try
         {
+            if (ContainsSymbolicLinkInPath(markerPath) ||
+                LinuxFileSystemHelper.ReadEntryIdentity(markerPath, out var links) is not { IsRegularFile: true } file ||
+                links != 1 || LinuxFileSystemHelper.ReadEntryIdentity(fullPath)?.MountId != file.MountId)
+                return null;
             var json = File.ReadAllText(markerPath);
             marker = JsonSerializer.Deserialize<InstallMarker>(json);
         }
@@ -153,7 +150,8 @@ internal static class GogInstallDirectorySafety
         return marker;
     }
 
-    public static void WriteMarker(string installPath, MediaItem item, bool incomplete = false)
+    public static void WriteMarker(string installPath, MediaItem item, bool incomplete = false,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? expected = null)
     {
         if (string.IsNullOrWhiteSpace(installPath))
             throw new ArgumentException("Install path is required.", nameof(installPath));
@@ -165,7 +163,14 @@ internal static class GogInstallDirectorySafety
         }
 
         var fullPath = Path.GetFullPath(installPath);
-        Directory.CreateDirectory(fullPath);
+        if (ContainsSymbolicLinkInPath(fullPath))
+            throw new IOException($"The GOG install directory contains a symbolic link: '{fullPath}'.");
+        if (expected == null)
+            Directory.CreateDirectory(fullPath);
+        var root = expected ?? StoreDirectoryDeletionHelper.CaptureDirectory(fullPath);
+        if (!FileSystemPathIdentity.Equals(root.Path, Path.TrimEndingDirectorySeparator(fullPath)))
+            throw new IOException($"The GOG install directory changed: '{fullPath}'.");
+        root.Verify();
 
         var marker = new InstallMarker(
             ProviderId: StoreProviderIds.Gog,
@@ -173,17 +178,69 @@ internal static class GogInstallDirectorySafety
             MediaItemId: item.Id,
             Incomplete: incomplete);
         var markerPath = Path.Combine(fullPath, MarkerFileName);
+        var original = LinuxFileSystemHelper.ReadEntryIdentity(markerPath);
+        if (original != null && !HasOwnershipMarker(fullPath, item))
+            throw new IOException($"The GOG ownership marker changed: '{markerPath}'.");
         var json = JsonSerializer.Serialize(marker, new JsonSerializerOptions { WriteIndented = true });
         var temporaryPath = markerPath + $".tmp-{Guid.NewGuid():N}";
+        LinuxFileSystemHelper.EntryIdentity? temporary = null;
         try
         {
-            File.WriteAllText(temporaryPath, json, Encoding.UTF8);
-            File.Move(temporaryPath, markerPath, overwrite: true);
+            root.Verify();
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                temporary = LinuxFileSystemHelper.ReadEntryIdentity(temporaryPath);
+                using var writer = new StreamWriter(stream, Encoding.UTF8);
+                writer.Write(json);
+            }
+            root.Verify();
+            if (temporary == null || LinuxFileSystemHelper.ReadEntryIdentity(temporaryPath, out var count) != temporary || count != 1 ||
+                LinuxFileSystemHelper.ReadEntryIdentity(markerPath) != original ||
+                (original != null && !HasOwnershipMarker(fullPath, item)) ||
+                !LinuxFileSystemHelper.TryRename(temporaryPath, markerPath))
+                throw new IOException($"The GOG ownership marker could not be published: '{markerPath}'.");
+            temporary = null;
         }
         finally
         {
-            File.Delete(temporaryPath);
+            if (temporary != null)
+            {
+                try
+                {
+                    root.Verify();
+                    if (LinuxFileSystemHelper.ReadEntryIdentity(temporaryPath) == temporary)
+                        File.Delete(temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"[GOG] Could not discard an unpublished marker: {ex.Message}");
+                }
+            }
         }
+    }
+
+    internal static StoreDirectoryDeletionHelper.DirectoryIdentity CaptureDlcInstallDirectory(MediaItem item,
+        string gameId, string requestedPath, CancellationToken ct)
+    {
+        if (GogMediaItemStateHelper.TryGetGameId(item) != gameId ||
+            !GogInstallPathHelper.TryResolveStoredPath(item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), out var path) ||
+            !FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(Path.GetFullPath(requestedPath))) ||
+            Assess(path, item, rejectSymbolicLinks: false).Status != GogInstallDirectoryStatus.OwnedDirectory ||
+            IsIncomplete(path, item))
+            throw new IOException($"GOG DLC installation requires a reachable, fully installed game with a matching ownership marker: '{requestedPath}'.");
+
+        var install = StoreMutationSafety.CaptureInstallDirectory(path, removeRoot: false);
+        var launch = item.GetPrimaryLaunchPath();
+        if (string.IsNullOrWhiteSpace(launch) || !Path.IsPathFullyQualified(launch) ||
+            !FileSystemPathIdentity.Equals(Path.GetFullPath(launch), launch) ||
+            !StoreMutationSafety.Contains(install.Path, launch))
+            throw new IOException($"The GOG launch file '{launch}' does not belong to the registered game directory '{install.Path}'.");
+
+        GogLinuxInstallTree.Inspect(install, ct).RequireSingleLinks();
+        if (!LinuxFileSystemHelper.IsRegularFile(launch))
+            throw new IOException($"The GOG launch file is missing or unsafe: '{launch}'.");
+        install.Verify();
+        return install;
     }
 
     /// <summary>

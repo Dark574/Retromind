@@ -160,6 +160,7 @@ internal static class StoreDirectoryDeletionHelper
             DeleteDirectoryEntryWithoutFollowingLinks(child, identity, ct);
         }
 
+        ct.ThrowIfCancellationRequested();
         VerifyIdentity();
         Directory.Delete(path, recursive: false);
 

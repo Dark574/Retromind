@@ -169,6 +169,89 @@ public sealed class GogInstallerExecutionServiceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunLinuxAsync_RejectsDestinationReplacementAndLeavesTemporaryPayload(bool replaceDirectory)
+    {
+        using var root = new TemporaryDirectory();
+        var target = root.CreateDirectory("Game (special & space)");
+        var outside = root.CreateFile("outside/data/game.dat", "original");
+        var staging = root.CreateDirectory("staging");
+        var installer = CreateInstallerScript(staging, """
+            #!/bin/sh
+            while [ "$1" != "--destination" ]; do shift; done
+            mkdir -p "$2/data"
+            printf 'new payload' > "$2/data/game.dat"
+            """);
+        if (!replaceDirectory)
+            Directory.CreateSymbolicLink(Path.Combine(target, "data"), Path.GetDirectoryName(outside)!);
+        string? temporary = null;
+        try
+        {
+            var result = await CreateService(root.RootPath).RunLinuxAsync(new GogLinuxInstallerExecutionRequest("123", target,
+                new GogDownloadedInstallerPackage(staging, installer, [installer]), true, false), line =>
+                {
+                    const string prefix = "Installer destination (temporary): ";
+                    if (line.StartsWith(prefix, StringComparison.Ordinal)) temporary = line[prefix.Length..];
+                    if (replaceDirectory && line.StartsWith("Promoting install", StringComparison.Ordinal))
+                    {
+                        Directory.Move(target, root.GetPath("original-game"));
+                        Directory.CreateDirectory(target);
+                    }
+                });
+
+            Assert.False(result.Success);
+            Assert.NotNull(temporary);
+            Assert.True(File.Exists(Path.Combine(temporary, "data/game.dat")));
+            Assert.Equal("original", File.ReadAllText(outside));
+            Assert.True(File.Exists(installer));
+            if (replaceDirectory) Assert.Empty(Directory.GetFileSystemEntries(target));
+        }
+        finally
+        {
+            if (temporary != null)
+                GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+        }
+    }
+
+    [Fact]
+    public async Task RunLinuxAsync_RejectsReplacementOfItsPrivateAliasBeforeLaunchingTheInstaller()
+    {
+        using var root = new TemporaryDirectory();
+        var target = root.CreateDirectory("Alias Game");
+        var outside = root.CreateDirectory("outside");
+        var staging = root.CreateDirectory("staging");
+        var installer = CreateInstallerScript(staging, """
+            #!/bin/sh
+            while [ "$1" != "--destination" ]; do shift; done
+            printf 'started' > "$2/started"
+            """);
+        string? alias = null;
+        try
+        {
+            var result = await CreateService(root.RootPath).RunLinuxAsync(new GogLinuxInstallerExecutionRequest("123", target,
+                new GogDownloadedInstallerPackage(staging, installer, [installer]), false, false), line =>
+                {
+                    const string prefix = "Installer destination (safe alias): ";
+                    if (!line.StartsWith(prefix, StringComparison.Ordinal)) return;
+                    alias = line[prefix.Length..];
+                    File.Delete(alias);
+                    Directory.CreateSymbolicLink(alias, outside);
+                });
+
+            Assert.False(result.Success);
+            Assert.Contains("alias changed", result.ErrorMessage, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFileSystemEntries(target));
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+            Assert.Equal(outside, new DirectoryInfo(alias!).LinkTarget);
+        }
+        finally
+        {
+            if (alias != null) GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(Path.GetDirectoryName(alias)!);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

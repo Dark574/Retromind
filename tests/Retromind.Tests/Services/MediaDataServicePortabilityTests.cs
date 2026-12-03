@@ -9,8 +9,10 @@ namespace Retromind.Tests.Services;
 
 public sealed class MediaDataServicePortabilityTests
 {
-    [Fact]
-    public async Task SavedPortableLibrary_ResolvesAgainstNewRootAfterMove()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedPortableLibrary_ResolvesAgainstNewRootAfterMove(bool incompleteDlc)
     {
         using var firstRoot = new TemporaryDirectory();
         using var secondRoot = new TemporaryDirectory();
@@ -40,6 +42,7 @@ public sealed class MediaDataServicePortabilityTests
                         ProductId = "1234567890",
                         Title = "Portable Expansion",
                         Platform = "windows",
+                        Incomplete = incompleteDlc,
                         InstalledVersion = "1.2.3",
                         InstalledInstallerSignature = "signature"
                     }
@@ -77,6 +80,7 @@ public sealed class MediaDataServicePortabilityTests
             var roots = new ObservableCollection<MediaNode> { node };
             var snapshot = service.CreateSnapshot(roots);
             item.GogDlcInstallations![0].Title = "Changed after snapshot";
+            item.GogDlcInstallations![0].Incomplete = !incompleteDlc;
             var json = service.Serialize(snapshot);
             await service.SaveJsonAsync(json);
         }
@@ -112,6 +116,7 @@ public sealed class MediaDataServicePortabilityTests
             Assert.Equal("1234567890", installedDlc.ProductId);
             Assert.Equal("Portable Expansion", installedDlc.Title);
             Assert.Equal("windows", installedDlc.Platform);
+            Assert.Equal(incompleteDlc, installedDlc.Incomplete);
             Assert.Equal("1.2.3", installedDlc.InstalledVersion);
             Assert.Equal("signature", installedDlc.InstalledInstallerSignature);
             Assert.True(GogInstallPathHelper.TryResolveStoredPath(

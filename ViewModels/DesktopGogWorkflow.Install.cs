@@ -367,6 +367,28 @@ internal sealed partial class DesktopGogWorkflow
                 item,
                 inheritedEmulator,
                 installRequest.Runner?.Id);
+            StoreDirectoryDeletionHelper.DirectoryIdentity installedDirectory;
+            StoreDirectoryDeletionHelper.DirectoryIdentity launchDirectory;
+            try
+            {
+                installedDirectory = workflowResult.InstallDirectory!.Value;
+                if (!StoreMutationSafety.Contains(installedDirectory.Path, launchInfo.InstallRoot) ||
+                    await IsInstallDirectoryUsedByAnotherItemAsync(installedDirectory.Path, item))
+                    throw new IOException($"The GOG installation folder is outside the confirmed directory or is shared: '{launchInfo.InstallRoot}'.");
+                installedDirectory.Verify();
+                StoreDirectoryDeletionHelper.RequireNoMountedEntries(installedDirectory.Path, includeRoot: false);
+                launchDirectory = StoreDirectoryDeletionHelper.CaptureDirectory(launchInfo.InstallRoot);
+                if (launchDirectory.Entry.MountId != installedDirectory.Entry.MountId ||
+                    !GogInstallDirectorySafety.HasOwnershipMarker(installedDirectory.Path, item))
+                    throw new IOException($"The GOG installation or its ownership marker changed: '{installedDirectory.Path}'.");
+                if (installRequest.Platform == GogInstallPlatform.Linux)
+                    GogInstallerExecutionService.EnsureSelectedExecutableBestEffort(launchDirectory, launchInfo.ExecutablePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                AppendProcessLog(progressLogVm, ex.Message);
+                return false;
+            }
             var applied = ApplyDetectedGogLaunchConfiguration(
                 item,
                 storeGameId,
@@ -400,12 +422,10 @@ internal sealed partial class DesktopGogWorkflow
 
             try
             {
-                GogInstallDirectorySafety.WriteMarker(launchInfo.InstallRoot, item);
-                if (!FileSystemPathIdentity.Equals(Path.GetFullPath(launchInfo.InstallRoot),
-                        Path.GetFullPath(installRequest.InstallPath)))
-                {
-                    GogInstallDirectorySafety.WriteMarker(installRequest.InstallPath, item);
-                }
+                installedDirectory.Verify();
+                GogInstallDirectorySafety.WriteMarker(launchDirectory.Path, item, expected: launchDirectory);
+                if (launchDirectory != installedDirectory)
+                    GogInstallDirectorySafety.WriteMarker(installedDirectory.Path, item, expected: installedDirectory);
             }
             catch (Exception ex)
             {
@@ -422,10 +442,18 @@ internal sealed partial class DesktopGogWorkflow
             UpdateInstalledGogFingerprint(item, selectedInstallerPackage);
             if (installRequest.CleanInstall)
             {
-                item.GogDlcInstallations = null;
+                item.GogDlcInstallations = installedDlcsToReapply.Length == 0 ? null : installedDlcsToReapply
+                    .Select(state => new GogDlcInstallationState
+                    {
+                        ProductId = state.ProductId, Title = state.Title,
+                        Platform = installRequest.Platform == GogInstallPlatform.Linux ? "linux" : "windows",
+                        Incomplete = true
+                    }).ToList();
                 item.CustomFields = item.CustomFields
                     .Where(static field => field.Key != CustomFieldKeyHelper.StoreDlcUpdateAvailable)
                     .ToDictionary(static field => field.Key, static field => field.Value, StringComparer.Ordinal);
+                if (item.GogDlcInstallations != null)
+                    SetGogDlcUpdateAvailability(item, true);
             }
 
             Workspace.MarkLibraryDirty();
@@ -514,7 +542,7 @@ internal sealed partial class DesktopGogWorkflow
         var assessment = await Task.Run(() => GogInstallDirectorySafety.Assess(
             request.InstallPath,
             item,
-            rejectSymbolicLinks: request.CleanInstall));
+            rejectSymbolicLinks: false));
 
         if (!assessment.IsAllowed)
         {
@@ -528,7 +556,7 @@ internal sealed partial class DesktopGogWorkflow
                 GogInstallDirectoryStatus.SymbolicLink => string.Format(
                     T(
                         "Gog.Install.DirectorySymbolicLinkFormat",
-                        "The selected install directory contains a symbolic link and cannot be cleaned automatically:\n{0}"),
+                        "The selected install directory or one of its parent folders is a symbolic link:\n{0}"),
                     assessment.FullPath),
                 GogInstallDirectoryStatus.UnreadableDirectory => string.Format(
                     T(
@@ -588,12 +616,12 @@ internal sealed partial class DesktopGogWorkflow
             return await Task.Run(() =>
             {
                 existing?.Verify();
-                var current = GogInstallDirectorySafety.Assess(assessment.FullPath, item, rejectSymbolicLinks: request.CleanInstall);
+                var current = GogInstallDirectorySafety.Assess(assessment.FullPath, item, rejectSymbolicLinks: false);
                 if (!current.IsAllowed || current.Status != assessment.Status)
                     throw new IOException($"The game folder changed before installation: '{assessment.FullPath}'.");
 
                 if (current.Status != GogInstallDirectoryStatus.OwnedDirectory)
-                    GogInstallDirectorySafety.WriteMarker(assessment.FullPath, item, incomplete: true);
+                    GogInstallDirectorySafety.WriteMarker(assessment.FullPath, item, incomplete: true, expected: existing);
                 return StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false);
             });
         }
@@ -877,9 +905,6 @@ internal sealed partial class DesktopGogWorkflow
             runnerVersionId = null;
             prefixPath = null;
         }
-
-        if (request.Platform == GogInstallPlatform.Linux)
-            LinuxFileSystemHelper.EnsureExecutableBitBestEffort(launchInfo.ExecutablePath);
 
         var storedFilePath = launchInfo.ExecutablePath;
         var storedFileKind = MediaFileKind.Absolute;

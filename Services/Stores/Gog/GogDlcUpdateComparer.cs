@@ -30,6 +30,8 @@ public static class GogDlcUpdateComparer
     {
         if (remote == null)
             return GogDlcUpdateState.Unknown;
+        if (installed.Incomplete)
+            return GogDlcUpdateState.UpdateAvailable;
 
         var installedVersion = Normalize(installed.InstalledVersion);
         var remoteVersion = Normalize(remote.Version);

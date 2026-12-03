@@ -153,6 +153,7 @@ internal sealed partial class DesktopGogWorkflow
                     ProductId = state.ProductId,
                     Title = state.Title,
                     Platform = state.Platform,
+                    Incomplete = state.Incomplete,
                     InstalledVersion = state.InstalledVersion,
                     InstalledInstallerSignature = state.InstalledInstallerSignature
                 })

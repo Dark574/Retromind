@@ -695,8 +695,8 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
     <data name="Gog.Dlc.SpaceCheckDeclinedFormat" xml:space="preserve"><value>Die Installation von „{0}“ wurde übersprungen, weil die Speicherplatzprüfung abgebrochen wurde.</value></data>
     <data name="Gog.Dlc.SpaceCheckStoppedFormat" xml:space="preserve"><value>Die Installation von „{0}“ wurde wegen unzureichenden Speicherplatzes gestoppt: {1}</value></data>
     <data name="Gog.Dlc.RunFailedFormat" xml:space="preserve"><value>Der Installer für „{0}“ ist fehlgeschlagen: {1}</value></data>
-    <data name="Gog.Dlc.LinuxMetadataRepairedFormat" xml:space="preserve"><value>{0:N0} verschobene Linux-Installer-Metadatendatei(en) repariert.</value></data>
-    <data name="Gog.Dlc.LinuxMetadataRepairFailedFormat" xml:space="preserve"><value>Die Metadaten der Linux-Installation konnten nicht repariert werden: {0}</value></data>
+    <data name="Gog.Dlc.Incomplete" xml:space="preserve"><value>Unvollständig · Installation wiederholen</value></data>
+    <data name="Gog.Dlc.InvalidIdentity" xml:space="preserve"><value>GOG hat keine gültige DLC-Kennung geliefert.</value></data>
     <data name="Gog.Dlc.InstalledFormat" xml:space="preserve"><value>Installiert: {0}</value></data>
     <data name="Gog.Dlc.UpdatedFormat" xml:space="preserve"><value>Aktualisiert: {0}</value></data>
     <data name="Gog.Dlc.InstallSuccessFormat" xml:space="preserve"><value>{0:N0} DLC(s) erfolgreich installiert.</value></data>
@@ -772,7 +772,7 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
 Fortfahren?</value></data>
   <data name="Gog.Install.DirectoryUnsafeFormat" xml:space="preserve"><value>Der ausgewählte Installationsordner ist unsicher und kann nicht verwendet werden:
 {0}</value></data>
-  <data name="Gog.Install.DirectorySymbolicLinkFormat" xml:space="preserve"><value>Der ausgewählte Installationsordner enthält eine symbolische Verknüpfung und kann nicht automatisch bereinigt werden:
+  <data name="Gog.Install.DirectorySymbolicLinkFormat" xml:space="preserve"><value>Der ausgewählte Installationsordner oder einer seiner übergeordneten Ordner ist eine symbolische Verknüpfung:
 {0}</value></data>
   <data name="Gog.Install.DirectoryUnreadableFormat" xml:space="preserve"><value>Retromind konnte den ausgewählten Installationsordner nicht überprüfen:
 {0}</value></data>

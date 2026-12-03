@@ -8,6 +8,7 @@ internal static partial class LinuxFileSystemHelper
 {
     private const int CurrentDirectory = -100; // AT_FDCWD
     private const uint FileType = 0x0001; // STATX_TYPE
+    private const uint LinkCount = 0x0004; // STATX_NLINK
     private const uint Inode = 0x0100; // STATX_INO
     private const uint Mount = 0x1000; // STATX_MNT_ID
     private const int NoFollowNoAutomount = 0x900; // AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT
@@ -22,9 +23,15 @@ internal static partial class LinuxFileSystemHelper
         internal bool IsRegularFile => FileType == RegularFile;
     }
 
-    internal static EntryIdentity? ReadEntryIdentity(string path)
+    internal static EntryIdentity? ReadEntryIdentity(string path) => ReadEntryIdentity(path, requireLinkCount: false, out _);
+
+    internal static EntryIdentity? ReadEntryIdentity(string path, out uint linkCount) =>
+        ReadEntryIdentity(path, requireLinkCount: true, out linkCount);
+
+    private static EntryIdentity? ReadEntryIdentity(string path, bool requireLinkCount, out uint linkCount)
     {
-        const uint required = FileType | Inode | Mount;
+        var required = FileType | Inode | Mount | (requireLinkCount ? LinkCount : 0);
+        linkCount = 0;
         if (Statx(CurrentDirectory, path, NoFollowNoAutomount, required, out var status) != 0)
         {
             var error = Marshal.GetLastPInvokeError();
@@ -36,8 +43,19 @@ internal static partial class LinuxFileSystemHelper
         if ((status.Mask & required) != required)
             throw new IOException($"The filesystem could not identify the mount and entry at '{path}'.");
 
+        linkCount = status.NumberOfLinks;
         return new EntryIdentity(status.MountId, status.Inode, status.DeviceMajor, status.DeviceMinor,
             (ushort)(status.Mode & FileTypeMask));
+    }
+
+    internal static bool TryRename(string source, string destination)
+    {
+        if (Rename(source, destination) == 0)
+            return true;
+        var error = Marshal.GetLastPInvokeError();
+        if (error == 18) // EXDEV
+            return false;
+        throw new IOException($"Could not rename '{source}' to '{destination}' (errno {error}).");
     }
 
     internal static bool IsRegularFile(string path)
@@ -59,6 +77,7 @@ internal static partial class LinuxFileSystemHelper
     private struct StatxResult
     {
         [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint NumberOfLinks;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint DeviceMajor;
@@ -68,6 +87,9 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Statx(int directory, string path, int flags, uint mask, out StatxResult result);
+
+    [LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int Rename(string source, string destination);
 
     internal static void EnsureExecutableBitBestEffort(string filePath)
     {

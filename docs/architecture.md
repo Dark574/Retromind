@@ -1834,6 +1834,12 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
   Windows path owns prefix creation, installer architecture selection, silent/interactive Inno profiles, shortcut
   policy cleanup, Wine diagnostics, and target/prefix payload validation. Shared payload snapshots are provided by
   `GogInstallPayloadTracker`.
+  The native path rechecks the verified game directory, staging entry, any private compatibility alias,
+  and the destination tree before each installer attempt. Promotion verifies both directory trees and
+  their identity before each write. It publishes cross-filesystem copies through a newly created file in
+  the destination directory and a same-directory rename. Relative symlinks with verified in-tree targets
+  are preserved without traversal. External, unresolved, or conflicting links and nested mounts block
+  the operation. These checks cover Retromind's operations and the initial state supplied to a vendor process.
   Before its portable games-drive mapping creates `dosdevices`, the Windows path creates `drive_c` and supplies
   missing `C: -> ../drive_c` and `Z: -> /` mappings. Wine creates these defaults only when it creates `dosdevices`
   itself; creating just the games-drive mapping beforehand can otherwise leave Wine unable to find Windows
@@ -1868,6 +1874,13 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
   HTTP, or product-catalog total when available and always to an absolute 64 GiB ceiling; a response that
   understates its length is stopped after the first excess byte and its partial file is removed. Checksum XML is
   likewise limited to 2 MiB while streaming before the existing DTD-disabled parser processes it
+  - DLC installation and updates require the same owned, reachable base-game directory and a matching
+    primary launch path. The workflow rechecks this evidence and library references after downloads,
+    before the native MojoSetup repair, and before installer startup. MojoSetup repairs reject links,
+    mounts and special files in the metadata tree, then publish only verified regular metadata files by rename.
+  - Clean preparation writes the owned incomplete marker before deleting payload and uses the
+    cancellation-aware deletion helper while preserving the active staging tree. Interrupted installation
+    leaves recoverable installer files and a base-game marker or DLC incomplete status for retry.
 
 Winetricks follows the same application/infrastructure boundary. `EditMediaViewModel` resolves the effective
 item/emulator environment and owns the process-log window, while `WinetricksService` owns prefix preparation,

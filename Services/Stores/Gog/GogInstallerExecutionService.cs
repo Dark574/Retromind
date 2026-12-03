@@ -15,7 +15,10 @@ internal sealed record GogLinuxInstallerExecutionRequest(
     string InstallPath,
     GogDownloadedInstallerPackage DownloadedPackage,
     bool UseTemporaryDestination,
-    bool RequirePayloadChange);
+    bool RequirePayloadChange,
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
+    Func<Task>? VerifyInstallMutation = null,
+    Action? InstallerStarting = null);
 
 internal sealed record GogInstallerExecutionResult(
     bool Success, string? ErrorMessage = null, bool? PackageFilesVerified = null);
@@ -48,16 +51,18 @@ public sealed partial class GogInstallerExecutionService
 
         GogInstallerExecutionResult Fail(string message) => new(false, message);
 
-        Directory.CreateDirectory(request.InstallPath);
-        Directory.CreateDirectory(request.DownloadedPackage.StagingDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        var target = request.ConfirmedDirectory ?? StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
+        if (!PathsEqual(target.Path, request.InstallPath))
+            return Fail("The native GOG destination changed after confirmation.");
+        target.Verify();
+        var staging = StoreDirectoryDeletionHelper.CaptureDirectory(request.DownloadedPackage.StagingDirectory);
 
         var baseline = request.RequirePayloadChange
             ? GogInstallPayloadTracker.Capture(request.InstallPath)
             : default;
         var installerPath = request.DownloadedPackage.EntryFilePath;
-        if (!File.Exists(installerPath))
-            return Fail("Linux installer entry file was not found.");
-
+        var installerEntry = VerifyInstallerEntry(staging, installerPath);
         EnsureExecutableBitBestEffort(installerPath);
         appendLog($"Install path: {request.InstallPath}");
         appendLog($"Staging path: {request.DownloadedPackage.StagingDirectory}");
@@ -65,15 +70,15 @@ public sealed partial class GogInstallerExecutionService
         var effectiveInstallPath = request.UseTemporaryDestination
             ? ResolveSafeDestinationPath(request.InstallPath)
             : request.InstallPath;
-        string? existingInstallAlias = null;
+        LinuxDestinationAlias? existingInstallAlias = null;
         if (!request.UseTemporaryDestination &&
             OperatingSystem.IsLinux() &&
             HasShellSensitivePathCharacters(request.InstallPath))
         {
             try
             {
-                existingInstallAlias = CreateSafeDestinationAlias(request.InstallPath);
-                effectiveInstallPath = existingInstallAlias;
+                existingInstallAlias = CreateSafeDestinationAlias(target);
+                effectiveInstallPath = existingInstallAlias.Path;
                 appendLog($"Installer destination (safe alias): {effectiveInstallPath}");
             }
             catch (Exception ex)
@@ -84,11 +89,11 @@ public sealed partial class GogInstallerExecutionService
 
         var usesTemporaryInstallPath = request.UseTemporaryDestination &&
                                        !PathsEqual(effectiveInstallPath, request.InstallPath);
+        var effective = usesTemporaryInstallPath
+            ? StoreMutationSafety.CaptureInstallDirectory(effectiveInstallPath, removeRoot: true)
+            : target;
         if (usesTemporaryInstallPath)
-        {
-            Directory.CreateDirectory(effectiveInstallPath);
             appendLog($"Installer destination (temporary): {effectiveInstallPath}");
-        }
 
         var compatibilityEnvironment = _processService.PrepareLinuxCompatibilityEnvironment(appendLog);
         try
@@ -107,12 +112,17 @@ public sealed partial class GogInstallerExecutionService
                 appendLog($"[Linux installer] Attempt {index + 1}/{profiles.Count} ({profile.Name})");
                 appendLog($"> {GogInstallerProcessService.FormatCommand(startInfo)}");
 
+                await VerifyBeforeInstallerAsync().ConfigureAwait(false);
+                request.InstallerStarting?.Invoke();
                 var execution = await _processService.ExecuteAsync(
                     startInfo,
                     appendLog,
                     cancellationToken).ConfigureAwait(false);
                 if (!execution.Started)
+                {
+                    LogRecovery();
                     return Fail(execution.StartErrorMessage ?? "Installer process could not be started.");
+                }
 
                 if (execution.ExitCode == 0)
                 {
@@ -146,10 +156,61 @@ public sealed partial class GogInstallerExecutionService
                     effectiveInstallPath,
                     compatibilityEnvironment,
                     appendLog,
+                    VerifyBeforeInstallerAsync,
+                    request.InstallerStarting,
                     cancellationToken).ConfigureAwait(false);
                 if (!fallbackResult.Success)
+                {
+                    LogRecovery();
                     return fallbackResult;
+                }
             }
+
+            if (request.VerifyInstallMutation != null)
+                await request.VerifyInstallMutation().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            target.Verify();
+            existingInstallAlias?.Verify();
+            if (usesTemporaryInstallPath)
+            {
+                appendLog($"Promoting install from temporary path to requested path: {request.InstallPath}");
+                GogLinuxInstallTree.Inspect(effective, cancellationToken, ".mojosetup", allowLinks: false).RequireSingleLinks();
+                await GogLinuxInstallTransfer.MoveDirectoryContentsOverwrite(effective, target, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            if (usesTemporaryInstallPath || existingInstallAlias != null)
+            {
+                var repairedFiles = GogLinuxInstallRelocationRepair.RepairMovedInstallation(
+                    target, effectiveInstallPath, cancellationToken);
+                if (repairedFiles > 0)
+                    appendLog($"Repaired {repairedFiles} relocated MojoSetup metadata file(s).");
+            }
+
+            EnsureInstalledExecutablePermissionsBestEffort(target, cancellationToken);
+            if (request.RequirePayloadChange && !GogInstallPayloadTracker.HasChanged(request.InstallPath, baseline))
+            {
+                LogRecovery();
+                return Fail(
+                    "Linux installer exited without changing game files. " +
+                    "The installation may have been declined or cancelled.");
+            }
+
+            if (usesTemporaryInstallPath)
+            {
+                effective.Verify();
+                Directory.Delete(effective.Path, recursive: false);
+            }
+            return new GogInstallerExecutionResult(true);
+        }
+        catch (OperationCanceledException)
+        {
+            LogRecovery();
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogRecovery();
+            return Fail(ex.Message);
         }
         finally
         {
@@ -157,36 +218,24 @@ public sealed partial class GogInstallerExecutionService
             TryDeleteDestinationAlias(existingInstallAlias);
         }
 
-        if (usesTemporaryInstallPath)
+        async Task VerifyBeforeInstallerAsync()
         {
-            appendLog($"Promoting install from temporary path to requested path: {request.InstallPath}");
-            MoveDirectoryContentsOverwrite(effectiveInstallPath, request.InstallPath);
-            TryDeleteDirectoryIfEmpty(effectiveInstallPath);
-
-            try
-            {
-                var repairedFiles = GogLinuxInstallRelocationRepair.RepairMovedInstallation(
-                    request.InstallPath,
-                    effectiveInstallPath);
-                if (repairedFiles > 0)
-                    appendLog($"Repaired {repairedFiles} relocated MojoSetup metadata file(s).");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[GOG] Failed to repair relocated Linux installer metadata: {ex.Message}");
-                appendLog($"Warning: relocated MojoSetup metadata could not be repaired: {ex.Message}");
-            }
+            if (request.VerifyInstallMutation != null)
+                await request.VerifyInstallMutation().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            target.Verify();
+            GogLinuxInstallTree.Inspect(effective, cancellationToken).RequireSingleLinks();
+            existingInstallAlias?.Verify();
+            if (VerifyInstallerEntry(staging, installerPath) != installerEntry)
+                throw new IOException($"The Linux GOG installer changed: '{installerPath}'.");
         }
 
-        EnsureInstalledExecutablePermissionsBestEffort(request.InstallPath);
-        if (request.RequirePayloadChange && !GogInstallPayloadTracker.HasChanged(request.InstallPath, baseline))
+        void LogRecovery()
         {
-            return Fail(
-                "Linux installer exited without changing game files. " +
-                "The installation may have been declined or cancelled.");
+            appendLog($"[Recovery] Retry with the same managed game folder. Installer files remain in '{staging.Path}'.");
+            if (usesTemporaryInstallPath)
+                appendLog($"[Recovery] Remaining temporary installation data: '{effective.Path}'.");
         }
-
-        return new GogInstallerExecutionResult(true);
     }
 
     internal static bool HasShellSensitivePathCharacters(string path)
@@ -196,7 +245,7 @@ public sealed partial class GogInstallerExecutionService
 
         foreach (var character in path)
         {
-            if (character is ' ' or '\t' or '\r' or '\n' or '(' or ')' or '\'' or '"' or '`' or '$' or
+            if (character is ' ' or '\t' or '\r' or '\n' or '(' or ')' or '\'' or '"' or '`' or '$' or '\\' or '#' or
                 '&' or ';' or '|' or '<' or '>' or '*' or '?' or '[' or ']' or '{' or '}' or '!')
             {
                 return true;
@@ -212,11 +261,14 @@ public sealed partial class GogInstallerExecutionService
         string installPath,
         GogLinuxInstallerCompatibilityEnvironment compatibilityEnvironment,
         Action<string> appendLog,
+        Func<Task> verifyBeforeInstaller,
+        Action? installerStarting,
         CancellationToken cancellationToken)
     {
         var extractionRoot = Directory
             .CreateTempSubdirectory("retromind-gog-extract-")
             .FullName;
+        var extraction = StoreMutationSafety.CaptureInstallDirectory(extractionRoot, removeRoot: true);
         try
         {
             var extractStartInfo = _processService.CreateStartInfo(installerWorkingDirectory);
@@ -227,6 +279,8 @@ public sealed partial class GogInstallerExecutionService
             extractStartInfo.ArgumentList.Add(extractionRoot);
 
             appendLog($"> {GogInstallerProcessService.FormatCommand(extractStartInfo)}");
+            await verifyBeforeInstaller().ConfigureAwait(false);
+            extraction.Verify();
             var extractExecution = await _processService.ExecuteAsync(
                 extractStartInfo,
                 appendLog,
@@ -242,10 +296,6 @@ public sealed partial class GogInstallerExecutionService
                 return new GogInstallerExecutionResult(false, $"Exit code {extractExecution.ExitCode}");
 
             var startMojoPath = Path.Combine(extractionRoot, "startmojo.sh");
-            if (!File.Exists(startMojoPath))
-                return new GogInstallerExecutionResult(false, "Extracted Linux installer is missing startmojo.sh.");
-
-            EnsureExecutableBitBestEffort(startMojoPath);
             var runStartMojoInfo = _processService.CreateStartInfo(extractionRoot);
             GogInstallerProcessService.ApplyLinuxCompatibilityEnvironment(runStartMojoInfo, compatibilityEnvironment);
             runStartMojoInfo.FileName = startMojoPath;
@@ -255,6 +305,10 @@ public sealed partial class GogInstallerExecutionService
             runStartMojoInfo.ArgumentList.Add(installPath);
 
             appendLog($"> {GogInstallerProcessService.FormatCommand(runStartMojoInfo)}");
+            await verifyBeforeInstaller().ConfigureAwait(false);
+            VerifyInstallerEntry(extraction, startMojoPath);
+            EnsureExecutableBitBestEffort(startMojoPath);
+            installerStarting?.Invoke();
             var runExecution = await _processService.ExecuteAsync(
                 runStartMojoInfo,
                 appendLog,
@@ -276,9 +330,7 @@ public sealed partial class GogInstallerExecutionService
             {
                 if (Directory.Exists(extractionRoot))
                 {
-                    StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(
-                        extractionRoot,
-                        CancellationToken.None);
+                    StoreDirectoryDeletionHelper.DeleteDirectoryTree(extraction, CancellationToken.None);
                 }
             }
             catch
@@ -314,146 +366,100 @@ public sealed partial class GogInstallerExecutionService
             .FullName;
     }
 
-    private static string CreateSafeDestinationAlias(string requestedInstallPath)
+    private sealed record LinuxDestinationAlias(StoreDirectoryDeletionHelper.DirectoryIdentity Root,
+        StoreDirectoryDeletionHelper.DirectoryIdentity Target, LinuxFileSystemHelper.EntryIdentity Entry)
     {
-        var aliasRoot = Directory
-            .CreateTempSubdirectory("retromind-gog-target-")
-            .FullName;
-        var aliasPath = Path.Combine(aliasRoot, "target");
-        try
+        internal string Path => System.IO.Path.Combine(Root.Path, "target");
+
+        internal void Verify()
         {
-            Directory.CreateSymbolicLink(aliasPath, Path.GetFullPath(requestedInstallPath));
-            return aliasPath;
-        }
-        catch
-        {
-            TryDeleteDirectoryIfEmpty(aliasRoot);
-            throw;
+            Root.Verify();
+            Target.Verify();
+            if (LinuxFileSystemHelper.ReadEntryIdentity(Path) != Entry ||
+                !string.Equals(new DirectoryInfo(Path).LinkTarget, Target.Path, StringComparison.Ordinal))
+                throw new IOException($"The private GOG destination alias changed: '{Path}'.");
         }
     }
 
-    private static void TryDeleteDestinationAlias(string? aliasPath)
+    private static LinuxDestinationAlias CreateSafeDestinationAlias(StoreDirectoryDeletionHelper.DirectoryIdentity target)
     {
-        if (string.IsNullOrWhiteSpace(aliasPath))
+        var root = StoreDirectoryDeletionHelper.CaptureDirectory(
+            Directory.CreateTempSubdirectory("retromind-gog-target-").FullName);
+        var link = Path.Combine(root.Path, "target");
+        root.Verify();
+        target.Verify();
+        Directory.CreateSymbolicLink(link, target.Path);
+        var identity = LinuxFileSystemHelper.ReadEntryIdentity(link);
+        if (identity is not { IsLink: true })
+            throw new IOException($"Could not verify the private GOG destination alias: '{link}'.");
+        return new LinuxDestinationAlias(root, target, identity.Value);
+    }
+
+    private static void TryDeleteDestinationAlias(LinuxDestinationAlias? alias)
+    {
+        if (alias == null)
             return;
 
         try
         {
-            File.Delete(aliasPath);
-            var aliasRoot = Path.GetDirectoryName(aliasPath);
-            if (!string.IsNullOrWhiteSpace(aliasRoot))
-                TryDeleteDirectoryIfEmpty(aliasRoot);
+            alias.Verify();
+            File.Delete(alias.Path);
+            Directory.Delete(alias.Root.Path, recursive: false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Debug.WriteLine($"[GOG] Failed to delete Linux installer destination alias '{aliasPath}': {ex.Message}");
+            Debug.WriteLine($"[GOG] Failed to remove private installer alias '{alias.Path}': {ex.Message}");
         }
     }
 
-    private static void MoveDirectoryContentsOverwrite(string sourceDirectory, string targetDirectory)
+    private static LinuxFileSystemHelper.EntryIdentity VerifyInstallerEntry(
+        StoreDirectoryDeletionHelper.DirectoryIdentity staging, string installer)
     {
-        if (string.IsNullOrWhiteSpace(sourceDirectory) || !Directory.Exists(sourceDirectory))
-            return;
+        staging.Verify();
+        if (!PathsEqual(Path.GetDirectoryName(Path.GetFullPath(installer))!, staging.Path) ||
+            LinuxFileSystemHelper.ReadEntryIdentity(installer, out var links) is not { IsRegularFile: true } file ||
+            file.MountId != staging.Entry.MountId || links != 1)
+            throw new IOException($"The Linux GOG installer is missing or unsafe: '{installer}'.");
+        return file;
+    }
 
-        Directory.CreateDirectory(targetDirectory);
-        foreach (var directoryPath in Directory.EnumerateDirectories(sourceDirectory))
+    private static bool PathsEqual(string pathA, string pathB) => FileSystemPathIdentity.Equals(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathA)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathB)));
+
+    private static void EnsureInstalledExecutablePermissionsBestEffort(
+        StoreDirectoryDeletionHelper.DirectoryIdentity install, CancellationToken ct)
+    {
+        var tree = GogLinuxInstallTree.Inspect(install, ct);
+        foreach (var (relative, entry) in tree.Entries)
         {
-            var directoryName = Path.GetFileName(directoryPath);
-            if (string.IsNullOrWhiteSpace(directoryName))
+            ct.ThrowIfCancellationRequested();
+            if (!entry.Identity.IsRegularFile || entry.Links != 1 ||
+                GogLinuxInstallTree.IsRetromindEntry(relative.Split('/')[0]))
                 continue;
 
-            var targetSubDirectory = Path.Combine(targetDirectory, directoryName);
-            Directory.CreateDirectory(targetSubDirectory);
-            MoveDirectoryContentsOverwrite(directoryPath, targetSubDirectory);
-            TryDeleteDirectoryIfEmpty(directoryPath);
-        }
-
-        foreach (var filePath in Directory.EnumerateFiles(sourceDirectory))
-        {
-            var fileName = Path.GetFileName(filePath);
-            if (string.IsNullOrWhiteSpace(fileName))
-                continue;
-
-            var targetFile = Path.Combine(targetDirectory, fileName);
-            var sourceMode = TryGetUnixFileModeBestEffort(filePath);
-            try
+            var path = tree.FullPath(relative);
+            if (Path.GetExtension(path).Length == 0)
+                tree.Verify(relative, entry);
+            if (ShouldEnsureExecutableBit(path))
             {
-                File.Move(filePath, targetFile, overwrite: true);
-            }
-            catch (IOException)
-            {
-                File.Copy(filePath, targetFile, overwrite: true);
-                TrySetUnixFileModeBestEffort(targetFile, sourceMode);
-                File.Delete(filePath);
+                tree.Verify(relative, entry);
+                LinuxFileSystemHelper.EnsureExecutableBitBestEffort(path);
             }
         }
     }
 
-    private static UnixFileMode? TryGetUnixFileModeBestEffort(string path)
+    internal static void EnsureSelectedExecutableBestEffort(StoreDirectoryDeletionHelper.DirectoryIdentity install, string path)
     {
-        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return null;
-
-        try
-        {
-            return File.GetUnixFileMode(path);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static void TrySetUnixFileModeBestEffort(string path, UnixFileMode? mode)
-    {
-        if (!OperatingSystem.IsLinux() || mode == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (!StoreMutationSafety.Contains(install.Path, path) || !FileSystemPathIdentity.Equals(Path.GetFullPath(path), path) ||
+            StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path) ||
+            LinuxFileSystemHelper.ReadEntryIdentity(path, out var links) is not { IsRegularFile: true } file ||
+            links != 1 || file.MountId != install.Entry.MountId)
             return;
 
-        try
-        {
-            File.SetUnixFileMode(path, mode.Value);
-        }
-        catch
-        {
-            // Best-effort mode preservation when a move crosses filesystems.
-        }
-    }
-
-    private static void TryDeleteDirectoryIfEmpty(string directoryPath)
-    {
-        if (!string.IsNullOrWhiteSpace(directoryPath) &&
-            Directory.Exists(directoryPath) &&
-            !Directory.EnumerateFileSystemEntries(directoryPath).Any())
-        {
-            Directory.Delete(directoryPath, recursive: false);
-        }
-    }
-
-    private static bool PathsEqual(string pathA, string pathB)
-        => FileSystemPathIdentity.Equals(Path.GetFullPath(pathA), Path.GetFullPath(pathB));
-
-    private static void EnsureInstalledExecutablePermissionsBestEffort(string installRoot)
-    {
-        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(installRoot) || !Directory.Exists(installRoot))
-            return;
-
-        string[] allFiles;
-        try
-        {
-            allFiles = Directory.EnumerateFiles(installRoot, "*", SearchOption.AllDirectories).ToArray();
-        }
-        catch
-        {
-            return;
-        }
-
-        foreach (var filePath in allFiles)
-        {
-            if (!File.Exists(filePath) || IsInsideInstallerStaging(filePath) || !ShouldEnsureExecutableBit(filePath))
-                continue;
-
-            LinuxFileSystemHelper.EnsureExecutableBitBestEffort(filePath);
-        }
+        install.Verify();
+        if (!StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path) &&
+            LinuxFileSystemHelper.ReadEntryIdentity(path, out links) == file && links == 1)
+            LinuxFileSystemHelper.EnsureExecutableBitBestEffort(path);
     }
 
     private static bool ShouldEnsureExecutableBit(string filePath)
@@ -516,9 +522,6 @@ public sealed partial class GogInstallerExecutionService
             // The installer may already be executable or live on a filesystem without Unix modes.
         }
     }
-
-    private static bool IsInsideInstallerStaging(string path)
-        => path.IndexOf(".retromind-gog-installers", FileSystemPathIdentity.Comparison) >= 0;
 
     private sealed record LinuxInstallerArgumentProfile(string Name, IReadOnlyList<string> Arguments);
 }

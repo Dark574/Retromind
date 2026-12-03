@@ -128,6 +128,7 @@ internal sealed partial class DesktopGogWorkflow
         }
 
         var installedProductIds = new HashSet<string>(StringComparer.Ordinal);
+        var incompleteProductIds = new HashSet<string>(StringComparer.Ordinal);
         var installedCount = 0;
         var updatedCount = 0;
         var failureMessages = new List<string>();
@@ -140,41 +141,32 @@ internal sealed partial class DesktopGogWorkflow
 
         try
         {
-            if (platform == GogInstallPlatform.Linux)
+            StoreDirectoryDeletionHelper.DirectoryIdentity target;
+            try
             {
-                try
-                {
-                    var target = await Task.Run(() => StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: false), ct);
-                    if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
-                        throw new IOException($"The game folder is also used by another library item: '{target.Path}'.");
-                    target.Verify();
-                    var repairedFiles = GogLinuxInstallRelocationRepair.RepairFromManifest(installPath);
-                    if (repairedFiles > 0)
-                    {
-                        AppendProcessLog(
-                            progressLogVm,
-                            string.Format(
-                                CultureInfo.CurrentCulture,
-                                T("Gog.Dlc.LinuxMetadataRepairedFormat", "Repaired {0:N0} relocated Linux installer metadata file(s)."),
-                                repairedFiles));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[GOG] Failed to repair Linux installer metadata before DLC installation: {ex.Message}");
-                    var failureMessage = string.Format(
-                        CultureInfo.CurrentCulture,
-                        T("Gog.Dlc.LinuxMetadataRepairFailedFormat", "The Linux installation metadata could not be repaired: {0}"),
-                        BuildShortErrorDetail(ex));
-                    AppendProcessLog(progressLogVm, failureMessage);
-                    return new GogDlcInstallBatchResult(installedProductIds, failureMessage);
-                }
+                target = await Task.Run(() => GogInstallDirectorySafety.CaptureDlcInstallDirectory(item,
+                    baseGameId, installPath, ct), ct);
+                if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+                    throw new IOException($"The game folder is also used by another library item: '{target.Path}'.");
+                target.Verify();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                AppendProcessLog(progressLogVm, ex.Message);
+                return new GogDlcInstallBatchResult(installedProductIds, ex.Message);
             }
 
             for (var index = 0; index < entries.Count; index++)
             {
                 ct.ThrowIfCancellationRequested();
                 var entry = entries[index];
+                if (entry.ProductId.Length == 0 || !entry.ProductId.All(char.IsAsciiDigit) || entry.ProductId == baseGameId)
+                {
+                    var message = T("Gog.Dlc.InvalidIdentity", "GOG did not provide a valid DLC identity.");
+                    failureMessages.Add(message);
+                    AppendProcessLog(progressLogVm, message);
+                    continue;
+                }
                 var isUpdate = entry.IsInstalled;
                 AppendProcessLog(
                     progressLogVm,
@@ -253,9 +245,18 @@ internal sealed partial class DesktopGogWorkflow
                         RequireLinuxPayloadChange: platform == GogInstallPlatform.Linux,
                         DownloadSettings: downloadSettings,
                         ResolvedPrefix: windowsPrefix,
-                        IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item)),
+                        IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item),
+                        ConfirmedDirectory: target),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
+                if (!workflowResult.Success && workflowResult.PayloadMayBeIncomplete)
+                {
+                    incompleteProductIds.Add(entry.ProductId);
+                    UpdateInstalledGogDlcState(item, entry, platform.Value, installerPackage, incomplete: true);
+                    Workspace.MarkLibraryDirty();
+                    if (!await SaveData())
+                        AppendProcessLog(progressLogVm, OperationSavePendingMessage());
+                }
                 if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Cancelled)
                     throw new OperationCanceledException(ct);
 
@@ -293,7 +294,7 @@ internal sealed partial class DesktopGogWorkflow
                     var message = OperationSavePendingMessage();
                     AppendProcessLog(progressLogVm, message);
                     // Retain applied DLC state and staging. Do not classify the completed installer as failed.
-                    return new GogDlcInstallBatchResult(installedProductIds, message);
+                    return new GogDlcInstallBatchResult(installedProductIds, message, incompleteProductIds);
                 }
                 installedProductIds.Add(entry.ProductId);
                 if (isUpdate)
@@ -344,7 +345,7 @@ internal sealed partial class DesktopGogWorkflow
         if (wasCancelled)
             return new GogDlcInstallBatchResult(
                 installedProductIds,
-                T("Gog.Install.Cancelled", "Installation cancelled by user."));
+                T("Gog.Install.Cancelled", "Installation cancelled by user."), incompleteProductIds);
 
         if (failureMessages.Count > 0)
         {
@@ -356,7 +357,7 @@ internal sealed partial class DesktopGogWorkflow
                 installedCount + updatedCount,
                 failureMessages.Count);
             AppendProcessLog(progressLogVm, partialMessage);
-            return new GogDlcInstallBatchResult(installedProductIds, partialMessage);
+            return new GogDlcInstallBatchResult(installedProductIds, partialMessage, incompleteProductIds);
         }
 
         var successMessage = installedCount > 0 && updatedCount > 0
@@ -523,7 +524,8 @@ internal sealed partial class DesktopGogWorkflow
         MediaItem item,
         GogDlcCatalogEntry entry,
         GogInstallPlatform platform,
-        GogInstallerPackage package)
+        GogInstallerPackage package,
+        bool incomplete = false)
     {
         var states = item.GogDlcInstallations?
             .Where(state => !string.Equals(state.ProductId, entry.ProductId, StringComparison.Ordinal))
@@ -534,10 +536,11 @@ internal sealed partial class DesktopGogWorkflow
             ProductId = entry.ProductId,
             Title = entry.Title,
             Platform = platform == GogInstallPlatform.Windows ? "windows" : "linux",
-            InstalledVersion = GogInstallerFingerprint.NormalizeVersion(package.Version),
-            InstalledInstallerSignature = !string.IsNullOrWhiteSpace(entry.CurrentInstallerMetadata?.Signature)
-                ? entry.CurrentInstallerMetadata.Signature
-                : GogInstallerFingerprint.BuildSignature(package)
+            Incomplete = incomplete,
+            InstalledVersion = incomplete ? null : GogInstallerFingerprint.NormalizeVersion(package.Version),
+            InstalledInstallerSignature = incomplete ? null :
+                !string.IsNullOrWhiteSpace(entry.CurrentInstallerMetadata?.Signature)
+                    ? entry.CurrentInstallerMetadata.Signature : GogInstallerFingerprint.BuildSignature(package)
         });
         item.GogDlcInstallations = states;
     }

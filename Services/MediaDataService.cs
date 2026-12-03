@@ -584,6 +584,7 @@ public class MediaDataService
                 ProductId = installation.ProductId,
                 Title = installation.Title,
                 Platform = installation.Platform,
+                Incomplete = installation.Incomplete,
                 InstalledVersion = installation.InstalledVersion,
                 InstalledInstallerSignature = installation.InstalledInstallerSignature
             })

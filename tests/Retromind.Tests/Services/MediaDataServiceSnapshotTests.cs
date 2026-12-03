@@ -145,6 +145,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(GogDlcInstallationState.ProductId),
             nameof(GogDlcInstallationState.Title),
             nameof(GogDlcInstallationState.Platform),
+            nameof(GogDlcInstallationState.Incomplete),
             nameof(GogDlcInstallationState.InstalledVersion),
             nameof(GogDlcInstallationState.InstalledInstallerSignature));
 
@@ -223,6 +224,7 @@ public sealed class MediaDataServiceSnapshotTests
                     ProductId = "dlc-id",
                     Title = "DLC",
                     Platform = "windows",
+                    Incomplete = true,
                     InstalledVersion = "1.2.3",
                     InstalledInstallerSignature = "signature"
                 }
@@ -361,6 +363,7 @@ public sealed class MediaDataServiceSnapshotTests
         item.Tags[0] = "changed tag";
         item.CustomFields["custom"] = "changed";
         item.GogDlcInstallations![0].Title = "Changed DLC";
+        item.GogDlcInstallations[0].Incomplete = false;
         item.Assets[0].RelativePath = "changed/item-asset.png";
     }
 

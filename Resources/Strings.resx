@@ -698,8 +698,8 @@ Legendary removes the files belonging to this DLC from the shared game folder. T
     <data name="Gog.Dlc.SpaceCheckDeclinedFormat" xml:space="preserve"><value>Installation of '{0}' was skipped because the storage check was declined.</value></data>
     <data name="Gog.Dlc.SpaceCheckStoppedFormat" xml:space="preserve"><value>Installation of '{0}' stopped because there is not enough free space: {1}</value></data>
     <data name="Gog.Dlc.RunFailedFormat" xml:space="preserve"><value>The installer for '{0}' failed: {1}</value></data>
-    <data name="Gog.Dlc.LinuxMetadataRepairedFormat" xml:space="preserve"><value>Repaired {0:N0} relocated Linux installer metadata file(s).</value></data>
-    <data name="Gog.Dlc.LinuxMetadataRepairFailedFormat" xml:space="preserve"><value>The Linux installation metadata could not be repaired: {0}</value></data>
+    <data name="Gog.Dlc.Incomplete" xml:space="preserve"><value>Incomplete · retry installation</value></data>
+    <data name="Gog.Dlc.InvalidIdentity" xml:space="preserve"><value>GOG did not provide a valid DLC identity.</value></data>
     <data name="Gog.Dlc.InstalledFormat" xml:space="preserve"><value>Installed: {0}</value></data>
     <data name="Gog.Dlc.UpdatedFormat" xml:space="preserve"><value>Updated: {0}</value></data>
     <data name="Gog.Dlc.InstallSuccessFormat" xml:space="preserve"><value>Successfully installed {0:N0} DLC(s).</value></data>
@@ -775,7 +775,7 @@ Legendary removes the files belonging to this DLC from the shared game folder. T
 Continue?</value></data>
   <data name="Gog.Install.DirectoryUnsafeFormat" xml:space="preserve"><value>The selected install directory is unsafe and cannot be used:
 {0}</value></data>
-  <data name="Gog.Install.DirectorySymbolicLinkFormat" xml:space="preserve"><value>The selected install directory contains a symbolic link and cannot be cleaned automatically:
+  <data name="Gog.Install.DirectorySymbolicLinkFormat" xml:space="preserve"><value>The selected install directory or one of its parent folders is a symbolic link:
 {0}</value></data>
   <data name="Gog.Install.DirectoryUnreadableFormat" xml:space="preserve"><value>Retromind could not inspect the selected install directory:
 {0}</value></data>

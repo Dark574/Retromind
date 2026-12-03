@@ -70,6 +70,25 @@ public sealed class GogDlcDialogViewModelTests
     }
 
     [Fact]
+    public void CatalogEntry_InterruptedInstallCanBeRetried()
+    {
+        var entry = CreateEntry([GogInstallPlatform.Linux], GogInstallPlatform.Linux, isInstalled: true);
+
+        entry.MarkIncomplete();
+
+        Assert.False(entry.IsInstalled);
+        Assert.True(entry.IsSelectionEnabled);
+        Assert.True(entry.HasUpdateAvailable);
+        Assert.NotEqual("Up to date", entry.StatusText);
+
+        entry.MarkInstalledAsCurrent();
+
+        Assert.True(entry.IsInstalled);
+        Assert.False(entry.HasUpdateAvailable);
+        Assert.Equal("Up to date", entry.StatusText);
+    }
+
+    [Fact]
     public void CatalogEntry_AvailableUpdateCanBeSelected()
     {
         var installedState = new Retromind.Models.GogDlcInstallationState

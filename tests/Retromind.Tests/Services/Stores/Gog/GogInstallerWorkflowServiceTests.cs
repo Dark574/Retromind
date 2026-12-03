@@ -499,6 +499,8 @@ public sealed class GogInstallerWorkflowServiceTests
                 DownloadSettings: settings), _ => { });
             Assert.True(result.Success, result.ErrorMessage);
             Assert.False(result.ArchivePending);
+            if (!dlc)
+                SetOwnedLaunch(item, installPath, Path.Combine(installPath, "game.x86_64"));
             GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging);
         }
         var archive = Assert.Single(Directory.GetDirectories(GogInstallerArchive.DefaultRoot));
@@ -752,6 +754,7 @@ public sealed class GogInstallerWorkflowServiceTests
                     DownloadSettings: settings),
                 _ => { }, ct);
             Assert.True(baseResult.Success, baseResult.ErrorMessage);
+            SetOwnedLaunch(item, installPath, Path.Combine(installPath, "game.x86_64"));
 
             // Automatic DLC reapplication belongs to the explicit install operation, not a new queue job.
             dlcResult = await service.RunAsync(new GogInstallerWorkflowRequest(
@@ -787,6 +790,227 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.Equal(DownloadState.Completed, manager.Snapshot()[0].Job.State);
         Assert.Equal(DownloadState.Queued, manager.Snapshot()[1].Job.State);
         Assert.Empty(errors.Reports);
+    }
+
+    [Theory]
+    [InlineData("owned")]
+    [InlineData("portable")]
+    [InlineData("missing-marker")]
+    [InlineData("foreign-marker")]
+    [InlineData("incomplete-base")]
+    [InlineData("conflicting-launch")]
+    [InlineData("shared")]
+    [InlineData("changed-after-download")]
+    public async Task DlcRequiresTheSameOwnedLaunchDirectoryBeforeAndAfterDownload(string outcome)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var path = root.CreateDirectory("Library/Games/Portable Game");
+        var main = root.CreateFile("Library/Games/Portable Game/game.x86_64", "original payload");
+        var manifest = root.CreateFile("Library/Games/Portable Game/.mojosetup/manifest/product.xml",
+            "<product root=\"/old/portable/Portable Game\" />");
+        var item = new MediaItem("Portable Game") { Id = "selected" };
+        SetOwnedLaunch(item, path, main, portable: outcome == "portable", incomplete: outcome == "incomplete-base",
+            markerOwner: outcome == "foreign-marker" ? "someone-else" : null);
+        if (outcome == "missing-marker") File.Delete(Path.Combine(path, GogInstallDirectorySafety.MarkerFileName));
+        if (outcome == "conflicting-launch") item.Files[0].Path = root.CreateFile("old-location/game.x86_64");
+
+        var request = PrepareRequest(item, path, dlc: true) with
+        {
+            IsInstallDirectoryReferenced = _ => Task.FromResult(outcome == "shared")
+        };
+        var logs = new List<string>();
+        var original = File.ReadAllText(manifest);
+        var result = await CreateService(root.RootPath).RunAsync(request, line =>
+        {
+            logs.Add(line);
+            if (outcome == "changed-after-download" && line == "[Install] Starting installer execution...")
+                item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = root.CreateDirectory("other-location");
+        });
+
+        var expected = outcome is "owned" or "portable";
+        Assert.Equal(expected, result.Success);
+        Assert.Equal(expected, File.Exists(Path.Combine(path, "addon.dat")));
+        Assert.Equal(expected, logs.Any(line => line.StartsWith("[Linux installer] Attempt", StringComparison.Ordinal)));
+        Assert.Equal("original payload", File.ReadAllText(main));
+        if (expected) Assert.Contains(path, File.ReadAllText(manifest), StringComparison.Ordinal);
+        else Assert.Equal(original, File.ReadAllText(manifest));
+    }
+
+    [Theory]
+    [InlineData("mojo-directory")]
+    [InlineData("manifest-directory")]
+    [InlineData("manifest-file")]
+    [InlineData("damaged-manifest")]
+    public async Task DlcStopsBeforeInstallerWhenMojoSetupCannotBeSafelyRepaired(string kind)
+    {
+        using var root = new TemporaryDirectory();
+        var path = root.CreateDirectory("game");
+        var main = root.CreateFile("game/game.x86_64", "main");
+        const string original = "<product root=\"/old/game\" />";
+        var other = root.CreateFile("other/manifest/product.xml", original);
+        var mojo = Path.Combine(path, ".mojosetup");
+        var manifestDirectory = Path.Combine(mojo, "manifest");
+        if (kind == "mojo-directory")
+            Directory.CreateSymbolicLink(mojo, root.GetPath("other"));
+        else if (kind == "manifest-directory")
+        {
+            Directory.CreateDirectory(mojo);
+            Directory.CreateSymbolicLink(manifestDirectory, root.GetPath("other/manifest"));
+        }
+        else
+        {
+            Directory.CreateDirectory(manifestDirectory);
+            root.CreateFile("game/.mojosetup/manifest/valid.xml", original);
+            if (kind == "manifest-file")
+                File.CreateSymbolicLink(Path.Combine(manifestDirectory, "product.xml"), other);
+            else
+                root.CreateFile("game/.mojosetup/manifest/product.xml", "<product root=\"/old/game\"");
+        }
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, path, main);
+        var request = PrepareRequest(item, path, dlc: true);
+
+        var result = await CreateService(root.RootPath).RunAsync(request, _ => { });
+
+        Assert.False(result.Success);
+        Assert.False(result.PayloadMayBeIncomplete);
+        Assert.False(File.Exists(Path.Combine(path, "addon.dat")));
+        Assert.Equal(original, File.ReadAllText(other));
+        if (kind == "damaged-manifest")
+            Assert.Equal(original, File.ReadAllText(Path.Combine(manifestDirectory, "valid.xml")));
+        Assert.True(File.Exists(Path.Combine(request.StagingDirectory, "installer.sh")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanCancellationLeavesActiveStagingAndSupportsRetry(bool cancelDuringCleanup)
+    {
+        using var root = new TemporaryDirectory();
+        var path = root.CreateDirectory("game");
+        var main = root.CreateFile("game/game.x86_64", "old game");
+        root.CreateFile("game/old1.bin", "old");
+        root.CreateFile("game/old2.bin", "old");
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, path, main);
+        var request = PrepareRequest(item, path, clean: true);
+        using var cancellation = new CancellationTokenSource();
+        var service = CreateService(root.RootPath);
+        var phases = new List<string>();
+
+        var stopped = await service.RunAsync(request, line =>
+        {
+            phases.Add(line);
+            if (line.StartsWith(cancelDuringCleanup ? "[Clean install] Removed" : "Clean install requested", StringComparison.Ordinal))
+                cancellation.Cancel();
+        }, cancellation.Token);
+
+        Assert.Equal(GogInstallerWorkflowFailureStage.Cancelled, stopped.FailureStage);
+        Assert.Equal(cancelDuringCleanup, GogInstallDirectorySafety.IsIncomplete(path, item));
+        Assert.Equal(!cancelDuringCleanup, GogMediaItemStateHelper.IsInstalled(item));
+        Assert.Equal(cancelDuringCleanup ? 1 : 0, phases.Count(line => line.StartsWith("[Clean install] Removed", StringComparison.Ordinal)));
+        Assert.DoesNotContain(phases, line => line.StartsWith("[Linux installer] Attempt", StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(request.StagingDirectory, "installer.sh")));
+        Assert.InRange(Directory.GetFiles(path).Length, 3, 4);
+
+        var resumed = await service.RunAsync(request, _ => { });
+
+        Assert.True(resumed.Success, resumed.ErrorMessage);
+        Assert.Equal("installed", File.ReadAllText(main));
+        Assert.False(File.Exists(Path.Combine(path, "old1.bin")));
+        Assert.True(File.Exists(Path.Combine(request.StagingDirectory, "installer.sh")));
+        Assert.True(GogInstallDirectorySafety.IsIncomplete(path, item)); // UI finalizes after launch detection.
+    }
+
+    [Fact]
+    public async Task FailedCrossFilesystemTransferKeepsBaseGameIncompleteAndPreservesInstallerForRetry()
+    {
+        using var root = new TemporaryDirectory();
+        var temporaryFilesystem = Directory.CreateDirectory(Path.Combine("/dev/shm", $"retromind-gog-test-{Guid.NewGuid():N}")).FullName;
+        using var tempPath = new EnvironmentVariableScope(("TMPDIR", temporaryFilesystem));
+        string? temporary = null;
+        try
+        {
+            var path = root.CreateDirectory("Game on other drive");
+            var main = Path.Combine(path, "a-game.x86_64");
+            File.WriteAllText(main, "old main");
+            var original = Path.Combine(path, "z-pack.dat");
+            File.WriteAllText(original, "old pack");
+            var item = new MediaItem("Game");
+            SetOwnedLaunch(item, path, main);
+            var request = PrepareRequest(item, path);
+            var installer = Path.Combine(request.StagingDirectory, "installer.sh");
+            File.WriteAllText(installer, """
+                #!/bin/sh
+                while [ "$1" != "--destination" ]; do shift; done
+                printf 'new main' > "$2/a-game.x86_64"
+                printf 'new pack' > "$2/z-pack.dat"
+                if [ ! -e retry ]; then chmod 000 "$2/z-pack.dat"; fi
+                """);
+            request = request with { InstallerPackage = request.InstallerPackage with
+                { Files = [new("https://invalid.example/installer.sh", "installer.sh", new FileInfo(installer).Length)] } };
+            var service = CreateService(root.RootPath);
+
+            var failed = await service.RunAsync(request, line =>
+            {
+                const string prefix = "Installer destination (temporary): ";
+                if (line.StartsWith(prefix, StringComparison.Ordinal)) temporary = line[prefix.Length..];
+            });
+
+            Assert.False(failed.Success);
+            Assert.True(failed.PayloadMayBeIncomplete, failed.ErrorMessage);
+            Assert.True(GogInstallDirectorySafety.IsIncomplete(path, item));
+            Assert.False(GogMediaItemStateHelper.IsInstalled(item));
+            Assert.Equal("new main", File.ReadAllText(main));
+            Assert.Equal("old pack", File.ReadAllText(original));
+            Assert.True(File.Exists(installer));
+            Assert.True(File.Exists(Path.Combine(temporary!, "z-pack.dat")));
+
+            File.WriteAllText(Path.Combine(request.StagingDirectory, "retry"), "retry now");
+            var resumed = await service.RunAsync(request, _ => { });
+
+            Assert.True(resumed.Success, resumed.ErrorMessage);
+            Assert.Equal("new pack", File.ReadAllText(original));
+            Assert.True(File.Exists(installer));
+        }
+        finally
+        {
+            if (temporary != null && Directory.Exists(temporary))
+                GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+            Directory.Delete(temporaryFilesystem, recursive: true);
+        }
+    }
+
+    private static GogInstallerWorkflowRequest PrepareRequest(MediaItem item,
+        string path, bool dlc = false, bool clean = false)
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(path, ".retromind-gog-installers", dlc ? "dlc" : "base")).FullName;
+        var installer = CreateInstallerScript(staging);
+        var script = File.ReadAllText(installer).Replace("printf 'game'", "printf 'installed'", StringComparison.Ordinal);
+        File.WriteAllText(installer, dlc ? script.Replace("game.x86_64", "addon.dat", StringComparison.Ordinal) : script);
+        var package = new GogInstallerPackage(dlc ? "456" : "123", GogInstallPlatform.Linux, "Fixture", "1.0",
+            [new GogInstallerDownloadFile("https://invalid.example/installer.sh", "installer.sh", new FileInfo(installer).Length)]);
+        return new GogInstallerWorkflowRequest(item, "123", path, GogInstallPlatform.Linux, package, staging,
+            GogWindowsInstallerPreference.AutoPrefer64, false, false, CleanInstall: clean, UseTemporaryLinuxDestination: !dlc,
+            RequireLinuxPayloadChange: true, TrackBaseGameInstallation: !dlc);
+    }
+
+    private static void SetOwnedLaunch(MediaItem item, string path, string executable, bool portable = false,
+        bool incomplete = false, string? markerOwner = null)
+    {
+        item.CustomFields[CustomFieldKeyHelper.StoreProviderId] = "gog";
+        item.CustomFields[CustomFieldKeyHelper.StoreGameId] = "123";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = GogInstallPathHelper.ToStoredPath(path, portable);
+        item.Files = [new MediaFileRef
+        {
+            Kind = portable ? MediaFileKind.LibraryRelative : MediaFileKind.Absolute,
+            Path = portable ? Path.GetRelativePath(AppPaths.DataRoot, executable) : executable
+        }];
+        var owner = item;
+        if (markerOwner != null)
+            owner = new MediaItem("Other Game") { Id = markerOwner, CustomFields = item.CustomFields };
+        GogInstallDirectorySafety.WriteMarker(path, owner, incomplete);
     }
 
     private sealed class DlcDownloadHandler(byte[] installer) : HttpMessageHandler

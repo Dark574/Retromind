@@ -45,7 +45,10 @@ internal sealed record GogInstallerWorkflowRequest(
     bool TrackBaseGameInstallation = false,
     bool ValidatePackageFiles = false,
     Func<string, Task<bool>>? IsInstallDirectoryReferenced = null,
-    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null);
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null)
+{
+    internal bool IsDlc => !string.Equals(StoreGameId, InstallerPackage.GameId, StringComparison.Ordinal);
+}
 
 internal sealed record GogInstallerWorkflowResult(
     bool Success,
@@ -53,7 +56,9 @@ internal sealed record GogInstallerWorkflowResult(
     string? ErrorMessage = null,
     GogDownloadedInstallerPackage? DownloadedPackage = null,
     bool ArchivePending = false,
-    bool? PackageFilesVerified = null);
+    bool? PackageFilesVerified = null,
+    bool PayloadMayBeIncomplete = false,
+    StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null);
 
 /// <summary>
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
@@ -101,32 +106,64 @@ public sealed class GogInstallerWorkflowService
 
         await Task.Yield();
         StoreDirectoryDeletionHelper.DirectoryIdentity? install = null;
-        if (request.TrackBaseGameInstallation || request.CleanInstall || request.IsInstallDirectoryReferenced != null)
+        try
         {
-            try
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.IsDlc && (request.TrackBaseGameInstallation || request.CleanInstall || request.UseTemporaryLinuxDestination))
+                throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
+
+            if (request.IsInstallDirectoryReferenced != null &&
+                await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
+                throw new IOException(SharedDirectoryMessage(request.InstallPath));
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.ConfirmedDirectory is { } confirmed)
             {
-                if (request.ConfirmedDirectory is { } confirmed)
+                if (!FileSystemPathIdentity.Equals(confirmed.Path,
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.InstallPath))))
+                    throw new IOException($"The game folder changed after confirmation: '{request.InstallPath}'.");
+                confirmed.Verify();
+                install = confirmed;
+            }
+
+            if (request.IsDlc)
+            {
+                var dlc = GogInstallDirectorySafety.CaptureDlcInstallDirectory(request.Item, request.StoreGameId,
+                    request.InstallPath, cancellationToken);
+                if (install != null && install != dlc)
+                    throw new IOException($"The GOG DLC destination changed after confirmation: '{request.InstallPath}'.");
+                install = dlc;
+            }
+            else if (request.TrackBaseGameInstallation || request.CleanInstall)
+            {
+                var assessment = GogInstallDirectorySafety.Assess(request.InstallPath, request.Item, rejectSymbolicLinks: false);
+                if (!assessment.IsAllowed)
+                    throw new IOException($"The GOG installation folder is unsafe or belongs to another item: '{request.InstallPath}'.");
+                if (GogInstallPathHelper.TryResolveStoredPath(request.Item.CustomFields.GetValueOrDefault(
+                        CustomFieldKeyHelper.StoreInstallPath), out var registered) &&
+                    !PathsEqual(registered, assessment.FullPath) &&
+                    (StoreMutationSafety.Contains(registered, assessment.FullPath) ||
+                     StoreMutationSafety.Contains(assessment.FullPath, registered)))
+                    throw new IOException($"The selected GOG folder overlaps its registered installation. Select '{registered}'.");
+                if (assessment.Status != GogInstallDirectoryStatus.OwnedDirectory)
                 {
-                    if (!FileSystemPathIdentity.Equals(confirmed.Path,
-                            Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.InstallPath))))
-                        throw new IOException($"The game folder changed after confirmation: '{request.InstallPath}'.");
-                    confirmed.Verify();
-                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(confirmed.Path, includeRoot: false);
-                    install = confirmed;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    GogInstallDirectorySafety.WriteMarker(assessment.FullPath, request.Item, incomplete: true, expected: install);
                 }
-                else if (Directory.Exists(request.InstallPath))
-                    install = StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
-                else
-                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
-                if (request.IsInstallDirectoryReferenced != null &&
-                    await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
-                    return new(false, GogInstallerWorkflowFailureStage.Execution, SharedDirectoryMessage(request.InstallPath));
-                install?.Verify();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return new(false, GogInstallerWorkflowFailureStage.Execution, ex.Message);
-            }
+
+            if (install == null && Directory.Exists(request.InstallPath))
+                install = StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
+            VerifyStaging(request.StagingDirectory, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return new(false, GogInstallerWorkflowFailureStage.Cancelled, "Installation cancelled by user.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new(false, GogInstallerWorkflowFailureStage.Execution, ex.Message);
         }
         var spaceAssessment = GogInstallSpaceService.Assess(
             request.InstallerPackage,
@@ -327,6 +364,8 @@ public sealed class GogInstallerWorkflowService
         CancellationToken cancellationToken)
     {
         string? installerLogPath = null;
+        var installerMayHaveChangedPayload = false;
+        var cleaningStarted = false;
         void AppendInstallerLog(string line)
         {
             if (installerLogPath != null)
@@ -358,17 +397,22 @@ public sealed class GogInstallerWorkflowService
 
             await VerifyInstallMutationAsync().ConfigureAwait(false);
             Directory.CreateDirectory(request.InstallPath);
-            Directory.CreateDirectory(downloadedPackage.StagingDirectory);
+            install ??= StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
+            VerifyStaging(downloadedPackage.StagingDirectory, cancellationToken);
+            var staging = StoreDirectoryDeletionHelper.CaptureDirectory(downloadedPackage.StagingDirectory);
 
             if (request.CleanInstall)
             {
                 AppendInstallerLog("Clean install requested: removing existing target files.");
+                cancellationToken.ThrowIfCancellationRequested();
+                await VerifyInstallMutationAsync().ConfigureAwait(false);
                 if (!TryPrepareCleanInstallDirectory(
                         request.Item,
-                        request.InstallPath,
-                        downloadedPackage.StagingDirectory,
+                        install.Value,
+                        staging,
                         AppendInstallerLog,
                         cancellationToken,
+                        () => cleaningStarted = true,
                         out var cleanError))
                 {
                     return Fail(cleanError ?? "Clean install preparation failed.");
@@ -379,6 +423,12 @@ public sealed class GogInstallerWorkflowService
             if (request.Platform == GogInstallPlatform.Linux)
             {
                 await VerifyInstallMutationAsync().ConfigureAwait(false);
+                if (request.IsDlc)
+                {
+                    var repaired = GogLinuxInstallRelocationRepair.RepairFromManifest(install.Value, cancellationToken);
+                    if (repaired > 0)
+                        AppendInstallerLog($"Repaired {repaired} relocated MojoSetup metadata file(s).");
+                }
                 MarkBaseGameIncomplete();
                 result = await _executionService.RunLinuxAsync(
                         new GogLinuxInstallerExecutionRequest(
@@ -386,7 +436,10 @@ public sealed class GogInstallerWorkflowService
                             request.InstallPath,
                             downloadedPackage,
                             request.UseTemporaryLinuxDestination,
-                            request.RequireLinuxPayloadChange),
+                            request.RequireLinuxPayloadChange,
+                            install,
+                            VerifyInstallMutationAsync,
+                            () => installerMayHaveChangedPayload = true),
                         AppendInstallerLog,
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -430,6 +483,7 @@ public sealed class GogInstallerWorkflowService
 
                 await VerifyInstallMutationAsync().ConfigureAwait(false);
                 MarkBaseGameIncomplete();
+                installerMayHaveChangedPayload = true;
                 result = await _executionService.RunWindowsAsync(
                         new GogWindowsInstallerExecutionRequest(
                             request.StoreGameId,
@@ -450,9 +504,11 @@ public sealed class GogInstallerWorkflowService
                     .ConfigureAwait(false);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            install.Value.Verify();
             return result.Success
                 ? new GogInstallerWorkflowResult(true, GogInstallerWorkflowFailureStage.None,
-                    PackageFilesVerified: result.PackageFilesVerified)
+                    PackageFilesVerified: result.PackageFilesVerified, InstallDirectory: install)
                 : Fail(result.ErrorMessage);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 2)
@@ -468,11 +524,12 @@ public sealed class GogInstallerWorkflowService
         catch (OperationCanceledException)
         {
             AppendInstallerLog("Installer execution cancelled by user.");
+            LogIncompleteState();
             Debug.WriteLine("[GOG] Installer execution cancelled by user.");
             return new GogInstallerWorkflowResult(
                 false,
                 GogInstallerWorkflowFailureStage.Cancelled,
-                "Installation cancelled by user.");
+                "Installation cancelled by user.", PayloadMayBeIncomplete: installerMayHaveChangedPayload || cleaningStarted);
         }
         catch (Exception ex)
         {
@@ -489,20 +546,44 @@ public sealed class GogInstallerWorkflowService
             cancellationToken.ThrowIfCancellationRequested();
             install?.Verify();
             StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
+            if (request.IsDlc && GogInstallDirectorySafety.CaptureDlcInstallDirectory(request.Item, request.StoreGameId,
+                    request.InstallPath, cancellationToken) != install)
+                throw new IOException($"The GOG DLC destination changed: '{request.InstallPath}'.");
+            if ((request.TrackBaseGameInstallation || request.CleanInstall) &&
+                !GogInstallDirectorySafety.HasOwnershipMarker(request.InstallPath, request.Item))
+                throw new IOException($"The GOG ownership marker changed: '{request.InstallPath}'.");
         }
 
         void MarkBaseGameIncomplete()
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (request.TrackBaseGameInstallation && !request.CleanInstall)
-                GogInstallDirectorySafety.WriteMarker(request.InstallPath, request.Item, incomplete: true);
+                GogInstallDirectorySafety.WriteMarker(request.InstallPath, request.Item, incomplete: true, expected: install);
         }
 
         GogInstallerWorkflowResult Fail(string? message)
         {
             AppendInstallerLog($"[Install] {message ?? "Installer execution failed."}");
-            return new GogInstallerWorkflowResult(false, GogInstallerWorkflowFailureStage.Execution, message);
+            LogIncompleteState();
+            return new GogInstallerWorkflowResult(false, GogInstallerWorkflowFailureStage.Execution, message,
+                PayloadMayBeIncomplete: installerMayHaveChangedPayload || cleaningStarted);
         }
+
+        void LogIncompleteState()
+        {
+            if (installerMayHaveChangedPayload || cleaningStarted)
+                AppendInstallerLog($"[Recovery] Installation may be incomplete in '{request.InstallPath}'. " +
+                    $"Retry the same operation. Installer files remain in '{downloadedPackage.StagingDirectory}'.");
+        }
+    }
+
+    private static void VerifyStaging(string path, CancellationToken ct)
+    {
+        GogInstallerArchive.EnsureSafeDirectory(path);
+        StoreDirectoryDeletionHelper.RequireNoMountedEntries(path, includeRoot: true);
+        if (Directory.Exists(path))
+            GogLinuxInstallTree.Inspect(StoreDirectoryDeletionHelper.CaptureDirectory(path), ct, allowLinks: false)
+                .RequireSingleLinks();
     }
 
     private string CreateInstallerLogDirectory(Action<string> appendLog)
@@ -584,35 +665,30 @@ public sealed class GogInstallerWorkflowService
 
     private static bool TryPrepareCleanInstallDirectory(
         MediaItem item,
-        string installPath,
-        string? preservePath,
+        StoreDirectoryDeletionHelper.DirectoryIdentity root,
+        StoreDirectoryDeletionHelper.DirectoryIdentity staging,
         Action<string> appendLog,
         CancellationToken cancellationToken,
+        Action cleaningStarted,
         out string? errorMessage)
     {
         errorMessage = null;
-        if (string.IsNullOrWhiteSpace(installPath))
-            return true;
-
-        var assessment = GogInstallDirectorySafety.Assess(
-            installPath,
-            item,
-            rejectSymbolicLinks: true);
-        var fullInstallPath = assessment.FullPath;
-        if (!assessment.IsAllowed)
+        cancellationToken.ThrowIfCancellationRequested();
+        root.Verify();
+        staging.Verify();
+        if (!GogInstallDirectorySafety.HasOwnershipMarker(root.Path, item) ||
+            StoreMutationSafety.Contains(staging.Path, root.Path))
         {
-            errorMessage = "Clean install was blocked because the selected folder is unsafe or is no longer owned by this Retromind item.";
+            errorMessage = $"Clean install was blocked because the selected folder is unsafe or is no longer owned by this Retromind item: '{root.Path}'.";
             appendLog(errorMessage);
             return false;
         }
 
-        var root = StoreMutationSafety.CaptureInstallDirectory(fullInstallPath, removeRoot: false);
-        root.Verify();
+        StoreDirectoryDeletionHelper.RequireNoMountedEntries(root.Path, includeRoot: false);
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(fullInstallPath);
         try
         {
-            GogInstallDirectorySafety.WriteMarker(fullInstallPath, item, incomplete: true);
+            GogInstallDirectorySafety.WriteMarker(root.Path, item, incomplete: true, expected: root);
         }
         catch (Exception ex)
         {
@@ -620,20 +696,12 @@ public sealed class GogInstallerWorkflowService
             return false;
         }
 
-        var preservedPaths = new List<string>
+        cleaningStarted();
+        var marker = Path.Combine(root.Path, GogInstallDirectorySafety.MarkerFileName);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(root.Path))
         {
-            Path.Combine(fullInstallPath, GogInstallDirectorySafety.MarkerFileName)
-        };
-        if (!string.IsNullOrWhiteSpace(preservePath))
-        {
-            var fullPreservePath = Path.GetFullPath(preservePath);
-            if (IsSubPathOfOrEqual(fullPreservePath, fullInstallPath))
-                preservedPaths.Add(fullPreservePath);
-        }
-
-        foreach (var entry in Directory.EnumerateFileSystemEntries(fullInstallPath))
-        {
-            if (ShouldPreserveDuringCleanInstall(entry, preservedPaths))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (PathsEqual(entry, marker) || StoreMutationSafety.Contains(entry, staging.Path))
             {
                 appendLog($"Preserving: {entry}");
                 continue;
@@ -642,7 +710,9 @@ public sealed class GogInstallerWorkflowService
             try
             {
                 root.Verify();
+                staging.Verify();
                 StoreDirectoryDeletionHelper.DeleteDirectoryEntryWithoutFollowingLinks(entry, root.Entry, cancellationToken);
+                appendLog($"[Clean install] Removed '{entry}'.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -652,27 +722,8 @@ public sealed class GogInstallerWorkflowService
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return true;
-    }
-
-    private static bool ShouldPreserveDuringCleanInstall(
-        string candidatePath,
-        IReadOnlyList<string> preservedPaths)
-    {
-        if (preservedPaths.Count == 0 || string.IsNullOrWhiteSpace(candidatePath))
-            return false;
-
-        var fullCandidatePath = Path.GetFullPath(candidatePath);
-        foreach (var preservedPath in preservedPaths)
-        {
-            if (PathsEqual(fullCandidatePath, preservedPath) ||
-                IsSubPathOfOrEqual(preservedPath, fullCandidatePath))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool PathsEqual(string pathA, string pathB)

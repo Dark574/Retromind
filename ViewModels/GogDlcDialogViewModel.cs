@@ -27,7 +27,8 @@ public sealed record GogDlcFilterOption(GogDlcCatalogFilter Value, string Label)
 
 public sealed record GogDlcInstallBatchResult(
     IReadOnlySet<string> InstalledProductIds,
-    string Message);
+    string Message,
+    IReadOnlySet<string>? IncompleteProductIds = null);
 
 public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
 {
@@ -275,6 +276,15 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
                 RememberInstalledState(entry);
             }
 
+            foreach (var productId in result.IncompleteProductIds?.AsEnumerable() ?? [])
+            {
+                _installedProductIds.Remove(productId);
+                if (_allEntries.FirstOrDefault(entry => entry.ProductId == productId) is not { } entry)
+                    continue;
+                _installedDlcs[productId] = new GogDlcInstallationState { ProductId = productId, Incomplete = true };
+                entry.MarkIncomplete();
+            }
+
             StatusMessage = result.Message;
             ApplyFilter();
             _updateAvailabilityChanged?.Invoke(_allEntries.Any(static entry => entry.HasUpdateAvailable));
@@ -397,7 +407,10 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
     public GogDlcInstallerMetadata? CurrentInstallerMetadata { get; }
     public GogDlcUpdateState UpdateState { get; private set; }
     public bool HasUpdateAvailable => UpdateState == GogDlcUpdateState.UpdateAvailable;
-    public string StatusText => IsInstalled
+    private bool _incomplete;
+    public string StatusText => _incomplete
+        ? Strings.ResourceManager.GetString("Gog.Dlc.Incomplete", Strings.Culture) ?? "Incomplete · retry installation"
+        : IsInstalled
         ? UpdateState switch
         {
             GogDlcUpdateState.UpToDate => _upToDateText,
@@ -445,7 +458,8 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
         _upToDateText = upToDateText;
         _updateAvailableText = updateAvailableText;
         _updateUnknownText = updateUnknownText;
-        _isInstalled = isInstalled;
+        _incomplete = installedState?.Incomplete == true;
+        _isInstalled = isInstalled && !_incomplete;
         CurrentInstallerMetadata = installedPlatform.HasValue
             ? item.GetInstallerMetadata(installedPlatform.Value)
             : null;
@@ -475,9 +489,20 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
 
     public void MarkInstalledAsCurrent()
     {
+        _incomplete = false;
         UpdateState = GogDlcUpdateState.UpToDate;
         IsInstalled = true;
         IsSelected = false;
+        OnPropertyChanged(nameof(HasUpdateAvailable));
+        OnPropertyChanged(nameof(IsSelectionEnabled));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    internal void MarkIncomplete()
+    {
+        _incomplete = true;
+        UpdateState = IsInstallableForCurrentPlatform ? GogDlcUpdateState.UpdateAvailable : GogDlcUpdateState.Unknown;
+        IsInstalled = false;
         OnPropertyChanged(nameof(HasUpdateAvailable));
         OnPropertyChanged(nameof(IsSelectionEnabled));
         OnPropertyChanged(nameof(StatusText));
