@@ -2207,4 +2207,9 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
 {1}</value></data>
   <data name="Gog.Uninstall.PrefixCleanupIncompleteFormat" xml:space="preserve"><value>Die Bereinigung des Wine-/Proton-Prefixes wurde nicht abgeschlossen. Erhaltener Pfad: {0}
 {1}</value></data>
+    <data name="Downloads.Reason.GogInstallerLinkRejected" xml:space="preserve"><value>Der GOG-Installerlink wurde abgewiesen. Beim erneuten Versuch wird ein neuer Link angefordert.</value></data>
+    <data name="Downloads.Reason.GogNetworkInactivity" xml:space="preserve"><value>Der GOG-Server sendet keine Daten mehr. Versuche es erneut, um den Download fortzusetzen.</value></data>
+    <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>Die Prüfsummeninformationen für den GOG-Installer sind vorübergehend nicht verfügbar.</value></data>
+    <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Prüfsummeninformationen für den Installer geliefert.</value></data>
+    <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG hat zu wenige Informationen bereitgestellt, um die installierte Revision zu bestätigen.</value></data>
 </root>

@@ -15,12 +15,12 @@ public sealed class GogDlcUpdateComparerTests
     }
 
     [Fact]
-    public void Evaluate_SameVersionAndLegacySignature_ReturnsUpToDate()
+    public void Evaluate_SameVersionAndLegacySignature_ReturnsUnknown()
     {
         var installed = CreateInstalled("1.0", "legacy-signature");
         var remote = CreateRemote("1.0", "catalog-v1:remote");
 
-        Assert.Equal(GogDlcUpdateState.UpToDate, GogDlcUpdateComparer.Evaluate(installed, remote));
+        Assert.Equal(GogDlcUpdateState.Unknown, GogDlcUpdateComparer.Evaluate(installed, remote));
     }
 
     [Fact]
@@ -30,6 +30,21 @@ public sealed class GogDlcUpdateComparerTests
         var remote = CreateRemote("1.0", "catalog-v1:remote");
 
         Assert.Equal(GogDlcUpdateState.UpdateAvailable, GogDlcUpdateComparer.Evaluate(installed, remote));
+    }
+
+    [Theory]
+    [InlineData(true, GogDlcUpdateState.UpToDate)]
+    [InlineData(false, GogDlcUpdateState.UpdateAvailable)]
+    public void Evaluate_SameVersionUsesProviderIdentityWhenAvailable(bool identical, GogDlcUpdateState expected)
+    {
+        var installed = CreateInstalled("1.0", "catalog-v1:same");
+        installed.InstalledProviderSignature = "gog-v2:original";
+        var remote = CreateRemote("1.0", "catalog-v1:same") with
+        {
+            ProviderSignature = identical ? installed.InstalledProviderSignature : "gog-v2:replacement"
+        };
+
+        Assert.Equal(expected, GogDlcUpdateComparer.Evaluate(installed, remote));
     }
 
     [Fact]

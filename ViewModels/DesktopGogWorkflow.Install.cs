@@ -26,7 +26,8 @@ internal sealed partial class DesktopGogWorkflow
         Update
     }
 
-    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, Action NeedsRedownload);
+    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
+        Action NeedsRedownload);
 
     internal async Task<bool> InstallGogItemAsync(
         MediaItem item,
@@ -289,7 +290,8 @@ internal sealed partial class DesktopGogWorkflow
                     TrackBaseGameInstallation: true,
                     ValidatePackageFiles: operation != GogInstallOperation.Update,
                     IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item),
-                    ConfirmedDirectory: confirmedDirectory),
+                    ConfirmedDirectory: confirmedDirectory,
+                    PreparedPayloadRevision: queuedPayload?.PayloadRevision),
                 line => AppendProcessLog(progressLogVm, line),
                 progressLogVm.Token,
                 installationStarted);

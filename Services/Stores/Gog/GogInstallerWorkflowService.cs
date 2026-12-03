@@ -13,8 +13,8 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed class GogInstallerPayloadUnavailableException()
-    : IOException("The queued GOG installer payload is missing or invalid.");
+internal sealed class GogInstallerPayloadUnavailableException(Exception? inner = null)
+    : IOException("The queued GOG installer payload is missing, invalid or unreadable.", inner);
 
 internal enum GogInstallerWorkflowFailureStage
 {
@@ -45,7 +45,8 @@ internal sealed record GogInstallerWorkflowRequest(
     bool TrackBaseGameInstallation = false,
     bool ValidatePackageFiles = false,
     Func<string, Task<bool>>? IsInstallDirectoryReferenced = null,
-    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null)
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
+    string? PreparedPayloadRevision = null)
 {
     internal bool IsDlc => !string.Equals(StoreGameId, InstallerPackage.GameId, StringComparison.Ordinal);
 }
@@ -207,6 +208,10 @@ public sealed class GogInstallerWorkflowService
         try
         {
             var queuedStaging = GogInstallerArchive.GetStagingDirectory(package);
+            var priorStagingRoot = Path.Combine(request.InstallPath, ".retromind-gog-installers",
+                package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
+            var legacyStaging = FileSystemPathIdentity.Equals(Path.GetDirectoryName(request.StagingDirectory), priorStagingRoot)
+                ? priorStagingRoot : null;
             string? archive = null;
             string? legacyArchive = null;
             try
@@ -228,7 +233,8 @@ public sealed class GogInstallerWorkflowService
             downloadedPackage = await _installService.DownloadInstallerPackageAsync(
                     package, request.StagingDirectory, CreateDownloadProgress(appendLog), limiter, queuedStaging,
                     cancellationToken, archiveDirectory: archive, requireCachedPayload: request.RequireCachedPayload,
-                    legacyArchiveDirectory: legacyArchive)
+                    legacyArchiveDirectory: legacyArchive, preparedPayloadRevision: request.PreparedPayloadRevision,
+                    legacyStagingDirectory: legacyStaging)
                 .ConfigureAwait(false);
 
             if (settings.KeepGogInstallers)
@@ -237,7 +243,8 @@ public sealed class GogInstallerWorkflowService
                 {
                     if (archive == null)
                         throw new IOException("The archive directory is unavailable.");
-                    var archivedDirectory = await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken)
+                    var archivedDirectory = await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
+                            downloadedPackage.LocalPayload?.Revision)
                         .ConfigureAwait(false) ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage, cancellationToken)
                         .ConfigureAwait(false);
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");

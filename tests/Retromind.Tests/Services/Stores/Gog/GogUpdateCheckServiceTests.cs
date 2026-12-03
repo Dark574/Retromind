@@ -14,9 +14,9 @@ public sealed class GogUpdateCheckServiceTests
         "42", GogInstallPlatform.Linux, "Game", "1.0", [new("", "z.bin", 20), new("", "A.sh", 10)]);
 
     [Theory]
-    [InlineData(" 1.0 ", null, "UpToDate", "up_to_date", false)]
+    [InlineData(" 1.0 ", null, "Unverified", "identity_unverified", false)]
     [InlineData("0.9", null, "UpdateAvailable", "available", true)]
-    [InlineData(null, LegacySignature, "UpToDate", "up_to_date", false)]
+    [InlineData(null, LegacySignature, "Unverified", "identity_unverified", false)]
     [InlineData("1.0", "different-signature", "UpdateAvailable", "available", true)]
     [InlineData(null, null, "NoBaseline", "no_baseline", false)]
     public async Task CheckAsync_ComparesVersionAndPersistedInstallerSignature(
@@ -61,12 +61,12 @@ public sealed class GogUpdateCheckServiceTests
         Assert.Equal(0, auth.StateReads);
         Assert.Equal(0, requests);
 
-        Assert.Equal(GogUpdateResult.UpToDate, await CheckAsync(service, recent, force: true));
-        Assert.Equal(GogUpdateResult.UpToDate, await CheckAsync(service, recent, force: true));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, recent, force: true));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, recent, force: true));
         Assert.Equal(1, auth.StateReads);
 
         clock.Advance(TimeSpan.FromMinutes(5));
-        Assert.Equal(GogUpdateResult.UpToDate, await CheckAsync(service, recent, force: true));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, recent, force: true));
         Assert.Equal(2, auth.StateReads);
         Assert.Equal(3, requests);
     }
@@ -109,10 +109,10 @@ public sealed class GogUpdateCheckServiceTests
         var auth = new StubAuth { AuthenticatedOnFirstReadOnly = true };
         var requests = 0;
         var service = CreateService(auth, (_, _, _) => ++requests == 1
-            ? Task.FromException<GogInstallerPackage?>(new InvalidOperationException("GOG product request failed (401)."))
+            ? Task.FromException<GogInstallerPackage?>(new HttpRequestException("GOG product request failed.", null, System.Net.HttpStatusCode.Unauthorized))
             : Task.FromResult<GogInstallerPackage?>(Remote));
 
-        Assert.Equal(GogUpdateResult.UpToDate, await CheckAsync(service, Snapshot()));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, Snapshot()));
         Assert.Equal(2, requests);
         Assert.Equal(2, auth.StateReads);
         Assert.Equal(1, auth.Refreshes);
@@ -144,7 +144,7 @@ public sealed class GogUpdateCheckServiceTests
             {
                 "timeout" => Task.FromException<GogInstallerPackage?>(new TaskCanceledException("HTTP timeout")),
                 "no_installer" => Task.FromResult<GogInstallerPackage?>(null),
-                "expired_session" => Task.FromException<GogInstallerPackage?>(new InvalidOperationException("401")),
+                "expired_session" => Task.FromException<GogInstallerPackage?>(new HttpRequestException("Token rejected.", null, System.Net.HttpStatusCode.Unauthorized)),
                 _ => Task.FromException<GogInstallerPackage?>(new IOException("Unavailable"))
             };
         }, clock: clock);
@@ -168,9 +168,9 @@ public sealed class GogUpdateCheckServiceTests
         recovered = true;
         auth.RefreshSucceeds = true;
         clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal(GogUpdateResult.UpToDate,
+        Assert.Equal(GogUpdateResult.Unverified,
             await service.CheckAsync(snapshot, false, Record, IgnoreDlc, CancellationToken.None));
-        Assert.Equal(new GogUpdateMetadata("up_to_date", false, clock.GetUtcNow()), updates.Last());
+        Assert.Equal(new GogUpdateMetadata("identity_unverified", false, clock.GetUtcNow()), updates.Last());
         Assert.Equal(2, updates.Count);
     }
 
@@ -215,8 +215,8 @@ public sealed class GogUpdateCheckServiceTests
             release.SetResult();
         }
 
-        Assert.Equal(GogUpdateResult.UpToDate, await first);
-        Assert.Equal(GogUpdateResult.UpToDate, await CheckAsync(service, snapshot, force: true));
+        Assert.Equal(GogUpdateResult.Unverified, await first);
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, snapshot, force: true));
     }
 
     [Fact]
@@ -238,8 +238,8 @@ public sealed class GogUpdateCheckServiceTests
             return Task.CompletedTask;
         }, CancellationToken.None);
 
-        Assert.Equal(GogUpdateResult.UpToDate, result);
-        Assert.Equal("up_to_date", Assert.Single(updates).Status);
+        Assert.Equal(GogUpdateResult.Unverified, result);
+        Assert.Equal("identity_unverified", Assert.Single(updates).Status);
         Assert.Empty(dlcAvailability);
     }
 
@@ -256,7 +256,7 @@ public sealed class GogUpdateCheckServiceTests
             try
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-                return GogUpdateResult.UpToDate;
+                return GogUpdateResult.Unverified;
             }
             finally
             {

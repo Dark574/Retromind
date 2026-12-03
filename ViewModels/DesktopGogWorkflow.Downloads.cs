@@ -38,9 +38,6 @@ internal sealed partial class DesktopGogWorkflow
             revision = GogInstallerArchive.GetRevision(
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature));
-            if (!job.RepairRequested && revision == job.Revision)
-                return new(DownloadState.Completed);
-
             if (job.InstallRequested && (job.PayloadReady || job.RepairRequested))
             {
                 if (!job.RepairRequested && job.PayloadRevision == null)
@@ -59,7 +56,7 @@ internal sealed partial class DesktopGogWorkflow
                     var operation = job.RepairRequested ? GogInstallOperation.Reinstall : GogInstallOperation.Update;
                     var queuedPayload = job.RepairRequested
                         ? null
-                        : new QueuedGogPayload(platform.Value, job.PayloadRevision!, () => needsRedownload = true);
+                        : new QueuedGogPayload(platform.Value, job.Revision, job.PayloadRevision!, () => needsRedownload = true);
                     var success = await InstallGogItemAsync(item, operation: operation,
                         installationStarted: () => started = true, queuedPayload: queuedPayload,
                         librarySavePending: () => savePending = true);
@@ -87,7 +84,9 @@ internal sealed partial class DesktopGogWorkflow
 
     internal Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
         GogInstallPlatform? previousPlatform) =>
-        SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Gog, package.GameId,
-            GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
-            previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null));
+        GogInstallerFingerprint.HasProviderIdentity(package)
+            ? SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Gog, package.GameId,
+                GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
+                previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null))
+            : SaveData();
 }

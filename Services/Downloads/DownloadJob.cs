@@ -18,7 +18,8 @@ internal enum DownloadReason
     None, DownloadSpace, InstallationSpace, GameActive, SignIn, GameUnavailable,
     UnsafeDirectory, InstallerUnavailable, ManualGogInstallation, EpicCombinedUpdate,
     Excluded,
-    InstallInterrupted, OperationFailed, SavePending, ArchiveUnavailable, GogPayloadChanged
+    InstallInterrupted, OperationFailed, SavePending, ArchiveUnavailable, GogPayloadChanged,
+    GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid
 }
 
 internal sealed record DownloadJob(

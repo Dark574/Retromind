@@ -96,9 +96,12 @@ internal static class StoreDirectoryDeletionHelper
         try
         {
             directory.Verify();
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var stream = LinuxFileSystemHelper.OpenRegularFile(temporary, FileMode.CreateNew,
+                       FileAccess.Write, null, out var opened))
             {
-                created = ReadRegularChild(directory, temporary, singleLink: true);
+                created = opened;
+                if (ReadRegularChild(directory, temporary, singleLink: true) != opened)
+                    throw new IOException($"The temporary file changed: '{temporary}'.");
                 write(stream);
             }
             if (created == null || ReadRegularChild(directory, temporary, singleLink: true) != created ||

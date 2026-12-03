@@ -16,6 +16,16 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogInstallerWorkflowServiceTests
 {
+    private static GogInstallerDownloadFile VerifiedInstallerFile(string url, string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        return new GogInstallerDownloadFile(url, Path.GetFileName(path), bytes.Length)
+        {
+            Checksum = new GogDownloadChecksum(bytes.Length,
+                Convert.ToHexString(System.Security.Cryptography.MD5.HashData(bytes)))
+        };
+    }
+
     [Theory]
     [InlineData("recovered", true, true, 2)]
     [InlineData("partial", false, null, 2)]
@@ -195,8 +205,7 @@ public sealed class GogInstallerWorkflowServiceTests
         GogInstallDirectorySafety.WriteMarker(install, item);
         var packagePaths = scenario is "no-manifest" or "native-inno" || innoFallback ? new[] { setup } : [setup, part];
         var package = new GogInstallerPackage("123", GogInstallPlatform.Windows, "Game", "1",
-            packagePaths.Select(path => new GogInstallerDownloadFile(
-                $"https://invalid.example/{Path.GetFileName(path)}", Path.GetFileName(path), new FileInfo(path).Length))
+            packagePaths.Select(path => VerifiedInstallerFile($"https://invalid.example/{Path.GetFileName(path)}", path))
                 .ToArray());
         var output = new ConcurrentQueue<string>();
 
@@ -273,7 +282,7 @@ public sealed class GogInstallerWorkflowServiceTests
             Files = [new() { Path = Path.Combine(install, "game.exe") }]
         };
         var package = new GogInstallerPackage("123", GogInstallPlatform.Windows, "Game", "1",
-            [new("https://invalid.example/setup.exe", "setup.exe", new FileInfo(installer).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/setup.exe", installer)]);
         var output = new ConcurrentQueue<string>();
 
         var result = await CreateService(temp.RootPath).RunAsync(new(item, "123", install, GogInstallPlatform.Windows,
@@ -345,7 +354,7 @@ public sealed class GogInstallerWorkflowServiceTests
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = install;
         GogInstallDirectorySafety.WriteMarker(install, item);
         var package = new GogInstallerPackage("123", GogInstallPlatform.Windows, "Game", "1",
-            [new("https://invalid.example/setup.exe", "setup.exe", new FileInfo(installer).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/setup.exe", installer)]);
         var output = new ConcurrentQueue<string>();
 
         var result = await CreateService(temp.RootPath).RunAsync(new(item, "123", install, GogInstallPlatform.Windows,
@@ -410,10 +419,7 @@ public sealed class GogInstallerWorkflowServiceTests
             GogInstallPlatform.Linux,
             "Workflow installer",
             "1.0",
-            [new GogInstallerDownloadFile(
-                "https://invalid.example/installer.sh",
-                Path.GetFileName(installerPath),
-                new FileInfo(installerPath).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/installer.sh", installerPath)]);
         var item = new MediaItem { Id = "workflow-item", Title = "Workflow Game" };
         var output = new ConcurrentQueue<string>();
         var service = CreateService(temporaryDirectory.RootPath);
@@ -491,8 +497,7 @@ public sealed class GogInstallerWorkflowServiceTests
                 File.WriteAllText(source, File.ReadAllText(source).Replace("game.x86_64", "dlc-data.bin"));
             }
             var package = new GogInstallerPackage(dlc ? "456" : "123", GogInstallPlatform.Linux,
-                dlc ? "DLC" : "Game", "1", [new("https://invalid.example/installer", Path.GetFileName(source),
-                    new FileInfo(source).Length)]);
+                dlc ? "DLC" : "Game", "1", [VerifiedInstallerFile("https://invalid.example/installer", source)]);
             var result = await service.RunAsync(new GogInstallerWorkflowRequest(item, "123", installPath,
                 GogInstallPlatform.Linux, package, staging, GogWindowsInstallerPreference.AutoPrefer64,
                 false, false, false, UseTemporaryLinuxDestination: !dlc, RequireLinuxPayloadChange: true,
@@ -534,10 +539,7 @@ public sealed class GogInstallerWorkflowServiceTests
             GogInstallPlatform.Linux,
             "Clean workflow installer",
             "2.0",
-            [new GogInstallerDownloadFile(
-                "https://invalid.example/installer.sh",
-                Path.GetFileName(installerPath),
-                new FileInfo(installerPath).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/installer.sh", installerPath)]);
         var item = new MediaItem { Id = "clean-workflow-item", Title = "Clean Workflow Game" };
         item.CustomFields["Store.ProviderId"] = "gog";
         item.CustomFields["Store.GameId"] = "456";
@@ -594,7 +596,7 @@ public sealed class GogInstallerWorkflowServiceTests
         item.CustomFields["Store.GameId"] = "123";
         GogInstallDirectorySafety.WriteMarker(install, item);
         var package = new GogInstallerPackage("123", GogInstallPlatform.Windows, "Game", "1",
-            [new("https://invalid.example/setup.exe", "setup.exe", new FileInfo(installer).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/setup.exe", installer)]);
         var selected = WinePrefixService.ResolveExplicitOverride(WinePrefixRuntime.Wine,
             new Dictionary<string, string> { ["WINEPREFIX"] = prefix }, out var specified);
         Assert.True(specified);
@@ -692,7 +694,7 @@ public sealed class GogInstallerWorkflowServiceTests
         var installPath = temp.CreateDirectory("Library", "Games", "Queued Game");
         var source = CreateInstallerScript(temp.CreateDirectory("source"));
         var package = new GogInstallerPackage("123", GogInstallPlatform.Linux, "Queued Game", "2.0",
-            [new GogInstallerDownloadFile("https://invalid.example/installer.sh", "installer.sh", new FileInfo(source).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/installer.sh", source)]);
         var cache = Directory.CreateDirectory(GogInstallerArchive.GetStagingDirectory(package)).FullName;
         File.Copy(source, Path.Combine(cache, "installer.sh"));
         var staging = Path.Combine(installPath, ".retromind-gog-installers", "123", "linux");
@@ -726,7 +728,7 @@ public sealed class GogInstallerWorkflowServiceTests
         var item = new MediaItem("Game");
         var source = CreateInstallerScript(temp.CreateDirectory("source"));
         var package = new GogInstallerPackage("123", GogInstallPlatform.Linux, "Game", "1.0",
-            [new GogInstallerDownloadFile("https://invalid.example/installer.sh", "installer.sh", new FileInfo(source).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/installer.sh", source)]);
         var cache = Directory.CreateDirectory(GogInstallerArchive.GetStagingDirectory(package)).FullName;
         File.Copy(source, Path.Combine(cache, "installer.sh"));
         var dlcBytes = Encoding.UTF8.GetBytes(File.ReadAllText(source).Replace("game.x86_64", "dlc-data.bin"));
@@ -993,7 +995,7 @@ public sealed class GogInstallerWorkflowServiceTests
                 if [ ! -e retry ]; then chmod 000 "$2/z-pack.dat"; fi
                 """);
             request = request with { InstallerPackage = request.InstallerPackage with
-                { Files = [new("https://invalid.example/installer.sh", "installer.sh", new FileInfo(installer).Length)] } };
+                { Files = [VerifiedInstallerFile("https://invalid.example/installer.sh", installer)] } };
             var service = CreateService(root.RootPath);
 
             var failed = await service.RunAsync(request, line =>
@@ -1051,7 +1053,7 @@ public sealed class GogInstallerWorkflowServiceTests
         SetOwnedLaunch(item, target, launch);
         var dlc = scenario == "dlc";
         var package = new GogInstallerPackage(dlc ? "456" : "123", GogInstallPlatform.Windows, "Test", "1",
-            [new("https://invalid.example/setup.exe", "setup.exe", new FileInfo(installer).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/setup.exe", installer)]);
         var wine = root.CreateFile("bin/wine", $$"""
             #!/bin/sh
             echo started >> '{{starts}}'
@@ -1145,7 +1147,7 @@ public sealed class GogInstallerWorkflowServiceTests
             ? "\nmkdir -p \"$destination/.mojosetup/manifest\"\nprintf '<product root=\"/unrelated/install\" />' > \"$destination/.mojosetup/manifest/main.xml\"\n"
             : "\nmkdir -p \"$destination/.mojosetup/manifest\"\nprintf '<product root=\"%s\" />' \"$destination\" > \"$destination/.mojosetup/manifest/main.xml\"\n");
         request = request with { InstallerPackage = request.InstallerPackage with
-            { Files = [new("https://invalid.example/installer.sh", "installer.sh", new FileInfo(installer).Length)] } };
+            { Files = [VerifiedInstallerFile("https://invalid.example/installer.sh", installer)] } };
         var service = CreateService(currentRoot);
         string? temporary = null;
         try
@@ -1190,7 +1192,7 @@ public sealed class GogInstallerWorkflowServiceTests
         var script = File.ReadAllText(installer).Replace("printf 'game'", "printf 'installed'", StringComparison.Ordinal);
         File.WriteAllText(installer, dlc ? script.Replace("game.x86_64", "addon.dat", StringComparison.Ordinal) : script);
         var package = new GogInstallerPackage(dlc ? "456" : "123", GogInstallPlatform.Linux, "Fixture", "1.0",
-            [new GogInstallerDownloadFile("https://invalid.example/installer.sh", "installer.sh", new FileInfo(installer).Length)]);
+            [VerifiedInstallerFile("https://invalid.example/installer.sh", installer)]);
         return new GogInstallerWorkflowRequest(item, "123", path, GogInstallPlatform.Linux, package, staging,
             GogWindowsInstallerPreference.AutoPrefer64, false, false, CleanInstall: clean, UseTemporaryLinuxDestination: !dlc,
             RequireLinuxPayloadChange: true, TrackBaseGameInstallation: !dlc);

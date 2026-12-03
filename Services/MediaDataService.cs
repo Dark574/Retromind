@@ -586,7 +586,8 @@ public class MediaDataService
                 Platform = installation.Platform,
                 Incomplete = installation.Incomplete,
                 InstalledVersion = installation.InstalledVersion,
-                InstalledInstallerSignature = installation.InstalledInstallerSignature
+                InstalledInstallerSignature = installation.InstalledInstallerSignature,
+                InstalledProviderSignature = installation.InstalledProviderSignature
             })
             .ToList();
     }

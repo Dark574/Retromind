@@ -129,11 +129,13 @@ public sealed class DesktopDownloadWorkflowTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task ConfirmedManualInstallation_CompletesTheProviderQueueAndClearsThePendingBadge(bool isEpic, bool saveSucceeds)
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    public async Task ConfirmedManualInstallation_OnlyReconcilesAComparableProviderRevision(
+        bool isEpic, bool saveSucceeds, bool hasGogProviderIdentity)
     {
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
@@ -143,7 +145,14 @@ public sealed class DesktopDownloadWorkflowTests
         var providerId = isEpic ? StoreProviderIds.Epic : StoreProviderIds.Gog;
         var storeKind = isEpic ? DownloadStore.Epic : DownloadStore.Gog;
         var game = Game(providerId, "game-id", temp);
-        var package = new GogInstallerPackage("game-id", GogInstallPlatform.Linux, "Game", "2", []);
+        var file = new GogInstallerDownloadFile("https://cdn.invalid/setup.sh", "setup.sh", 4)
+        {
+            Checksum = hasGogProviderIdentity ? new GogDownloadChecksum(4,
+                Convert.ToHexString(MD5.HashData("game"u8))) : null
+        };
+        var package = new GogInstallerPackage("game-id", GogInstallPlatform.Linux, "Game", "2", [file]);
+        var completes = isEpic || hasGogProviderIdentity;
+        var expectedState = completes ? DownloadState.Completed : DownloadState.InstallationPending;
         var revision = isEpic ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("2")))
             : GogInstallerArchive.GetRevision(package);
         var job = new DownloadJob(Guid.NewGuid(), game.Id, storeKind, DownloadKind.Update, revision,
@@ -184,9 +193,14 @@ public sealed class DesktopDownloadWorkflowTests
             Assert.Equal(saveSucceeds, saved);
             Assert.Equal(1, saves);
             var completed = Assert.Single(manager.Snapshot()).Job;
-            Assert.Equal(DownloadState.Completed, completed.State);
-            Assert.Equal(saveSucceeds ? DownloadReason.None : DownloadReason.SavePending, completed.Reason);
-            Assert.Empty(manager.GetQueueStatus().PendingGogInstallations);
+            Assert.Equal(expectedState, completed.State);
+            if (completes)
+            {
+                Assert.Equal(saveSucceeds ? DownloadReason.None : DownloadReason.SavePending, completed.Reason);
+                Assert.Empty(manager.GetQueueStatus().PendingGogInstallations);
+            }
+            else
+                Assert.Single(manager.GetQueueStatus().PendingGogInstallations);
         }
         finally
         {
@@ -194,7 +208,7 @@ public sealed class DesktopDownloadWorkflowTests
             downloads.Release();
         }
         using var restored = new DownloadQueueStore(path);
-        Assert.Equal(DownloadState.Completed, Assert.Single(restored.Load().Jobs).State);
+        Assert.Equal(expectedState, Assert.Single(restored.Load().Jobs).State);
         Assert.Empty(errors.Reports);
     }
 

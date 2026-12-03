@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Retromind.Helpers;
 
@@ -12,6 +13,7 @@ internal static partial class LinuxFileSystemHelper
     private const uint Inode = 0x0100; // STATX_INO
     private const uint Mount = 0x1000; // STATX_MNT_ID
     private const int NoFollowNoAutomount = 0x900; // AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT
+    private const int EmptyPath = 0x1000; // AT_EMPTY_PATH
     private const ushort FileTypeMask = 0xF000;
     private const ushort RegularFile = 0x8000;
 
@@ -40,12 +42,63 @@ internal static partial class LinuxFileSystemHelper
             throw new IOException($"Could not inspect '{path}' (errno {error}).");
         }
 
+        linkCount = status.NumberOfLinks;
+        return ReadIdentity(status, required, path);
+    }
+
+    private static EntryIdentity ReadIdentity(StatxResult status, uint required, string path)
+    {
         if ((status.Mask & required) != required)
             throw new IOException($"The filesystem could not identify the mount and entry at '{path}'.");
-
-        linkCount = status.NumberOfLinks;
         return new EntryIdentity(status.MountId, status.Inode, status.DeviceMajor, status.DeviceMinor,
             (ushort)(status.Mode & FileTypeMask));
+    }
+
+    // O_NONBLOCK prevents a swapped FIFO from blocking open, and O_NOFOLLOW rejects a swapped link.
+    // Do not truncate before checking the descriptor. Writable callers create a new file or resume in place.
+    internal static FileStream OpenRegularFile(string path, FileMode mode, FileAccess access,
+        EntryIdentity? expected, bool exclusiveLease = false) =>
+        OpenRegularFile(path, mode, access, expected, out _, exclusiveLease);
+
+    internal static FileStream OpenRegularFile(string path, FileMode mode, FileAccess access,
+        EntryIdentity? expected, out EntryIdentity opened, bool exclusiveLease = false)
+    {
+        if (mode == FileMode.Open && expected is not { IsRegularFile: true } ||
+            expected is { IsRegularFile: false })
+            throw new IOException($"The expected file is unavailable or not regular: '{path}'.");
+
+        const int noFollowNonblockingCloseOnExec = 0x80000 | 0x20000 | 0x800;
+        var creation = mode switch
+        {
+            FileMode.Open => 0,
+            FileMode.CreateNew => 0x40 | 0x80, // O_CREAT | O_EXCL
+            FileMode.OpenOrCreate => 0x40,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+        var fd = Open(path, noFollowNonblockingCloseOnExec | creation | ((int)access - 1), 384); // 0600
+        if (fd < 0)
+            throw new IOException($"Could not open regular file '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+
+        var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+        try
+        {
+            const uint fields = FileType | Inode | Mount;
+            if (Statx(fd, "", EmptyPath, fields, out var status) != 0)
+                throw new IOException($"Could not inspect open file '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            var actual = ReadIdentity(status, fields, path);
+            if (!actual.IsRegularFile || (expected.HasValue && expected.Value != actual) ||
+                ReadEntryIdentity(path) != actual)
+                throw new IOException($"The file changed or is not regular: '{path}'.");
+            if (exclusiveLease && FileLock(fd, 2 | 4) != 0) // LOCK_EX | LOCK_NB
+                throw new IOException($"Could not acquire the file lease for '{path}'.");
+            opened = actual;
+            return new FileStream(handle, access, bufferSize: 128 * 1024);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
     }
 
     internal static bool TryRename(string source, string destination)
@@ -93,6 +146,12 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Statx(int directory, string path, int flags, uint mask, out StatxResult result);
+
+    [LibraryImport("libc", EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int Open(string path, int flags, uint mode);
+
+    [LibraryImport("libc", EntryPoint = "flock", SetLastError = true)]
+    private static partial int FileLock(int fd, int operation);
 
     [LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Rename(string source, string destination);

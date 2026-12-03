@@ -2205,4 +2205,9 @@ This action cannot be undone.</value>
 {1}</value></data>
   <data name="Gog.Uninstall.PrefixCleanupIncompleteFormat" xml:space="preserve"><value>Wine/Proton prefix cleanup did not finish. Retained path: {0}
 {1}</value></data>
+    <data name="Downloads.Reason.GogInstallerLinkRejected" xml:space="preserve"><value>The GOG installer link was rejected. Retry to request a new link.</value></data>
+    <data name="Downloads.Reason.GogNetworkInactivity" xml:space="preserve"><value>The GOG server stopped sending data. Retry to resume the download.</value></data>
+    <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>GOG installer checksum information is temporarily unavailable.</value></data>
+    <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG returned invalid installer checksum information.</value></data>
+    <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG did not provide enough information to verify the installed revision.</value></data>
 </root>

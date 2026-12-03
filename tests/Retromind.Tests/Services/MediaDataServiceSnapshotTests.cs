@@ -147,7 +147,8 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(GogDlcInstallationState.Platform),
             nameof(GogDlcInstallationState.Incomplete),
             nameof(GogDlcInstallationState.InstalledVersion),
-            nameof(GogDlcInstallationState.InstalledInstallerSignature));
+            nameof(GogDlcInstallationState.InstalledInstallerSignature),
+            nameof(GogDlcInstallationState.InstalledProviderSignature));
 
         var service = new MediaDataService();
         var snapshot = service.CreateSnapshot(roots);
@@ -226,7 +227,8 @@ public sealed class MediaDataServiceSnapshotTests
                     Platform = "windows",
                     Incomplete = true,
                     InstalledVersion = "1.2.3",
-                    InstalledInstallerSignature = "signature"
+                    InstalledInstallerSignature = "signature",
+                    InstalledProviderSignature = "gog-v2:verified"
                 }
             ],
             Assets = new ObservableCollection<MediaAsset>

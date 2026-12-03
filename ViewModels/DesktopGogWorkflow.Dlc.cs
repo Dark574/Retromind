@@ -153,7 +153,7 @@ internal sealed partial class DesktopGogWorkflow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 AppendProcessLog(progressLogVm, ex.Message);
-                return new GogDlcInstallBatchResult(installedProductIds, ex.Message);
+                return BuildResult(ex.Message);
             }
 
             for (var index = 0; index < entries.Count; index++)
@@ -294,7 +294,7 @@ internal sealed partial class DesktopGogWorkflow
                     var message = OperationSavePendingMessage();
                     AppendProcessLog(progressLogVm, message);
                     // Retain applied DLC state and staging. Do not classify the completed installer as failed.
-                    return new GogDlcInstallBatchResult(installedProductIds, message, incompleteProductIds);
+                    return BuildResult(message, incompleteProductIds);
                 }
                 installedProductIds.Add(entry.ProductId);
                 if (isUpdate)
@@ -332,9 +332,7 @@ internal sealed partial class DesktopGogWorkflow
         }
 
         if (wasCancelled)
-            return new GogDlcInstallBatchResult(
-                installedProductIds,
-                T("Gog.Install.Cancelled", "Installation cancelled by user."), incompleteProductIds);
+            return BuildResult(T("Gog.Install.Cancelled", "Installation cancelled by user."), incompleteProductIds);
 
         if (failureMessages.Count > 0)
         {
@@ -346,7 +344,7 @@ internal sealed partial class DesktopGogWorkflow
                 installedCount + updatedCount,
                 failureMessages.Count);
             AppendProcessLog(progressLogVm, partialMessage);
-            return new GogDlcInstallBatchResult(installedProductIds, partialMessage, incompleteProductIds);
+            return BuildResult(partialMessage, incompleteProductIds);
         }
 
         var successMessage = installedCount > 0 && updatedCount > 0
@@ -365,7 +363,14 @@ internal sealed partial class DesktopGogWorkflow
                     T("Gog.Dlc.InstallSuccessFormat", "Successfully installed {0:N0} DLC(s)."),
                     installedCount);
         AppendProcessLog(progressLogVm, successMessage);
-        return new GogDlcInstallBatchResult(installedProductIds, successMessage);
+        return BuildResult(successMessage);
+
+        GogDlcInstallBatchResult BuildResult(string message, IReadOnlySet<string>? incomplete = null) =>
+            new(installedProductIds, message, incomplete)
+            {
+                InstalledStates = item.GogDlcInstallations?.Where(state => installedProductIds.Contains(state.ProductId))
+                    .ToDictionary(state => state.ProductId, StringComparer.Ordinal)
+            };
     }
 
     private async Task ReapplyInstalledGogDlcsAsync(
@@ -529,7 +534,9 @@ internal sealed partial class DesktopGogWorkflow
             InstalledVersion = incomplete ? null : GogInstallerFingerprint.NormalizeVersion(package.Version),
             InstalledInstallerSignature = incomplete ? null :
                 !string.IsNullOrWhiteSpace(entry.CurrentInstallerMetadata?.Signature)
-                    ? entry.CurrentInstallerMetadata.Signature : GogInstallerFingerprint.BuildSignature(package)
+                    ? entry.CurrentInstallerMetadata.Signature : null,
+            InstalledProviderSignature = !incomplete && GogInstallerFingerprint.HasProviderIdentity(package)
+                ? GogInstallerFingerprint.BuildSignature(package) : null
         });
         item.GogDlcInstallations = states;
     }

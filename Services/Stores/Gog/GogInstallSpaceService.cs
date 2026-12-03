@@ -76,7 +76,7 @@ internal static class GogInstallSpaceService
         ArgumentNullException.ThrowIfNull(package);
         availableBytes = Math.Max(0, availableBytes);
 
-        if (package.Files.Count == 0 || package.Files.Any(file => file.Size is null or <= 0))
+        if (package.Files.Count == 0 || package.Files.Any(file => file.ExpectedSize is null or <= 0))
         {
             return new GogInstallSpaceAssessment(
                 GogInstallSpaceStatus.PackageSizeUnknown,
@@ -90,7 +90,7 @@ internal static class GogInstallSpaceService
         long installerBytes;
         try
         {
-            installerBytes = checked(package.Files.Sum(file => file.Size!.Value));
+            installerBytes = checked(package.Files.Sum(file => file.ExpectedSize!.Value));
         }
         catch (OverflowException)
         {
@@ -133,7 +133,7 @@ internal static class GogInstallSpaceService
         var reusableBytes = 0L;
         foreach (var file in package.Files)
         {
-            if (file.Size is not > 0)
+            if (file.ExpectedSize is not > 0)
                 continue;
 
             var targetPath = Path.Combine(
@@ -142,7 +142,7 @@ internal static class GogInstallSpaceService
             var existingBytes = Math.Max(
                 TryGetFileLength(targetPath),
                 TryGetFileLength(targetPath + ".part"));
-            reusableBytes = SaturatingAdd(reusableBytes, Math.Min(existingBytes, file.Size.Value));
+            reusableBytes = SaturatingAdd(reusableBytes, Math.Min(existingBytes, file.ExpectedSize.Value));
         }
 
         return reusableBytes;

@@ -4,10 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -42,24 +44,23 @@ internal static class GogInstallerArchive
 
     internal static string GetLegacyPackageDirectory(DownloadSettings settings, GogInstallerPackage package) =>
         Path.Combine(GetArchiveRoot(settings), GetGameDirectoryName(package),
-            GetPlatformName(package.Platform), GetRevision(package));
+            GetPlatformName(package.Platform), GetLegacyRevision(package));
 
-    internal static string GetConflictDirectory(string gameDirectory, GogInstallerPackage package) =>
+    internal static string GetConflictDirectory(string gameDirectory, GogInstallerPackage package, string? revision = null) =>
         Path.Combine(gameDirectory, VersionsDirectoryName,
-            $"{PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(package.Version))} ({GetPackageKey(package)})");
+            $"{PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(package.Version))} ({GetPackageKey(package, revision)})");
 
-    internal static bool HasFlatPackageMarker(string directory, GogInstallerPackage package)
+    internal static bool HasFlatPackageMarker(string directory, GogInstallerPackage package, string? revision = null)
     {
-        var marker = GetFlatPackageMarker(directory, package);
-        EnsureSafeFile(marker);
-        return File.Exists(marker);
+        var marker = Path.Combine(directory, FlatPackageMarkerPrefix + GetPackageKey(package, revision));
+        return EnsureSafeFile(marker) != null;
     }
 
     private static string GetFlatPackageMarker(string directory, GogInstallerPackage package) =>
         Path.Combine(directory, FlatPackageMarkerPrefix + GetPackageKey(package));
 
-    private static string GetPackageKey(GogInstallerPackage package) =>
-        $"{GetGameDirectoryName(package)}-{GetPlatformName(package.Platform)}-{GetRevision(package)}";
+    private static string GetPackageKey(GogInstallerPackage package, string? revision = null) =>
+        $"{GetGameDirectoryName(package)}-{GetPlatformName(package.Platform)}-{revision ?? GetRevision(package)}";
 
     private static string GetArchiveRoot(DownloadSettings settings)
     {
@@ -104,9 +105,10 @@ internal static class GogInstallerArchive
             {
                 if (!string.Equals(staging, Path.GetDirectoryName(file), StringComparison.Ordinal))
                     continue;
-                EnsureSafeFile(file);
-                File.Delete(file);
+                DeleteRegularFile(file);
             }
+            if (downloaded.LocalPayload is { } payload)
+                DeleteRegularFile(GogInstallerPayload.ReceiptPath(staging, payload.PackageRevision));
             if (!Directory.EnumerateFileSystemEntries(staging).Any())
                 Directory.Delete(staging);
         }
@@ -118,6 +120,9 @@ internal static class GogInstallerArchive
 
     internal static string GetRevision(GogInstallerPackage package) =>
         GetRevision(package.Version, GogInstallerFingerprint.BuildSignature(package));
+
+    internal static string GetLegacyRevision(GogInstallerPackage package) =>
+        GetRevision(package.Version, GogInstallerFingerprint.BuildLegacySignature(package));
 
     internal static string GetRevision(string? version, string? signature) =>
         Hash(GogInstallerFingerprint.NormalizeVersion(version) + "\n" + signature);
@@ -132,6 +137,7 @@ internal static class GogInstallerArchive
             names.Intersect(names.Select(name => name + ".part"), StringComparer.Ordinal).Any() ||
             names.Any(name => name is "." or ".." or "retromind-install.log" ||
                               name.StartsWith(FlatPackageMarkerPrefix, StringComparison.OrdinalIgnoreCase) ||
+                              name.EndsWith(".part.identity", StringComparison.OrdinalIgnoreCase) ||
                               name.Equals(VersionsDirectoryName, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("The installer package has unsafe or conflicting file names.");
         return names;
@@ -149,13 +155,22 @@ internal static class GogInstallerArchive
         var conflictDirectory = GetConflictDirectory(directory, package);
         if (Directory.Exists(conflictDirectory))
         {
-            EnsureSafeDirectory(conflictDirectory);
-            foreach (var source in downloaded.DownloadedFiles)
+            if (await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
             {
-                if (!await MatchesExistingFileAsync(source, conflictDirectory, ct).ConfigureAwait(false))
-                    throw new IOException($"The archived installer package differs from the downloaded package: {conflictDirectory}");
+                downloaded.LocalPayload?.Write(conflictDirectory);
+                return conflictDirectory;
             }
-            return conflictDirectory;
+            if (downloaded.LocalPayload is not { } payload)
+                throw new IOException("An existing archive for this provider revision has different files.");
+            // Metadata can describe more than one locally downloaded representation when GOG has no hashes.
+            conflictDirectory = GetConflictDirectory(directory, package, payload.Revision);
+            if (Directory.Exists(conflictDirectory))
+            {
+                if (!await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
+                    throw new IOException("An existing archive for this local payload has different files.");
+                payload.Write(conflictDirectory);
+                return conflictDirectory;
+            }
         }
 
         var missing = new List<string>();
@@ -190,12 +205,19 @@ internal static class GogInstallerArchive
             foreach (var path in missing)
             {
                 ct.ThrowIfCancellationRequested();
-                await CopyFileAsync(path, Path.Combine(temporary, Path.GetFileName(path)), ct).ConfigureAwait(false);
+                var name = Path.GetFileName(path);
+                var file = package.Files[Array.IndexOf(names, name)];
+                var receipt = downloaded.LocalPayload?.Files.Single(entry => entry.Name == name);
+                await CopyFileAsync(path, Path.Combine(temporary, name), ct, verify: candidate => receipt != null
+                    ? GogInstallerPayload.MatchesFileAsync(candidate, receipt, ct)
+                    : GogInstallService.IsDownloadedFileValidAsync(candidate, file.ExpectedSize, file.Checksum?.Md5, ct))
+                    .ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
             EnsureSafeDirectory(destination);
             if (destination == conflictDirectory)
             {
+                downloaded.LocalPayload?.Write(temporary);
                 Directory.Move(temporary, conflictDirectory);
                 return conflictDirectory;
             }
@@ -217,14 +239,24 @@ internal static class GogInstallerArchive
             EnsureSafeFile(marker);
             if (!File.Exists(marker))
             {
-                using var registration = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                using var registration = LinuxFileSystemHelper.OpenRegularFile(marker, FileMode.CreateNew, FileAccess.Write, null);
                 registration.Flush(flushToDisk: true);
             }
+            downloaded.LocalPayload?.Write(directory);
             return directory;
         }
         finally
         {
             StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+        }
+
+        async Task<bool> MatchesPackageAsync(string candidate)
+        {
+            EnsureSafeDirectory(candidate);
+            foreach (var source in downloaded.DownloadedFiles)
+                if (!await MatchesExistingFileAsync(source, candidate, ct).ConfigureAwait(false))
+                    return false;
+            return true;
         }
     }
 
@@ -241,46 +273,82 @@ internal static class GogInstallerArchive
         EnsureSafeFile(second);
         if (new FileInfo(first).Length != new FileInfo(second).Length)
             return false;
-        await using var input = File.OpenRead(first);
-        await using var other = File.OpenRead(second);
+        await using var input = OpenRead(first);
+        await using var other = OpenRead(second);
         var hash = await SHA256.HashDataAsync(input, ct).ConfigureAwait(false);
         var otherHash = await SHA256.HashDataAsync(other, ct).ConfigureAwait(false);
         return hash.AsSpan().SequenceEqual(otherHash);
     }
 
-    internal static async Task CopyFileAsync(string source, string target, CancellationToken ct)
+    internal static async Task CopyFileAsync(string source, string target, CancellationToken ct,
+        bool allowReplace = false, Func<string, Task<bool>>? verify = null)
     {
-        EnsureSafeFile(source);
-        EnsureSafeFile(target);
+        var original = EnsureSafeFile(target);
+        if (original != null && !allowReplace)
+            throw new IOException("The installer copy destination already exists.");
         var temporary = target + "." + Guid.NewGuid().ToString("N") + ".copy";
+        LinuxFileSystemHelper.EntryIdentity? created = null;
         try
         {
-            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true))
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+            await using (var input = OpenRead(source))
+            await using (var output = LinuxFileSystemHelper.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null, out var opened))
             {
+                created = opened;
+                if (EnsureSafeFile(temporary) != opened)
+                    throw new IOException("The temporary installer copy changed.");
                 await input.CopyToAsync(output, ct).ConfigureAwait(false);
                 await output.FlushAsync(ct).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
+            if (verify != null && !await verify(temporary).ConfigureAwait(false))
+                throw new IOException("The copied installer could not be verified.");
             ct.ThrowIfCancellationRequested();
-            File.Move(temporary, target);
+            if (created == null || EnsureSafeFile(temporary) != created || EnsureSafeFile(target) != original)
+                throw new IOException("The installer copy source or destination changed.");
+            File.Move(temporary, target, overwrite: allowReplace);
         }
         finally
         {
-            File.Delete(temporary);
+            if (created != null && EnsureSafeFile(temporary) == created)
+                File.Delete(temporary);
         }
     }
 
     internal static void EnsureSafeDirectory(string directory)
     {
-        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(directory) || File.Exists(directory))
+        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(directory) ||
+            LinuxFileSystemHelper.ReadEntryIdentity(directory) is { IsDirectory: false })
             throw new IOException("The installer directory is unsafe.");
     }
 
-    internal static void EnsureSafeFile(string path)
+    internal static LinuxFileSystemHelper.EntryIdentity? EnsureSafeFile(string path)
     {
-        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path) || Directory.Exists(path))
+        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path))
             throw new IOException("The installer file path is unsafe.");
+        var entry = LinuxFileSystemHelper.ReadEntryIdentity(path);
+        if (entry == null)
+            return null;
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(path)!);
+        return StoreDirectoryDeletionHelper.ReadRegularChild(directory, path);
+    }
+
+    internal static FileStream OpenRead(string path) =>
+        LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, EnsureSafeFile(path));
+
+    internal static void DeleteRegularFile(string path)
+    {
+        if (EnsureSafeFile(path) != null)
+            LinuxFileSystemHelper.Unlink(path);
+    }
+
+    internal static void WriteMetadata<T>(string path, T metadata)
+    {
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(path)!);
+        StoreDirectoryDeletionHelper.WriteRegularChildAtomically(directory, path, stream =>
+        {
+            JsonSerializer.Serialize(stream, metadata);
+            ((FileStream)stream).Flush(flushToDisk: true);
+        }, singleLink: true);
     }
 
     private static string GetGameDirectoryName(GogInstallerPackage package) =>

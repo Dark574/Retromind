@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
@@ -35,31 +37,58 @@ public static class GogDlcUpdateComparer
 
         var installedVersion = Normalize(installed.InstalledVersion);
         var remoteVersion = Normalize(remote.Version);
-        if (installedVersion.Length > 0 && remoteVersion.Length > 0)
-        {
-            if (!string.Equals(installedVersion, remoteVersion, StringComparison.OrdinalIgnoreCase))
-                return GogDlcUpdateState.UpdateAvailable;
+        if (installedVersion.Length > 0 && remoteVersion.Length > 0 &&
+            !string.Equals(installedVersion, remoteVersion, StringComparison.OrdinalIgnoreCase))
+            return GogDlcUpdateState.UpdateAvailable;
 
-            if (!IsCatalogSignature(installed.InstalledInstallerSignature) ||
-                string.IsNullOrWhiteSpace(remote.Signature))
-            {
-                return GogDlcUpdateState.UpToDate;
-            }
-
-            return SignaturesEqual(installed.InstalledInstallerSignature!, remote.Signature)
-                ? GogDlcUpdateState.UpToDate
-                : GogDlcUpdateState.UpdateAvailable;
-        }
-
-        if (IsCatalogSignature(installed.InstalledInstallerSignature) &&
-            !string.IsNullOrWhiteSpace(remote.Signature))
-        {
-            return SignaturesEqual(installed.InstalledInstallerSignature!, remote.Signature)
-                ? GogDlcUpdateState.UpToDate
-                : GogDlcUpdateState.UpdateAvailable;
-        }
+        if (installed.InstalledProviderSignature != null && remote.ProviderSignature != null)
+            return SignaturesEqual(installed.InstalledProviderSignature, remote.ProviderSignature)
+                ? GogDlcUpdateState.UpToDate : GogDlcUpdateState.UpdateAvailable;
+        if (IsCatalogSignature(installed.InstalledInstallerSignature) && !string.IsNullOrWhiteSpace(remote.Signature) &&
+            !SignaturesEqual(installed.InstalledInstallerSignature!, remote.Signature))
+            return GogDlcUpdateState.UpdateAvailable;
 
         return GogDlcUpdateState.Unknown;
+    }
+
+    internal static async Task<IReadOnlyList<GogDlcCatalogItem>> ResolveInstalledIdentitiesAsync(
+        IReadOnlyList<GogDlcCatalogItem> catalog, IEnumerable<GogDlcInstallationState> installed,
+        GogInstallPlatform platform, Func<string, GogInstallPlatform, CancellationToken, Task<GogInstallerPackage?>> resolve,
+        CancellationToken ct)
+    {
+        var known = installed.Where(entry => entry.InstalledProviderSignature != null &&
+                entry.Platform == GogInstallerArchive.GetPlatformName(platform))
+            .Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
+        if (known.Count == 0)
+            return catalog;
+
+        var resolved = new List<GogDlcCatalogItem>(catalog.Count);
+        foreach (var item in catalog)
+        {
+            var metadata = item.GetInstallerMetadata(platform);
+            if (metadata != null && known.Contains(item.ProductId))
+            {
+                var package = await resolve(item.ProductId, platform, ct).ConfigureAwait(false);
+                if (package != null)
+                {
+                    var current = metadata with
+                    {
+                        Version = package.Version,
+                        ProviderSignature = GogInstallerFingerprint.HasProviderIdentity(package)
+                            ? GogInstallerFingerprint.BuildSignature(package) : null
+                    };
+                    resolved.Add(item with
+                    {
+                        InstallerMetadata = item.InstallerMetadata!.Select(entry => entry == metadata ? current : entry).ToArray()
+                    });
+                    continue;
+                }
+            }
+
+            resolved.Add(item);
+        }
+
+        return resolved;
     }
 
     public static bool HasUpdate(

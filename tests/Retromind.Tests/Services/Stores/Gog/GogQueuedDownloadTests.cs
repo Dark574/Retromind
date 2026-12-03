@@ -13,7 +13,7 @@ public sealed class GogQueuedDownloadTests
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
         var settings = new DownloadSettings { GogArchiveDirectory = "Offline" };
-        var package = Package();
+        var package = Package() with { Files = [Package().Files.Single() with { Size = "installer".Length }] };
         var dlc = package with { GameId = "456", InstallerName = "DLC", Version = "2",
             Files = [new("https://example.test/dlc", "dlc.sh", 13)] };
         var first = GogInstallerArchive.GetPackageDirectory(settings, package);
@@ -43,7 +43,7 @@ public sealed class GogQueuedDownloadTests
         await File.WriteAllTextAsync(file, "changed");
         var extra = Path.Combine(staging, "extra.bin");
         await File.WriteAllTextAsync(extra, "extra");
-        var next = package with { Version = "3", Files = [package.Files[0], new("https://example.test/part", "extra.bin", 5)] };
+        var next = package with { Version = "3", Files = [package.Files[0] with { Size = "changed".Length }, new("https://example.test/part", "extra.bin", 5)] };
         var conflict = await GogInstallerArchive.PublishAsync(first, next, new(staging, file, [extra, file]), CancellationToken.None);
         Assert.Equal(GogInstallerArchive.GetConflictDirectory(first, next), conflict);
         Assert.Equal("changed", await File.ReadAllTextAsync(Path.Combine(conflict, "setup.sh")));

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Retromind.Helpers;
 using Retromind.Services.Stores;
 
 namespace Retromind.Services.Downloads;
@@ -11,38 +12,47 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
 {
     internal const int Capacity = 1000;
     private FileStream? _lease;
+    private StoreDirectoryDeletionHelper.DirectoryIdentity _directory;
+    private LinuxFileSystemHelper.EntryIdentity _leaseIdentity;
 
     internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs);
 
     internal QueueState Load()
     {
-        var directory = Path.GetDirectoryName(path)!;
-        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(directory) ||
-            StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path + ".lock"))
-            throw new IOException("The download queue path is unsafe.");
+        if (_lease != null)
+            throw new InvalidOperationException("The download queue is already open.");
+        _directory = StoreDirectoryDeletionHelper.PrepareDirectory(Path.GetDirectoryName(path)!);
+        var leasePath = path + ".lock";
+        var lease = StoreDirectoryDeletionHelper.ReadRegularChild(_directory, leasePath, singleLink: true);
+        _lease = LinuxFileSystemHelper.OpenRegularFile(leasePath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+            lease, out _leaseIdentity, exclusiveLease: true);
+        try
+        {
+            VerifyLease();
+            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(_directory, path);
+            if (entry == null)
+                return new(false, []);
 
-        Directory.CreateDirectory(directory);
-        _lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path))
-            throw new IOException("The download queue path is unsafe.");
+            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+            if (stream.Length > 2 * 1024 * 1024)
+                throw new InvalidDataException("The download queue exceeds its size limit.");
 
-        if (!File.Exists(path))
-            return new(false, []);
+            using var document = JsonDocument.Parse(stream);
+            var root = document.RootElement;
+            var state = root.ValueKind == JsonValueKind.Array
+                ? new QueueState(false, root.Deserialize<DownloadJob[]>()!)
+                : root.Deserialize<QueueState>();
+            if (state?.Jobs is not { } jobs || jobs.Count > Capacity || jobs.Any(job => !IsValid(job)) ||
+                jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
+                throw new InvalidDataException("The download queue could not be validated.");
 
-        using var stream = File.OpenRead(path);
-        if (stream.Length > 2 * 1024 * 1024)
-            throw new InvalidDataException("The download queue exceeds its size limit.");
-
-        using var document = JsonDocument.Parse(stream);
-        var root = document.RootElement;
-        var state = root.ValueKind == JsonValueKind.Array
-            ? new QueueState(false, root.Deserialize<DownloadJob[]>()!)
-            : root.Deserialize<QueueState>();
-        if (state?.Jobs is not { } jobs || jobs.Count > Capacity || jobs.Any(job => !IsValid(job)) ||
-            jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
-            throw new InvalidDataException("The download queue could not be validated.");
-
-        return state;
+            return state;
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false)
@@ -50,20 +60,18 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
         if (_lease == null)
             throw new InvalidOperationException("The download queue is not open.");
 
-        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        VerifyLease();
+        StoreDirectoryDeletionHelper.WriteRegularChildAtomically(_directory, path, stream =>
         {
-            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, new QueueState(isPaused, jobs));
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temporaryPath, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporaryPath);
-        }
+            JsonSerializer.Serialize(stream, new QueueState(isPaused, jobs));
+            ((FileStream)stream).Flush(flushToDisk: true);
+        });
+    }
+
+    private void VerifyLease()
+    {
+        if (StoreDirectoryDeletionHelper.ReadRegularChild(_directory, path + ".lock", singleLink: true) != _leaseIdentity)
+            throw new IOException("The download queue lease changed.");
     }
 
     internal static bool IsValid(DownloadJob? job) =>

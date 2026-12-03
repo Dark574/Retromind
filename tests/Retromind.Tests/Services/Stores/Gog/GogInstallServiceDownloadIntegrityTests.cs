@@ -11,7 +11,7 @@ using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
-public sealed class GogInstallServiceDownloadIntegrityTests
+public sealed partial class GogInstallServiceDownloadIntegrityTests
 {
     private static readonly Uri DownloadUri = new("https://cdn.gog.test/setup_game.sh");
     private static readonly Uri ChecksumUri = new("https://cdn.gog.test/setup_game.sh.xml");
@@ -95,7 +95,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
         {
             "/token" => TokenResponse(),
             "/products/123" => ProductResponse("https://api.gog.com/first"),
-            "/first" => JsonResponse("{\"downlink\":\"https://cdn.gog.test/setup.sh\"}"),
+            "/first" => JsonResponse("{\"downlink\":\"https://cdn.gog.test/setup.sh\",\"checksum\":\"https://cdn.gog.test/checksum.xml\"}"),
+            "/checksum.xml" => ChecksumResponse(Encoding.UTF8.GetBytes("game")),
             "/setup.sh" => Download(),
             _ => throw new InvalidOperationException("Unexpected endpoint.")
         }));
@@ -157,7 +158,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
             "/products/123" => JsonResponse("""
                 {"downloads":{"installers":[{"os":"linux","version":"1.1","files":[{"downlink":"https://api.gog.com/first","size":4}]}]}}
                 """),
-            "/first" => JsonResponse("""{"downlink":"https://cdn.gog.test/setup.sh"}"""),
+            "/first" => JsonResponse("""{"downlink":"https://cdn.gog.test/setup.sh","checksum":"https://cdn.gog.test/checksum.xml"}"""),
+            "/checksum.xml" => ChecksumResponse(Encoding.UTF8.GetBytes("new!")),
             "/setup.sh" => Download(),
             _ => throw new InvalidOperationException("Unexpected endpoint.")
         }));
@@ -168,7 +170,14 @@ public sealed class GogInstallServiceDownloadIntegrityTests
         }
         var installer = await CreateAuthenticatedServiceAsync(client);
         var package = (await installer.ResolveInstallerPackageAsync("123", GogInstallPlatform.Linux))!;
-        var old = package with { Version = "1.0" };
+        // The provider silently replaced identical metadata with a new checksum.
+        var old = package with
+        {
+            Files = [package.Files.Single() with
+            {
+                Checksum = new GogDownloadChecksum(4, Convert.ToHexString(MD5.HashData("old!"u8)))
+            }]
+        };
         var settings = new DownloadSettings { KeepGogInstallers = true };
         var archive = GogInstallerArchive.GetPackageDirectory(settings, package, gameTitle: "Game");
         if (markOldPackage)
@@ -190,7 +199,7 @@ public sealed class GogInstallServiceDownloadIntegrityTests
         var execution = new DownloadExecution(job, settings, false, _ => { }, () => true);
         var downloads = new GogQueuedDownloadService(installer);
         var result = await downloads.DownloadAsync(execution, "123", GogInstallPlatform.Linux,
-            null, null, CancellationToken.None, "Game");
+            null, GogInstallerArchive.GetRevision(old), CancellationToken.None, "Game");
         Assert.Equal(DownloadState.InstallationPending, result.State);
         Assert.True(result.PayloadReady);
         Assert.Equal(revision, result.PayloadRevision);
@@ -199,8 +208,7 @@ public sealed class GogInstallServiceDownloadIntegrityTests
         var conflict = GogInstallerArchive.GetConflictDirectory(archive, package);
         Assert.Equal("new!", await File.ReadAllTextAsync(Path.Combine(conflict, "setup.sh")));
         Assert.False(Directory.Exists(GogInstallerArchive.GetStagingDirectory(package)));
-        Assert.Equal(markOldPackage ? archive : null,
-            await installer.FindArchivedPackageAsync(old, archive, null, CancellationToken.None));
+        Assert.Equal(archive, await installer.FindArchivedPackageAsync(old, archive, null, CancellationToken.None));
 
         var repeated = await downloads.DownloadAsync(execution, "123", GogInstallPlatform.Linux,
             null, null, CancellationToken.None, "Game");
@@ -499,7 +507,7 @@ public sealed class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
-    public async Task DownloadInstallerPackage_WithoutChecksum_UsesCompletedHttpLength()
+    public async Task DownloadInstallerPackage_WithoutChecksum_RejectsContradictoryCatalogLength()
     {
         using var temp = new TemporaryDirectory();
         var payload = Encoding.UTF8.GetBytes("http validated installer");
@@ -516,9 +524,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
                 "setup_game.sh",
                 payload.Length + 123)]);
 
-        var result = await service.DownloadInstallerPackageAsync(package, stagingPath);
-
-        Assert.Equal(payload, await File.ReadAllBytesAsync(result.EntryFilePath));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.DownloadInstallerPackageAsync(package, stagingPath));
+        Assert.False(File.Exists(Path.Combine(stagingPath, "setup_game.sh")));
     }
 
     [Fact]
@@ -538,7 +545,7 @@ public sealed class GogInstallServiceDownloadIntegrityTests
             [new GogInstallerDownloadFile(
                 DownloadUri.ToString(),
                 "setup_game.sh",
-                payload.Length)]);
+                8)]);
 
         var exception = await Assert.ThrowsAsync<GogInstallerDownloadLimitExceededException>(() =>
             service.DownloadInstallerPackageAsync(package, stagingPath));
@@ -598,12 +605,12 @@ public sealed class GogInstallServiceDownloadIntegrityTests
             maxInstallerFileDownloadBytes: 1024,
             maxChecksumMetadataBytes: 32);
 
-        var result = await service.DownloadInstallerPackageAsync(
-            CreatePackage(catalogSize: payload.Length),
-            stagingPath);
+        var error = await Assert.ThrowsAsync<GogInstallerChecksumException>(() => service.DownloadInstallerPackageAsync(
+            CreatePackage(catalogSize: payload.Length), stagingPath));
 
+        Assert.True(error.IsInvalid);
         Assert.Equal(33, checksumSource.BytesRead);
-        Assert.Equal(payload, await File.ReadAllBytesAsync(result.EntryFilePath));
+        Assert.Empty(Directory.GetFiles(stagingPath));
     }
 
     private static GogInstallerPackage CreatePackage(long? catalogSize = null)
@@ -623,7 +630,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
     private static GogInstallService CreateService(
         HttpClient downloadClient,
         long maxInstallerFileDownloadBytes = GogInstallService.MaxInstallerFileDownloadBytes,
-        int maxChecksumMetadataBytes = GogInstallService.MaxChecksumMetadataBytes)
+        int maxChecksumMetadataBytes = GogInstallService.MaxChecksumMetadataBytes,
+        TimeSpan? bodyInactivityLimit = null)
     {
         var providerClient = new HttpClient(new StubHandler(_ =>
             throw new InvalidOperationException("Provider HTTP was not expected.")));
@@ -636,7 +644,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
             providerClient,
             downloadClient,
             maxInstallerFileDownloadBytes,
-            maxChecksumMetadataBytes);
+            maxChecksumMetadataBytes,
+            bodyInactivityLimit);
     }
 
     private static HttpResponseMessage ChecksumResponse(byte[] payload)

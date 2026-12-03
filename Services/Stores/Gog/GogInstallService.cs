@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -33,7 +34,11 @@ public sealed record GogInstallerDownloadFile(
     string Url,
     string FileName,
     long? Size,
-    string? ChecksumUrl = null);
+    string? ChecksumUrl = null)
+{
+    internal GogDownloadChecksum? Checksum { get; init; }
+    internal long? ExpectedSize => Checksum?.TotalSize ?? (Size is > 0 ? Size : null);
+}
 
 internal sealed record GogResolvedDownloadLink(
     string DownloadUrl,
@@ -46,6 +51,17 @@ internal sealed record GogDownloadChecksum(
 internal sealed class GogInstallerDownloadLimitExceededException(string message)
     : IOException(message);
 
+internal sealed class GogInstallerChecksumException(string message, bool isInvalid) : IOException(message)
+{
+    internal bool IsInvalid { get; } = isInvalid;
+}
+internal sealed class GogInstallerLinkRejectedException() :
+    IOException(Strings.ResourceManager.GetString("Downloads.Reason.GogInstallerLinkRejected", Strings.Culture) ??
+        "The installer link was rejected. Retry to request a new link.");
+internal sealed class GogInstallerInactivityException() :
+    TimeoutException(Strings.ResourceManager.GetString("Downloads.Reason.GogNetworkInactivity", Strings.Culture) ??
+        "The GOG server stopped sending data. Retry to resume the download.");
+
 public sealed record GogInstallerPackage(
     string GameId,
     GogInstallPlatform Platform,
@@ -53,6 +69,8 @@ public sealed record GogInstallerPackage(
     string Version,
     IReadOnlyList<GogInstallerDownloadFile> Files)
 {
+    internal string? Language { get; init; }
+
     public string DisplayName =>
         string.IsNullOrWhiteSpace(Version) ? InstallerName : $"{InstallerName} ({Version})";
 }
@@ -73,12 +91,18 @@ public sealed record GogDlcCatalogItem(
 public sealed record GogDlcInstallerMetadata(
     GogInstallPlatform Platform,
     string Version,
-    string Signature);
+    string Signature)
+{
+    internal string? ProviderSignature { get; init; }
+}
 
 public sealed record GogDownloadedInstallerPackage(
     string StagingDirectory,
     string EntryFilePath,
-    IReadOnlyList<string> DownloadedFiles);
+    IReadOnlyList<string> DownloadedFiles)
+{
+    internal GogInstallerPayload? LocalPayload { get; init; }
+}
 
 public sealed record GogInstallerDownloadProgress(
     string FileName,
@@ -104,6 +128,7 @@ public sealed class GogInstallService
     private static readonly Uri EmbedBaseUri = new("https://embed.gog.com/");
     internal const long MaxInstallerFileDownloadBytes = 64L * 1024 * 1024 * 1024;
     internal const int MaxChecksumMetadataBytes = 2 * 1024 * 1024;
+    private readonly TimeSpan _bodyInactivityLimit = TimeSpan.FromSeconds(90);
 
     private readonly GogAuthService _authService;
     private readonly HttpClient _httpClient;
@@ -146,7 +171,8 @@ public sealed class GogInstallService
         HttpClient httpClient,
         HttpClient downloadHttpClient,
         long maxInstallerFileDownloadBytes,
-        int maxChecksumMetadataBytes)
+        int maxChecksumMetadataBytes,
+        TimeSpan? bodyInactivityLimit = null)
         : this(authService, httpClient, downloadHttpClient)
     {
         if (maxInstallerFileDownloadBytes <= 0)
@@ -156,17 +182,12 @@ public sealed class GogInstallService
 
         _maxInstallerFileDownloadBytes = maxInstallerFileDownloadBytes;
         _maxChecksumMetadataBytes = maxChecksumMetadataBytes;
+        if (bodyInactivityLimit is { } limit)
+            _bodyInactivityLimit = limit > TimeSpan.Zero ? limit : throw new ArgumentOutOfRangeException(nameof(bodyInactivityLimit));
     }
 
-    internal static bool IsLikelyAuthenticationIssue(Exception ex)
-    {
-        var message = ex.Message;
-        return message.IndexOf("authentication is required", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               message.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               message.IndexOf("403", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               message.IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               message.IndexOf("forbidden", StringComparison.OrdinalIgnoreCase) >= 0;
-    }
+    internal static bool IsLikelyAuthenticationIssue(Exception ex) =>
+        ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
 
     public async Task<GogInstallerPackage?> ResolveInstallerPackageAsync(
         string gameId,
@@ -178,15 +199,14 @@ public sealed class GogInstallService
 
         var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(accessToken))
-            throw new InvalidOperationException("GOG authentication is required.");
+            throw new HttpRequestException("GOG authentication is required.", null, HttpStatusCode.Unauthorized);
 
         var productUri = new Uri(ApiBaseUri, $"products/{Uri.EscapeDataString(gameId)}?expand=downloads");
         using var productRequest = CreateAuthorizedRequest(productUri, accessToken);
         using var productResponse = await _httpClient.SendAsync(productRequest, ct).ConfigureAwait(false);
         var productBody = await productResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!productResponse.IsSuccessStatusCode)
-            throw new InvalidOperationException(
-                $"GOG product request failed ({(int)productResponse.StatusCode} {productResponse.ReasonPhrase}): {ExtractErrorDetail(productBody)}");
+            throw new HttpRequestException("GOG product request failed.", null, productResponse.StatusCode);
 
         using var productJson = JsonDocument.Parse(productBody);
         if (!TrySelectInstaller(productJson.RootElement, platform, out var selectedInstaller))
@@ -228,7 +248,12 @@ public sealed class GogInstallService
         if (resolvedFiles.Count == 0)
             return null;
 
-        return new GogInstallerPackage(gameId, platform, installerName, installerVersion, resolvedFiles);
+        var package = new GogInstallerPackage(gameId, platform, installerName, installerVersion, resolvedFiles)
+        {
+            Language = GetString(selectedInstaller, "language")
+        };
+        _ = GogInstallerArchive.GetSafeFileNames(package);
+        return await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<GogInstallPlatform>> GetAvailableInstallerPlatformsAsync(
@@ -240,7 +265,7 @@ public sealed class GogInstallService
 
         var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(accessToken))
-            throw new InvalidOperationException("GOG authentication is required.");
+            throw new HttpRequestException("GOG authentication is required.", null, HttpStatusCode.Unauthorized);
 
         var productUri = new Uri(ApiBaseUri, $"products/{Uri.EscapeDataString(gameId)}?expand=downloads");
         using var productRequest = CreateAuthorizedRequest(productUri, accessToken);
@@ -263,7 +288,7 @@ public sealed class GogInstallService
 
         var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(accessToken))
-            throw new InvalidOperationException("GOG authentication is required.");
+            throw new HttpRequestException("GOG authentication is required.", null, HttpStatusCode.Unauthorized);
 
         var productUri = new Uri(
             ApiBaseUri,
@@ -511,16 +536,45 @@ public sealed class GogInstallService
         CancellationToken ct,
         string? archiveDirectory = null,
         bool requireCachedPayload = false,
-        string? legacyArchiveDirectory = null)
+        string? legacyArchiveDirectory = null,
+        string? preparedPayloadRevision = null,
+        string? legacyStagingDirectory = null)
     {
+        ArgumentNullException.ThrowIfNull(package);
+        package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // Queue staging can be removed after publication while a manual install waits for the transfer lock.
-            cachedPackageDirectory = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct)
-                .ConfigureAwait(false) ?? cachedPackageDirectory;
+            var providerIdentified = GogInstallerFingerprint.HasProviderIdentity(package);
+            if (preparedPayloadRevision != null && providerIdentified &&
+                preparedPayloadRevision != GogInstallerArchive.GetRevision(package))
+                throw new GogInstallerPayloadUnavailableException();
+
+            var cache = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct, preparedPayloadRevision)
+                .ConfigureAwait(false);
+            if (!providerIdentified && requireCachedPayload)
+            {
+                if (preparedPayloadRevision == null)
+                    throw new GogInstallerPayloadUnavailableException();
+                foreach (var candidate in new[] { stagingDirectory, cache, cachedPackageDirectory }.OfType<string>().Distinct())
+                {
+                    if (await GogInstallerPayload.VerifyAsync(package, candidate, preparedPayloadRevision, ct).ConfigureAwait(false) is { } receipt)
+                        return await PrepareLocalPayloadAsync(package, candidate, stagingDirectory, receipt, ct).ConfigureAwait(false);
+                }
+                throw new GogInstallerPayloadUnavailableException();
+            }
+
+            var candidates = new[] { cache, cachedPackageDirectory, legacyStagingDirectory }
+                .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
             return await DownloadInstallerPackageCoreAsync(package, stagingDirectory, progress,
-                rateLimiter, cachedPackageDirectory, requireCachedPayload, ct).ConfigureAwait(false);
+                rateLimiter, candidates, requireCachedPayload, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (requireCachedPayload &&
+                                   (ex is UnauthorizedAccessException ||
+                                    ex is IOException and not (GogInstallerPayloadUnavailableException or GogInsufficientDiskSpaceException)))
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new GogInstallerPayloadUnavailableException(ex);
         }
         finally
         {
@@ -610,7 +664,7 @@ public sealed class GogInstallService
         string stagingDirectory,
         IProgress<GogInstallerDownloadProgress>? progress,
         DownloadRateLimiter? rateLimiter,
-        string? cachedPackageDirectory,
+        IReadOnlyList<string> cachedPackageDirectories,
         bool requireCachedPayload,
         CancellationToken ct)
     {
@@ -626,11 +680,8 @@ public sealed class GogInstallService
 
         var downloadedFiles = new List<string>(package.Files.Count);
         var perFileDownloaded = new long[package.Files.Count];
+        var fileSizes = package.Files.Select(file => file.ExpectedSize).ToArray();
         var transferredBytes = 0L;
-        var hasKnownOverallTotal = package.Files.Count > 0 && package.Files.All(f => f.Size.HasValue && f.Size.Value > 0);
-        long? overallTotalBytes = hasKnownOverallTotal
-            ? package.Files.Sum(f => f.Size!.Value)
-            : null;
 
         for (var index = 0; index < package.Files.Count; index++)
         {
@@ -642,8 +693,9 @@ public sealed class GogInstallService
             await DownloadFileWithResumeAsync(
                 file,
                 targetPath,
-                bytesDownloaded =>
+                (bytesDownloaded, expectedSize) =>
                 {
+                    fileSizes[index] = expectedSize;
                     perFileDownloaded[index] = Math.Max(0, bytesDownloaded);
                     var overallDownloadedBytes = perFileDownloaded.Sum();
 
@@ -652,23 +704,58 @@ public sealed class GogInstallService
                         index + 1,
                         package.Files.Count,
                         perFileDownloaded[index],
-                        file.Size,
+                        expectedSize,
                         overallDownloadedBytes,
-                        overallTotalBytes)
+                        fileSizes.All(size => size.HasValue)
+                            ? fileSizes.Aggregate(0L, (total, size) => StoreDiskSpaceHelper.SaturatingAdd(total, size!.Value))
+                            : null)
                     {
                         NetworkBytesOverall = transferredBytes
                     });
                 },
                 bytes => transferredBytes = StoreDiskSpaceHelper.SaturatingAdd(transferredBytes, bytes),
                 rateLimiter,
-                cachedPackageDirectory == null ? null : Path.Combine(cachedPackageDirectory, safeName),
+                cachedPackageDirectories.Select(directory => Path.Combine(directory, safeName)),
                 requireCachedPayload,
                 ct).ConfigureAwait(false);
             downloadedFiles.Add(targetPath);
         }
 
         var entryFile = SelectPrimaryInstallerFile(downloadedFiles, package.Platform);
-        return new GogDownloadedInstallerPackage(stagingDirectory, entryFile, downloadedFiles);
+        var result = new GogDownloadedInstallerPackage(stagingDirectory, entryFile, downloadedFiles);
+        if (!GogInstallerFingerprint.HasProviderIdentity(package))
+        {
+            var receipt = await GogInstallerPayload.CaptureAsync(package, stagingDirectory, ct).ConfigureAwait(false);
+            receipt.Write(stagingDirectory);
+            result = result with { LocalPayload = receipt };
+        }
+        return result;
+    }
+
+    private static async Task<GogDownloadedInstallerPackage> PrepareLocalPayloadAsync(GogInstallerPackage package,
+        string source, string destination, GogInstallerPayload receipt, CancellationToken ct)
+    {
+        GogInstallerArchive.EnsureSafeDirectory(destination);
+        var files = receipt.Files.Select(file => Path.Combine(destination, file.Name)).ToArray();
+        if (!FileSystemPathIdentity.Equals(source, destination))
+        {
+            Directory.CreateDirectory(destination);
+            foreach (var file in receipt.Files)
+            {
+                var target = Path.Combine(destination, file.Name);
+                if (await GogInstallerPayload.MatchesFileAsync(target, file, ct).ConfigureAwait(false))
+                    continue;
+                GogInstallSpaceService.EnsureDownloadCanFit(target, file.Size);
+                await GogInstallerArchive.CopyFileAsync(Path.Combine(source, file.Name), target, ct,
+                    allowReplace: true, verify: path => GogInstallerPayload.MatchesFileAsync(path, file, ct))
+                    .ConfigureAwait(false);
+            }
+            receipt.Write(destination);
+        }
+        return new GogDownloadedInstallerPackage(destination, SelectPrimaryInstallerFile(files, package.Platform), files)
+        {
+            LocalPayload = receipt
+        };
     }
 
     public async Task<IReadOnlyList<GogPlayTaskInfo>> GetGameDetailsPlayTasksAsync(
@@ -680,7 +767,7 @@ public sealed class GogInstallService
 
         var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(accessToken))
-            throw new InvalidOperationException("GOG authentication is required.");
+            throw new HttpRequestException("GOG authentication is required.", null, HttpStatusCode.Unauthorized);
 
         var gameDetailsUri = new Uri(EmbedBaseUri, $"account/gameDetails/{Uri.EscapeDataString(gameId)}.json");
         using var request = CreateAuthorizedRequest(gameDetailsUri, accessToken);
@@ -719,7 +806,12 @@ public sealed class GogInstallService
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden &&
+            response.RequestMessage?.RequestUri is { } finalUri &&
+            !string.Equals(finalUri.IdnHost, ApiBaseUri.IdnHost, StringComparison.OrdinalIgnoreCase))
+            throw new GogInstallerLinkRejectedException();
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException("GOG installer link resolution failed.", null, response.StatusCode);
 
         var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
         var looksLikeJson = mediaType.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -796,51 +888,41 @@ public sealed class GogInstallService
     private async Task DownloadFileWithResumeAsync(
         GogInstallerDownloadFile file,
         string targetPath,
-        Action<long>? reportProgress,
+        Action<long, long?> reportProgress,
         Action<int> countNetworkBytes,
         DownloadRateLimiter? rateLimiter,
-        string? cachedFile,
+        IEnumerable<string> cachedFiles,
         bool requireCachedPayload,
         CancellationToken ct)
     {
-        GogInstallerArchive.EnsureSafeFile(targetPath);
-        GogInstallerArchive.EnsureSafeFile(targetPath + ".part");
-        var hasChecksumReference = !string.IsNullOrWhiteSpace(file.ChecksumUrl);
-        var checksum = await TryGetDownloadChecksumAsync(file.ChecksumUrl, ct).ConfigureAwait(false);
-        var catalogSize = file.Size is > 0 ? file.Size : null;
-        var expectedSize = checksum != null ? checksum.TotalSize : catalogSize;
-        var expectedMd5 = checksum?.Md5;
-        EnsureInstallerFileSizeAllowed(checksum?.TotalSize ?? catalogSize, file.FileName);
-        if (requireCachedPayload && (!expectedSize.HasValue || hasChecksumReference && checksum == null))
-            throw new GogInstallerPayloadUnavailableException();
+        var original = GogInstallerArchive.EnsureSafeFile(targetPath);
+        var partPath = targetPath + ".part";
+        var identityPath = partPath + ".identity";
+        var part = GogInstallerArchive.EnsureSafeFile(partPath);
+        var savedIdentity = ReadResumeIdentity(identityPath);
+        var expectedSize = file.ExpectedSize;
+        var expectedMd5 = file.Checksum?.Md5;
+        EnsureInstallerFileSizeAllowed(expectedSize, file.FileName);
 
-        if (File.Exists(targetPath))
+        if (expectedMd5 != null && await IsDownloadedFileValidAsync(targetPath, expectedSize, expectedMd5, ct).ConfigureAwait(false))
         {
-            var finalLength = new FileInfo(targetPath).Length;
-            if ((!hasChecksumReference || checksum != null) &&
-                await IsDownloadedFileValidAsync(
-                    targetPath,
-                    expectedSize,
-                    expectedMd5,
-                    ct).ConfigureAwait(false))
-            {
-                reportProgress?.Invoke(finalLength);
-                return;
-            }
-
-            File.Delete(targetPath);
+            var length = new FileInfo(targetPath).Length;
+            reportProgress(length, length);
+            return;
         }
 
-        if (cachedFile != null && (expectedSize.HasValue || expectedMd5 != null) &&
-            (!hasChecksumReference || checksum != null))
+        if (expectedMd5 != null)
         {
-            GogInstallerArchive.EnsureSafeFile(cachedFile);
-            if (await IsDownloadedFileValidAsync(cachedFile, expectedSize, expectedMd5, ct).ConfigureAwait(false))
+            foreach (var cachedFile in cachedFiles)
             {
+                if (!await IsDownloadedFileValidAsync(cachedFile, expectedSize, expectedMd5, ct).ConfigureAwait(false))
+                    continue;
+
                 var length = new FileInfo(cachedFile).Length;
                 GogInstallSpaceService.EnsureDownloadCanFit(targetPath, length);
-                await GogInstallerArchive.CopyFileAsync(cachedFile, targetPath, ct).ConfigureAwait(false);
-                reportProgress?.Invoke(length);
+                await GogInstallerArchive.CopyFileAsync(cachedFile, targetPath, ct, allowReplace: true,
+                    verify: path => IsDownloadedFileValidAsync(path, expectedSize, expectedMd5, ct)).ConfigureAwait(false);
+                reportProgress(length, length);
                 return;
             }
         }
@@ -848,149 +930,115 @@ public sealed class GogInstallService
         if (requireCachedPayload)
             throw new GogInstallerPayloadUnavailableException();
 
-        var partPath = targetPath + ".part";
-        var resumeOffset = 0L;
-
-        if (File.Exists(partPath))
+        long offset = 0;
+        using var partHash = expectedMd5 == null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+        var requestUri = new Uri(file.Url, UriKind.Absolute);
+        var requestKey = GetResourceKey(requestUri);
+        if (part != null)
         {
-            var partialLength = new FileInfo(partPath).Length;
-            var checksumTotalSize = checksum?.TotalSize;
-            if (checksum != null &&
-                await IsDownloadedFileValidAsync(
-                    partPath,
-                    checksum.TotalSize,
-                    checksum.Md5,
-                    ct).ConfigureAwait(false))
+            using (var input = LinuxFileSystemHelper.OpenRegularFile(partPath, FileMode.Open, FileAccess.Read, part))
+                offset = input.Length;
+            if (expectedMd5 != null && await IsDownloadedFileValidAsync(partPath, expectedSize, expectedMd5, ct).ConfigureAwait(false))
             {
-                File.Move(partPath, targetPath, overwrite: true);
-                reportProgress?.Invoke(partialLength);
+                Publish(part.Value);
+                reportProgress(offset, offset);
                 return;
             }
 
-            if (partialLength > 0 &&
-                (!checksumTotalSize.HasValue || partialLength < checksumTotalSize.Value))
-            {
-                resumeOffset = partialLength;
-            }
-            else
-            {
-                File.Delete(partPath);
-            }
+            var boundToResource = savedIdentity is { Version: 1 } && savedIdentity.RequestKey == requestKey &&
+                                  savedIdentity.PartEntry == part && savedIdentity.PartLength == offset &&
+                                  IsStrongETag(savedIdentity.ETag) &&
+                                  (savedIdentity.TotalSize == null || offset < savedIdentity.TotalSize) &&
+                                  (partHash == null || await VerifyResumePrefixAsync(partPath, part.Value,
+                                      partHash, savedIdentity.PartSha256, ct).ConfigureAwait(false));
+            if ((expectedSize.HasValue && offset >= expectedSize.Value) || (expectedMd5 == null && !boundToResource))
+                offset = 0;
         }
 
-        var attemptedFreshRetryAfterMismatch = false;
-        while (true)
+        for (var attempt = 0; ; attempt++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
-            if (resumeOffset > 0)
-                request.Headers.Range = new RangeHeaderValue(resumeOffset, null);
-
-            using var response = await _downloadHttpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-                .ConfigureAwait(false);
-
-            if (resumeOffset > 0 &&
-                response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            request.Headers.AcceptEncoding.ParseAdd("identity");
+            if (offset > 0)
             {
-                if (!attemptedFreshRetryAfterMismatch)
-                {
-                    attemptedFreshRetryAfterMismatch = true;
-                    resumeOffset = 0;
-                    if (File.Exists(partPath))
-                        File.Delete(partPath);
-                    continue;
-                }
+                request.Headers.Range = new RangeHeaderValue(offset, null);
+                if (expectedMd5 == null)
+                    request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(savedIdentity!.ETag));
+            }
+
+            using var response = await SendInstallerRequestAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                throw new GogInstallerLinkRejectedException();
+            if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && attempt == 0)
+            {
+                ResetResume();
+                continue;
             }
 
             response.EnsureSuccessStatusCode();
-
-            // If the server honors Range, it must return the exact requested start.
-            var append = response.StatusCode == System.Net.HttpStatusCode.PartialContent && resumeOffset > 0;
-            if (append && response.Content.Headers.ContentRange?.From != resumeOffset)
-            {
-                if (!attemptedFreshRetryAfterMismatch)
-                {
-                    attemptedFreshRetryAfterMismatch = true;
-                    resumeOffset = 0;
-                    if (File.Exists(partPath))
-                        File.Delete(partPath);
-                    continue;
-                }
-
-                throw new InvalidOperationException(
-                    $"GOG returned an invalid resume range for '{file.FileName}'.");
-            }
-
-            // A successful full response means the server ignored Range. Restart cleanly.
-            if (!append && resumeOffset > 0 && File.Exists(partPath))
-            {
-                File.Delete(partPath);
-                resumeOffset = 0;
-            }
-
-            var responseStart = append ? resumeOffset : 0L;
+            var append = response.StatusCode == HttpStatusCode.PartialContent && offset > 0;
             var responseLength = response.Content.Headers.ContentLength;
-            long? responseTotalSize = response.StatusCode == System.Net.HttpStatusCode.PartialContent
-                ? response.Content.Headers.ContentRange?.Length
-                : responseLength;
-            if (!responseTotalSize.HasValue && responseLength.HasValue)
+            var range = response.Content.Headers.ContentRange;
+            var total = append ? range?.Length : responseLength;
+            var responseKey = GetResourceKey(response.RequestMessage?.RequestUri ?? requestUri);
+            var validator = response.Headers.ETag;
+            var validEncoding = response.Content.Headers.ContentEncoding.All(encoding =>
+                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase));
+            var validResponse = append
+                ? IsCompleteRange(range, offset, expectedSize, responseLength) &&
+                  (expectedMd5 != null || (savedIdentity!.ResponseKey == responseKey &&
+                      validator is { IsWeak: false } && validator.Tag == savedIdentity.ETag &&
+                      (savedIdentity.TotalSize == null || total == savedIdentity.TotalSize)))
+                : response.StatusCode == HttpStatusCode.OK && range == null &&
+                  (!expectedSize.HasValue || !responseLength.HasValue || responseLength == expectedSize);
+
+            if (!validResponse || !validEncoding)
             {
-                responseTotalSize = responseLength.Value > long.MaxValue - responseStart
-                    ? long.MaxValue
-                    : responseStart + responseLength.Value;
+                if (attempt != 0)
+                    throw new InvalidDataException("GOG returned an inconsistent installer response.");
+                ResetResume();
+                continue;
             }
 
-            long bytesWritten;
+            if (!append)
+                ResetResume();
+            var start = offset;
+            var requiredLength = total ?? expectedSize;
+            var maximum = requiredLength ?? _maxInstallerFileDownloadBytes;
+            EnsureInstallerFileSizeAllowed(maximum, file.FileName);
+            EnsureResponseFitsDownloadLimit(start, responseLength, maximum, file.FileName);
+            var planned = requiredLength.HasValue ? requiredLength.Value - start : (long?)null;
+            const long spaceRecheckInterval = 8 * 1024 * 1024;
+            GogInstallSpaceService.EnsureDownloadCanFit(targetPath, planned ?? spaceRecheckInterval);
+            var bytesUntilSpaceCheck = spaceRecheckInterval;
+
+            long written = start;
+            LinuxFileSystemHelper.EntryIdentity? writtenPart = null;
             try
             {
-                var maximumTotalBytes = ResolveInstallerDownloadLimit(
-                    checksum?.TotalSize,
-                    responseTotalSize,
-                    catalogSize,
-                    file.FileName);
-                EnsureResponseFitsDownloadLimit(
-                    responseStart,
-                    responseLength,
-                    maximumTotalBytes,
-                    file.FileName);
-                var plannedLength = responseLength ?? (expectedSize.HasValue
-                    ? Math.Max(0, expectedSize.Value - responseStart)
-                    : (long?)null);
-                const long spaceRecheckInterval = 8 * 1024 * 1024;
-                GogInstallSpaceService.EnsureDownloadCanFit(targetPath, plannedLength ?? spaceRecheckInterval);
-                var bytesUntilSpaceCheck = spaceRecheckInterval;
-
                 await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                bytesWritten = responseStart;
-                reportProgress?.Invoke(bytesWritten);
+                await using var destination = LinuxFileSystemHelper.OpenRegularFile(partPath,
+                    append ? FileMode.Open : FileMode.CreateNew, FileAccess.Write, append ? part : null, out var opened);
+                writtenPart = opened;
+                if (GogInstallerArchive.EnsureSafeFile(partPath) != opened || destination.Length != start)
+                    throw new IOException("The installer part changed before resuming.");
+                destination.Position = start;
 
-                await using var destination = new FileStream(
-                    partPath,
-                    append ? FileMode.Append : FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None);
+                reportProgress(written, requiredLength);
                 var buffer = new byte[128 * 1024];
                 while (true)
                 {
-                    var remainingBytes = maximumTotalBytes - bytesWritten;
-                    var bytesToRead = remainingBytes >= buffer.Length
-                        ? buffer.Length
-                        : checked((int)remainingBytes + 1);
-                    var bytesRead = await source
-                        .ReadAsync(buffer.AsMemory(0, bytesToRead), ct)
-                        .ConfigureAwait(false);
-                    if (bytesRead <= 0)
+                    var remaining = maximum - written;
+                    var count = remaining >= buffer.Length ? buffer.Length : checked((int)remaining + 1);
+                    var read = await ReadNetworkAsync(source, buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+                    if (read == 0)
                         break;
-                    if (bytesRead > maximumTotalBytes - bytesWritten)
-                    {
-                        throw CreateInstallerDownloadLimitException(
-                            file.FileName,
-                            maximumTotalBytes);
-                    }
+                    if (read > remaining)
+                        throw CreateInstallerDownloadLimitException(file.FileName, maximum);
 
-                    if (!plannedLength.HasValue)
+                    if (planned == null)
                     {
-                        bytesUntilSpaceCheck -= bytesRead;
+                        bytesUntilSpaceCheck -= read;
                         if (bytesUntilSpaceCheck <= 0)
                         {
                             GogInstallSpaceService.EnsureDownloadCanFit(targetPath, spaceRecheckInterval);
@@ -998,69 +1046,158 @@ public sealed class GogInstallService
                         }
                     }
                     if (rateLimiter != null)
-                        await rateLimiter.WaitAsync(bytesRead, ct).ConfigureAwait(false);
-                    await destination.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
-                    bytesWritten += bytesRead;
-                    countNetworkBytes(bytesRead);
-                    reportProgress?.Invoke(bytesWritten);
+                        await rateLimiter.WaitAsync(read, ct).ConfigureAwait(false);
+                    await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    partHash?.AppendData(buffer, 0, read);
+                    written += read;
+                    countNetworkBytes(read);
+                    reportProgress(written, requiredLength);
                 }
+                destination.Flush(flushToDisk: true);
             }
             catch (GogInstallerDownloadLimitExceededException)
             {
-                if (File.Exists(partPath))
-                    File.Delete(partPath);
-                throw;
-            }
-
-            var responseBytesRead = bytesWritten - responseStart;
-            var transferLengthMatches = !responseLength.HasValue || responseBytesRead == responseLength.Value;
-            var validationSize = checksum != null
-                ? checksum.TotalSize
-                : responseTotalSize ?? catalogSize;
-            var downloadIsValid = transferLengthMatches &&
-                                  await IsDownloadedFileValidAsync(
-                                      partPath,
-                                      validationSize,
-                                      expectedMd5,
-                                      ct).ConfigureAwait(false);
-            if (!downloadIsValid)
-            {
-                if (!attemptedFreshRetryAfterMismatch)
+                if (append && attempt == 0)
                 {
-                    attemptedFreshRetryAfterMismatch = true;
-                    resumeOffset = 0;
-                    if (File.Exists(partPath))
-                        File.Delete(partPath);
+                    part = writtenPart;
+                    ResetResume();
                     continue;
                 }
 
-                if (File.Exists(partPath))
-                    File.Delete(partPath);
-
-                throw new InvalidOperationException(
-                    $"Downloaded installer file '{file.FileName}' failed its integrity check.");
+                DeletePart();
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or GogInstallerInactivityException)
+            {
+                if (partHash != null && written > start && writtenPart is { } entry &&
+                    validator is { IsWeak: false } && IsStrongETag(validator.Tag))
+                {
+                    try
+                    {
+                        if (GogInstallerArchive.EnsureSafeFile(partPath) == entry && new FileInfo(partPath).Length == written)
+                            GogInstallerArchive.WriteMetadata(identityPath, new ResumeIdentity(1, requestKey, responseKey,
+                                validator.Tag, requiredLength, entry, written, Convert.ToHexString(partHash.GetCurrentHash())));
+                    }
+                    catch (Exception metadataError) when (metadataError is IOException or UnauthorizedAccessException)
+                    {
+                        // A failed checkpoint leaves the part untrusted. Keep the original transfer error.
+                    }
+                }
+                throw;
             }
 
+            if ((!responseLength.HasValue || written - start == responseLength) &&
+                await IsDownloadedFileValidAsync(partPath, requiredLength, expectedMd5, ct).ConfigureAwait(false))
+            {
+                Publish(writtenPart!.Value);
+                reportProgress(written, written);
+                return;
+            }
+
+            part = writtenPart;
+            ResetResume();
+            if (attempt != 0)
+                throw new InvalidOperationException($"Downloaded installer file '{file.FileName}' failed its integrity check.");
+
+            void DeletePart()
+            {
+                if (writtenPart != null && GogInstallerArchive.EnsureSafeFile(partPath) == writtenPart)
+                    LinuxFileSystemHelper.Unlink(partPath);
+                GogInstallerArchive.DeleteRegularFile(identityPath);
+            }
+        }
+
+        void ResetResume()
+        {
+            GogInstallerArchive.DeleteRegularFile(identityPath);
+            if (part != null)
+            {
+                if (GogInstallerArchive.EnsureSafeFile(partPath) != part)
+                    throw new IOException("The installer part changed.");
+                LinuxFileSystemHelper.Unlink(partPath);
+            }
+            part = null;
+            savedIdentity = null;
+            offset = 0;
+            _ = partHash?.GetHashAndReset();
+        }
+
+        void Publish(LinuxFileSystemHelper.EntryIdentity expectedPart)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (GogInstallerArchive.EnsureSafeFile(partPath) != expectedPart ||
+                GogInstallerArchive.EnsureSafeFile(targetPath) != original)
+                throw new IOException("The installer part or destination changed before publication.");
             File.Move(partPath, targetPath, overwrite: true);
-            return;
+            GogInstallerArchive.DeleteRegularFile(identityPath);
         }
     }
 
-    private long ResolveInstallerDownloadLimit(
-        long? checksumTotalSize,
-        long? responseTotalSize,
-        long? catalogSize,
-        string fileName)
+    private static bool IsCompleteRange(ContentRangeHeaderValue? range, long offset, long? expected, long? length) =>
+        range is { From: long start, To: long end, Length: long total } &&
+        string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase) &&
+        start == offset && start >= 0 && start <= end && total > 0 && end == total - 1 &&
+        (!expected.HasValue || expected == total) && (!length.HasValue || length == total - start);
+
+    private static bool IsStrongETag(string? value) =>
+        EntityTagHeaderValue.TryParse(value, out var tag) && !tag.IsWeak && tag.Tag != "*";
+
+    private sealed record ResumeIdentity(int Version, string RequestKey, string ResponseKey, string ETag, long? TotalSize,
+        LinuxFileSystemHelper.EntryIdentity PartEntry, long PartLength, string PartSha256);
+
+    private static async Task<bool> VerifyResumePrefixAsync(string path, LinuxFileSystemHelper.EntryIdentity entry,
+        IncrementalHash hash, string expected, CancellationToken ct)
     {
-        var expectedTotalSize = checksumTotalSize is > 0
-            ? checksumTotalSize
-            : responseTotalSize is > 0
-                ? responseTotalSize
-                : catalogSize is > 0
-                    ? catalogSize
-                    : null;
-        EnsureInstallerFileSizeAllowed(expectedTotalSize, fileName);
-        return expectedTotalSize ?? _maxInstallerFileDownloadBytes;
+        await using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        var buffer = new byte[128 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            hash.AppendData(buffer, 0, read);
+        return Convert.ToHexString(hash.GetCurrentHash()) == expected;
+    }
+
+    // Hash the exact request and final resource separately. The short-lived URL is never written to disk.
+    private static string GetResourceKey(Uri uri) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
+
+    private static ResumeIdentity? ReadResumeIdentity(string path)
+    {
+        if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
+            return null;
+        using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        if (stream.Length is > 4096 or 0)
+            return null;
+        try { return JsonSerializer.Deserialize<ResumeIdentity>(stream); }
+        catch (JsonException) { return null; }
+    }
+
+    private async Task<HttpResponseMessage> SendInstallerRequestAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        waiting.CancelAfter(_bodyInactivityLimit);
+        try
+        {
+            return await _downloadHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, waiting.Token)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new HttpRequestException("The GOG installer server could not be reached.", null, ex.StatusCode);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new GogInstallerInactivityException();
+        }
+    }
+
+    private async ValueTask<int> ReadNetworkAsync(Stream source, Memory<byte> buffer, CancellationToken ct)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(_bodyInactivityLimit);
+        try { return await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && idle.IsCancellationRequested)
+        {
+            throw new GogInstallerInactivityException();
+        }
     }
 
     private void EnsureInstallerFileSizeAllowed(long? totalSize, string fileName)
@@ -1095,38 +1232,57 @@ public sealed class GogInstallService
             $"GOG installer file '{fileName}' exceeds the allowed download size of " +
             $"{GogInstallSpaceService.FormatByteSize(maximumBytes)}.");
 
-    private async Task<GogDownloadChecksum?> TryGetDownloadChecksumAsync(
-        string? checksumUrl,
+    private async Task<GogInstallerPackage> ResolvePackageChecksumsAsync(GogInstallerPackage package,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(checksumUrl) ||
-            !Uri.TryCreate(checksumUrl, UriKind.Absolute, out var checksumUri))
+        if (!package.Files.Any(file => file.Checksum == null && !string.IsNullOrWhiteSpace(file.ChecksumUrl)))
+            return package;
+
+        var files = new List<GogInstallerDownloadFile>(package.Files.Count);
+        foreach (var file in package.Files)
         {
-            return null;
+            var checksum = file.Checksum;
+            if (checksum == null && !string.IsNullOrWhiteSpace(file.ChecksumUrl))
+                checksum = await FetchDownloadChecksumAsync(file.ChecksumUrl, ct).ConfigureAwait(false);
+            files.Add(file with { Checksum = checksum });
         }
+        return package with { Files = files };
+    }
+
+    private async Task<GogDownloadChecksum> FetchDownloadChecksumAsync(string checksumUrl, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(checksumUrl, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+            throw ChecksumError(invalid: true);
 
         try
         {
-            using var response = await _downloadHttpClient.GetAsync(
-                    checksumUri,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    ct)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                return null;
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var response = await SendInstallerRequestAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw ChecksumError(invalid: false);
 
             var xml = await ReadLimitedChecksumMetadataAsync(response.Content, ct).ConfigureAwait(false);
-            return TryParseDownloadChecksum(xml, out var checksum) ? checksum : null;
+            using var stream = new MemoryStream(xml, writable: false);
+            using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
+            return TryParseDownloadChecksum(reader, out var checksum) ? checksum : throw ChecksumError(invalid: true);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is XmlException or InvalidDataException)
         {
-            throw;
+            throw ChecksumError(invalid: true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or HttpIOException)
         {
-            Debug.WriteLine($"[GOG] Installer checksum metadata could not be loaded: {ex.Message}");
-            return null;
+            throw ChecksumError(invalid: false);
         }
+    }
+
+    private static GogInstallerChecksumException ChecksumError(bool invalid)
+    {
+        var key = invalid ? "Downloads.Reason.GogChecksumInvalid" : "Downloads.Reason.GogChecksumUnavailable";
+        return new GogInstallerChecksumException(Strings.ResourceManager.GetString(key, Strings.Culture) ??
+            (invalid ? "GOG returned invalid installer checksum information." :
+                "GOG installer checksum information is temporarily unavailable."), invalid);
     }
 
     internal static bool TryParseDownloadChecksum(string? xml, out GogDownloadChecksum checksum)
@@ -1166,33 +1322,17 @@ public sealed class GogInstallService
             var bytesToRead = remainingBytes >= buffer.Length
                 ? buffer.Length
                 : checked((int)remainingBytes + 1);
-            var bytesRead = await source
-                .ReadAsync(buffer.AsMemory(0, bytesToRead), ct)
-                .ConfigureAwait(false);
+            var bytesRead = await ReadNetworkAsync(source, buffer.AsMemory(0, bytesToRead), ct).ConfigureAwait(false);
             if (bytesRead == 0)
+            {
+                if (contentLength.HasValue && contentLength != destination.Length)
+                    throw new InvalidDataException("GOG installer checksum metadata is incomplete.");
                 return destination.ToArray();
+            }
             if (bytesRead > _maxChecksumMetadataBytes - destination.Length)
                 throw new InvalidDataException("GOG installer checksum metadata is too large.");
 
             destination.Write(buffer, 0, bytesRead);
-        }
-    }
-
-    private static bool TryParseDownloadChecksum(byte[] xml, out GogDownloadChecksum checksum)
-    {
-        checksum = new GogDownloadChecksum(null, null);
-        if (xml.Length == 0)
-            return false;
-
-        try
-        {
-            using var stream = new MemoryStream(xml, writable: false);
-            using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
-            return TryParseDownloadChecksum(reader, out checksum);
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -1208,7 +1348,7 @@ public sealed class GogInstallService
         if (string.Equals(root.Attribute("available")?.Value, "0", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(root.Attribute("available")?.Value, "false", StringComparison.OrdinalIgnoreCase))
         {
-            return false;
+            return true;
         }
 
         long? totalSize = null;
@@ -1223,7 +1363,9 @@ public sealed class GogInstallService
         }
 
         var md5 = NormalizeMd5(root.Attribute("md5")?.Value);
-        if (!totalSize.HasValue && md5 == null)
+        if ((root.Attribute("md5") != null && md5 == null) ||
+            (root.Attribute("total_size") != null && totalSize == null) ||
+            (totalSize == null && md5 == null))
             return false;
 
         checksum = new GogDownloadChecksum(totalSize, md5);
@@ -1239,77 +1381,63 @@ public sealed class GogInstallService
         };
 
     internal async Task<string?> FindArchivedPackageAsync(GogInstallerPackage package, string? gameDirectory,
-        string? legacyDirectory, CancellationToken ct)
+        string? legacyDirectory, CancellationToken ct, string? preparedPayloadRevision = null)
     {
+        package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
+        var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
+        if (!providerVerified && preparedPayloadRevision == null)
+            return null;
+
+        var candidates = new List<string>();
         if (gameDirectory != null)
         {
-            var conflictDirectory = GogInstallerArchive.GetConflictDirectory(gameDirectory, package);
-            if (await ValidateArchivedPackageAsync(package, conflictDirectory, ct).ConfigureAwait(false))
-                return conflictDirectory;
-            if (GogInstallerArchive.HasFlatPackageMarker(gameDirectory, package) &&
-                await ValidateArchivedPackageAsync(package, gameDirectory, ct).ConfigureAwait(false))
-                return gameDirectory;
+            if (!providerVerified)
+                candidates.Add(GogInstallerArchive.GetConflictDirectory(gameDirectory, package, preparedPayloadRevision));
+            candidates.Add(GogInstallerArchive.GetConflictDirectory(gameDirectory, package));
+            if (providerVerified)
+                candidates.Add(GogInstallerArchive.GetConflictDirectory(gameDirectory, package,
+                    GogInstallerArchive.GetLegacyRevision(package)));
+            candidates.Add(gameDirectory);
+        }
+        if (legacyDirectory != null)
+            candidates.Add(legacyDirectory);
+
+        foreach (var directory in candidates)
+        {
+            GogInstallerArchive.EnsureSafeDirectory(directory);
+            if (providerVerified
+                ? await ValidateArchivedPackageAsync(package, directory, ct).ConfigureAwait(false)
+                : await GogInstallerPayload.VerifyAsync(package, directory, preparedPayloadRevision!, ct).ConfigureAwait(false) != null)
+                return directory;
         }
 
-        return legacyDirectory != null &&
-               await ValidateArchivedPackageAsync(package, legacyDirectory, ct).ConfigureAwait(false)
-            ? legacyDirectory
-            : null;
+        return null;
     }
 
-    private async Task<bool> ValidateArchivedPackageAsync(
-        GogInstallerPackage package, string directory, CancellationToken ct)
+    private static async Task<bool> ValidateArchivedPackageAsync(GogInstallerPackage package, string directory,
+        CancellationToken ct)
     {
-        if (!Directory.Exists(directory))
-            return false;
-        GogInstallerArchive.EnsureSafeDirectory(directory);
         var names = GogInstallerArchive.GetSafeFileNames(package);
         for (var index = 0; index < names.Length; index++)
         {
-            var path = Path.Combine(directory, names[index]);
-            GogInstallerArchive.EnsureSafeFile(path);
             var file = package.Files[index];
-            var checksum = await TryGetDownloadChecksumAsync(file.ChecksumUrl, ct).ConfigureAwait(false);
-            if ((!string.IsNullOrWhiteSpace(file.ChecksumUrl) && checksum == null) ||
-                checksum == null && file.Size is not > 0 ||
-                !await IsDownloadedFileValidAsync(path, checksum?.TotalSize ?? file.Size, checksum?.Md5, ct)
-                    .ConfigureAwait(false))
+            if (!await IsDownloadedFileValidAsync(Path.Combine(directory, names[index]), file.ExpectedSize,
+                    file.Checksum?.Md5, ct).ConfigureAwait(false))
                 return false;
         }
-
         return true;
     }
 
-    private static async Task<bool> IsDownloadedFileValidAsync(
-        string path,
-        long? expectedSize,
-        string? expectedMd5,
+    internal static async Task<bool> IsDownloadedFileValidAsync(string path, long? expectedSize, string? expectedMd5,
         CancellationToken ct)
     {
-        if (!File.Exists(path))
+        if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
             return false;
-
-        var actualSize = new FileInfo(path).Length;
-        if (actualSize <= 0 || (expectedSize.HasValue && actualSize != expectedSize.Value))
+        await using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        if (stream.Length <= 0 || (expectedSize.HasValue && stream.Length != expectedSize.Value))
             return false;
-
-        var normalizedExpectedMd5 = NormalizeMd5(expectedMd5);
-        if (normalizedExpectedMd5 == null)
-            return true;
-
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 128 * 1024,
-            useAsync: true);
-        using var md5 = MD5.Create();
-        var actualHash = await md5.ComputeHashAsync(stream, ct).ConfigureAwait(false);
-        return string.Equals(
-            Convert.ToHexString(actualHash),
-            normalizedExpectedMd5,
-            StringComparison.OrdinalIgnoreCase);
+        return expectedMd5 == null ||
+               Convert.ToHexString(await MD5.HashDataAsync(stream, ct).ConfigureAwait(false)) == expectedMd5;
     }
 
     private static string? NormalizeMd5(string? value)

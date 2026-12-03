@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -28,7 +30,10 @@ public sealed record GogDlcFilterOption(GogDlcCatalogFilter Value, string Label)
 public sealed record GogDlcInstallBatchResult(
     IReadOnlySet<string> InstalledProductIds,
     string Message,
-    IReadOnlySet<string>? IncompleteProductIds = null);
+    IReadOnlySet<string>? IncompleteProductIds = null)
+{
+    internal IReadOnlyDictionary<string, GogDlcInstallationState>? InstalledStates { get; init; }
+}
 
 public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
 {
@@ -165,6 +170,19 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke());
     }
 
+    private async Task<GogInstallerPackage?> TryResolveDlcIdentityAsync(string productId, GogInstallPlatform platform,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await _gogInstallService.ResolveInstallerPackageAsync(productId, platform, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException)
+        {
+            return null;
+        }
+    }
+
     public async Task LoadAsync()
     {
         if (_disposed || IsLoading)
@@ -179,6 +197,9 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         {
             var dlcs = await _gogInstallService
                 .GetOwnedDlcCatalogAsync(_gameId, _lifetimeCts.Token);
+            if (_installedPlatform is { } platform)
+                dlcs = await GogDlcUpdateComparer.ResolveInstalledIdentitiesAsync(dlcs, _installedDlcs.Values,
+                    platform, TryResolveDlcIdentityAsync, _lifetimeCts.Token);
 
             var linuxText = T("Gog.Install.PlatformLinux", "Linux");
             var windowsText = T("Gog.Install.PlatformWindows", "Windows");
@@ -272,8 +293,16 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
                 if (entry == null)
                     continue;
 
-                entry.MarkInstalledAsCurrent();
-                RememberInstalledState(entry);
+                if (result.InstalledStates?.GetValueOrDefault(productId) is { } installed)
+                {
+                    entry.MarkInstalledAsCurrent(installed.InstalledProviderSignature != null);
+                    _installedDlcs[productId] = installed;
+                }
+                else
+                {
+                    entry.MarkInstalledAsCurrent();
+                    RememberInstalledState(entry);
+                }
             }
 
             foreach (var productId in result.IncompleteProductIds?.AsEnumerable() ?? [])
@@ -487,10 +516,10 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
             IsSelected = false;
     }
 
-    public void MarkInstalledAsCurrent()
+    public void MarkInstalledAsCurrent(bool hasProviderIdentity = true)
     {
         _incomplete = false;
-        UpdateState = GogDlcUpdateState.UpToDate;
+        UpdateState = hasProviderIdentity ? GogDlcUpdateState.UpToDate : GogDlcUpdateState.Unknown;
         IsInstalled = true;
         IsSelected = false;
         OnPropertyChanged(nameof(HasUpdateAvailable));

@@ -85,10 +85,12 @@ internal sealed partial class DesktopGogWorkflow
         {
             GogUpdateResult.UpdateAvailable =>
                 T("Gog.Update.CheckAvailable", "A GOG update is available."),
-            GogUpdateResult.UpToDate when hasAnyUpdate =>
+            GogUpdateResult.UpToDate or GogUpdateResult.Unverified when hasAnyUpdate =>
                 T("Gog.Update.CheckAvailable", "A GOG update is available."),
             GogUpdateResult.UpToDate =>
                 T("Gog.Update.CheckUpToDate", "No update is currently available for the installed platform."),
+            GogUpdateResult.Unverified =>
+                T("Gog.Update.CheckIdentityUnverified", "GOG did not provide enough information to verify the installed revision."),
             GogUpdateResult.NoBaseline =>
                 T("Gog.Update.CheckNoBaseline", "The update status could not be determined because the installed version is unknown."),
             GogUpdateResult.NoAuth =>
@@ -155,7 +157,8 @@ internal sealed partial class DesktopGogWorkflow
                     Platform = state.Platform,
                     Incomplete = state.Incomplete,
                     InstalledVersion = state.InstalledVersion,
-                    InstalledInstallerSignature = state.InstalledInstallerSignature
+                    InstalledInstallerSignature = state.InstalledInstallerSignature,
+                    InstalledProviderSignature = state.InstalledProviderSignature
                 })
                 .ToArray() ?? Array.Empty<GogDlcInstallationState>(),
             ReadGogUpdateTimestamp(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc),
@@ -244,7 +247,8 @@ internal sealed partial class DesktopGogWorkflow
         SetField(fields, CustomFieldKeyHelper.StoreInstalledVersion, version);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledInstallerSignature, signature);
         SetField(fields, CustomFieldKeyHelper.StoreUpdateAvailable, "false");
-        SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus, "up_to_date");
+        SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus,
+            GogInstallerFingerprint.HasProviderIdentity(package) ? "up_to_date" : "identity_unverified");
         SetField(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         fields.Remove(CustomFieldKeyHelper.StoreUpdateRetryAfterUtc);
         fields.Remove(CustomFieldKeyHelper.StoreAvailableRevision);
