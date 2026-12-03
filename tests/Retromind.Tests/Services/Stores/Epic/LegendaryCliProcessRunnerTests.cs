@@ -37,6 +37,26 @@ public sealed class LegendaryCliProcessRunnerTests
     }
 
     [Fact]
+    public void ExactLaunchConfigurationRetainsOfflineArgumentsAndEnvironment()
+    {
+        string[] original =
+        [
+            "[Legendary]", "disable_auto_aliasing = false", "egl_sync = true",
+            "[Legendary.aliases]", "ExampleGame = OtherApp",
+            "[ExampleGame]", "offline = true", "start_params = --fixture \"two words\"",
+            "[ExampleGame.env]", "FIXTURE = yes"
+        ];
+        var config = LegendaryCliProcessRunner.BuildExactLaunchConfiguration(original);
+        Assert.Contains("disable_auto_aliasing = true", config);
+        Assert.Contains("egl_sync = false", config);
+        Assert.DoesNotContain("OtherApp", config);
+        Assert.DoesNotContain("disable_auto_aliasing = false", config);
+        Assert.Contains("offline = true", config);
+        Assert.Contains("start_params = --fixture \"two words\"", config);
+        Assert.Contains("FIXTURE = yes", config);
+    }
+
+    [Fact]
     public void Command_ToString_DoesNotExposeStandardInput()
     {
         var command = new LegendaryCliCommand(

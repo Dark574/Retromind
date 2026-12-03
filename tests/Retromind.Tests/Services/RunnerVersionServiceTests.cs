@@ -122,9 +122,7 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_PublishesOnlyValidatedRunner()
     {
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", "runner"),
-            ("GE-Proton10-1/toolmanifest.vdf", "manifest"));
+        var archive = CreateTarGz(ProtonRunnerFixture.Files(ReleaseTag, "runner"));
 
         using var temp = new TemporaryDirectory();
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
@@ -231,9 +229,7 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_AllowsGithubReleaseAssetRedirects()
     {
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", "runner"),
-            ("GE-Proton10-1/toolmanifest.vdf", "manifest"));
+        var archive = CreateTarGz(ProtonRunnerFixture.Files(ReleaseTag, "runner"));
 
         using var temp = new TemporaryDirectory();
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
@@ -263,17 +259,10 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_ReinstallReplacesOnlyAfterValidation()
     {
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", "new runner"),
-            ("GE-Proton10-1/toolmanifest.vdf", "new manifest"));
+        var archive = CreateTarGz(ProtonRunnerFixture.Files(ReleaseTag, "new"));
 
         using var temp = new TemporaryDirectory();
-        var existingDirectory = temp.CreateDirectory(
-            "Emulators",
-            "ProtonVersions",
-            "GE-Proton10-1");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/proton", "old runner");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/toolmanifest.vdf", "old manifest");
+        var existingDirectory = ProtonRunnerFixture.Create(temp, Path.Combine("Emulators", "ProtonVersions", ReleaseTag), "old");
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
             ReleaseResponse(request, archive)));
         using var service = new RunnerVersionService(temp.RootPath, httpClient);
@@ -282,8 +271,8 @@ public sealed class RunnerVersionServiceTests
             CreateRelease(),
             replaceExisting: true);
 
-        Assert.Equal("new runner", File.ReadAllText(Path.Combine(existingDirectory, "proton")));
-        Assert.Equal("new manifest", File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
+        Assert.Equal(ProtonRunnerFixture.Script("new"), File.ReadAllText(Path.Combine(existingDirectory, "proton")));
+        Assert.Equal(ProtonRunnerFixture.Manifest("new"), File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
         Assert.Empty(Directory.GetDirectories(
             temp.GetPath("Emulators", "ProtonVersions"),
             ".backup_ge_*"));
@@ -292,25 +281,18 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_ExistingRunnerIsNotOverwrittenByNormalInstall()
     {
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", "new runner"),
-            ("GE-Proton10-1/toolmanifest.vdf", "new manifest"));
+        var archive = CreateTarGz(ProtonRunnerFixture.Files(ReleaseTag, "new"));
 
         using var temp = new TemporaryDirectory();
-        var existingDirectory = temp.CreateDirectory(
-            "Emulators",
-            "ProtonVersions",
-            "GE-Proton10-1");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/proton", "old runner");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/toolmanifest.vdf", "old manifest");
+        var existingDirectory = ProtonRunnerFixture.Create(temp, Path.Combine("Emulators", "ProtonVersions", ReleaseTag), "old");
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
             ReleaseResponse(request, archive)));
         using var service = new RunnerVersionService(temp.RootPath, httpClient);
 
         await service.DownloadAndInstallGeProtonAsync(CreateRelease());
 
-        Assert.Equal("old runner", File.ReadAllText(Path.Combine(existingDirectory, "proton")));
-        Assert.Equal("old manifest", File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
+        Assert.Equal(ProtonRunnerFixture.Script("old"), File.ReadAllText(Path.Combine(existingDirectory, "proton")));
+        Assert.Equal(ProtonRunnerFixture.Manifest("old"), File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
     }
 
     [Fact]
@@ -319,12 +301,7 @@ public sealed class RunnerVersionServiceTests
         var archive = CreateTarGz(("GE-Proton10-1/proton", "incomplete runner"));
 
         using var temp = new TemporaryDirectory();
-        var existingDirectory = temp.CreateDirectory(
-            "Emulators",
-            "ProtonVersions",
-            "GE-Proton10-1");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/proton", "old runner");
-        temp.CreateFile("Emulators/ProtonVersions/GE-Proton10-1/toolmanifest.vdf", "old manifest");
+        var existingDirectory = ProtonRunnerFixture.Create(temp, Path.Combine("Emulators", "ProtonVersions", ReleaseTag), "old");
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
             ReleaseResponse(request, archive)));
         using var service = new RunnerVersionService(temp.RootPath, httpClient);
@@ -334,8 +311,8 @@ public sealed class RunnerVersionServiceTests
                 CreateRelease(),
                 replaceExisting: true));
 
-        Assert.Equal("old runner", File.ReadAllText(Path.Combine(existingDirectory, "proton")));
-        Assert.Equal("old manifest", File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
+        Assert.Equal(ProtonRunnerFixture.Script("old"), File.ReadAllText(Path.Combine(existingDirectory, "proton")));
+        Assert.Equal(ProtonRunnerFixture.Manifest("old"), File.ReadAllText(Path.Combine(existingDirectory, "toolmanifest.vdf")));
         Assert.Empty(Directory.GetDirectories(
             temp.GetPath("Emulators", "ProtonVersions"),
             ".backup_ge_*"));
@@ -344,9 +321,7 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_ReportsDownloadAndInstallProgress()
     {
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", "runner"),
-            ("GE-Proton10-1/toolmanifest.vdf", "manifest"));
+        var archive = CreateTarGz(ProtonRunnerFixture.Files(ReleaseTag, "runner"));
         var reports = new List<GeProtonInstallProgress>();
 
         using var temp = new TemporaryDirectory();
@@ -492,13 +467,9 @@ public sealed class RunnerVersionServiceTests
     [Fact]
     public async Task DownloadAndInstallGeProton_AcceptsExactSizeAndEntryLimits()
     {
-        const string runnerContent = "runner";
-        const string manifestContent = "manifest";
-        var archive = CreateTarGz(
-            ("GE-Proton10-1/proton", runnerContent),
-            ("GE-Proton10-1/toolmanifest.vdf", manifestContent));
-        var extractedBytes = Encoding.UTF8.GetByteCount(runnerContent) +
-                             Encoding.UTF8.GetByteCount(manifestContent);
+        var files = ProtonRunnerFixture.Files(ReleaseTag, "runner");
+        var archive = CreateTarGz(files);
+        var extractedBytes = files.Sum(file => Encoding.UTF8.GetByteCount(file.Content));
 
         using var temp = new TemporaryDirectory();
         using var httpClient = new HttpClient(new StubHandler((request, _) =>
@@ -508,7 +479,7 @@ public sealed class RunnerVersionServiceTests
             httpClient,
             maxDownloadBytes: archive.Length,
             maxExtractedBytes: extractedBytes,
-            maxArchiveEntries: 2);
+            maxArchiveEntries: files.Length);
 
         var relativePath = await service.DownloadAndInstallGeProtonAsync(CreateRelease());
 
@@ -562,6 +533,27 @@ public sealed class RunnerVersionServiceTests
         var runnerRoot = temp.GetPath("Emulators", "ProtonVersions");
         Assert.False(Directory.Exists(Path.Combine(runnerRoot, "GE-Proton10-1")));
         Assert.Empty(Directory.GetDirectories(runnerRoot, ".tmp_ge_*"));
+    }
+
+    [Fact]
+    public async Task DownloadAndInstallGeProton_RejectsHashedNonExecutableRunnerAndPreservesLegacyInstall()
+    {
+        using var root = new TemporaryDirectory();
+        var installed = ProtonRunnerFixture.Create(root, Path.Combine("Emulators", "ProtonVersions", ReleaseTag),
+            "existing", layout: "dist");
+        var archive = CreateTarGz(
+            ($"{ReleaseTag}/proton", "no executable header or permission"),
+            ($"{ReleaseTag}/toolmanifest.vdf", ProtonRunnerFixture.Manifest("candidate")));
+        using var http = new HttpClient(new StubHandler((request, _) => ReleaseResponse(request, archive)));
+        using var service = new RunnerVersionService(root.RootPath, http);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.DownloadAndInstallGeProtonAsync(CreateRelease(), replaceExisting: true));
+
+        var proton = Path.Combine(installed, "proton");
+        Assert.Equal(ProtonRunnerFixture.Script("existing"), File.ReadAllText(proton));
+        Assert.Equal(proton, Retromind.Helpers.RunnerVersionPathHelper.ResolveExecutablePath(
+            Retromind.Models.RunnerVersionKind.Proton, installed));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(installed)!, ".tmp_ge_*"));
     }
 
     [Fact]
@@ -732,6 +724,9 @@ public sealed class RunnerVersionServiceTests
                 var data = new MemoryStream(Encoding.UTF8.GetBytes(file.Content));
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, file.Path)
                 {
+                    Mode = file.Content.StartsWith("#!", StringComparison.Ordinal)
+                        ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                        : UnixFileMode.UserRead | UnixFileMode.UserWrite,
                     DataStream = data
                 });
             }

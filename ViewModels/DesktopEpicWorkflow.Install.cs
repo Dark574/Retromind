@@ -23,14 +23,26 @@ internal sealed partial class DesktopEpicWorkflow
         var appName = EpicMediaItemStateHelper.TryGetGameId(item);
         if (string.IsNullOrWhiteSpace(appName))
             return null;
+        if (!StoreInstallPathHelper.TryResolveStoredPath(
+                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), out var installPath))
+        {
+            await ShowInfoDialog(owner, T("Epic.Launch.RegistrationUnavailable",
+                "The saved installation path is unavailable."));
+            return null;
+        }
 
         try
         {
             using (BeginBusyCursor(owner))
             {
                 await Task.Yield();
-                return await _epicLaunchService.PrepareAsync(appName);
+                return await _epicLaunchService.PrepareAsync(appName, expectedInstallPath: installPath);
             }
+        }
+        catch (LegendaryLaunchValidationException ex)
+        {
+            await ShowInfoDialog(owner, ex.Message);
+            return null;
         }
         catch (Exception firstException)
         {
@@ -45,7 +57,7 @@ internal sealed partial class DesktopEpicWorkflow
             using (BeginBusyCursor(owner))
             {
                 await Task.Yield();
-                return await _epicLaunchService.PrepareAsync(appName);
+                return await _epicLaunchService.PrepareAsync(appName, expectedInstallPath: installPath);
             }
         }
         catch (Exception ex)

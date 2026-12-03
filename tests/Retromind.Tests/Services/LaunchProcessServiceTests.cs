@@ -142,13 +142,14 @@ public sealed class LaunchProcessServiceTests
             executablePath,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        using var process = Process.Start(executablePath, "30");
+        var service = new LaunchProcessService();
+        var ownership = new LaunchProcessOwnership();
+        using var process = service.Start(new ProcessStartInfo(executablePath, "30") { UseShellExecute = false }, ownership);
         using var unrelatedProcess = Process.Start(executablePath, "30");
         Assert.NotNull(process);
         Assert.NotNull(unrelatedProcess);
 
-        var service = new LaunchProcessService();
-        var registration = service.BeginWatchedSession(processName, [process.Id]);
+        var registration = service.BeginOwnedWatchedSession(processName, ownership);
         try
         {
             Assert.Equal(

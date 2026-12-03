@@ -43,7 +43,7 @@ public sealed class LaunchProcessService
     private sealed class ActiveLaunchSession
     {
         public required long Id { get; init; }
-        public int? RootProcessId { get; init; }
+        public LaunchProcessOwnership? Ownership { get; init; }
         public string? WatchedProcessName { get; init; }
         public Dictionary<int, long>? WatchedProcessStartTicks { get; init; }
         public DateTime? FirstStopRequestUtc { get; set; }
@@ -55,7 +55,9 @@ public sealed class LaunchProcessService
     private ActiveLaunchSession? _activeSession;
     private long _nextActiveSessionId;
 
-    public Process? Start(ProcessStartInfo startInfo)
+    public Process? Start(ProcessStartInfo startInfo) => Start(startInfo, null);
+
+    internal Process? Start(ProcessStartInfo startInfo, LaunchProcessOwnership? ownership)
     {
         ArgumentNullException.ThrowIfNull(startInfo);
 
@@ -67,7 +69,11 @@ public sealed class LaunchProcessService
 
         try
         {
-            return Process.Start(startInfo);
+            ownership?.Mark(startInfo);
+            var process = Process.Start(startInfo);
+            if (process != null)
+                ownership?.AttachRoot(process);
+            return process;
         }
         catch (Exception ex)
         {
@@ -109,32 +115,22 @@ public sealed class LaunchProcessService
         }
     }
 
-    internal ActiveLaunchSessionRegistration BeginDirectSession(Process process)
+    internal ActiveLaunchSessionRegistration BeginDirectSession(Process process, LaunchProcessOwnership? ownership = null)
     {
         ArgumentNullException.ThrowIfNull(process);
         return SetActiveSession(
-            rootProcessId: process.Id,
             watchedProcessName: null,
-            watchedProcessIds: null);
+            watchedProcessIds: [process.Id],
+            ownership);
     }
 
-    internal ActiveLaunchSessionRegistration BeginWatchedSession(
-        string processName,
-        IEnumerable<int> processIds)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(processName);
-        ArgumentNullException.ThrowIfNull(processIds);
-        return SetActiveSession(
-            rootProcessId: null,
-            watchedProcessName: GetWatchProcessName(processName),
-            watchedProcessIds: processIds);
-    }
+    internal ActiveLaunchSessionRegistration BeginOwnedWatchedSession(string processName, LaunchProcessOwnership ownership) =>
+        SetActiveSession(GetWatchProcessName(processName), [], ownership);
 
     internal ActiveLaunchSessionRegistration BeginObservedSession(IEnumerable<int> processIds)
     {
         ArgumentNullException.ThrowIfNull(processIds);
         return SetActiveSession(
-            rootProcessId: null,
             watchedProcessName: null,
             watchedProcessIds: processIds);
     }
@@ -255,16 +251,25 @@ public sealed class LaunchProcessService
                     return LaunchSessionStopRequestResult.AlreadyExited;
             }
 
+            if (session.Ownership is { } ownership)
+            {
+                var signaled = 0;
+                foreach (var target in GetOwnedStopTargets(session))
+                    if (ownership.TryStop(target))
+                        signaled++;
+                return signaled > 0 ? LaunchSessionStopRequestResult.ForceStopRequested
+                    : LaunchSessionStopRequestResult.AlreadyExited;
+            }
+
             using var forceTargets = ResolveActiveSessionProcesses(session);
             if (forceTargets.Count == 0)
                 return LaunchSessionStopRequestResult.AlreadyExited;
-
             foreach (var process in forceTargets.Processes)
             {
                 try
                 {
                     if (!process.HasExited)
-                        process.Kill(entireProcessTree: true);
+                        process.Kill();
                 }
                 catch (Exception ex)
                 {
@@ -281,20 +286,18 @@ public sealed class LaunchProcessService
     }
 
     private ActiveLaunchSessionRegistration SetActiveSession(
-        int? rootProcessId,
         string? watchedProcessName,
-        IEnumerable<int>? watchedProcessIds)
+        IEnumerable<int> watchedProcessIds,
+        LaunchProcessOwnership? ownership = null)
     {
         var id = Interlocked.Increment(ref _nextActiveSessionId);
-        var watchedProcessStartTicks = watchedProcessIds == null
-            ? null
-            : CaptureProcessStartTicks(watchedProcessIds);
+        var watchedProcessStartTicks = CaptureProcessStartTicks(watchedProcessIds);
         lock (_activeSessionGate)
         {
             _activeSession = new ActiveLaunchSession
             {
                 Id = id,
-                RootProcessId = rootProcessId,
+                Ownership = ownership,
                 WatchedProcessName = watchedProcessName,
                 WatchedProcessStartTicks = watchedProcessStartTicks
             };
@@ -305,23 +308,22 @@ public sealed class LaunchProcessService
 
     private ProcessCollection ResolveActiveSessionProcesses(ActiveLaunchSession session)
     {
-        if (session.RootProcessId is { } rootProcessId)
+        if (session.Ownership != null)
         {
-            try
+            var owned = new List<Process>();
+            foreach (var identity in GetOwnedStopTargets(session))
             {
-                var process = Process.GetProcessById(rootProcessId);
-                if (process.HasExited)
+                try
                 {
-                    process.Dispose();
-                    return new ProcessCollection([]);
+                    var process = Process.GetProcessById(identity.Pid);
+                    if (!process.HasExited && LaunchProcessOwnership.ReadIdentity(identity.Pid)?.StartTime == identity.StartTime)
+                        owned.Add(process);
+                    else
+                        process.Dispose();
                 }
-
-                return new ProcessCollection([process]);
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { }
             }
-            catch (ArgumentException)
-            {
-                return new ProcessCollection([]);
-            }
+            return new ProcessCollection(owned.ToArray());
         }
 
         if (session.WatchedProcessStartTicks != null)
@@ -360,6 +362,27 @@ public sealed class LaunchProcessService
         }
 
         return new ProcessCollection([]);
+    }
+
+    private static IEnumerable<LaunchProcessOwnership.ProcessIdentity> GetOwnedStopTargets(ActiveLaunchSession session) =>
+        session.Ownership!.GetOwnedProcesses().Where(identity => session.WatchedProcessName == null ||
+            string.Equals(identity.Name, session.WatchedProcessName, StringComparison.OrdinalIgnoreCase));
+
+    internal static async Task WaitForProcessExitAsync(Process process, CancellationToken ct)
+    {
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void SetExited(object? _, EventArgs __) => exited.TrySetResult();
+        process.Exited += SetExited;
+        try
+        {
+            process.EnableRaisingEvents = true;
+            if (!process.HasExited)
+                await exited.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            process.Exited -= SetExited;
+        }
     }
 
     private static Dictionary<int, long> CaptureProcessStartTicks(IEnumerable<int> processIds)
@@ -419,14 +442,16 @@ public sealed class LaunchProcessService
         string processName,
         bool wasRunningBeforeLaunch,
         CancellationToken cancellationToken,
-        Action<IReadOnlyCollection<int>>? onProcessesDetected = null) =>
+        Action<IReadOnlyCollection<int>>? onProcessesDetected = null,
+        LaunchProcessOwnership? ownership = null) =>
         WatchProcessByNameAsync(
             processName,
             wasRunningBeforeLaunch,
             WatchProcessStartupTimeout,
             WatchProcessStartupPollInterval,
             cancellationToken,
-            onProcessesDetected);
+            onProcessesDetected,
+            ownership);
 
     internal async Task<ProcessWatchOutcome> WatchProcessByNameAsync(
         string processName,
@@ -434,31 +459,45 @@ public sealed class LaunchProcessService
         TimeSpan startupTimeout,
         TimeSpan startupPollInterval,
         CancellationToken cancellationToken,
-        Action<IReadOnlyCollection<int>>? onProcessesDetected = null)
+        Action<IReadOnlyCollection<int>>? onProcessesDetected = null,
+        LaunchProcessOwnership? ownership = null)
     {
         var cleanName = GetWatchProcessName(processName);
         var startWatch = Stopwatch.StartNew();
 
         // If the process is already running, do not block waiting for it to exit.
         // This avoids hanging the launch flow when watching long-running launchers (e.g. Steam).
-        if (wasRunningBeforeLaunch)
+        if (wasRunningBeforeLaunch && ownership == null)
             return ProcessWatchOutcome.AlreadyRunning;
+        if (wasRunningBeforeLaunch)
+            startupTimeout = TimeSpan.FromSeconds(3);
 
-        // Phase 1: wait for process to appear.
+        Dictionary<int, long> watched;
+        var verified = false;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var detectedProcessIds = GetProcessIds(cleanName);
-            if (detectedProcessIds.Count > 0)
+            var detected = CaptureProcessStartTicks(GetProcessIds(cleanName));
+            var owned = ownership?.GetOwnedProcesses().Where(process => detected.ContainsKey(process.Pid)).ToArray() ?? [];
+            if (owned.Length != 0)
             {
-                onProcessesDetected?.Invoke(detectedProcessIds);
+                watched = detected.Where(entry => owned.Any(process => process.Pid == entry.Key)).ToDictionary();
+                verified = true;
+                onProcessesDetected?.Invoke(watched.Keys);
+                break;
+            }
+            if (!wasRunningBeforeLaunch && detected.Count == 1)
+            {
+                // Observation of a lone delegated process is still useful for playtime.
+                // Only an independently verified process can become a stop target.
+                watched = detected;
                 break;
             }
 
             var remaining = startupTimeout - startWatch.Elapsed;
             if (remaining <= TimeSpan.Zero)
-                return ProcessWatchOutcome.NotFound;
+                return wasRunningBeforeLaunch ? ProcessWatchOutcome.AlreadyRunning : ProcessWatchOutcome.NotFound;
 
             var delay = remaining < startupPollInterval
                 ? remaining
@@ -466,18 +505,22 @@ public sealed class LaunchProcessService
             await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         }
 
-        // Phase 2: wait for process to disappear.
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await Task.Delay(2000, cancellationToken).ConfigureAwait(false);
-
-            var observedProcessIds = GetProcessIds(cleanName);
-            if (observedProcessIds.Count == 0)
+            var observed = CaptureProcessStartTicks(GetProcessIds(cleanName));
+            if (verified)
+            {
+                var ids = ownership!.GetOwnedProcesses().Select(process => process.Pid).ToHashSet();
+                foreach (var pair in observed)
+                    if (ids.Contains(pair.Key))
+                        watched[pair.Key] = pair.Value;
+            }
+            if (!watched.Any(process => observed.TryGetValue(process.Key, out var ticks) && ticks == process.Value))
                 break;
 
-            onProcessesDetected?.Invoke(observedProcessIds);
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
         }
 
         return ProcessWatchOutcome.Tracked;

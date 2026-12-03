@@ -811,7 +811,7 @@ public partial class MainWindowViewModel
             IsDelegatedLaunchPending = isDelegatedLaunch;
             IsLaunchInProgress = true;
 
-            if (ShouldOfferInstallForItem(item))
+            if (ShouldOfferInstallForItem(item) && !EpicMediaItemStateHelper.HasRetromindManagedInstallMetadata(item))
             {
                 await InstallStoreItemAsync(item);
                 return null;
@@ -870,9 +870,10 @@ public partial class MainWindowViewModel
 
             var effectiveEnvironment = ResolveEffectiveEnvironmentOverrides(item, emulator, trueParent);
             EpicLaunchPreparation? epicLaunch = null;
-            if (EpicMediaItemStateHelper.IsRetromindManagedInstallation(item) &&
-                CurrentWindow is { } epicOwner)
+            if (EpicMediaItemStateHelper.HasRetromindManagedInstallMetadata(item))
             {
+                if (CurrentWindow is not { } epicOwner)
+                    return null;
                 epicLaunch = await _epicWorkflow.PrepareEpicLaunchAsync(item, epicOwner);
                 if (epicLaunch == null)
                     return null;

@@ -2,8 +2,10 @@ using System;
 
 namespace Retromind.Services.Stores.Epic.Legendary;
 
-internal sealed class LegendaryCliException : Exception
+internal class LegendaryCliException : Exception
 {
+    internal bool RequiresSignIn { get; init; }
+
     internal LegendaryCliException(string message)
         : base(message)
     {
@@ -14,3 +16,5 @@ internal sealed class LegendaryCliException : Exception
     {
     }
 }
+
+internal sealed class LegendaryLaunchValidationException(string message) : LegendaryCliException(message);

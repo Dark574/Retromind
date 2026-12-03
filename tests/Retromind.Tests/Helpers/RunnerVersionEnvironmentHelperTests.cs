@@ -56,9 +56,7 @@ public sealed class RunnerVersionEnvironmentHelperTests
     public void TryFindAvailableRunnerVersion_AcceptsCompleteSelectedRunner()
     {
         using var temp = new TemporaryDirectory();
-        var runnerPath = temp.CreateDirectory("GE-Proton");
-        temp.CreateFile(Path.Combine("GE-Proton", "proton"));
-        temp.CreateFile(Path.Combine("GE-Proton", "toolmanifest.vdf"));
+        var runnerPath = ProtonRunnerFixture.Create(temp, "GE-Proton");
         var settings = new AppSettings
         {
             RunnerVersions =

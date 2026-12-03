@@ -426,7 +426,7 @@ public sealed class RunnerVersionService : IDisposable
         var format = Strings.ResourceManager.GetString(
                          "Settings_GeProtonIncompleteFormat",
                          Strings.Culture)
-                     ?? "The Proton archive is incomplete. Expected 'proton' and 'toolmanifest.vdf' in '{0}'.";
+                     ?? "The Proton runner in '{0}' needs an executable entry point, a valid tool manifest and the Wine runtime.";
         throw new InvalidOperationException(string.Format(format, runnerDirectory));
     }
 

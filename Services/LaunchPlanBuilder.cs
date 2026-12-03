@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Retromind.Helpers;
 using Retromind.Models;
 
@@ -10,8 +12,12 @@ namespace Retromind.Services;
 
 internal readonly record struct LaunchPlan(
     string FileName,
-    string Arguments,
-    bool UseShellExecute);
+    IReadOnlyList<string> ArgumentList,
+    bool UseShellExecute,
+    string InnerFileName)
+{
+    public string Arguments => string.Join(' ', ArgumentList.Select(LaunchCommandLineHelper.QuoteIfNeeded));
+}
 
 /// <summary>
 /// Builds the executable and arguments for an already resolved media file.
@@ -24,7 +30,8 @@ internal static class LaunchPlanBuilder
         MediaItem item,
         EmulatorConfig? inheritedConfig,
         IReadOnlyList<LaunchWrapper>? nativeWrappers,
-        string? launchFilePath)
+        string? launchFilePath,
+        IReadOnlyList<string>? additionalArguments = null)
     {
         ArgumentNullException.ThrowIfNull(item);
 
@@ -35,7 +42,7 @@ internal static class LaunchPlanBuilder
             var arguments = LaunchCommandLineHelper.BuildTemplateArguments(launchFilePath, templateArgs);
             var fileName = LaunchExecutablePathHelper.ResolveConfiguredPath(item.LauncherPath);
 
-            return ApplyWrappers(fileName, arguments, nativeWrappers);
+            return ApplyWrappers(fileName, arguments, nativeWrappers, additionalArguments, useShellExecute: false);
         }
 
         if (inheritedConfig != null)
@@ -46,7 +53,7 @@ internal static class LaunchPlanBuilder
             var arguments = LaunchCommandLineHelper.BuildTemplateArguments(launchFilePath, templateArgs);
             var fileName = LaunchExecutablePathHelper.ResolveConfiguredPath(inheritedConfig.Path);
 
-            return ApplyWrappers(fileName, arguments, nativeWrappers);
+            return ApplyWrappers(fileName, arguments, nativeWrappers, additionalArguments, useShellExecute: false);
         }
 
         if (string.IsNullOrWhiteSpace(launchFilePath))
@@ -56,103 +63,96 @@ internal static class LaunchPlanBuilder
         }
 
         var nativeArguments = LaunchCommandLineHelper.BuildNativeArguments(item.LauncherArgs);
-        if (nativeWrappers is { Count: > 0 })
-        {
-            var innerCommand = BuildInnerCommand(launchFilePath, nativeArguments);
-            var wrapped = FoldWrappers(innerCommand, nativeWrappers);
-            return new LaunchPlan(
-                wrapped.FileName,
-                wrapped.Arguments,
-                wrapped.UseShellExecute);
-        }
-
         // Linux executables must be started directly instead of being handed to xdg-open.
         var useShellExecute = !RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-        return new LaunchPlan(launchFilePath, nativeArguments, useShellExecute);
+        return ApplyWrappers(launchFilePath, nativeArguments, nativeWrappers, additionalArguments, useShellExecute);
     }
 
     private static LaunchPlan ApplyWrappers(
         string fileName,
-        string arguments,
-        IReadOnlyList<LaunchWrapper>? wrappers)
+        IReadOnlyList<string> arguments,
+        IReadOnlyList<LaunchWrapper>? wrappers,
+        IReadOnlyList<string>? additionalArguments,
+        bool useShellExecute)
     {
+        if (additionalArguments is { Count: > 0 })
+            arguments = [.. arguments, .. additionalArguments];
+
         if (wrappers is not { Count: > 0 })
-            return new LaunchPlan(fileName, arguments, UseShellExecute: false);
+            return new LaunchPlan(fileName, arguments, useShellExecute, fileName);
 
-        var wrapped = FoldWrappers(BuildInnerCommand(fileName, arguments), wrappers);
-        return new LaunchPlan(
-            wrapped.FileName,
-            wrapped.Arguments,
-            wrapped.UseShellExecute);
-    }
-
-    private static string BuildInnerCommand(string fileName, string arguments)
-        => string.IsNullOrWhiteSpace(arguments)
-            ? LaunchCommandLineHelper.QuoteIfNeeded(fileName)
-            : $"{LaunchCommandLineHelper.QuoteIfNeeded(fileName)} {arguments}";
-
-    /// <summary>
-    /// Wrapper order is outer-to-inner. For example, gamemoderun followed by
-    /// mangohud produces: gamemoderun mangohud &lt;inner command&gt;.
-    /// </summary>
-    private static (string FileName, string Arguments, bool UseShellExecute) FoldWrappers(
-        string innerCommand,
-        IReadOnlyList<LaunchWrapper> wrappers)
-    {
-        var current = innerCommand;
-        string? outerFileName = null;
-        var outerArguments = string.Empty;
-
+        var executable = fileName;
         for (var index = wrappers.Count - 1; index >= 0; index--)
         {
             var wrapper = wrappers[index];
             if (string.IsNullOrWhiteSpace(wrapper.Path))
                 continue;
-
-            var template = string.IsNullOrWhiteSpace(wrapper.Args) ? "{file}" : wrapper.Args;
-            var argumentsWithChild = template.Contains("{file}", StringComparison.Ordinal)
-                ? template.Replace("{file}", current, StringComparison.Ordinal)
-                : $"{template} {current}";
-
             var resolvedPath = LaunchExecutablePathHelper.ResolveConfiguredPath(wrapper.Path);
             if (string.IsNullOrWhiteSpace(resolvedPath))
                 continue;
 
-            outerFileName = resolvedPath;
-            // Once a wrapper becomes the child of another wrapper, its path is
-            // part of the parent's argument string and must be quoted there.
-            // Only trim the composed arguments: normalizing whitespace would
-            // also alter valid quoted paths containing consecutive spaces.
-            outerArguments = argumentsWithChild.Trim();
-            current = BuildInnerCommand(outerFileName, outerArguments);
+            IReadOnlyList<string> child = [executable, .. arguments];
+            var template = LaunchCommandLineHelper.SplitArguments(wrapper.Args);
+            var shell = Path.GetFileName(resolvedPath) is "sh" or "bash" or "dash" or "zsh" or "ksh";
+            var folded = new List<string>();
+            var foundChild = false;
+            for (var argumentIndex = 0; argumentIndex < template.Count; argumentIndex++)
+            {
+                var argument = template[argumentIndex];
+                if (!argument.Contains("{file}", StringComparison.Ordinal))
+                {
+                    folded.Add(argument);
+                    continue;
+                }
+
+                foundChild = true;
+                var script = shell && argumentIndex > 0 && IsShellCommandOption(template[argumentIndex - 1]);
+                if (!script && argument == "{file}")
+                    folded.AddRange(child);
+                else
+                    folded.Add(argument.Replace("{file}", string.Join(' ', child.Select(value => script
+                        ? LaunchCommandLineHelper.QuoteForShell(value) : LaunchCommandLineHelper.QuoteIfNeeded(value))),
+                        StringComparison.Ordinal));
+            }
+            if (!foundChild)
+                folded.AddRange(child);
+
+            executable = resolvedPath;
+            arguments = folded;
+            useShellExecute = !RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
+                              !executable.EndsWith(".sh", StringComparison.OrdinalIgnoreCase);
         }
 
-        if (string.IsNullOrWhiteSpace(outerFileName))
-        {
-            var fallback = LaunchCommandLineHelper.SplitCommandLinePreservingArgs(current);
-            return (
-                fallback.FileName,
-                fallback.Arguments,
-                ShouldUseShellExecute(fallback.FileName));
-        }
-
-        return (outerFileName, outerArguments, ShouldUseShellExecute(outerFileName));
+        return new LaunchPlan(executable, arguments, useShellExecute, fileName);
     }
 
-    private static bool ShouldUseShellExecute(string fileName)
-        => !RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
-           !fileName.EndsWith(".sh", StringComparison.OrdinalIgnoreCase);
+    private static bool IsShellCommandOption(string argument) =>
+        argument is "-c" or "-lc" or "-cl";
 }
 
-internal static class LaunchCommandLineHelper
+internal static partial class LaunchCommandLineHelper
 {
     public static string QuoteIfNeeded(string value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        return value.Contains(' ', StringComparison.Ordinal) ? $"\"{value}\"" : value;
+        if (value.Length > 0 && !value.Any(character => char.IsWhiteSpace(character) || character == '"'))
+            return value;
+        var quoted = new StringBuilder().Append('"');
+        var slashes = 0;
+        foreach (var character in value)
+        {
+            if (character == '\\')
+            {
+                slashes++;
+                continue;
+            }
+            quoted.Append('\\', character == '"' ? slashes * 2 + 1 : slashes).Append(character);
+            slashes = 0;
+        }
+        return quoted.Append('\\', slashes * 2).Append('"').ToString();
     }
+
+    internal static string QuoteForShell(string argument) =>
+        "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     public static (string FileName, string Arguments) SplitCommandLinePreservingArgs(string commandLine)
     {
@@ -205,18 +205,18 @@ internal static class LaunchCommandLineHelper
         return (fileName.ToString(), arguments);
     }
 
-    public static string BuildNativeArguments(string? templateArguments)
+    public static IReadOnlyList<string> BuildNativeArguments(string? templateArguments)
     {
         if (string.IsNullOrWhiteSpace(templateArguments))
-            return string.Empty;
+            return [];
 
         var arguments = templateArguments;
         arguments = arguments.Replace("\"{file}\"", string.Empty, StringComparison.Ordinal);
         arguments = arguments.Replace("{file}", string.Empty, StringComparison.Ordinal);
-        return LaunchArgumentHelper.NormalizeWhitespace(arguments);
+        return SplitArguments(arguments);
     }
 
-    public static string BuildTemplateArguments(string? filePath, string? templateArguments)
+    public static IReadOnlyList<string> BuildTemplateArguments(string? filePath, string? templateArguments)
     {
         var fullPath = string.IsNullOrWhiteSpace(filePath) ? string.Empty : Path.GetFullPath(filePath);
         var fileDirectory = string.Empty;
@@ -233,27 +233,63 @@ internal static class LaunchCommandLineHelper
         }
 
         if (string.IsNullOrWhiteSpace(templateArguments))
-            return QuoteIfNeeded(fullPath);
+            return fullPath.Length == 0 ? [] : [fullPath];
 
-        var result = templateArguments;
-        result = ReplacePlaceholder(result, "fileDir", fileDirectory);
-        result = ReplacePlaceholder(result, "fileName", fileName);
-        result = ReplacePlaceholder(result, "fileBase", fileBase);
-        result = ReplacePlaceholder(result, "file", fullPath);
-        return result;
+        return SplitArguments(templateArguments).Select(argument => Placeholder().Replace(argument, match => match.Value switch
+        {
+            "{fileDir}" => fileDirectory,
+            "{fileName}" => fileName,
+            "{fileBase}" => fileBase,
+            _ => fullPath
+        })).ToArray();
     }
 
-    private static string ReplacePlaceholder(string input, string name, string rawValue)
-    {
-        var explicitToken = $"\"{{{name}}}\"";
-        if (input.Contains(explicitToken, StringComparison.Ordinal))
-            return input.Replace($"{{{name}}}", rawValue, StringComparison.Ordinal);
+    [GeneratedRegex(@"\{(?:fileDir|fileName|fileBase|file)\}")]
+    private static partial Regex Placeholder();
 
-        var quotedValue = string.IsNullOrEmpty(rawValue)
-            ? string.Empty
-            : rawValue.Contains(' ', StringComparison.Ordinal)
-                ? $"\"{rawValue}\""
-                : rawValue;
-        return input.Replace($"{{{name}}}", quotedValue, StringComparison.Ordinal);
+    // Match ProcessStartInfo.Arguments quoting, including runs of backslashes before quotes.
+    // Argument data is inserted only after this step.
+    internal static IReadOnlyList<string> SplitArguments(string? input)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(input))
+            return result;
+        var index = 0;
+        while (index < input.Length)
+        {
+            if (input[index] is ' ' or '\t')
+            {
+                index++;
+                continue;
+            }
+            var token = new StringBuilder();
+            var quoted = false;
+            while (index < input.Length && (quoted || input[index] is not (' ' or '\t')))
+            {
+                var start = index;
+                while (index < input.Length && input[index] == '\\')
+                    index++;
+                var slashes = index - start;
+                if (index >= input.Length || input[index] != '"')
+                {
+                    token.Append('\\', slashes);
+                    if (index < input.Length && (quoted || input[index] is not (' ' or '\t')))
+                        token.Append(input[index++]);
+                    continue;
+                }
+                token.Append('\\', slashes / 2);
+                index++;
+                if (slashes % 2 == 1 || quoted && index < input.Length && input[index] == '"')
+                {
+                    token.Append('"');
+                    if (slashes % 2 == 0)
+                        index++;
+                }
+                else
+                    quoted = !quoted;
+            }
+            result.Add(token.ToString());
+        }
+        return result;
     }
 }

@@ -21,7 +21,8 @@ internal sealed record LegendaryCliCommand(
     bool SuppressBrowserLaunch = false,
     bool IncludeErrorDetails = true,
     bool UseExactAppConfiguration = false,
-    bool LimitStreamingOutput = false)
+    bool LimitStreamingOutput = false,
+    bool PreserveLaunchConfiguration = false)
 {
     public override string ToString()
     {
@@ -85,14 +86,19 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
             var config = Path.Combine(temporary, "exact-app.ini");
             try
             {
-                await File.WriteAllTextAsync(config, """
+                var contents = command.PreserveLaunchConfiguration
+                    ? BuildExactLaunchConfiguration(File.Exists(Path.Combine(_configDirectory, "config.ini"))
+                        ? await File.ReadAllLinesAsync(Path.Combine(_configDirectory, "config.ini"), ct).ConfigureAwait(false)
+                        : [])
+                    : """
                     [Legendary]
                     disable_auto_aliasing = true
                     egl_sync = false
                     disable_update_check = true
                     disable_update_notice = true
                     install_platform_fallback = false
-                    """, ct).ConfigureAwait(false);
+                    """;
+                await File.WriteAllTextAsync(config, contents, ct).ConfigureAwait(false);
                 return await RunProcessAsync(command with
                 {
                     Arguments = ["--config-file", config, .. command.Arguments]
@@ -109,6 +115,55 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
         {
             _operation.Release();
         }
+    }
+
+    // Legendary 0.21.1 treats an alternative INI as a replacement, not an overlay.
+    // Keep launch options from the normal INI and disable only backend selection/synchronization.
+    internal static string BuildExactLaunchConfiguration(IEnumerable<string> lines)
+    {
+        const string overrides = "disable_auto_aliasing = true\negl_sync = false\ndisable_update_check = true\ndisable_update_notice = true";
+        string[] overridden = ["disable_auto_aliasing", "egl_sync", "disable_update_check", "disable_update_notice"];
+        var result = new StringBuilder();
+        var foundLegendary = false;
+        var section = string.Empty;
+        int? removedIndent = null;
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            var end = trimmed.StartsWith('[') ? trimmed.LastIndexOf(']') : -1;
+            if (end > 0)
+            {
+                section = trimmed[1..end];
+                removedIndent = null;
+                if (section == "Legendary.aliases")
+                    continue;
+                result.AppendLine(line);
+                if (section == "Legendary")
+                {
+                    result.AppendLine(overrides);
+                    foundLegendary = true;
+                }
+                continue;
+            }
+            if (section == "Legendary.aliases")
+                continue;
+            var indent = line.Length - line.TrimStart().Length;
+            if (removedIndent.HasValue && (trimmed.Length == 0 || trimmed.StartsWith('#') ||
+                trimmed.StartsWith(';') || indent > removedIndent.Value))
+                continue;
+            removedIndent = null;
+            var delimiter = trimmed.IndexOfAny(['=', ':']);
+            if (section == "Legendary" && overridden.Contains(
+                    (delimiter < 0 ? trimmed : trimmed[..delimiter]).TrimEnd(), StringComparer.OrdinalIgnoreCase))
+            {
+                removedIndent = indent;
+                continue;
+            }
+            result.AppendLine(line);
+        }
+        if (!foundLegendary)
+            result.AppendLine("[Legendary]").AppendLine(overrides);
+        return result.ToString();
     }
 
     private async Task<LegendaryCliResult> RunProcessAsync(LegendaryCliCommand command, CancellationToken ct)

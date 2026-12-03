@@ -21,9 +21,10 @@ public sealed class EpicLaunchService
 
     internal async Task<EpicLaunchPreparation> PrepareAsync(
         string appName,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? expectedInstallPath = null)
     {
-        var parameters = await _client.GetLaunchParametersAsync(appName, ct).ConfigureAwait(false);
+        var parameters = await _client.GetLaunchParametersAsync(appName, ct, expectedInstallPath).ConfigureAwait(false);
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var entry in parameters.Environment)
         {

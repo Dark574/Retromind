@@ -162,18 +162,6 @@ public sealed class LauncherServiceTests
     }
 
     [Fact]
-    public void AppendLaunchArguments_QuotesDynamicArgumentsWithoutChangingExistingPlan()
-    {
-        var result = LauncherService.AppendLaunchArguments(
-            "\"/games/Example Game.exe\" -windowed",
-            ["-AUTH_PASSWORD=abc", "value with spaces", "embedded\"quote", string.Empty]);
-
-        Assert.Equal(
-            "\"/games/Example Game.exe\" -windowed -AUTH_PASSWORD=abc \"value with spaces\" \"embedded\\\"quote\" \"\"",
-            result);
-    }
-
-    [Fact]
     public async Task LaunchAsync_RunsNestedWrapperWhosePathContainsSpaces()
     {
         using var temp = new TemporaryDirectory();
@@ -225,7 +213,7 @@ public sealed class LauncherServiceTests
     }
 
     [Fact]
-    public async Task LaunchAsync_NormalizesExplicitRelativePrefixBeforeSettingEnvironment()
+    public async Task LaunchAsync_NormalizesRelativePrefixWithoutScaffoldingForUnknownRuntime()
     {
         using var temp = new TemporaryDirectory();
         var libraryRoot = temp.CreateDirectory("Library");
@@ -255,7 +243,7 @@ public sealed class LauncherServiceTests
 
         Assert.Equal(LaunchOutcome.ExitedEarly, result.Outcome);
         Assert.Contains($"WINEPREFIX={expectedPrefix}", result.ConsoleOutput);
-        Assert.True(Directory.Exists(expectedPrefix));
+        Assert.False(Directory.Exists(expectedPrefix));
     }
 
     [Fact]
@@ -845,7 +833,8 @@ public sealed class LauncherServiceTests
               "egl_parameters": [
                 "-AUTH_LOGIN=unused",
                 "-AUTH_PASSWORD={{argumentSecret}}",
-                "-AUTH_TYPE=exchangecode"
+                "-AUTH_TYPE=exchangecode",
+                "-epicapp=ExampleGame"
               ],
               "environment": {
                 "EPIC_AUTH_TOKEN": "{{environmentSecret}}"

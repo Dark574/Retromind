@@ -118,10 +118,7 @@ public sealed class SettingsViewModelRunnerRemovalTests
 
     private static string CreateManagedRunner(TemporaryDirectory temp, string name)
     {
-        var directory = temp.CreateDirectory("Emulators", "ProtonVersions", name);
-        temp.CreateFile($"Emulators/ProtonVersions/{name}/proton", "runner");
-        temp.CreateFile($"Emulators/ProtonVersions/{name}/toolmanifest.vdf", "manifest");
-        return directory;
+        return ProtonRunnerFixture.Create(temp, Path.Combine("Emulators", "ProtonVersions", name));
     }
 
     private static void SelectManagedRunnerAndReplacement(SettingsViewModel viewModel)

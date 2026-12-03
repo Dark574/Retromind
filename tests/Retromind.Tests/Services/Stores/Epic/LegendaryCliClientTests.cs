@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Retromind.Services.Stores.Epic.Legendary;
+using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services.Stores.Epic;
 
@@ -677,7 +678,7 @@ public sealed class LegendaryCliClientTests
             {
               "game_parameters": ["-game", "value with spaces"],
               "user_parameters": ["-user"],
-              "egl_parameters": ["-AUTH_PASSWORD=exchange-code", "-EpicPortal"],
+              "egl_parameters": ["-AUTH_PASSWORD=exchange-code", "-EpicPortal", "-epicapp=ExampleGame"],
               "environment": {
                 "EpicApp": "ExampleGame",
                 "LANG": "de_DE.UTF-8"
@@ -690,13 +691,49 @@ public sealed class LegendaryCliClientTests
         var parameters = await client.GetLaunchParametersAsync("ExampleGame");
 
         Assert.Equal(
-            ["-game", "value with spaces", "-user", "-AUTH_PASSWORD=exchange-code", "-EpicPortal"],
+            ["-game", "value with spaces", "-user", "-AUTH_PASSWORD=exchange-code", "-EpicPortal", "-epicapp=ExampleGame"],
             parameters.Arguments);
         Assert.Equal("ExampleGame", parameters.Environment["EpicApp"]);
         Assert.Equal("de_DE.UTF-8", parameters.Environment["LANG"]);
         Assert.Equal(
             ["launch", "ExampleGame", "--json", "--no-wine", "--skip-version-check"],
             Assert.Single(runner.Commands).Arguments);
+        Assert.True(runner.Commands.Single().UseExactAppConfiguration);
+        Assert.True(runner.Commands.Single().PreserveLaunchConfiguration);
+    }
+
+    [Theory]
+    [InlineData("""{"egl_parameters":["-epicapp=Other"]}""")]
+    [InlineData("""{"egl_parameters":[]}""")]
+    [InlineData("""{"egl_parameters":["-epicapp=ExampleGame","-epicapp=ExampleGame"]}""")]
+    [InlineData("""{"egl_parameters":["-epicapp=ExampleGame"],"user_parameters":["-epicapp=Other"]}""")]
+    [InlineData("""{"egl_parameters":["-epicapp=ExampleGame"],"environment":{"EpicApp":"Other"}}""")]
+    [InlineData("""{"app_name":"Other","egl_parameters":["-epicapp=ExampleGame"]}""")]
+    [InlineData("""{"egl_parameters":["-epicapp=ExampleGame"],"egl_parameters":["-epicapp=Other"]}""")]
+    public async Task GetLaunchParametersAsync_RejectsMissingOrConflictingIdentity(string json)
+    {
+        var client = new LegendaryCliClient(new FakeProcessRunner(new LegendaryCliResult(0, json, "")));
+        await Assert.ThrowsAsync<LegendaryLaunchValidationException>(() => client.GetLaunchParametersAsync("ExampleGame"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetLaunchParametersAsync_ReportsMovedInstallBeforeInvokingLegendary(bool oldPathExists)
+    {
+        using var root = new TemporaryDirectory();
+        var expected = root.CreateDirectory("new location");
+        var registered = root.GetPath("old location");
+        if (oldPathExists)
+            Directory.CreateDirectory(registered);
+        var runner = new LegendaryUninstallBackend(root, registered);
+        var client = new LegendaryCliClient(runner);
+        var ex = await Assert.ThrowsAsync<LegendaryLaunchValidationException>(
+            () => client.GetLaunchParametersAsync("ExampleGame", expectedInstallPath: expected));
+        Assert.Contains(expected, ex.Message);
+        Assert.Contains(registered, ex.Message);
+        Assert.Empty(runner.Commands);
+        Assert.Equal(oldPathExists, Directory.Exists(registered));
     }
 
     [Fact]

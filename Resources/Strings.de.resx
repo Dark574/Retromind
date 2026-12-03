@@ -797,7 +797,7 @@ Fortfahren?</value></data>
     <data name="Gog.Install.UmuRequired" xml:space="preserve"><value>Für einen Proton-Runner wird umu-run im PATH benötigt. Bitte umu installieren oder einen Wine-Runner wählen.</value></data>
     <data name="Gog.Install.SystemWineRequired" xml:space="preserve"><value>Für die Installation von GOG-Windows-Spielen wird System-Wine benötigt. Installiere Wine und versuche es erneut.</value></data>
     <data name="Gog.Install.RunnerInvalidFormat" xml:space="preserve"><value>Der ausgewählte Runner '{0}' ist nicht verfügbar oder unvollständig. Bitte den Pfad unter Einstellungen -&gt; Runner prüfen.</value></data>
-    <data name="Settings_GeProtonIncompleteFormat" xml:space="preserve"><value>Das Proton-Archiv ist unvollständig. In „{0}“ wurden „proton“ und „toolmanifest.vdf“ erwartet.</value></data>
+    <data name="Settings_GeProtonIncompleteFormat" xml:space="preserve"><value>Der Proton-Runner in „{0}“ benötigt einen ausführbaren Einstiegspunkt, ein gültiges Tool-Manifest und die Wine-Laufzeit.</value></data>
     <data name="Settings_GeProtonDownloadTooLargeFormat" xml:space="preserve"><value>Der GE-Proton-Download überschreitet die zulässige Größe von {0} MiB.</value></data>
     <data name="Settings_GeProtonArchiveTooLargeFormat" xml:space="preserve"><value>Das entpackte GE-Proton-Archiv überschreitet die zulässige Größe von {0} MiB.</value></data>
     <data name="Settings_GeProtonArchiveEntryLimitFormat" xml:space="preserve"><value>Das GE-Proton-Archiv enthält mehr als die zulässigen {0} Einträge.</value></data>
@@ -2232,4 +2232,7 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Gog.Archive.RetryUnavailable" xml:space="preserve"><value>Die aufbewahrten Installer-Dateien konnten für die Archivierung nicht bestätigt werden.</value></data>
     <data name="Gog.Archive.RetrySucceeded" xml:space="preserve"><value>Der aufbewahrte Installer wurde archiviert.</value></data>
     <data name="Gog.Archive.RetryFailedFormat" xml:space="preserve"><value>Der aufbewahrte Installer konnte nicht archiviert werden. {0}</value></data>
+    <data name="Epic.Launch.RegistrationMismatch" xml:space="preserve"><value>Der erwartete Installationsordner lässt sich der Legendary-Registrierung nicht zuordnen.&#10;&#10;Retromind: {0}&#10;Legendary: {1}</value></data>
+    <data name="Epic.Launch.RegistrationUnavailable" xml:space="preserve"><value>Gespeicherter Installationspfad nicht verfügbar.</value></data>
+    <data name="Epic.Launch.IdentityMismatch" xml:space="preserve"><value>Legendary konnte die Startparameter für die Epic-App „{0}“ nicht bestätigen.</value></data>
 </root>

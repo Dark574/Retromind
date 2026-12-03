@@ -11,9 +11,8 @@ public sealed class GogLaunchConfigurationHelperTests
     public void ResolveRunnerExecutablePath_ResolvesProtonDirectory()
     {
         using var temp = new TemporaryDirectory();
-        var runnerDirectory = temp.CreateDirectory("GE-Proton");
-        var protonExecutable = temp.CreateFile(Path.Combine("GE-Proton", "proton"));
-        temp.CreateFile(Path.Combine("GE-Proton", "toolmanifest.vdf"));
+        var runnerDirectory = ProtonRunnerFixture.Create(temp, "GE-Proton");
+        var protonExecutable = Path.Combine(runnerDirectory, "proton");
 
         var resolved = GogLaunchConfigurationHelper.ResolveRunnerExecutablePath(
             RunnerVersionKind.Proton,
@@ -57,9 +56,8 @@ public sealed class GogLaunchConfigurationHelperTests
             ("APPIMAGE", temp.GetPath("Retromind.AppImage")),
             ("APPDIR", null));
         var relativeRunnerPath = Path.Combine("Emulators", "ProtonVersions", "GE-Proton");
-        temp.CreateDirectory(relativeRunnerPath);
-        var protonExecutable = temp.CreateFile(Path.Combine(relativeRunnerPath, "proton"));
-        temp.CreateFile(Path.Combine(relativeRunnerPath, "toolmanifest.vdf"));
+        var runnerDirectory = ProtonRunnerFixture.Create(temp, relativeRunnerPath);
+        var protonExecutable = Path.Combine(runnerDirectory, "proton");
 
         var resolved = GogLaunchConfigurationHelper.ResolveRunnerExecutablePath(
             RunnerVersionKind.Proton,

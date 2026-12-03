@@ -10,15 +10,27 @@ public sealed class RunnerVersionPathHelperTests
     public void ResolveExecutablePath_AcceptsCompleteProtonDirectory()
     {
         using var temp = new TemporaryDirectory();
-        var runnerDirectory = temp.CreateDirectory("GE-Proton");
-        var protonExecutable = temp.CreateFile(Path.Combine("GE-Proton", "proton"));
-        temp.CreateFile(Path.Combine("GE-Proton", "toolmanifest.vdf"));
+        var runnerDirectory = ProtonRunnerFixture.Create(temp, "GE-Proton");
+        var protonExecutable = Path.Combine(runnerDirectory, "proton");
 
         var resolved = RunnerVersionPathHelper.ResolveExecutablePath(
             RunnerVersionKind.Proton,
             runnerDirectory);
 
         Assert.Equal(protonExecutable, resolved);
+    }
+
+    [Fact]
+    public void ResolveExecutablePath_RejectsNonExecutableOrMissingRuntimeWithValidManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var runner = ProtonRunnerFixture.Create(temp, "GE-Proton");
+        var entry = Path.Combine(runner, "proton");
+        File.SetUnixFileMode(entry, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.Null(RunnerVersionPathHelper.ResolveExecutablePath(RunnerVersionKind.Proton, runner));
+        File.SetUnixFileMode(entry, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        File.Delete(Path.Combine(runner, "files", "bin", "wineserver"));
+        Assert.Null(RunnerVersionPathHelper.ResolveExecutablePath(RunnerVersionKind.Proton, runner));
     }
 
     [Fact]

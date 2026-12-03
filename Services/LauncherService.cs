@@ -182,6 +182,7 @@ public sealed class LauncherService
             ? null
             : item.OverrideWatchProcess;
         var isDelegatedCommand = watchedProcessName == null && IsDelegatedCommand(item);
+        var ownership = !isDelegatedCommand && OperatingSystem.IsLinux() ? new LaunchProcessOwnership() : null;
         string? missingWatchedProcessName = null;
         var watchedProcessWasAlreadyRunning = false;
         var steamProcessTrackingSession = watchedProcessName == null &&
@@ -248,7 +249,7 @@ public sealed class LauncherService
             }
 
             process = item.MediaType == MediaType.Command
-                ? LaunchCommand(item, environmentOverrides, launchLog)
+                ? LaunchCommand(item, environmentOverrides, launchLog, ownership)
                 : LaunchNativeOrEmulator(
                     item,
                     inheritedConfig,
@@ -257,15 +258,16 @@ public sealed class LauncherService
                     usePlaylistForMultiDisc,
                     environmentOverrides,
                     additionalLaunchArguments,
-                    launchLog);
+                    launchLog, ownership);
             processStartedAt = stopwatch.Elapsed;
             sessionStartedAtUtc = DateTimeOffset.UtcNow;
 
             if (watchedProcessName == null &&
                 !isDelegatedCommand &&
-                process is { HasExited: false })
+                process != null && (ownership is { IsMarked: true } || !process.HasExited))
             {
-                activeSession = _launchProcessService.BeginDirectSession(process);
+                activeSession = _launchProcessService.BeginDirectSession(process,
+                    ownership is { IsMarked: true } ? ownership : null);
             }
 
             outputCapture = _launchProcessService.StartOutputCapture(process);
@@ -312,19 +314,12 @@ public sealed class LauncherService
                         watchedProcessName,
                         watchedProcessWasAlreadyRunning,
                         cancellationToken,
-                        onProcessesDetected: processIds =>
+                        onProcessesDetected: _ =>
                         {
-                            if (activeSession is { } registration)
-                            {
-                                _launchProcessService.UpdateWatchedSession(registration, processIds);
-                            }
-                            else
-                            {
-                                activeSession = _launchProcessService.BeginWatchedSession(
-                                    watchedProcessName,
-                                    processIds);
-                            }
-                        })
+                            if (ownership != null)
+                                activeSession ??= _launchProcessService.BeginOwnedWatchedSession(watchedProcessName, ownership);
+                        },
+                        ownership: ownership is { IsMarked: true } ? ownership : null)
                     .ConfigureAwait(false);
                 shouldRecordSession = watchOutcome == ProcessWatchOutcome.Tracked;
                 if (watchOutcome == ProcessWatchOutcome.NotFound)
@@ -379,25 +374,26 @@ public sealed class LauncherService
                         .ConfigureAwait(false))
                     exitCode = process.ExitCode;
             }
-            else if (process is { HasExited: false })
-            {
-                trackingMode = "DirectProcess";
-                trackingPhase = "WaitForExit";
-
-                shouldRecordSession = true;
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                exitCode = process.ExitCode;
-            }
             else if (process != null)
             {
                 trackingMode = "DirectProcess";
                 trackingPhase = "WaitForExit";
 
-                // Process started but already exited (very fast failure or immediate exit).
-                // Still count as a launch attempt.
                 shouldRecordSession = true;
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                await LaunchProcessService.WaitForProcessExitAsync(process, cancellationToken).ConfigureAwait(false);
                 exitCode = process.ExitCode;
+                var end = stopwatch.Elapsed;
+                if (ownership != null)
+                {
+                    trackingPhase = "ObserveSuccessor";
+                    var successor = await ownership.WaitForSuccessorsAsync(stopwatch, cancellationToken).ConfigureAwait(false);
+                    if (successor is { } finalObservation)
+                    {
+                        end = finalObservation;
+                        exitCode = null;
+                    }
+                }
+                trackedSessionDuration = end - (processStartedAt ?? TimeSpan.Zero);
             }
         }
         catch (OperationCanceledException)
@@ -521,7 +517,7 @@ public sealed class LauncherService
         }
         else if (exitCode is not null and not 0 &&
                  processStartedAt is { } startedAt &&
-                 elapsed - startedAt <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
+                 (trackedSessionDuration ?? elapsed - startedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
         {
             result = LaunchResult.ExitedEarly(
                 exitCode.Value,
@@ -748,11 +744,12 @@ public sealed class LauncherService
     private Process? LaunchCommand(
         MediaItem item,
         IReadOnlyDictionary<string, string>? environmentOverrides,
-        LaunchLogBuilder launchLog)
+        LaunchLogBuilder launchLog,
+        LaunchProcessOwnership? ownership)
     {
         var (startInfo, target) = PrepareCommandStartInfo(item, environmentOverrides, _launchEnvironmentService);
         launchLog.CaptureProcessStart(startInfo, target, environmentOverrides);
-        return _launchProcessService.Start(startInfo);
+        return _launchProcessService.Start(startInfo, ownership);
     }
 
     internal static (ProcessStartInfo StartInfo, string Target) PrepareCommandStartInfo(MediaItem item,
@@ -843,7 +840,8 @@ public sealed class LauncherService
         bool usePlaylistForMultiDisc,
         IReadOnlyDictionary<string, string>? environmentOverrides,
         IReadOnlyList<string>? additionalLaunchArguments,
-        LaunchLogBuilder launchLog)
+        LaunchLogBuilder launchLog,
+        LaunchProcessOwnership? ownership)
     {
         var launchFilePath = _launchPlaylistService.ResolveLaunchFilePath(
             item,
@@ -854,26 +852,17 @@ public sealed class LauncherService
             additionalLaunchArguments);
 
         launchLog.CaptureProcessStart(startInfo, launchFilePath, environmentOverrides, prefix);
-        if (prefix is { ProfileConflict: true })
-            throw new InvalidOperationException(Strings.ResourceManager.GetString("Launch.Prefix.ProfileConflict", Strings.Culture) ??
-                WinePrefixService.PortableProfileConflictMessage);
-        if (prefix is { RuntimeUncertain: false })
-        {
-            if (prefix.WouldCreateSecondTree)
-                throw new InvalidOperationException(Strings.ResourceManager.GetString("Launch.Prefix.SecondTreeBlocked", Strings.Culture) ??
-                    "The selected Proton launch would create a second Windows prefix. Select a compatible prefix or keep its current runner.");
-            if (prefix.Runtime == WinePrefixRuntime.Umu && prefix.Layout is PrefixLayout.CustomAlias or PrefixLayout.BrokenAlias)
-                throw new InvalidOperationException(Strings.ResourceManager.GetString("Launch.Prefix.UmuAliasBlocked", Strings.Culture) ??
-                    "UMU would replace the existing pfx link. Select a compatible prefix before starting the game.");
-        }
-
+        var knownRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath).HasValue ||
+                           prefix is { RuntimeUncertain: false };
+        ValidateLaunchPrefix(prefix, knownRuntime);
         if (ShouldManagePrefix(item, inheritedConfig) &&
             prefix is { CanRepair: true, Runtime: WinePrefixRuntime.Proton or WinePrefixRuntime.Umu })
         {
             startInfo.Environment.TryGetValue("PROTONPATH", out var protonPath);
             startInfo.Environment.TryGetValue("PATH", out var searchPath);
             var effectiveProtonPath = prefix.Runtime == WinePrefixRuntime.Proton
-                ? LaunchExecutablePathHelper.ResolveForDisplay(startInfo.FileName, searchPath).ResolvedPath
+                ? LaunchExecutablePathHelper.ResolveForDisplay(LaunchExecutablePathHelper.ResolveConfiguredPath(
+                    item.LauncherPath ?? inheritedConfig?.Path ?? launchFilePath ?? startInfo.FileName), searchPath).ResolvedPath
                 : protonPath;
             var repair = _protonPrefixRelocationService.Repair(item, prefix, effectiveProtonPath, allowRunnerFallback: false);
             if (repair.RepairedLinks > 0)
@@ -900,7 +889,9 @@ public sealed class LauncherService
         var diagnosticCommand = LaunchSecretRedactor.RedactArguments(
             LaunchProcessService.BuildCommandDisplay(startInfo));
         Debug.WriteLine($"[Launcher] START: {diagnosticCommand}");
-        return _launchProcessService.Start(startInfo);
+        if (prefix != null)
+            ValidateLaunchPrefix(WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime), knownRuntime);
+        return _launchProcessService.Start(startInfo, ownership);
     }
 
     internal static (ProcessStartInfo StartInfo, PrefixResolution? Prefix) PrepareNativeOrEmulatorStartInfo(
@@ -909,16 +900,14 @@ public sealed class LauncherService
         LaunchEnvironmentService environmentService, WinePrefixService winePrefixService,
         IReadOnlyList<string>? additionalLaunchArguments = null, bool preview = false, bool plannedPlaylist = false)
     {
-        var (fileName, args, useShellExecute) =
-            LaunchPlanBuilder.Build(item, inheritedConfig, nativeWrappers, launchFilePath);
-        args = AppendLaunchArguments(args, additionalLaunchArguments);
+        var plan = LaunchPlanBuilder.Build(item, inheritedConfig, nativeWrappers, launchFilePath, additionalLaunchArguments);
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = fileName
+            FileName = plan.FileName
         };
 
-        startInfo.WorkingDirectory = ResolveWorkingDirectory(item.WorkingDirectory, fileName, launchFilePath, plannedPlaylist);
+        startInfo.WorkingDirectory = ResolveWorkingDirectory(item.WorkingDirectory, plan.FileName, launchFilePath, plannedPlaylist);
 
         var hasEnvOverrides =
             (environmentOverrides?.Count ?? 0) > 0 ||
@@ -932,13 +921,14 @@ public sealed class LauncherService
                                  ShouldManagePrefix(item, inheritedConfig) ||
                                  hasEnvOverrides ||
                                  (nativeWrappers is { Count: > 0 }) ||
-                                 !string.IsNullOrWhiteSpace(args);
+                                 plan.ArgumentList.Count > 0;
 
-        startInfo.UseShellExecute = requiresDirectExec ? false : useShellExecute;
+        startInfo.UseShellExecute = !requiresDirectExec && plan.UseShellExecute;
 
         var prefix = PrepareNativeOrEmulatorPrefix(startInfo, item, inheritedConfig, nativeWrappers, launchFilePath,
-            environmentOverrides, environmentService, winePrefixService, scaffold: !preview);
-        startInfo.Arguments = args ?? string.Empty;
+            environmentOverrides, environmentService, winePrefixService, scaffold: !preview, plan);
+        foreach (var argument in plan.ArgumentList)
+            startInfo.ArgumentList.Add(argument);
         return (startInfo, prefix);
     }
 
@@ -951,9 +941,16 @@ public sealed class LauncherService
         ProcessStartInfo startInfo, MediaItem item, EmulatorConfig? inheritedConfig,
         IReadOnlyList<LaunchWrapper>? nativeWrappers, string? launchFilePath,
         IReadOnlyDictionary<string, string>? environmentOverrides, LaunchEnvironmentService environmentService,
-        WinePrefixService winePrefixService, bool scaffold)
+        WinePrefixService winePrefixService, bool scaffold, LaunchPlan? launchPlan = null)
     {
-        var knownRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath);
+        var wrapperEnvironment = new Dictionary<string, string?>(StringComparer.Ordinal);
+        string? effectiveExecutable = null;
+        var clearsEnvironment = false;
+        var transparent = launchPlan is { } plan
+            ? TryInspectWrapperChain(plan, nativeWrappers, wrapperEnvironment, out effectiveExecutable, out clearsEnvironment)
+            : nativeWrappers is not { Count: > 0 };
+        var knownRuntime = WinePrefixService.RuntimeForExecutable(effectiveExecutable) ??
+                           GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath);
         var prefixRuntime = knownRuntime ??
             (IsUmuBased(item, inheritedConfig, nativeWrappers, environmentOverrides) ? WinePrefixRuntime.Umu :
                 IsProtonBased(item, inheritedConfig, nativeWrappers, environmentOverrides)
@@ -968,12 +965,48 @@ public sealed class LauncherService
 
         var wineOverride = HasExplicitOverride("WINEPREFIX");
         var compatOverride = HasExplicitOverride("STEAM_COMPAT_DATA_PATH");
-        return shouldApplyPrefix || knownRuntime.HasValue || wineOverride || compatOverride
-            ? winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix, scaffold,
-                wineOverride: wineOverride, compatOverride: compatOverride,
-                runtimeUncertain: !knownRuntime.HasValue || nativeWrappers is { Count: > 0 },
-                allowNewPortableProfile: knownRuntime.HasValue)
-            : null;
+        var runtimeUncertain = !knownRuntime.HasValue || !transparent;
+        var wrapperOverridesPrefix = clearsEnvironment || wrapperEnvironment.ContainsKey("WINEPREFIX") ||
+                                     wrapperEnvironment.ContainsKey("STEAM_COMPAT_DATA_PATH");
+        var wrapperOverridesRunner = wrapperEnvironment.ContainsKey("PROTONPATH") ||
+                                     wrapperEnvironment.ContainsKey("WINE");
+        if (!shouldApplyPrefix && !knownRuntime.HasValue && !wineOverride && !compatOverride && !wrapperOverridesPrefix)
+            return null;
+
+        var prefix = winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix,
+            scaffold: false, wineOverride, compatOverride, runtimeUncertain, allowNewPortableProfile: !runtimeUncertain);
+        if (wrapperOverridesPrefix)
+        {
+            var observed = new ProcessStartInfo();
+            observed.Environment.Clear();
+            if (!clearsEnvironment)
+                foreach (var (key, value) in startInfo.Environment)
+                    observed.Environment[key] = value;
+            foreach (var (key, value) in wrapperEnvironment)
+            {
+                if (value == null)
+                {
+                    observed.Environment.Remove(key);
+                    continue;
+                }
+                observed.Environment[key] = (key is "WINEPREFIX" or "STEAM_COMPAT_DATA_PATH") &&
+                    value.Length != 0 && !Path.IsPathFullyQualified(value)
+                    ? Path.GetFullPath(value, string.IsNullOrEmpty(startInfo.WorkingDirectory)
+                        ? Environment.CurrentDirectory : startInfo.WorkingDirectory)
+                    : value;
+            }
+            prefix = WinePrefixService.ObserveLaunch(observed, prefixRuntime, fromOverride: true, runtimeUncertain);
+        }
+        if (wrapperOverridesRunner && prefix != null)
+            prefix = prefix with { FromOverride = true };
+        if (!scaffold)
+            return prefix;
+
+        if (GetLaunchPrefixError(prefix, knownRuntime.HasValue) == null &&
+            !runtimeUncertain && !wrapperOverridesPrefix && !wrapperOverridesRunner)
+            return winePrefixService.PrepareLaunch(item, startInfo, prefixRuntime, shouldApplyPrefix,
+                scaffold: true, wineOverride, compatOverride, runtimeUncertain);
+        return prefix;
         bool HasExplicitOverride(string key) => environmentOverrides is { Count: > 0 }
             ? ContainsOverride(environmentOverrides, key)
             : ContainsOverride(inheritedConfig?.EnvironmentOverrides, key) ||
@@ -983,55 +1016,94 @@ public sealed class LauncherService
             variables?.Keys.Any(candidate => string.Equals(candidate?.Trim(), key, StringComparison.Ordinal)) == true;
     }
 
+    private static void ValidateLaunchPrefix(PrefixResolution? prefix, bool knownRuntime)
+    {
+        if (GetLaunchPrefixError(prefix, knownRuntime) is { } message)
+            throw new InvalidOperationException(message);
+    }
+
+    private static string? GetLaunchPrefixError(PrefixResolution? prefix, bool knownRuntime)
+    {
+        if (prefix is { ProfileConflict: true })
+            return Strings.ResourceManager.GetString("Launch.Prefix.ProfileConflict", Strings.Culture) ??
+                WinePrefixService.PortableProfileConflictMessage;
+        if (!knownRuntime || prefix == null)
+            return null;
+        if (prefix.WouldCreateSecondTree)
+            return Strings.ResourceManager.GetString("Launch.Prefix.SecondTreeBlocked", Strings.Culture) ??
+                "The selected Proton launch would create a second Windows prefix. Select a compatible prefix or keep its current runner.";
+        if (prefix.Runtime == WinePrefixRuntime.Umu && prefix.Layout is PrefixLayout.CustomAlias or PrefixLayout.BrokenAlias)
+            return Strings.ResourceManager.GetString("Launch.Prefix.UmuAliasBlocked", Strings.Culture) ??
+                "UMU would replace the existing pfx link. Select a compatible prefix before starting the game.";
+        return null;
+    }
+
+    private static bool TryInspectWrapperChain(LaunchPlan plan, IReadOnlyList<LaunchWrapper>? wrappers,
+        Dictionary<string, string?> assignments, out string executable, out bool clearsEnvironment)
+    {
+        executable = plan.FileName;
+        clearsEnvironment = false;
+        var tokens = plan.ArgumentList;
+        var next = 0;
+        while (next < tokens.Count)
+        {
+            switch (Path.GetFileName(executable))
+            {
+                case "env":
+                    while (next < tokens.Count && tokens[next].StartsWith('-'))
+                    {
+                        var option = tokens[next++];
+                        if (option == "--")
+                            break;
+                        if (option is "-i" or "-" or "--ignore-environment")
+                        {
+                            clearsEnvironment = true;
+                            assignments.Clear();
+                        }
+                        else if (option is "-u" or "--unset" && next < tokens.Count)
+                            assignments[tokens[next++]] = null;
+                        else if (option.StartsWith("--unset=", StringComparison.Ordinal))
+                            assignments[option["--unset=".Length..]] = null;
+                        else
+                            return false;
+                    }
+                    while (next < tokens.Count)
+                    {
+                        var token = tokens[next];
+                        var equals = token.IndexOf('=');
+                        if (equals <= 0 || !char.IsAsciiLetter(token[0]) && token[0] != '_' ||
+                            !token[..equals].All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+                            break;
+                        assignments[token[..equals]] = token[(equals + 1)..];
+                        next++;
+                    }
+                    if (next == tokens.Count || tokens[next].StartsWith('-'))
+                        return false;
+                    break;
+                case "gamemoderun":
+                    break;
+                case "mangohud":
+                    if (tokens[next] == "--dlsym")
+                        next++;
+                    break;
+                case "gamescope":
+                    while (next < tokens.Count && tokens[next] != "--")
+                        next++;
+                    next++;
+                    break;
+                default:
+                    return wrappers is not { Count: > 0 } || executable == plan.InnerFileName;
+            }
+            if (next >= tokens.Count)
+                return false;
+            executable = tokens[next++];
+        }
+        return wrappers is not { Count: > 0 } || executable == plan.InnerFileName;
+    }
+
     internal static bool ShouldManagePrefix(MediaItem item, EmulatorConfig? emulator) =>
         !string.IsNullOrWhiteSpace(item.PrefixPath) ||
         item.MediaType == MediaType.Emulator && emulator?.UsesWinePrefix == true;
-
-    internal static string AppendLaunchArguments(
-        string? existingArguments,
-        IReadOnlyList<string>? additionalArguments)
-    {
-        if (additionalArguments is not { Count: > 0 })
-            return existingArguments?.Trim() ?? string.Empty;
-
-        var formatted = string.Join(' ', additionalArguments.Select(QuoteProcessArgument));
-        return string.IsNullOrWhiteSpace(existingArguments)
-            ? formatted
-            : $"{existingArguments.Trim()} {formatted}";
-    }
-
-    private static string QuoteProcessArgument(string argument)
-    {
-        if (argument.Length > 0 &&
-            !argument.Any(character => char.IsWhiteSpace(character) || character == '"'))
-        {
-            return argument;
-        }
-
-        var builder = new System.Text.StringBuilder(argument.Length + 2);
-        builder.Append('"');
-        var backslashes = 0;
-        foreach (var character in argument)
-        {
-            if (character == '\\')
-            {
-                backslashes++;
-                continue;
-            }
-
-            if (character == '"')
-                builder.Append('\\', backslashes * 2 + 1);
-            else
-                builder.Append('\\', backslashes);
-
-            builder.Append(character);
-            backslashes = 0;
-        }
-
-        builder.Append('\\', backslashes * 2);
-        builder.Append('"');
-        return builder.ToString();
-    }
 
     private static string DescribeLaunchOutcome(LaunchResult result) => result.Outcome switch
     {

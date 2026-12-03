@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -637,23 +638,31 @@ internal sealed partial class LegendaryCliClient
 
     internal async Task<LegendaryLaunchParameters> GetLaunchParametersAsync(
         string appName,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? expectedInstallPath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appName);
+        appName = appName.Trim();
+        if (expectedInstallPath != null)
+            ValidateLaunchRegistration(appName, expectedInstallPath);
 
-        var result = await ExecuteAsync(
-                new LegendaryCliCommand(
-                    "launch preparation",
-                    [
-                        "launch",
-                        appName.Trim(),
-                        "--json",
-                        "--no-wine",
-                        "--skip-version-check"
-                    ],
-                    OnlineStatusTimeout),
-                ct)
-            .ConfigureAwait(false);
+        var command = new LegendaryCliCommand(
+            "launch preparation",
+            ["launch", appName, "--json", "--no-wine", "--skip-version-check"],
+            OnlineStatusTimeout, UseExactAppConfiguration: true, PreserveLaunchConfiguration: true);
+        LegendaryCliResult result;
+        try
+        {
+            result = await ExecuteAsync(command, ct).ConfigureAwait(false);
+        }
+        catch (LegendaryCliException ex) when (expectedInstallPath != null)
+        {
+            // A move concurrent with launch must still be reported as a registration error.
+            ValidateLaunchRegistration(appName, expectedInstallPath);
+            if (!ex.RequiresSignIn)
+                throw new LegendaryLaunchValidationException(ex.Message);
+            throw;
+        }
 
         try
         {
@@ -661,10 +670,32 @@ internal sealed partial class LegendaryCliClient
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new JsonException("Legendary launch parameters are not an object.");
 
+            var fields = document.RootElement.EnumerateObject().Select(property => property.Name).ToArray();
+            if (fields.Distinct(StringComparer.Ordinal).Count() != fields.Length)
+                throw new JsonException("Legendary returned duplicate launch properties.");
             var arguments = new List<string>();
             AppendStringArray(document.RootElement, "game_parameters", arguments);
             AppendStringArray(document.RootElement, "user_parameters", arguments);
+            var gameArgumentCount = arguments.Count;
             AppendStringArray(document.RootElement, "egl_parameters", arguments);
+            var appArguments = arguments.Select((argument, index) => (argument, index))
+                .Where(entry => entry.argument.Equals("-epicapp", StringComparison.OrdinalIgnoreCase) ||
+                    entry.argument.StartsWith("-epicapp=", StringComparison.OrdinalIgnoreCase) ||
+                    entry.argument.Equals("--epicapp", StringComparison.OrdinalIgnoreCase) ||
+                    entry.argument.StartsWith("--epicapp=", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (appArguments.Length != 1 || appArguments[0].index < gameArgumentCount ||
+                appArguments[0].argument != "-epicapp=" + appName ||
+                document.RootElement.TryGetProperty("app_name", out var returnedApp) &&
+                (returnedApp.ValueKind != JsonValueKind.String || returnedApp.GetString() != appName))
+                throw InvalidLaunchIdentity(appName);
+
+            if (expectedInstallPath != null)
+            {
+                var registered = document.RootElement.TryGetProperty("game_directory", out var directory) &&
+                                 directory.ValueKind == JsonValueKind.String ? directory.GetString() : null;
+                RequireLaunchPath(expectedInstallPath, registered);
+            }
 
             var environment = new Dictionary<string, string>(StringComparer.Ordinal);
             if (document.RootElement.TryGetProperty("environment", out var environmentElement))
@@ -674,10 +705,14 @@ internal sealed partial class LegendaryCliClient
 
                 foreach (var property in environmentElement.EnumerateObject())
                 {
+                    if (property.Name.Equals("EpicApp", StringComparison.OrdinalIgnoreCase) &&
+                        (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() != appName))
+                        throw InvalidLaunchIdentity(appName);
                     if (property.Value.ValueKind == JsonValueKind.String &&
                         !string.IsNullOrWhiteSpace(property.Name))
                     {
-                        environment[property.Name] = property.Value.GetString() ?? string.Empty;
+                        if (!environment.TryAdd(property.Name, property.Value.GetString() ?? string.Empty))
+                            throw new JsonException("Legendary returned duplicate launch environment variables.");
                     }
                 }
             }
@@ -686,11 +721,44 @@ internal sealed partial class LegendaryCliClient
         }
         catch (JsonException ex)
         {
-            throw new LegendaryCliException(
-                "Legendary returned an invalid response for the 'launch preparation' operation.",
-                ex);
+            Debug.WriteLine($"[Epic] Invalid launch response: {ex.GetType().Name}");
+            throw new LegendaryLaunchValidationException("Legendary returned an invalid launch response.");
         }
     }
+
+    private void ValidateLaunchRegistration(string appName, string expectedPath)
+    {
+        LegendaryUninstallRegistration? registration;
+        try
+        {
+            registration = _processRunner.ConfigDirectory is { } config
+                ? LegendaryUninstallData.ReadRegistry(config).GetValueOrDefault(appName) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            throw new LegendaryLaunchValidationException(GetMessageForLaunchRegistration(expectedPath, null));
+        }
+        RequireLaunchPath(expectedPath, registration?.InstallPath);
+    }
+
+    private static void RequireLaunchPath(string expected, string? registered)
+    {
+        if (!Directory.Exists(expected) || !Path.IsPathFullyQualified(expected) ||
+            registered == null || !Path.IsPathFullyQualified(registered) ||
+            !FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(registered))))
+            throw new LegendaryLaunchValidationException(GetMessageForLaunchRegistration(expected, registered));
+    }
+
+    private static string GetMessageForLaunchRegistration(string expected, string? registered) =>
+        string.Format(Resources.Strings.ResourceManager.GetString("Epic.Launch.RegistrationMismatch", Resources.Strings.Culture) ??
+            "The local Epic installation does not match the Legendary registration.\n\nRetromind: {0}\nLegendary: {1}",
+            expected, registered ?? (Resources.Strings.ResourceManager.GetString("Epic.Launch.RegistrationUnavailable",
+                Resources.Strings.Culture) ?? "unavailable"));
+
+    private static LegendaryLaunchValidationException InvalidLaunchIdentity(string appName) =>
+        new(string.Format(Resources.Strings.ResourceManager.GetString("Epic.Launch.IdentityMismatch", Resources.Strings.Culture) ??
+            "Legendary could not verify launch parameters for Epic app '{0}'.", appName));
 
     private async Task<LegendaryStatus> GetStatusAsync(
         bool offline,
@@ -820,7 +888,13 @@ internal sealed partial class LegendaryCliClient
                 "Legendary output was shortened.")
             : string.Empty;
         throw new LegendaryCliException(
-            $"Legendary's '{command.Operation}' operation failed with exit code {result.ExitCode}{detail}.{truncation}");
+            $"Legendary's '{command.Operation}' operation failed with exit code {result.ExitCode}{detail}.{truncation}")
+        {
+            RequiresSignIn = command.PreserveLaunchConfiguration &&
+                (result.StandardError.Contains("Login failed", StringComparison.OrdinalIgnoreCase) ||
+                 result.StandardError.Contains("No saved credentials", StringComparison.OrdinalIgnoreCase) ||
+                 result.StandardError.Contains("NoLoginError", StringComparison.Ordinal))
+        };
     }
 
     private static LegendaryCliException CreateInvalidOutputException(
