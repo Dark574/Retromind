@@ -146,6 +146,53 @@ public sealed class LaunchPlaylistServiceTests
         AssertFailure(errors, "CreateDirectory");
     }
 
+    [Theory]
+    [InlineData("../outside")]
+    [InlineData("relative/path")]
+    [InlineData("/absolute")]
+    [InlineData("line\nbreak")]
+    public void ResolveLaunchFilePath_EncodesUnsafeIdsWithoutChangingTheStoredId(string id)
+    {
+        using var temp = new TemporaryDirectory();
+        var item = CreateMultiDiscItem();
+        item.Id = id;
+        var service = new LaunchPlaylistService(temp.RootPath, new RecordingErrorService());
+
+        var result = service.ResolveLaunchFilePath(item, ["Games"], true);
+
+        Assert.Equal(id, item.Id);
+        Assert.Equal(temp.GetPath("Games", "Playlists"), Path.GetDirectoryName(result));
+        Assert.StartsWith("~retromind-id-", Path.GetFileName(result), StringComparison.Ordinal);
+        Assert.True(File.Exists(result));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolveLaunchFilePath_DoesNotWriteThroughLinkedDirectoryOrPlaylist(bool linkDirectory)
+    {
+        using var temp = new TemporaryDirectory();
+        var item = CreateMultiDiscItem();
+        var errors = new RecordingErrorService();
+        var service = new LaunchPlaylistService(temp.RootPath, errors);
+        var path = temp.GetPath("Games", "Playlists", $"{item.Id}_Multi-disc_game.m3u");
+        var outside = temp.CreateFile($"outside/{Path.GetFileName(path)}", "outside bytes");
+        if (linkDirectory)
+        {
+            temp.CreateDirectory("Games");
+            Directory.CreateSymbolicLink(Path.GetDirectoryName(path)!, Path.GetDirectoryName(outside)!);
+        }
+        else
+        {
+            temp.CreateDirectory("Games", "Playlists");
+            File.CreateSymbolicLink(path, outside);
+        }
+
+        Assert.Equal("/games/disc-1.chd", service.ResolveLaunchFilePath(item, ["Games"], true));
+        Assert.Equal("outside bytes", File.ReadAllText(outside));
+        AssertFailure(errors, linkDirectory ? "CreateDirectory" : "PublishPlaylist");
+    }
+
     [Fact]
     public void ResolveLaunchFilePath_UpdatesExistingPlaylistWithoutChangingFormatOrConfiguration()
     {

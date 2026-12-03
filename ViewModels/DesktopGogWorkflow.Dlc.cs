@@ -302,21 +302,10 @@ internal sealed partial class DesktopGogWorkflow
                 else
                     installedCount++;
 
-                if (!workflowResult.ArchivePending)
-                {
-                    GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory);
-                }
-                else
-                {
-                    AppendProcessLog(
-                        progressLogVm,
-                        string.Format(
-                            CultureInfo.CurrentCulture,
-                            T(
-                                "Gog.Dlc.InstallerFilesPreservedFormat",
-                                "DLC installer files preserved at: {0}"),
-                            downloadedPackage.StagingDirectory));
-                }
+                var cleanup = workflowResult.ArchivePending
+                    ? new GogStagingCleanup(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)
+                    : GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory);
+                AppendProcessLog(progressLogVm, FormatStagingCleanup(cleanup));
 
                 AppendProcessLog(
                     progressLogVm,

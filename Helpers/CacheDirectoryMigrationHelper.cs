@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Services.Stores;
 
 namespace Retromind.Helpers;
 
@@ -24,221 +25,156 @@ internal static class CacheDirectoryMigrationHelper
 
         sourceDirectory = Path.GetFullPath(sourceDirectory);
         destinationDirectory = Path.GetFullPath(destinationDirectory);
-        if (string.Equals(sourceDirectory, destinationDirectory, StringComparison.Ordinal) ||
-            !Directory.Exists(sourceDirectory))
-        {
+        if (StoreMutationSafety.Contains(sourceDirectory, destinationDirectory) ||
+            StoreMutationSafety.Contains(destinationDirectory, sourceDirectory) || !Directory.Exists(sourceDirectory))
             return;
-        }
 
         try
         {
-            if ((File.GetAttributes(sourceDirectory) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException($"Refusing to migrate cache link '{sourceDirectory}'.");
-            if (Directory.Exists(destinationDirectory) &&
-                (File.GetAttributes(destinationDirectory) & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new IOException($"Refusing to migrate into cache link '{destinationDirectory}'.");
-            }
-
-            var sourceFiles = GetCacheFileSnapshots(sourceDirectory, allowedExtensions);
+            var source = StoreDirectoryDeletionHelper.CaptureDirectory(sourceDirectory);
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(source.Path, includeRoot: false);
+            var sourceFiles = GetCacheFileSnapshots(source, allowedExtensions, cancellationToken, out var sourceDirectories);
             if (sourceFiles.Count == 0)
                 return;
 
-            Directory.CreateDirectory(destinationDirectory);
-            foreach (var sourceFile in sourceFiles)
+            cancellationToken.ThrowIfCancellationRequested();
+            var destination = StoreDirectoryDeletionHelper.PrepareDirectory(destinationDirectory);
+            if (source.Entry.DeviceMajor == destination.Entry.DeviceMajor && source.Entry.DeviceMinor == destination.Entry.DeviceMinor &&
+                source.Entry.Inode == destination.Entry.Inode)
+                throw new IOException("The source and destination identify the same cache directory.");
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(destination.Path, includeRoot: false);
+            foreach (var file in sourceFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var destinationPath = Path.Combine(destinationDirectory, sourceFile.RelativePath);
-                if (!ShouldReplaceDestination(sourceFile, destinationPath))
+                var target = Path.Combine(destination.Path, Path.GetRelativePath(source.Path, file.Path));
+                var parentPath = Path.GetDirectoryName(target)!;
+                StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(destination, parentPath);
+                var parent = StoreDirectoryDeletionHelper.PrepareDirectory(parentPath);
+                var current = StoreDirectoryDeletionHelper.ReadRegularChild(parent, target);
+                if (current != null && File.GetLastWriteTimeUtc(target) >= file.LastWriteTimeUtc)
                     continue;
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-                await CopyCacheFileAtomicallyAsync(
-                        sourceFile,
-                        destinationPath,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                await CopyCacheFileAtomicallyAsync(source, file, destination, parent, target, current, cancellationToken).ConfigureAwait(false);
             }
 
-            // A concurrent refresh may have replaced a source file while it was copied.
-            // Retain the complete source cache rather than risk deleting newer data.
-            if (sourceFiles.Any(sourceFile => !SourceFileIsUnchanged(sourceFile)))
+            // Retain the source if a refresh replaced any of the files during migration.
+            if (sourceFiles.Any(file => !IsUnchanged(source, file)))
                 return;
+            foreach (var file in sourceFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsUnchanged(source, file))
+                    return;
+                LinuxFileSystemHelper.Unlink(file.Path);
+            }
 
-            foreach (var sourceFile in sourceFiles)
-                File.Delete(sourceFile.Path);
-
-            TryDeleteEmptyParentDirectories(sourceFiles, sourceDirectory);
-            TryDeleteEmptyDirectory(sourceDirectory);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
+            var affectedDirectories = new HashSet<string>(StringComparer.Ordinal) { source.Path };
+            foreach (var file in sourceFiles)
+            {
+                for (var directory = file.Parent.Path; affectedDirectories.Add(directory); directory = Path.GetDirectoryName(directory)!) { }
+            }
+            var parents = affectedDirectories.Select(path => sourceDirectories[path]).OrderByDescending(directory => directory.Path.Length);
+            foreach (var parent in parents)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    parent.Verify();
+                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(parent.Path, includeRoot: true);
+                    Directory.Delete(parent.Path, recursive: false);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Cache data is reproducible. Keep the source intact on migration failure;
-            // successfully copied destination files remain safe to reuse.
             Debug.WriteLine($"[{diagnosticCategory}] Could not migrate cache: {ex.Message}");
         }
     }
 
-    private static List<CacheFileSnapshot> GetCacheFileSnapshots(
-        string sourceDirectory,
-        IReadOnlySet<string> allowedExtensions)
+    private static List<CacheFileSnapshot> GetCacheFileSnapshots(StoreDirectoryDeletionHelper.DirectoryIdentity root,
+        IReadOnlySet<string> allowedExtensions, CancellationToken ct,
+        out Dictionary<string, StoreDirectoryDeletionHelper.DirectoryIdentity> directories)
     {
-        var snapshots = new List<CacheFileSnapshot>();
-        var pendingDirectories = new Stack<string>();
-        pendingDirectories.Push(sourceDirectory);
-
-        while (pendingDirectories.Count > 0)
+        var files = new List<CacheFileSnapshot>();
+        directories = new(StringComparer.Ordinal);
+        var pending = new Stack<StoreDirectoryDeletionHelper.DirectoryIdentity>();
+        pending.Push(root);
+        while (pending.TryPop(out var directory))
         {
-            var directory = pendingDirectories.Pop();
-            foreach (var childDirectory in Directory.EnumerateDirectories(
-                         directory,
-                         "*",
-                         SearchOption.TopDirectoryOnly))
+            directory.Verify();
+            directories.Add(directory.Path, directory);
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory.Path))
             {
-                if ((File.GetAttributes(childDirectory) & FileAttributes.ReparsePoint) == 0)
-                    pendingDirectories.Push(childDirectory);
-            }
-
-            foreach (var path in Directory.EnumerateFiles(
-                         directory,
-                         "*",
-                         SearchOption.TopDirectoryOnly))
-            {
-                if (!allowedExtensions.Contains(Path.GetExtension(path)))
-                    continue;
-
-                var attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    continue;
-
-                var info = new FileInfo(path);
-                snapshots.Add(new CacheFileSnapshot(
-                    path,
-                    Path.GetRelativePath(sourceDirectory, path),
-                    info.Length,
-                    info.LastWriteTimeUtc));
+                ct.ThrowIfCancellationRequested();
+                directory.Verify();
+                if (LinuxFileSystemHelper.ReadEntryIdentity(path) is not { } entry || entry.MountId != root.Entry.MountId)
+                    throw new IOException($"A cache entry changed or crossed a mount boundary: '{path}'.");
+                if (entry.IsDirectory)
+                    pending.Push(new(path, entry));
+                else if (entry.IsRegularFile && allowedExtensions.Contains(Path.GetExtension(path)))
+                {
+                    var info = new FileInfo(path);
+                    files.Add(new(path, directory, entry, info.Length, info.LastWriteTimeUtc));
+                }
             }
         }
-
-        return snapshots;
+        return files;
     }
 
-    private static bool ShouldReplaceDestination(
-        CacheFileSnapshot sourceFile,
-        string destinationPath)
+    private static async Task CopyCacheFileAtomicallyAsync(StoreDirectoryDeletionHelper.DirectoryIdentity source,
+        CacheFileSnapshot file, StoreDirectoryDeletionHelper.DirectoryIdentity destination,
+        StoreDirectoryDeletionHelper.DirectoryIdentity parent, string target, LinuxFileSystemHelper.EntryIdentity? previous,
+        CancellationToken ct)
     {
-        if (!File.Exists(destinationPath))
-            return true;
-
-        var attributes = File.GetAttributes(destinationPath);
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
-            throw new IOException($"Refusing to replace cache link '{destinationPath}'.");
-
-        return sourceFile.LastWriteTimeUtc > File.GetLastWriteTimeUtc(destinationPath);
-    }
-
-    private static async Task CopyCacheFileAtomicallyAsync(
-        CacheFileSnapshot sourceFile,
-        string destinationPath,
-        CancellationToken cancellationToken)
-    {
-        var tempPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var temporary = Path.Combine(parent.Path, $".retromind-cache-{Guid.NewGuid():N}.tmp");
+        LinuxFileSystemHelper.EntryIdentity? ownedTemporary = null;
         try
         {
-            await using (var source = new FileStream(
-                             sourceFile.Path,
-                             FileMode.Open,
-                             FileAccess.Read,
-                             FileShare.Read,
-                             64 * 1024,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var destination = new FileStream(
-                             tempPath,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             64 * 1024,
-                             FileOptions.Asynchronous | FileOptions.WriteThrough))
+            if (!IsUnchanged(source, file))
+                throw new IOException($"A cache entry changed: '{file.Path}'.");
+            parent.Verify();
+            await using (var input = File.OpenRead(file.Path))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
-                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+                ownedTemporary = StoreDirectoryDeletionHelper.ReadRegularChild(parent, temporary, singleLink: true);
+                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+                await output.FlushAsync(ct).ConfigureAwait(false);
             }
 
-            File.SetLastWriteTimeUtc(tempPath, sourceFile.LastWriteTimeUtc);
-            File.Move(tempPath, destinationPath, overwrite: true);
+            ct.ThrowIfCancellationRequested();
+            destination.Verify();
+            if (ownedTemporary == null || StoreDirectoryDeletionHelper.ReadRegularChild(parent, temporary, singleLink: true) != ownedTemporary)
+                throw new IOException($"The temporary cache entry changed: '{temporary}'.");
+            File.SetLastWriteTimeUtc(temporary, file.LastWriteTimeUtc);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(parent, target) != previous ||
+                StoreDirectoryDeletionHelper.ReadRegularChild(parent, temporary, singleLink: true) != ownedTemporary ||
+                !LinuxFileSystemHelper.TryRename(temporary, target))
+                throw new IOException($"The cache destination changed: '{target}'.");
+            ownedTemporary = null;
         }
         finally
         {
-            TryDeleteTempFile(tempPath);
-        }
-    }
-
-    private static bool SourceFileIsUnchanged(CacheFileSnapshot snapshot)
-    {
-        if (!File.Exists(snapshot.Path))
-            return false;
-
-        var attributes = File.GetAttributes(snapshot.Path);
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
-            return false;
-
-        var info = new FileInfo(snapshot.Path);
-        return info.Length == snapshot.Length &&
-               info.LastWriteTimeUtc == snapshot.LastWriteTimeUtc;
-    }
-
-    private static void TryDeleteTempFile(string tempPath)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
-        }
-        catch
-        {
-            // best effort; later migrations use unique temporary paths
-        }
-    }
-
-    private static void TryDeleteEmptyDirectory(string path)
-    {
-        try
-        {
-            Directory.Delete(path, recursive: false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The directory may contain a concurrent refresh or unrelated data.
-        }
-    }
-
-    private static void TryDeleteEmptyParentDirectories(
-        IEnumerable<CacheFileSnapshot> sourceFiles,
-        string sourceDirectory)
-    {
-        var directories = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var sourceFile in sourceFiles)
-        {
-            var directory = Path.GetDirectoryName(sourceFile.Path);
-            while (directory != null &&
-                   !string.Equals(directory, sourceDirectory, StringComparison.Ordinal))
+            if (ownedTemporary != null)
             {
-                directories.Add(directory);
-                directory = Path.GetDirectoryName(directory);
+                try
+                {
+                    if (StoreDirectoryDeletionHelper.ReadRegularChild(parent, temporary, singleLink: true) == ownedTemporary)
+                        File.Delete(temporary);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
-
-        foreach (var directory in directories.OrderByDescending(static path => path.Length))
-            TryDeleteEmptyDirectory(directory);
     }
 
-    private sealed record CacheFileSnapshot(
-        string Path,
-        string RelativePath,
-        long Length,
-        DateTime LastWriteTimeUtc);
+    private static bool IsUnchanged(StoreDirectoryDeletionHelper.DirectoryIdentity source, CacheFileSnapshot file)
+    {
+        source.Verify();
+        if (StoreDirectoryDeletionHelper.ReadRegularChild(file.Parent, file.Path) != file.Entry)
+            return false;
+        var info = new FileInfo(file.Path);
+        return info.Length == file.Length && info.LastWriteTimeUtc == file.LastWriteTimeUtc;
+    }
+
+    private sealed record CacheFileSnapshot(string Path, StoreDirectoryDeletionHelper.DirectoryIdentity Parent,
+        LinuxFileSystemHelper.EntryIdentity Entry, long Length, DateTime LastWriteTimeUtc);
 }

@@ -2195,4 +2195,14 @@ This action cannot be undone.</value>
     <value>The managed game files are absent. Other files in the folder were kept:
 {0}</value>
   </data>
+  <data name="Gog.Staging.Removed" xml:space="preserve"><value>Removed installer staging at {0}.</value></data>
+  <data name="Gog.Staging.Missing" xml:space="preserve"><value>Installer staging was already absent at {0}.</value></data>
+  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installer files were kept at {0}.</value></data>
+  <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Installer staging at {0} is in use by the download queue. Cleanup was deferred.</value></data>
+  <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Installer staging cleanup did not finish at {0}. {1}</value></data>
+  <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Game removal is incomplete. You can retry removal of {0}.
+
+{1}</value></data>
+  <data name="Gog.Uninstall.PrefixCleanupIncompleteFormat" xml:space="preserve"><value>Wine/Proton prefix cleanup did not finish. Retained path: {0}
+{1}</value></data>
 </root>

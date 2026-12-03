@@ -388,8 +388,8 @@ public sealed partial class EpicInstallService
                 $"Retromind cannot safely claim the Epic Games install directory '{assessment.FullPath}'.");
         }
 
-        Directory.CreateDirectory(assessment.FullPath);
-        assessment = AssessDirectory(assessment.FullPath, item);
+        var target = StoreDirectoryDeletionHelper.PrepareDirectory(assessment.FullPath);
+        assessment = AssessDirectory(target.Path, item);
         if (!assessment.IsAllowed)
         {
             throw new InvalidOperationException(
@@ -397,10 +397,8 @@ public sealed partial class EpicInstallService
         }
 
         var marker = new InstallMarker(StoreProviderIds.Epic, gameId, item.Id);
-        File.WriteAllText(
-            Path.Combine(assessment.FullPath, MarkerFileName),
-            JsonSerializer.Serialize(marker, new JsonSerializerOptions { WriteIndented = true }),
-            Encoding.UTF8);
+        StoreDirectoryDeletionHelper.WriteRegularChildAtomically(target, Path.Combine(target.Path, MarkerFileName),
+            stream => JsonSerializer.Serialize(stream, marker, new JsonSerializerOptions { WriteIndented = true }), singleLink: true);
     }
 
     private static bool HasValidMarker(string installPath, MediaItem item)
@@ -414,7 +412,8 @@ public sealed partial class EpicInstallService
         try
         {
             var markerPath = Path.Combine(installPath, MarkerFileName);
-            if (!File.Exists(markerPath))
+            var target = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(target, markerPath, singleLink: true) == null)
                 return false;
 
             var marker = JsonSerializer.Deserialize<InstallMarker>(File.ReadAllText(markerPath));

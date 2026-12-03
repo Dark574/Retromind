@@ -14,9 +14,26 @@ internal sealed class GogLinuxInstallTree(StoreDirectoryDeletionHelper.Directory
 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _linkDependencies = new(StringComparer.Ordinal);
+    private HardLinkChanges? _hardLinkChanges;
     internal IEnumerable<KeyValuePair<string, Entry>> Entries => _entries;
     internal string FullPath(string relative) => Path.Combine(root.Path, relative);
     internal Entry? Get(string relative) => _entries.GetValueOrDefault(relative);
+
+    internal sealed class HardLinkChanges
+    {
+        private readonly Dictionary<(uint Major, uint Minor, ulong Inode), uint> _unlinked = new();
+
+        internal uint Unlinked(LinuxFileSystemHelper.EntryIdentity id) =>
+            _unlinked.GetValueOrDefault((id.DeviceMajor, id.DeviceMinor, id.Inode));
+
+        internal void RecordUnlink(Entry? entry)
+        {
+            if (entry is { Identity.IsRegularFile: true } file && file.Links > Unlinked(file.Identity) + 1)
+                _unlinked[(file.Identity.DeviceMajor, file.Identity.DeviceMinor, file.Identity.Inode)] = Unlinked(file.Identity) + 1;
+        }
+    }
+
+    internal void TrackHardLinkChanges(HardLinkChanges changes) => _hardLinkChanges = changes;
 
     internal static GogLinuxInstallTree Inspect(StoreDirectoryDeletionHelper.DirectoryIdentity root, CancellationToken ct,
         string? subtree = null, bool allowLinks = true)
@@ -126,6 +143,9 @@ internal sealed class GogLinuxInstallTree(StoreDirectoryDeletionHelper.Directory
             return null;
         if (entry.MountId != root.Entry.MountId || !(entry.IsDirectory || entry.IsRegularFile || entry.IsLink))
             throw Unsafe(path);
+        // Compare regular files against their observed count plus our own completed unlinks.
+        if (entry.IsRegularFile && _hardLinkChanges != null)
+            links += _hardLinkChanges.Unlinked(entry);
         return new Entry(entry, entry.IsDirectory ? 0 : links,
             entry.IsLink ? new FileInfo(path).LinkTarget ?? throw Unsafe(path) : null);
     }

@@ -20,6 +20,9 @@ using Retromind.Services.Stores.Gog.Auth;
 
 namespace Retromind.Services.Stores.Gog;
 
+public sealed record GogUninstallResult(bool GameRemoved, bool PrefixPreserved, bool Cancelled = false,
+    string? ErrorMessage = null);
+
 public enum GogInstallPlatform
 {
     Linux = 0,
@@ -347,73 +350,60 @@ public sealed class GogInstallService
         }
     }
 
-    public async Task UninstallGogGameAsync(
+    public async Task<GogUninstallResult> UninstallGogGameAsync(
         MediaItem item,
         CancellationToken ct = default,
         bool deletePrefix = true,
         Func<string, bool, Task<bool>>? preserveReferencedPath = null)
     {
-        if (item == null)
-            throw new ArgumentNullException(nameof(item));
-
-        // --- Extract paths from CustomFields ---
-        if (!item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var storedInstallPath) ||
-            string.IsNullOrWhiteSpace(storedInstallPath))
-        {
-            throw new InvalidOperationException("Cannot uninstall: install path is not set.");
-        }
-
+        ArgumentNullException.ThrowIfNull(item);
+        var storedInstallPath = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);
         if (!GogInstallPathHelper.TryResolveStoredPath(storedInstallPath, out var installPath))
-        {
-            throw new InvalidOperationException(
-                $"Cannot uninstall: install path '{storedInstallPath}' is invalid or escapes the portable data root.");
-        }
-        
+            throw new InvalidOperationException($"Cannot uninstall: the saved game folder is missing or invalid: '{storedInstallPath}'.");
+
         var storedPrefix = item.PrefixPath;
-        var prefixSkippedForSafety = !string.IsNullOrWhiteSpace(storedPrefix);
-        await Task.Run(async () =>
+        var mutationBegan = false;
+        StoreDirectoryDeletionHelper.DirectoryIdentity? prefix = null;
+        try
         {
-            StoreDirectoryDeletionHelper.DirectoryIdentity install;
-            try { install = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: true); }
-            catch (IOException ex) when (ex is not DirectoryNotFoundException)
+            await Task.Run(async () =>
             {
-                throw new InvalidOperationException(ex.Message, ex);
-            }
-            var prefix = StoreMutationSafety.FindOwnedPrefix(item, install.Path,
-                deletePrefix && preserveReferencedPath != null);
-            if (StoreInstallPathSafety.IsDangerousInstallPath(install.Path) ||
-                !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
-                throw new InvalidOperationException($"The GOG installation is no longer owned by this item: '{install.Path}'.");
+                StoreDirectoryDeletionHelper.DirectoryIdentity install;
+                try { install = StoreMutationSafety.CaptureInstallDirectory(installPath, removeRoot: true); }
+                catch (IOException ex) when (ex is not DirectoryNotFoundException)
+                {
+                    throw new InvalidOperationException(ex.Message, ex);
+                }
+                prefix = StoreMutationSafety.FindOwnedPrefix(item, install.Path, deletePrefix && preserveReferencedPath != null);
+                if (StoreInstallPathSafety.IsDangerousInstallPath(install.Path) ||
+                    !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
+                    throw new InvalidOperationException($"The GOG installation is no longer owned by this item: '{install.Path}'.");
 
-            if (!string.IsNullOrWhiteSpace(storedPrefix) &&
-                StoreMutationSafety.Contains(install.Path,
-                    PrefixPathHelper.ResolveAbsolutePrefixPath(storedPrefix, AppPaths.LibraryRoot)))
-                throw new IOException($"The installation contains the configured Wine/Proton prefix: '{install.Path}'.");
+                if (!string.IsNullOrWhiteSpace(storedPrefix) && StoreMutationSafety.Contains(install.Path,
+                        PrefixPathHelper.ResolveAbsolutePrefixPath(storedPrefix, AppPaths.LibraryRoot)))
+                    throw new IOException($"The installation contains the configured Wine/Proton prefix: '{install.Path}'.");
 
-            if (preserveReferencedPath != null &&
-                await preserveReferencedPath(install.Path, false).ConfigureAwait(false))
-                throw new InvalidOperationException($"The game folder is also used by another library item: '{install.Path}'.");
+                if (preserveReferencedPath != null && await preserveReferencedPath(install.Path, false).ConfigureAwait(false))
+                    throw new InvalidOperationException($"The game folder is also used by another library item: '{install.Path}'.");
 
-            ct.ThrowIfCancellationRequested();
-            if (storedInstallPath != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ||
-                storedPrefix != item.PrefixPath || !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
-                throw new IOException($"The GOG installation configuration changed: '{install.Path}'.");
+                ct.ThrowIfCancellationRequested();
+                install.Verify();
+                StoreDirectoryDeletionHelper.RequireNoMountedEntries(install.Path, includeRoot: true);
+                if (storedInstallPath != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ||
+                    storedPrefix != item.PrefixPath || !GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item))
+                    throw new IOException($"The GOG installation configuration changed: '{install.Path}'.");
 
-            StoreDirectoryDeletionHelper.DeleteDirectoryTree(install, ct);
-            if (prefix is not { } target ||
-                preserveReferencedPath != null && await preserveReferencedPath(target.Path, true).ConfigureAwait(false))
-                return;
+                GogInstallDirectorySafety.WriteMarker(install.Path, item, incomplete: true, expected: install);
+                mutationBegan = true;
+                DeleteOwnedGameDirectory(install, item, ct);
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (mutationBegan && ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return new(false, !string.IsNullOrWhiteSpace(storedPrefix), ex is OperationCanceledException, ex.Message);
+        }
 
-            if (storedPrefix == item.PrefixPath && StoreMutationSafety.FindOwnedPrefix(item, install.Path, true) == target)
-            {
-                StoreDirectoryDeletionHelper.DeleteDirectoryTree(target, ct);
-                prefixSkippedForSafety = false;
-            }
-        }, ct).ConfigureAwait(false);
-
-        // --- Phase C: Logical cleanup (metadata) ---
-        // Only reached if Phase B succeeded completely.
-        // Remove all Store.* custom fields related to the installation.
+        // The game removal is confirmed. Optional prefix cleanup cannot undo this state change.
         var fieldsToRemove = new[]
         {
             CustomFieldKeyHelper.StoreInstallPath,
@@ -436,18 +426,73 @@ public sealed class GogInstallService
             .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         item.GogDlcInstallations = null;
 
-        // Only clear PrefixPath metadata if we actually deleted the prefix safely.
-        // If prefix was skipped for safety, preserve the metadata so the user can clean up manually.
-        if (!prefixSkippedForSafety)
+        GogLaunchConfigurationHelper.ClearAfterUninstall(item);
+
+        var prefixPreserved = !string.IsNullOrWhiteSpace(storedPrefix);
+        if (prefix is not { } target)
+            return new(true, prefixPreserved);
+        try
         {
-            item.PrefixPath = null;
+            var removedPrefix = await Task.Run(async () =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (preserveReferencedPath != null && await preserveReferencedPath(target.Path, true).ConfigureAwait(false))
+                    return false;
+                ct.ThrowIfCancellationRequested();
+                if (storedPrefix != item.PrefixPath || StoreMutationSafety.FindOwnedPrefix(item, installPath, true) != target)
+                    return false;
+                StoreDirectoryDeletionHelper.DeleteDirectoryTree(target, ct);
+                return true;
+            }).ConfigureAwait(false);
+            if (removedPrefix)
+                item.PrefixPath = null;
+            return new(true, !removedPrefix);
         }
-        else
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Debug.WriteLine($"[Info] Prefix path metadata preserved for manual cleanup: '{item.PrefixPath}'");
+            return new(true, true, ex is OperationCanceledException, ex.Message);
+        }
+    }
+
+    private static void DeleteOwnedGameDirectory(StoreDirectoryDeletionHelper.DirectoryIdentity install, MediaItem item,
+        CancellationToken ct)
+    {
+        var marker = Path.Combine(install.Path, GogInstallDirectorySafety.MarkerFileName);
+        foreach (var child in Directory.EnumerateFileSystemEntries(install.Path))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!FileSystemPathIdentity.Equals(child, marker))
+            {
+                install.Verify();
+                StoreDirectoryDeletionHelper.DeleteDirectoryEntryWithoutFollowingLinks(child, install.Entry, ct);
+            }
         }
 
-        GogLaunchConfigurationHelper.ClearAfterUninstall(item);
+        ct.ThrowIfCancellationRequested();
+        install.Verify();
+        if (!GogInstallDirectorySafety.HasOwnershipMarker(install.Path, item) ||
+            Directory.EnumerateFileSystemEntries(install.Path).Any(path => !FileSystemPathIdentity.Equals(path, marker)))
+            throw new IOException($"The GOG game directory changed during removal: '{install.Path}'.");
+
+        LinuxFileSystemHelper.Unlink(marker);
+        try
+        {
+            install.Verify();
+            Directory.Delete(install.Path, recursive: false);
+        }
+        catch (Exception deletionFailure) when (deletionFailure is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                GogInstallDirectorySafety.WriteMarker(install.Path, item, incomplete: true, expected: install);
+            }
+            catch (Exception restoreFailure) when (restoreFailure is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"Could not remove '{install.Path}' or restore its ownership marker. " +
+                    $"{deletionFailure.Message} {restoreFailure.Message}", deletionFailure);
+            }
+            throw;
+        }
     }
 
     public Task<GogDownloadedInstallerPackage> DownloadInstallerPackageAsync(
@@ -526,13 +571,13 @@ public sealed class GogInstallService
         }
     }
 
-    internal async Task DeleteInstalledQueuedStagingAsync(GogInstallerPackage package)
+    internal async Task<GogStagingCleanup> DeleteInstalledQueuedStagingAsync(GogInstallerPackage package)
     {
         var staging = GogInstallerArchive.GetStagingDirectory(package);
         lock (_queuedStagingGate)
         {
             if (DeferQueuedStagingCleanup(staging))
-                return;
+                return new(staging, GogStagingCleanupStatus.Deferred);
         }
 
         // A manual installation can also be reading the queue staging under this semaphore.
@@ -541,8 +586,9 @@ public sealed class GogInstallService
         {
             lock (_queuedStagingGate)
             {
-                if (!DeferQueuedStagingCleanup(staging))
-                    GogInstallerArchive.DeleteQueuedStagingBestEffort(package);
+                return DeferQueuedStagingCleanup(staging)
+                    ? new(staging, GogStagingCleanupStatus.Deferred)
+                    : GogInstallerArchive.DeleteQueuedStagingBestEffort(package);
             }
         }
         finally

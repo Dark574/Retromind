@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
@@ -9,6 +10,32 @@ namespace Retromind.Tests.Services.Stores.Epic;
 
 public sealed class EpicInstallServiceTests
 {
+    [Theory]
+    [InlineData("symlink")]
+    [InlineData("dangling")]
+    [InlineData("hardlink")]
+    public void LinkedOwnershipMarkerCannotBeUsedOrOverwritten(string kind)
+    {
+        using var root = new TemporaryDirectory();
+        var path = root.CreateDirectory("game");
+        var item = CreateEpicItem();
+        var service = CreateService();
+        service.WriteMarker(path, item);
+        var marker = Path.Combine(path, EpicInstallService.MarkerFileName);
+        var external = root.GetPath("outside-marker.json");
+        File.Move(marker, external);
+        var original = File.ReadAllText(external);
+        if (kind == "hardlink") Assert.Equal(0, MakeHardLink(external, marker));
+        else File.CreateSymbolicLink(marker, kind == "dangling" ? root.GetPath("unavailable") : external);
+
+        Assert.False(service.AssessDirectory(path, item).IsAllowed);
+        Assert.Throws<InvalidOperationException>(() => service.WriteMarker(path, item));
+        Assert.Equal(original, File.ReadAllText(external));
+        Assert.False(File.Exists(root.GetPath("unavailable")));
+    }
+
+    [DllImport("libc", EntryPoint = "link")]
+    private static extern int MakeHardLink(string original, string link);
     [Theory]
     [InlineData(null)]
     [InlineData("")]

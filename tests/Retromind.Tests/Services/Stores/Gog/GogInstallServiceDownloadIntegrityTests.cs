@@ -334,7 +334,8 @@ public sealed class GogInstallServiceDownloadIntegrityTests
 
         try
         {
-            await service.DeleteInstalledQueuedStagingAsync(package).WaitAsync(TimeSpan.FromSeconds(5));
+            var cleanup = await service.DeleteInstalledQueuedStagingAsync(package).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(GogStagingCleanupStatus.Deferred, cleanup.Status);
             Assert.True(File.Exists(file));
         }
         finally

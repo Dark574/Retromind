@@ -166,6 +166,65 @@ public sealed class GogLinuxInstallTransferTests
         GogLinuxInstallTransfer.MoveDirectoryContentsOverwrite(StoreDirectoryDeletionHelper.CaptureDirectory(source),
             StoreDirectoryDeletionHelper.CaptureDirectory(destination), ct);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransferTracksItsOwnUnlinksAcrossMultipleSourceAndTargetNames(bool crossFilesystem)
+    {
+        using var root = new TemporaryDirectory();
+        var targetParent = crossFilesystem ? CreateSharedMemoryFixture() : root.CreateDirectory("second");
+        try
+        {
+            var source = root.CreateDirectory("source");
+            var target = Directory.CreateDirectory(Path.Combine(targetParent, "game")).FullName;
+            var outsideSource = root.CreateFile("outside/source.dat", "new payload");
+            var outsideTarget = Path.Combine(targetParent, "outside-target.dat");
+            File.WriteAllText(outsideTarget, "unrelated target inode");
+            foreach (var name in new[] { "a.dat", "b.dat" })
+            {
+                Assert.Equal(0, Link(outsideSource, Path.Combine(source, name)));
+                Assert.Equal(0, Link(outsideTarget, Path.Combine(target, name)));
+            }
+            if (!crossFilesystem)
+            {
+                Assert.Equal(0, Link(outsideSource, Path.Combine(target, "c.dat")));
+                File.WriteAllText(Path.Combine(source, "c.dat"), "replacement for source inode's target alias");
+            }
+
+            await Transfer(source, target);
+
+            Assert.Empty(Directory.GetFileSystemEntries(source));
+            Assert.Equal("new payload", File.ReadAllText(outsideSource));
+            Assert.Equal("unrelated target inode", File.ReadAllText(outsideTarget));
+            foreach (var name in new[] { "a.dat", "b.dat" })
+            {
+                Assert.Equal("new payload", File.ReadAllText(Path.Combine(target, name)));
+                Assert.NotEqual(LinuxFileSystemHelper.ReadEntryIdentity(outsideSource), LinuxFileSystemHelper.ReadEntryIdentity(Path.Combine(target, name)));
+            }
+        }
+        finally { if (crossFilesystem) Directory.Delete(targetParent, recursive: true); }
+    }
+
+    [Fact]
+    public void ExpectedUnlinkDoesNotHideAnExternalHardlinkCountChange()
+    {
+        using var root = new TemporaryDirectory();
+        var path = root.CreateDirectory("source");
+        var first = root.CreateFile("source/first.dat", "payload");
+        var second = root.GetPath("source/second.dat");
+        Assert.Equal(0, Link(first, second));
+        var tree = GogLinuxInstallTree.Inspect(StoreDirectoryDeletionHelper.CaptureDirectory(path), CancellationToken.None);
+        var changes = new GogLinuxInstallTree.HardLinkChanges();
+        tree.TrackHardLinkChanges(changes);
+
+        File.Delete(first);
+        changes.RecordUnlink(tree.Get("first.dat"));
+        tree.Verify("second.dat", tree.Get("second.dat"));
+
+        Assert.Equal(0, Link(second, root.GetPath("unplanned.dat")));
+        Assert.Throws<IOException>(() => tree.Verify("second.dat", tree.Get("second.dat")));
+    }
+
     private static string CreateSharedMemoryFixture() =>
         Directory.CreateDirectory(Path.Combine("/dev/shm", $"retromind-gog-test-{Guid.NewGuid():N}")).FullName;
 

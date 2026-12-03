@@ -21,6 +21,7 @@ internal static class GogInstallerArchive
     private const string VersionsDirectoryName = "Versions";
 
     internal static string DefaultRoot => Path.Combine(AppPaths.DataRoot, "GogOfflineInstallers");
+    internal static string QueueRoot => Path.Combine(AppPaths.DataRoot, "State", "Downloads", "Gog");
 
     internal static string GetPackageDirectory(DownloadSettings settings, GogInstallerPackage package,
         string? baseGameId = null, string? gameTitle = null)
@@ -83,20 +84,11 @@ internal static class GogInstallerArchive
     }
 
     internal static string GetStagingDirectory(GogInstallerPackage package) =>
-        Path.Combine(AppPaths.DataRoot, "State", "Downloads", "Gog",
+        Path.Combine(QueueRoot,
             GetGameDirectoryName(package), GetPlatformName(package.Platform), GetRevision(package));
 
-    internal static void DeleteQueuedStagingBestEffort(GogInstallerPackage package)
-    {
-        try
-        {
-            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(GetStagingDirectory(package));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The installation is complete. Leaving staging behind is safe.
-        }
-    }
+    internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package) =>
+        GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package));
 
     internal static void DeleteArchivedQueuedFilesBestEffort(GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded)

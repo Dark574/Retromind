@@ -111,6 +111,15 @@ public sealed class GogInstallerWorkflowService
             cancellationToken.ThrowIfCancellationRequested();
             if (request.IsDlc && (request.TrackBaseGameInstallation || request.CleanInstall || request.UseTemporaryLinuxDestination))
                 throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
+            if (request.CleanInstall)
+            {
+                var archivePath = request.DownloadSettings?.GogArchiveDirectory;
+                var archiveRoot = string.IsNullOrWhiteSpace(archivePath) ? GogInstallerArchive.DefaultRoot : AppPaths.ResolveDataPath(archivePath);
+                if (StoreMutationSafety.Contains(request.InstallPath, archiveRoot) || StoreMutationSafety.Contains(archiveRoot, request.InstallPath) ||
+                    StoreMutationSafety.Contains(request.InstallPath, GogInstallerArchive.QueueRoot) ||
+                    StoreMutationSafety.Contains(GogInstallerArchive.QueueRoot, request.InstallPath))
+                    throw new IOException($"Clean installation would overlap the installer archive or download queue: '{request.InstallPath}'.");
+            }
 
             if (request.IsInstallDirectoryReferenced != null &&
                 await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
@@ -281,32 +290,22 @@ public sealed class GogInstallerWorkflowService
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending };
     }
 
-    internal static void DeleteStagingDirectoryBestEffort(string? stagingDirectory)
+    internal static GogStagingCleanup DeleteStagingDirectoryBestEffort(string? stagingDirectory)
     {
         if (string.IsNullOrWhiteSpace(stagingDirectory))
-            return;
-
-        string fullStagingPath;
-        try
-        {
-            fullStagingPath = Path.GetFullPath(stagingDirectory);
-        }
-        catch
-        {
-            return;
-        }
-
-        var marker = $"{Path.DirectorySeparatorChar}.retromind-gog-installers{Path.DirectorySeparatorChar}";
-        if (fullStagingPath.IndexOf(marker, FileSystemPathIdentity.Comparison) < 0)
-            return;
+            return new(string.Empty, GogStagingCleanupStatus.Missing);
 
         try
         {
-            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(fullStagingPath);
+            var fullPath = Path.GetFullPath(stagingDirectory);
+            var marker = $"{Path.DirectorySeparatorChar}.retromind-gog-installers{Path.DirectorySeparatorChar}";
+            if (!fullPath.Contains(marker, FileSystemPathIdentity.Comparison))
+                return new(fullPath, GogStagingCleanupStatus.Incomplete, "The path is outside managed installer staging.");
+            return GogStagingCleanup.RemoveDirectory(fullPath);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {
-            Debug.WriteLine($"[GOG] Failed to delete staging directory '{fullStagingPath}': {ex.Message}");
+            return new(stagingDirectory, GogStagingCleanupStatus.Incomplete, ex.Message);
         }
     }
 
@@ -701,7 +700,8 @@ public sealed class GogInstallerWorkflowService
         foreach (var entry in Directory.EnumerateFileSystemEntries(root.Path))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (PathsEqual(entry, marker) || StoreMutationSafety.Contains(entry, staging.Path))
+            if (PathsEqual(entry, marker) || Path.GetFileName(entry) == ".retromind-gog-installers" ||
+                StoreMutationSafety.Contains(entry, staging.Path))
             {
                 appendLog($"Preserving: {entry}");
                 continue;

@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal static class GogWindowsShortcutPolicy
+internal static partial class GogWindowsShortcutPolicy
 {
     private const string WineMenuBuilderOverride = "winemenubuilder.exe=d";
 
@@ -29,117 +32,148 @@ internal static class GogWindowsShortcutPolicy
             : existing.TrimEnd(';') + ";" + WineMenuBuilderOverride;
     }
 
-    internal static int RemoveUnwantedExports(
-        string prefixRoot,
-        bool createDesktopShortcut,
-        bool createStartMenuShortcuts,
-        IDictionary<string, string?>? processEnvironment = null)
+    internal sealed record ExportRoot(string Path, bool Recursive, StoreDirectoryDeletionHelper.DirectoryIdentity Anchor,
+        HashSet<string> ExistingPaths, HashSet<LinuxFileSystemHelper.EntryIdentity> ExistingEntries);
+
+    internal static IReadOnlyList<ExportRoot> CaptureExports(string prefix, bool createDesktopShortcut,
+        bool createStartMenuShortcuts, IDictionary<string, string?> processEnvironment)
     {
-        if (string.IsNullOrWhiteSpace(prefixRoot) ||
-            (createDesktopShortcut && createStartMenuShortcuts))
-        {
-            return 0;
-        }
-
-        string prefix;
-        try
-        {
-            prefix = Path.GetFullPath(prefixRoot);
-        }
-        catch
-        {
-            return 0;
-        }
-
-        var removed = 0;
+        var roots = new List<ExportRoot>();
         if (!createDesktopShortcut)
         {
-            var usersRoot = Path.Combine(prefix, "drive_c", "users");
-            foreach (var userDirectory in EnumerateDirectories(usersRoot))
+            var users = Path.Combine(prefix, "drive_c", "users");
+            try
             {
-                removed += DeleteDesktopFilesForPrefix(
-                    Path.Combine(userDirectory, "Desktop"),
-                    prefix,
-                    recursive: false);
+                if (Directory.Exists(users) && !StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(users))
+                {
+                    foreach (var user in Directory.EnumerateDirectories(users))
+                        Capture(Path.Combine(user, "Desktop"), recursive: false);
+                }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-
         if (!createStartMenuShortcuts)
         {
-            var xdgDataHome = GetEnvironmentValue(processEnvironment, "XDG_DATA_HOME");
-            if (string.IsNullOrWhiteSpace(xdgDataHome))
-            {
-                var home = GetEnvironmentValue(processEnvironment, "HOME");
-                if (!string.IsNullOrWhiteSpace(home))
-                    xdgDataHome = Path.Combine(home, ".local", "share");
-            }
+            var data = GetEnvironmentValue(processEnvironment, "XDG_DATA_HOME");
+            var home = GetEnvironmentValue(processEnvironment, "HOME");
+            if (string.IsNullOrWhiteSpace(data) && !string.IsNullOrWhiteSpace(home))
+                data = Path.Combine(home, ".local", "share");
+            if (!string.IsNullOrWhiteSpace(data) && Path.IsPathFullyQualified(data))
+                Capture(Path.Combine(data, "applications", "wine"), recursive: true);
+        }
+        return roots;
 
-            if (!string.IsNullOrWhiteSpace(xdgDataHome))
+        void Capture(string path, bool recursive)
+        {
+            try
             {
-                removed += DeleteDesktopFilesForPrefix(
-                    Path.Combine(xdgDataHome, "applications", "wine"),
-                    prefix,
-                    recursive: true);
+                if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path))
+                    return;
+                var existing = path;
+                while (!Directory.Exists(existing))
+                    existing = Path.GetDirectoryName(existing) ?? throw new IOException("No stable shortcut directory.");
+                var anchor = StoreDirectoryDeletionHelper.CaptureDirectory(existing);
+                var paths = new HashSet<string>(StringComparer.Ordinal);
+                var entries = new HashSet<LinuxFileSystemHelper.EntryIdentity>();
+                foreach (var (file, entry) in EnumerateExports(path, recursive, anchor))
+                {
+                    paths.Add(file);
+                    entries.Add(entry);
+                }
+                roots.Add(new(path, recursive, anchor, paths, entries));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    internal static int RemoveUnwantedExports(IReadOnlyList<ExportRoot> before, string prefix, string installPath, string winePath)
+    {
+        var removed = 0;
+        foreach (var root in before)
+        {
+            try
+            {
+                foreach (var (path, entry) in EnumerateExports(root.Path, root.Recursive, root.Anchor))
+                {
+                    if (root.ExistingPaths.Contains(path) || before.Any(item => item.ExistingEntries.Contains(entry)) || !entry.IsRegularFile)
+                        continue;
+                    var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(path)!);
+                    if (!IsUnchangedRegularFile(path, entry) || new FileInfo(path).Length > 64 * 1024 ||
+                        !TargetsInstalledExecutable(File.ReadAllLines(path), prefix, installPath, winePath))
+                        continue;
+                    root.Anchor.Verify();
+                    directory.Verify();
+                    if (!IsUnchangedRegularFile(path, entry))
+                        continue;
+                    LinuxFileSystemHelper.Unlink(path);
+                    removed++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Ambiguous or unreadable exports stay in place.
             }
         }
-
         return removed;
     }
 
-    private static int DeleteDesktopFilesForPrefix(
-        string directory,
-        string prefix,
-        bool recursive)
+    private static IEnumerable<(string Path, LinuxFileSystemHelper.EntryIdentity Identity)> EnumerateExports(
+        string path, bool recursive, StoreDirectoryDeletionHelper.DirectoryIdentity anchor)
     {
-        try
+        if (!Directory.Exists(path))
+            yield break;
+        anchor.Verify();
+        StoreDirectoryDeletionHelper.RequireNoMountedEntries(path, includeRoot: anchor.Path != path);
+        var pending = new Stack<string>();
+        pending.Push(path);
+        while (pending.TryPop(out var directory))
         {
-            if (!Directory.Exists(directory))
-                return 0;
-
-            var options = new EnumerationOptions
+            var identity = StoreDirectoryDeletionHelper.CaptureDirectory(directory);
+            if (identity.Entry.MountId != anchor.Entry.MountId)
+                throw new IOException("The Wine export directory crossed a mount boundary.");
+            foreach (var child in Directory.EnumerateFileSystemEntries(directory))
             {
-                RecurseSubdirectories = recursive,
-                IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.ReparsePoint
-            };
-            var prefixMarker = $"\"WINEPREFIX={prefix}\"";
-            var removed = 0;
-
-            foreach (var path in Directory.EnumerateFiles(directory, "*.desktop", options))
-            {
-                try
-                {
-                    if (!File.ReadAllText(path).Contains(prefixMarker, StringComparison.Ordinal))
-                        continue;
-
-                    File.Delete(path);
-                    removed++;
-                }
-                catch
-                {
-                    // best-effort compatibility cleanup
-                }
+                identity.Verify();
+                if (LinuxFileSystemHelper.ReadEntryIdentity(child) is not { } entry || entry.MountId != anchor.Entry.MountId)
+                    throw new IOException("A Wine export entry changed.");
+                if (entry.IsDirectory && recursive)
+                    pending.Push(child);
+                else if (Path.GetExtension(child) == ".desktop")
+                    yield return (child, entry);
             }
-
-            return removed;
-        }
-        catch
-        {
-            return 0;
         }
     }
 
-    private static string[] EnumerateDirectories(string root)
+    [GeneratedRegex("^Exec=env \"WINEPREFIX=([^\"]+)\" +(?:\"([^\"]+)\"|([^ \"\t]+)) +(?:\"([^\"]+)\"|([^ \"\t]+))(?: +.*)?$")]
+    private static partial Regex DirectWineExport();
+
+    private static bool TargetsInstalledExecutable(IEnumerable<string> lines, string prefix, string installPath, string winePath)
     {
-        try
+        var commands = lines.Where(line => line.StartsWith("Exec=", StringComparison.Ordinal)).Take(2).ToArray();
+        if (commands.Length != 1)
+            return false;
+        var match = DirectWineExport().Match(commands[0]);
+        if (!match.Success || match.Groups[1].Value != prefix)
+            return false;
+        var wine = match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
+        if (wine != "wine" && wine != winePath)
+            return false;
+        var executable = match.Groups[4].Success ? match.Groups[4].Value : match.Groups[5].Value;
+        if (executable.StartsWith("Z:", StringComparison.OrdinalIgnoreCase) &&
+            new DirectoryInfo(Path.Combine(prefix, "dosdevices", "z:")).LinkTarget == "/")
         {
-            return Directory.Exists(root) ? Directory.GetDirectories(root) : [];
+            executable = "/" + executable[2..].Replace('\\', '/').TrimStart('/');
+            while (executable.Contains("//", StringComparison.Ordinal)) executable = executable.Replace("//", "/", StringComparison.Ordinal);
         }
-        catch
-        {
-            return [];
-        }
+        return Path.IsPathFullyQualified(executable) && executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+               Path.GetFullPath(executable) == executable && StoreMutationSafety.Contains(installPath, executable) &&
+               !StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(executable) &&
+               LinuxFileSystemHelper.ReadEntryIdentity(executable) is { IsRegularFile: true };
     }
+
+    private static bool IsUnchangedRegularFile(string path, LinuxFileSystemHelper.EntryIdentity expected) =>
+        !StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path) &&
+        LinuxFileSystemHelper.ReadEntryIdentity(path, out var links) == expected && links == 1;
 
     private static string? GetEnvironmentValue(
         IDictionary<string, string?>? processEnvironment,

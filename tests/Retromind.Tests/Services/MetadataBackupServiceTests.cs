@@ -189,6 +189,30 @@ public sealed class MetadataBackupServiceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackupOperations_RejectLinkedDirectoryAndLinkedEntries(bool linkRoot)
+    {
+        using var temp = new TemporaryDirectory();
+        var service = new MetadataBackupService(temp.RootPath);
+        var outside = temp.CreateFile("outside/RetromindMetadata-legacy.zip", "outside bytes");
+        var path = Path.Combine(service.BackupDirectory, Path.GetFileName(outside));
+        if (linkRoot)
+            Directory.CreateSymbolicLink(service.BackupDirectory, Path.GetDirectoryName(outside)!);
+        else
+        {
+            Directory.CreateDirectory(service.BackupDirectory);
+            File.CreateSymbolicLink(path, outside);
+        }
+
+        await Assert.ThrowsAsync<IOException>(() => service.DeleteBackupAsync(path));
+        if (linkRoot)
+            await Assert.ThrowsAsync<IOException>(() => service.CreateBackupAsync(SampleContent, MetadataBackupReason.Manual));
+        Assert.Equal("outside bytes", File.ReadAllText(outside));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(outside)!));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(9)]
     public async Task CreateBackupAsync_RetainsTenValidAutomaticBackupsAndPreservesDamagedArchive(

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Retromind.Services;
+using Retromind.Services.Stores;
 
 namespace Retromind.Helpers;
 
@@ -84,8 +85,7 @@ public static class AppPaths
     {
         try
         {
-            if (!Directory.Exists(ThemesRoot))
-                Directory.CreateDirectory(ThemesRoot);
+            var themes = StoreDirectoryDeletionHelper.PrepareDirectory(ThemesRoot);
 
             // Copy defaults shipped with the app (build output).
             var shippedThemesRoot = Path.Combine(AppContext.BaseDirectory, "Themes");
@@ -111,7 +111,7 @@ public static class AppPaths
                 }
                 else if (File.Exists(entry))
                 {
-                    if (File.Exists(target))
+                    if (StoreDirectoryDeletionHelper.ReadRegularChild(themes, target) != null)
                         continue;
 
                     File.Copy(entry, target, overwrite: false);
@@ -164,11 +164,15 @@ public static class AppPaths
                      !string.Equals(targetHash, installedHash, StringComparison.Ordinal))))
                     return;
 
-                WriteSystemHostFile(target, temp => File.Copy(source, temp));
+                WriteSystemHostFile(target, stream =>
+                {
+                    using var input = File.OpenRead(source);
+                    input.CopyTo(stream);
+                });
             }
 
             if (!string.Equals(installedHash, sourceHash, StringComparison.Ordinal))
-                WriteSystemHostFile(marker, temp => File.WriteAllText(temp, sourceHash));
+                WriteSystemHostFile(marker, stream => stream.Write(Encoding.UTF8.GetBytes(sourceHash)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -178,7 +182,8 @@ public static class AppPaths
 
     private static string? GetThemeXamlHash(string path)
     {
-        if (!File.Exists(path))
+        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path) ||
+            LinuxFileSystemHelper.ReadEntryIdentity(path) is not { IsRegularFile: true })
             return null;
         using var stream = File.OpenRead(path);
         return stream.Length > ThemeLoader.MaxThemeXamlBytes ? null : Convert.ToHexString(SHA256.HashData(stream));
@@ -241,18 +246,10 @@ public static class AppPaths
         return GetThemeXamlHash(Path.Combine(directory, "theme.axaml"));
     }
 
-    private static void WriteSystemHostFile(string target, Action<string> write)
+    private static void WriteSystemHostFile(string target, Action<Stream> write)
     {
-        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            write(temp);
-            File.Move(temp, target, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temp);
-        }
+        var root = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(target)!);
+        StoreDirectoryDeletionHelper.WriteRegularChildAtomically(root, target, write);
     }
 
     internal static void EnsurePortableThemeDirectory(string shippedDir, string targetDir)
@@ -311,10 +308,11 @@ public static class AppPaths
     private static void PublishPortableThemeDirectory(string shippedDir, string targetDir, string? contentHash = null)
     {
         var paths = GetThemeUpdatePaths(targetDir);
-        Directory.CreateDirectory(paths.TransactionDirectory);
+        var themes = VerifyThemePaths(targetDir, paths);
+        var transaction = StoreDirectoryDeletionHelper.PrepareDirectory(paths.TransactionDirectory);
 
         if (Directory.Exists(paths.StagingDirectory))
-            Directory.Delete(paths.StagingDirectory, recursive: true);
+            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(paths.StagingDirectory);
 
         CopyDirectoryRecursive(shippedDir, paths.StagingDirectory);
         WriteThemeManifestOrThrow(paths.StagingDirectory, shippedDir, contentHash);
@@ -323,6 +321,9 @@ public static class AppPaths
         var movedExistingTheme = false;
         try
         {
+            themes.Verify();
+            transaction.Verify();
+            VerifyThemePaths(targetDir, paths);
             if (Directory.Exists(targetDir))
             {
                 if (Directory.Exists(paths.BackupDirectory))
@@ -334,8 +335,11 @@ public static class AppPaths
 
             var targetParent = Path.GetDirectoryName(targetDir);
             if (!string.IsNullOrWhiteSpace(targetParent))
-                Directory.CreateDirectory(targetParent);
+                StoreDirectoryDeletionHelper.PrepareDirectory(targetParent);
 
+            themes.Verify();
+            transaction.Verify();
+            VerifyThemePaths(targetDir, paths);
             Directory.Move(paths.StagingDirectory, targetDir);
         }
         catch
@@ -344,14 +348,20 @@ public static class AppPaths
                 !Directory.Exists(targetDir) &&
                 Directory.Exists(paths.BackupDirectory))
             {
+                themes.Verify();
+                transaction.Verify();
+                VerifyThemePaths(targetDir, paths);
                 Directory.Move(paths.BackupDirectory, targetDir);
             }
 
             throw;
         }
 
+        themes.Verify();
+        transaction.Verify();
+        VerifyThemePaths(targetDir, paths);
         if (Directory.Exists(paths.BackupDirectory))
-            Directory.Delete(paths.BackupDirectory, recursive: true);
+            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(paths.BackupDirectory);
 
         CleanupThemeUpdateDirectory(paths.TransactionDirectory);
     }
@@ -359,25 +369,47 @@ public static class AppPaths
     private static void RecoverInterruptedThemeUpdate(string targetDir)
     {
         var paths = GetThemeUpdatePaths(targetDir);
+        var themes = VerifyThemePaths(targetDir, paths);
+        if (!Directory.Exists(paths.TransactionDirectory))
+            return;
+        var transaction = StoreDirectoryDeletionHelper.CaptureDirectory(paths.TransactionDirectory);
 
         if (!Directory.Exists(targetDir) && Directory.Exists(paths.BackupDirectory))
         {
             var targetParent = Path.GetDirectoryName(targetDir);
             if (!string.IsNullOrWhiteSpace(targetParent))
-                Directory.CreateDirectory(targetParent);
+                StoreDirectoryDeletionHelper.PrepareDirectory(targetParent);
 
+            themes.Verify();
+            transaction.Verify();
+            VerifyThemePaths(targetDir, paths);
             Directory.Move(paths.BackupDirectory, targetDir);
         }
         else if (Directory.Exists(targetDir) && Directory.Exists(paths.BackupDirectory))
         {
             // The staging directory was already published before the previous process stopped.
-            Directory.Delete(paths.BackupDirectory, recursive: true);
+            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(paths.BackupDirectory);
         }
 
         if (Directory.Exists(paths.StagingDirectory))
-            Directory.Delete(paths.StagingDirectory, recursive: true);
+            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(paths.StagingDirectory);
 
         CleanupThemeUpdateDirectory(paths.TransactionDirectory);
+    }
+
+    private static StoreDirectoryDeletionHelper.DirectoryIdentity VerifyThemePaths(string targetDir,
+        (string TransactionDirectory, string StagingDirectory, string BackupDirectory) paths)
+    {
+        var root = StoreDirectoryDeletionHelper.PrepareDirectory(ThemesRoot);
+        if (Path.GetFullPath(targetDir) == root.Path || StoreMutationSafety.Contains(
+                Path.GetDirectoryName(paths.TransactionDirectory)!, targetDir))
+            throw new IOException($"Invalid portable theme destination: '{targetDir}'.");
+        foreach (var directory in new[] { targetDir, paths.StagingDirectory, paths.BackupDirectory })
+        {
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(root, directory);
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(directory, includeRoot: true);
+        }
+        return root;
     }
 
     private static void CleanupThemeUpdateDirectory(string transactionDirectory)
@@ -385,7 +417,7 @@ public static class AppPaths
         if (Directory.Exists(transactionDirectory) &&
             !Directory.EnumerateFileSystemEntries(transactionDirectory).Any())
         {
-            Directory.Delete(transactionDirectory);
+            DeleteEmptyDirectory(transactionDirectory);
         }
 
         var transactionRoot = Path.GetDirectoryName(transactionDirectory);
@@ -393,7 +425,15 @@ public static class AppPaths
             Directory.Exists(transactionRoot) &&
             !Directory.EnumerateFileSystemEntries(transactionRoot).Any())
         {
-            Directory.Delete(transactionRoot);
+            DeleteEmptyDirectory(transactionRoot);
+        }
+
+        static void DeleteEmptyDirectory(string directory)
+        {
+            var identity = StoreDirectoryDeletionHelper.CaptureDirectory(directory);
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(identity.Path, includeRoot: true);
+            identity.Verify();
+            Directory.Delete(identity.Path, recursive: false);
         }
     }
 
@@ -436,13 +476,13 @@ public static class AppPaths
 
     private static bool AreDirectoryContentsEquivalent(string leftDir, string rightDir)
     {
-        var leftFiles = Directory.GetFiles(leftDir, "*", SearchOption.AllDirectories)
+        var leftFiles = GetRegularThemeFiles(leftDir)
             .Where(path => !FileSystemPathIdentity.Equals(Path.GetFileName(path), ThemeManifestFileName))
             .Select(path => Path.GetRelativePath(leftDir, path).Replace('\\', '/'))
             .OrderBy(path => path, FileSystemPathIdentity.Comparer)
             .ToArray();
 
-        var rightFiles = Directory.GetFiles(rightDir, "*", SearchOption.AllDirectories)
+        var rightFiles = GetRegularThemeFiles(rightDir)
             .Where(path => !FileSystemPathIdentity.Equals(Path.GetFileName(path), ThemeManifestFileName))
             .Select(path => Path.GetRelativePath(rightDir, path).Replace('\\', '/'))
             .OrderBy(path => path, FileSystemPathIdentity.Comparer)
@@ -467,6 +507,11 @@ public static class AppPaths
 
     private static bool AreFilesEquivalent(string leftPath, string rightPath)
     {
+        if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(leftPath) ||
+            StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(rightPath) ||
+            LinuxFileSystemHelper.ReadEntryIdentity(leftPath) is not { IsRegularFile: true } ||
+            LinuxFileSystemHelper.ReadEntryIdentity(rightPath) is not { IsRegularFile: true })
+            return false;
         var leftInfo = new FileInfo(leftPath);
         var rightInfo = new FileInfo(rightPath);
         if (leftInfo.Length != rightInfo.Length)
@@ -550,6 +595,9 @@ public static class AppPaths
 
         try
         {
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(themeDir);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, manifestPath) == null)
+                return null;
             var json = File.ReadAllText(manifestPath);
             return JsonSerializer.Deserialize<ThemeManifest>(json);
         }
@@ -592,14 +640,16 @@ public static class AppPaths
         });
 
         var manifestPath = Path.Combine(themeDir, ThemeManifestFileName);
-        File.WriteAllText(manifestPath, json);
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(themeDir);
+        StoreDirectoryDeletionHelper.WriteRegularChildAtomically(directory, manifestPath,
+            stream => stream.Write(Encoding.UTF8.GetBytes(json)));
     }
 
     private static string ComputeDirectoryHash(string directory)
     {
         using var sha = SHA256.Create();
         var separator = new byte[] { 0 };
-        var files = Directory.GetFiles(directory, "*", SearchOption.AllDirectories);
+        var files = GetRegularThemeFiles(directory).ToArray();
         Array.Sort(files, FileSystemPathIdentity.Comparer);
 
         // Use file metadata to avoid hashing large theme assets at startup.
@@ -620,20 +670,47 @@ public static class AppPaths
         return Convert.ToHexString(sha.Hash ?? Array.Empty<byte>());
     }
 
+    private static IEnumerable<string> GetRegularThemeFiles(string directory)
+    {
+        var root = StoreDirectoryDeletionHelper.CaptureDirectory(directory);
+        var pending = new Stack<StoreDirectoryDeletionHelper.DirectoryIdentity>();
+        pending.Push(root);
+        while (pending.TryPop(out var dir))
+        {
+            dir.Verify();
+            foreach (var path in Directory.EnumerateFileSystemEntries(dir.Path))
+            {
+                dir.Verify();
+                if (LinuxFileSystemHelper.ReadEntryIdentity(path) is not { } entry || entry.MountId != root.Entry.MountId)
+                    throw new IOException($"A theme entry changed or crossed a mount boundary: '{path}'.");
+                if (entry.IsDirectory)
+                    pending.Push(new(path, entry));
+                else if (entry.IsRegularFile)
+                    yield return path;
+                else
+                    throw new IOException($"A theme entry is linked or not a regular file: '{path}'.");
+            }
+        }
+    }
+
     private static void CopyDirectoryRecursive(string sourceDir, string targetDir)
     {
-        Directory.CreateDirectory(targetDir);
-
-        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        var source = StoreDirectoryDeletionHelper.CaptureDirectory(sourceDir);
+        var target = StoreDirectoryDeletionHelper.PrepareDirectory(targetDir);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source.Path))
         {
-            var dest = Path.Combine(targetDir, Path.GetFileName(file));
-            File.Copy(file, dest, overwrite: true);
-        }
-
-        foreach (var dir in Directory.EnumerateDirectories(sourceDir))
-        {
-            var destSub = Path.Combine(targetDir, Path.GetFileName(dir));
-            CopyDirectoryRecursive(dir, destSub);
+            source.Verify();
+            target.Verify();
+            var child = Path.Combine(target.Path, Path.GetFileName(path));
+            if (LinuxFileSystemHelper.ReadEntryIdentity(path) is not { } entry ||
+                entry.MountId != source.Entry.MountId || LinuxFileSystemHelper.ReadEntryIdentity(child) != null)
+                throw new IOException($"A theme entry changed or crossed a mount boundary: '{path}'.");
+            if (entry.IsDirectory)
+                CopyDirectoryRecursive(path, child);
+            else if (entry.IsRegularFile)
+                File.Copy(path, child, overwrite: false);
+            else
+                throw new IOException($"A shipped theme entry is linked or not a regular file: '{path}'.");
         }
     }
     

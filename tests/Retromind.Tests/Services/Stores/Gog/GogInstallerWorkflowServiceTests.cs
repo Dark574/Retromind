@@ -663,6 +663,25 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.True(Directory.Exists(stagingPath));
     }
 
+    [Fact]
+    public void DeleteStagingDirectoryBestEffort_DistinguishesRemovedMissingAndFailedCleanup()
+    {
+        using var temp = new TemporaryDirectory();
+        var staging = temp.CreateDirectory("game/.retromind-gog-installers/revision");
+        temp.CreateFile("game/.retromind-gog-installers/revision/setup.sh");
+        Assert.Equal(GogStagingCleanupStatus.Removed, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
+        Assert.Equal(GogStagingCleanupStatus.Missing, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
+
+        var sentinel = temp.CreateFile("external/keep.dat", "keep");
+        Directory.CreateSymbolicLink(staging, Path.GetDirectoryName(sentinel)!);
+        var failed = GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging);
+        Assert.Equal(GogStagingCleanupStatus.Incomplete, failed.Status);
+        Assert.Equal(staging, failed.Path);
+        Assert.Equal("keep", File.ReadAllText(sentinel));
+        Assert.NotEqual(Retromind.ViewModels.DesktopGogWorkflow.FormatStagingCleanup(new(staging, GogStagingCleanupStatus.Removed)),
+            Retromind.ViewModels.DesktopGogWorkflow.FormatStagingCleanup(failed));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -892,6 +911,7 @@ public sealed class GogInstallerWorkflowServiceTests
         var main = root.CreateFile("game/game.x86_64", "old game");
         root.CreateFile("game/old1.bin", "old");
         root.CreateFile("game/old2.bin", "old");
+        var earlierInstaller = root.CreateFile("game/.retromind-gog-installers/old-revision/setup.sh", "unknown revision");
         var item = new MediaItem("Game");
         SetOwnedLaunch(item, path, main);
         var request = PrepareRequest(item, path, clean: true);
@@ -920,7 +940,31 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.Equal("installed", File.ReadAllText(main));
         Assert.False(File.Exists(Path.Combine(path, "old1.bin")));
         Assert.True(File.Exists(Path.Combine(request.StagingDirectory, "installer.sh")));
+        Assert.Equal("unknown revision", File.ReadAllText(earlierInstaller));
         Assert.True(GogInstallDirectorySafety.IsIncomplete(path, item)); // UI finalizes after launch detection.
+    }
+
+    [Fact]
+    public async Task CleanInstall_RejectsOverlapWithConfiguredOfflineArchive()
+    {
+        using var root = new TemporaryDirectory();
+        var game = root.CreateDirectory("game");
+        var main = root.CreateFile("game/game.x86_64", "game");
+        var archive = root.CreateFile("game/archived/setup.sh", "offline installer");
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, game, main);
+        var request = PrepareRequest(item, game, clean: true) with
+        {
+            DownloadSettings = new DownloadSettings { GogArchiveDirectory = Path.GetDirectoryName(archive) }
+        };
+
+        var result = await CreateService(root.RootPath).RunAsync(request, _ => { });
+
+        Assert.False(result.Success);
+        Assert.Contains("overlap", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal("offline installer", File.ReadAllText(archive));
+        Assert.True(File.Exists(main));
+        Assert.False(GogInstallDirectorySafety.IsIncomplete(game, item));
     }
 
     [Fact]

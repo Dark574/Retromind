@@ -83,6 +83,36 @@ public sealed class AppPathsThemeSyncTests
         Assert.False(Directory.Exists(paths.TransactionDirectory));
     }
 
+    [Theory]
+    [InlineData("root")]
+    [InlineData("backup")]
+    [InlineData("staging")]
+    public void EnsurePortableThemeDirectory_PreservesTargetsOfLinkedTransactionDirectories(string which)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shipped = CreateShippedTheme(temp, "shipped theme");
+        var target = Path.Combine(AppPaths.ThemesRoot, "Default");
+        AppPaths.EnsurePortableThemeDirectory(shipped, target);
+        var outside = temp.CreateFile("outside/theme.axaml", "external layout");
+        var transaction = AppPaths.GetThemeUpdatePaths(target);
+        var link = which switch
+        {
+            "root" => Path.GetDirectoryName(transaction.TransactionDirectory)!,
+            "backup" => transaction.BackupDirectory,
+            _ => transaction.StagingDirectory
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, Path.GetDirectoryName(outside)!);
+        File.WriteAllText(Path.Combine(shipped, "theme.axaml"), "updated layout");
+
+        AppPaths.EnsurePortableThemeDirectory(shipped, target);
+
+        Assert.Equal("external layout", File.ReadAllText(outside));
+        Assert.Equal("shipped theme", File.ReadAllText(Path.Combine(target, "theme.axaml")));
+        Assert.NotNull(new DirectoryInfo(link).LinkTarget);
+    }
+
     [Fact]
     public void EnsurePortableThemeDirectory_PreservesUserModifiedTheme()
     {

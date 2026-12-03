@@ -37,6 +37,89 @@ internal static class StoreDirectoryDeletionHelper
         return new DirectoryIdentity(fullPath, entry.Value);
     }
 
+    internal static DirectoryIdentity PrepareDirectory(string path)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (ContainsSymbolicLinkInPath(fullPath))
+            throw new IOException($"The directory path contains a symbolic link: '{fullPath}'.");
+        var parent = fullPath;
+        while (LinuxFileSystemHelper.ReadEntryIdentity(parent) == null)
+            parent = Path.GetDirectoryName(parent) ?? throw new IOException($"No existing parent for '{fullPath}'.");
+        var anchor = CaptureDirectory(parent);
+        if (anchor.Path == fullPath)
+            return anchor;
+        anchor.Verify();
+        if (ContainsSymbolicLinkInPath(fullPath))
+            throw new IOException($"The directory path changed: '{fullPath}'.");
+        Directory.CreateDirectory(fullPath);
+        anchor.Verify();
+        var created = CaptureDirectory(fullPath);
+        if (created.Entry.MountId != anchor.Entry.MountId)
+            throw new IOException($"The created directory crossed a mount boundary: '{fullPath}'.");
+        return created;
+    }
+
+    internal static void VerifyContainedDirectoryPath(DirectoryIdentity root, string path)
+    {
+        root.Verify();
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!StoreMutationSafety.Contains(root.Path, fullPath) || ContainsSymbolicLinkInPath(fullPath))
+            throw new IOException($"The directory path is outside the verified tree or linked: '{fullPath}'.");
+        for (var current = fullPath; !FileSystemPathIdentity.Equals(current, root.Path); current = Path.GetDirectoryName(current)!)
+        {
+            if (LinuxFileSystemHelper.ReadEntryIdentity(current) is { } entry &&
+                (!entry.IsDirectory || entry.MountId != root.Entry.MountId))
+                throw new IOException($"The directory path changed type or crossed a mount boundary: '{current}'.");
+        }
+    }
+
+    internal static LinuxFileSystemHelper.EntryIdentity? ReadRegularChild(DirectoryIdentity directory, string path,
+        bool singleLink = false)
+    {
+        directory.Verify();
+        var fullPath = Path.GetFullPath(path);
+        if (!FileSystemPathIdentity.Equals(fullPath, path) ||
+            !FileSystemPathIdentity.Equals(Path.GetDirectoryName(fullPath), directory.Path))
+            throw new IOException($"The file path is outside the verified directory: '{path}'.");
+        var entry = LinuxFileSystemHelper.ReadEntryIdentity(path, out var links);
+        if (entry is { } file && (!file.IsRegularFile || file.MountId != directory.Entry.MountId || (singleLink && links != 1)))
+            throw new IOException($"The file is linked, mounted or not a regular file: '{path}'.");
+        return entry;
+    }
+
+    internal static void WriteRegularChildAtomically(DirectoryIdentity directory, string path, Action<Stream> write,
+        bool singleLink = false)
+    {
+        var original = ReadRegularChild(directory, path, singleLink);
+        var temporary = Path.Combine(directory.Path, $".retromind-{Guid.NewGuid():N}.tmp");
+        LinuxFileSystemHelper.EntryIdentity? created = null;
+        try
+        {
+            directory.Verify();
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = ReadRegularChild(directory, temporary, singleLink: true);
+                write(stream);
+            }
+            if (created == null || ReadRegularChild(directory, temporary, singleLink: true) != created ||
+                ReadRegularChild(directory, path, singleLink) != original || !LinuxFileSystemHelper.TryRename(temporary, path))
+                throw new IOException($"Could not safely publish '{path}'.");
+            created = null;
+        }
+        finally
+        {
+            if (created != null)
+            {
+                try
+                {
+                    if (ReadRegularChild(directory, temporary, singleLink: true) == created)
+                        File.Delete(temporary);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     internal static void RequireNoMountedEntries(string path, bool includeRoot)
     {
         var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));

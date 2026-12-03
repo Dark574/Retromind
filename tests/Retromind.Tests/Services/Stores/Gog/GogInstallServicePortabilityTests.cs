@@ -376,6 +376,84 @@ public sealed class GogInstallServicePortabilityTests
         Assert.Single(item.GogDlcInstallations!);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Uninstall_PartialRemovalRetainsIncompleteOwnershipAndCanRetry(bool failAtRootRemoval)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root.RootPath);
+        var path = root.CreateDirectory("Library/Games/Game");
+        var item = CreateInstalledItem(path);
+        var launch = root.CreateFile("Library/Games/Game/game.exe", "game");
+        item.Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = launch }];
+        var save = root.CreateFile("Library/Games/Game/other/child.dat", "child");
+        GogInstallDirectorySafety.WriteMarker(path, item);
+        var service = CreateInstallService();
+        var forbidden = failAtRootRemoval ? Path.GetDirectoryName(path)! : Path.GetDirectoryName(save)!;
+        var mode = File.GetUnixFileMode(forbidden);
+        File.SetUnixFileMode(forbidden, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var partial = await service.UninstallGogGameAsync(item);
+
+            Assert.False(partial.GameRemoved);
+            Assert.NotNull(partial.ErrorMessage);
+            Assert.True(GogInstallDirectorySafety.IsIncomplete(path, item));
+            Assert.False(GogMediaItemStateHelper.IsInstalled(item));
+            Assert.Contains(CustomFieldKeyHelper.StoreInstallPath, item.CustomFields.Keys);
+            if (failAtRootRemoval) Assert.False(File.Exists(save));
+            else Assert.True(File.Exists(save));
+        }
+        finally { File.SetUnixFileMode(forbidden, mode); }
+
+        var retried = await service.UninstallGogGameAsync(item);
+
+        Assert.True(retried.GameRemoved);
+        Assert.False(Directory.Exists(path));
+        Assert.False(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallPath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Uninstall_ReportsGameRemovedWhenPrefixCleanupFailsOrIsCancelled(bool cancel)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = UseDataRoot(root.RootPath);
+        var path = root.CreateDirectory("Library/Games/Game");
+        var item = CreateInstalledItem(path);
+        item.PrefixPath = "Prefixes/Owned";
+        GogInstallDirectorySafety.WriteMarker(path, item);
+        var prefix = root.GetPath("Library/Prefixes/Owned");
+        ManagedPrefixFixture.Create(prefix, AppPaths.LibraryRoot, item.Id);
+        var save = root.CreateFile("Library/Prefixes/Owned/pfx/drive_c/private/save.dat");
+        var directory = Path.GetDirectoryName(save)!;
+        var mode = File.GetUnixFileMode(directory);
+        if (!cancel) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var result = await CreateInstallService().UninstallGogGameAsync(item, cancellation.Token,
+                preserveReferencedPath: (_, prefixCheck) =>
+                {
+                    if (cancel && prefixCheck) cancellation.Cancel();
+                    return Task.FromResult(false);
+                });
+
+            Assert.True(result.GameRemoved);
+            Assert.True(result.PrefixPreserved);
+            Assert.Equal(cancel, result.Cancelled);
+            Assert.NotNull(result.ErrorMessage);
+            Assert.False(Directory.Exists(path));
+            Assert.Equal("Prefixes/Owned", item.PrefixPath);
+            Assert.True(File.Exists(save));
+            Assert.Null(item.GogDlcInstallations);
+            Assert.False(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallPath));
+        }
+        finally { File.SetUnixFileMode(directory, mode); }
+    }
+
     private static MediaItem CreateInstalledItem(string storedInstallPath)
     {
         var item = new MediaItem

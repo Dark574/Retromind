@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
@@ -376,68 +377,123 @@ public sealed class GogInstallerExecutionServiceTests
     }
 
     [Theory]
-    [InlineData(true, 0, false)]
-    [InlineData(false, 0, false)]
-    [InlineData(true, 7, false)]
-    [InlineData(true, -1, false)]
-    [InlineData(true, 0, true)]
-    public async Task RunWindowsAsync_CancellationUsesOnlySiblingWineserverAndSurvivesCleanupFailures(
-        bool serverAvailable, int serverExitCode, bool cancelAfterProcessExit)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunWindowsAsync_CancellationStopsAttributedInstallerWithoutKillingTheSharedServer(bool launcherExits)
     {
         using var temp = new TemporaryDirectory();
         var staging = temp.CreateDirectory("staging");
         var installer = temp.CreateFile("staging/setup.exe");
+        var prefix = temp.GetPath("Library/Prefixes/Shared");
         var stoppedPrefix = temp.GetPath("stopped-prefix.txt");
-        var stoppedArgs = temp.GetPath("stop-args.txt");
-        var wine = CreateExecutableScript(staging, "wine", "#!/bin/sh\necho installer-ready\n" +
-            (cancelAfterProcessExit ? "exit 0\n" : "exec sleep 30\n"));
-        if (serverAvailable) CreateExecutableScript(staging, "wineserver", $"""
+        var detachedPidFile = temp.GetPath("detached-pid.txt");
+        var wine = CreateExecutableScript(staging, "wine", $"""
             #!/bin/sh
-            printf '%s' "$WINEPREFIX" > '{stoppedPrefix}'
-            printf '%s' "$*" > '{stoppedArgs}'
-            {(serverExitCode < 0 ? "exec sleep 30" : $"exit {serverExitCode}")}
+            setsid /bin/sh -c 'printf "%s" "$$" > "$2"; while :; do :; done' fixture "$1" '{detachedPidFile}' &
+            while [ ! -s '{detachedPidFile}' ]; do sleep 0.02; done
+            echo installer-ready
+            {(launcherExits ? "exit 0" : "exec sleep 30")}
             """);
+        CreateExecutableScript(staging, "wineserver", $"#!/bin/sh\nprintf stopped > '{stoppedPrefix}'\n");
+        var service = CreateService(temp.RootPath);
+        var selectedPrefix = service.ResolveWindowsPrefix("cancel", "Game", prefix).ResolvedWindowsPrefix;
+        Assert.NotNull(selectedPrefix);
+        var sharedStartInfo = new ProcessStartInfo("/bin/sleep", "30");
+        sharedStartInfo.Environment["WINEPREFIX"] = selectedPrefix;
+        using var shared = Process.Start(sharedStartInfo)!;
         using var cancellation = new CancellationTokenSource();
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new ConcurrentQueue<string>();
-        var execution = CreateService(temp.RootPath).RunWindowsAsync(
-            new GogWindowsInstallerExecutionRequest("cancel", "Game", null, temp.GetPath("game"), wine,
+        var execution = service.RunWindowsAsync(
+            new GogWindowsInstallerExecutionRequest("cancel", "Game", prefix, temp.GetPath("game"), wine,
                 new GogDownloadedInstallerPackage(staging, installer, [installer]),
                 GogWindowsInstallerPreference.AutoPrefer64, true, true), line =>
             {
                 output.Enqueue(line);
-                if (cancelAfterProcessExit
-                        ? line.StartsWith("[Windows installer] Process outcome:", StringComparison.Ordinal)
-                        : line == "installer-ready")
-                    ready.TrySetResult();
+                if (line == "installer-ready") ready.TrySetResult();
             }, cancellation.Token);
 
+        Process? detached = null;
         try
         {
             await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            detached = Process.GetProcessById(int.Parse(await File.ReadAllTextAsync(detachedPidFile)));
+            if (launcherExits)
+                await Task.Delay(150);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution.WaitAsync(TimeSpan.FromSeconds(8)));
-            if (serverAvailable)
-            {
-                Assert.Equal(temp.GetPath("Library", "Prefixes", "gog_cancel_Game", "pfx"), File.ReadAllText(stoppedPrefix));
-                Assert.Equal("-k", File.ReadAllText(stoppedArgs));
-            }
-            else
-            {
-                Assert.False(File.Exists(stoppedPrefix));
-                Assert.Contains(output, line => line.Contains("Could not find wineserver", StringComparison.Ordinal));
-            }
+            Assert.False(File.Exists(stoppedPrefix));
+            Assert.False(shared.HasExited);
+            Assert.Contains(output, line => line == $"Windows prefix root: {selectedPrefix}");
+            var statusFile = $"/proc/{detached.Id}/stat";
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline && IsRunning(statusFile)) await Task.Delay(10);
+            Assert.False(IsRunning(statusFile));
+            Assert.Contains(output, line => line.Contains("Detached processes", StringComparison.Ordinal));
             Assert.Single(output, line => line.StartsWith("[Windows installer] Attempt", StringComparison.Ordinal));
-            if (serverAvailable && serverExitCode > 0)
-                Assert.Contains(output, line => line.Contains("Wine prefix shutdown failed", StringComparison.Ordinal));
-            if (serverAvailable && serverExitCode < 0)
-                Assert.Contains(output, line => line.Contains("Could not complete Wine prefix shutdown", StringComparison.Ordinal));
             Assert.True(File.Exists(installer));
         }
         finally
         {
             cancellation.Cancel();
+            if (!shared.HasExited) shared.Kill();
+            if (detached is { HasExited: false } && IsRunning($"/proc/{detached.Id}/stat")) detached.Kill();
+            detached?.Dispose();
         }
+
+        static bool IsRunning(string statPath)
+        {
+            try
+            {
+                var stat = File.ReadAllText(statPath);
+                return stat[stat.LastIndexOf(')') + 2] != 'Z';
+            }
+            catch (DirectoryNotFoundException) { return false; }
+            catch (FileNotFoundException) { return false; }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunWindowsAsync_FailureOrCancellationPreservesExistingWineExports(bool cancel)
+    {
+        using var root = new TemporaryDirectory();
+        var data = root.CreateDirectory("xdg");
+        using var environment = new EnvironmentVariableScope(("XDG_DATA_HOME", data));
+        var menu = root.CreateDirectory("xdg/applications/wine");
+        var existing = root.CreateFile("xdg/applications/wine/Existing.desktop", "older shortcut");
+        var newExport = Path.Combine(menu, "New.desktop");
+        var staging = root.CreateDirectory("staging");
+        var installer = root.CreateFile("staging/setup.exe");
+        var game = root.CreateFile("game/my game.exe", "existing game");
+        var wine = CreateExecutableScript(staging, "wine", $"""
+            #!/bin/sh
+            printf '[Desktop Entry]\nExec=env "WINEPREFIX=%s" wine "%s"\n' "$WINEPREFIX" '{game}' > '{existing}'
+            cp '{existing}' '{newExport}'
+            echo export-ready
+            {(cancel ? "exec sleep 30" : "exit 5")}
+            """);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        var result = CreateService(root.RootPath).RunWindowsAsync(new("123", "Game", null,
+            Path.GetDirectoryName(game)!, wine, new(staging, installer, [installer]),
+            GogWindowsInstallerPreference.AutoPrefer64, CreateDesktopShortcut: true, CreateStartMenuShortcuts: false),
+            line => { if (line == "export-ready") ready.TrySetResult(); }, cancellation.Token);
+
+        if (cancel)
+        {
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result.WaitAsync(TimeSpan.FromSeconds(8)));
+        }
+        else
+        {
+            Assert.False((await result.WaitAsync(TimeSpan.FromSeconds(8))).Success);
+        }
+
+        Assert.False(File.Exists(newExport));
+        Assert.Contains(game, await File.ReadAllTextAsync(existing), StringComparison.Ordinal);
     }
 
     [Fact]

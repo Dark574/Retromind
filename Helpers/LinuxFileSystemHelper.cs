@@ -58,6 +58,12 @@ internal static partial class LinuxFileSystemHelper
         throw new IOException($"Could not rename '{source}' to '{destination}' (errno {error}).");
     }
 
+    internal static void Unlink(string path)
+    {
+        if (UnlinkEntry(path) != 0)
+            throw new IOException($"Could not unlink '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+    }
+
     internal static bool IsRegularFile(string path)
     {
         try
@@ -90,6 +96,9 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Rename(string source, string destination);
+
+    [LibraryImport("libc", EntryPoint = "unlink", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int UnlinkEntry(string path);
 
     internal static void EnsureExecutableBitBestEffort(string filePath)
     {

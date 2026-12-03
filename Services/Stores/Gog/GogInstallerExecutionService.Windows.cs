@@ -88,6 +88,7 @@ public sealed partial class GogInstallerExecutionService
         if (string.IsNullOrWhiteSpace(installerPath))
             return Fail("Windows installer entry file was not found.");
 
+        var installerCancellation = new GogWineInstallerCancellation(installerPath);
         appendLog($"[Windows installer] Using: {installerPath}");
         var metadata = request.ValidatePackageFiles
             ? await GogPackageHashDbReader.TryReadAsync(request.DownloadedPackage, installerPath,
@@ -150,28 +151,19 @@ public sealed partial class GogInstallerExecutionService
             GogInstallerProcessService.AppendRunnerEnvironmentSnapshot(appendLog, startInfo);
             appendLog($"> {GogInstallerProcessService.FormatCommand(startInfo)}");
 
+            var shortcutsBefore = GogWindowsShortcutPolicy.CaptureExports(prefixRoot, request.CreateDesktopShortcut,
+                request.CreateStartMenuShortcuts, startInfo.Environment);
+            installerCancellation.Mark(startInfo);
             GogInstallerProcessResult execution;
             try
             {
-                execution = await _processService.ExecuteAsync(
-                    startInfo,
-                    appendLog,
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Wine setup can outlive/reparent away from its original launcher. A tree kill alone
-                // cannot stop that prefix's server once the launcher has exited.
-                await StopInstallerWinePrefixAsync(request.WinePath, prefixRoot, appendLog).ConfigureAwait(false);
-                throw;
+                execution = await _processService.ExecuteAsync(startInfo, appendLog, cancellationToken, installerCancellation)
+                    .ConfigureAwait(false);
             }
             finally
             {
-                var removedShortcutExports = GogWindowsShortcutPolicy.RemoveUnwantedExports(
-                    prefixRoot,
-                    request.CreateDesktopShortcut,
-                    request.CreateStartMenuShortcuts,
-                    startInfo.Environment);
+                var removedShortcutExports = GogWindowsShortcutPolicy.RemoveUnwantedExports(shortcutsBefore, prefixRoot,
+                    request.InstallPath, request.WinePath);
                 if (removedShortcutExports > 0)
                 {
                     appendLog(
@@ -248,8 +240,7 @@ public sealed partial class GogInstallerExecutionService
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Detached Wine setup may also remain after the launcher has closed its output pipes.
-                await StopInstallerWinePrefixAsync(request.WinePath, prefixRoot, appendLog).ConfigureAwait(false);
+                installerCancellation.StopKnownProcesses(null, appendLog);
                 throw;
             }
             targetChanged |= GogInstallPayloadTracker.HasChanged(request.InstallPath, payloadBaseline);
@@ -313,35 +304,6 @@ public sealed partial class GogInstallerExecutionService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"Could not read Windows installer log: {ex.Message}";
-        }
-    }
-
-    private async Task StopInstallerWinePrefixAsync(string winePath, string prefixRoot, Action<string> appendLog)
-    {
-        try
-        {
-            var wineDirectory = Path.IsPathRooted(winePath) ? Path.GetDirectoryName(winePath) : null;
-            var wineServerPath = wineDirectory == null ? null : Path.Combine(wineDirectory, "wineserver");
-            if (wineServerPath == null || !File.Exists(wineServerPath))
-            {
-                appendLog("[Windows prefix] Could not find wineserver beside the selected Wine executable. " +
-                          "Detached Wine processes may need to be stopped manually.");
-                return;
-            }
-
-            appendLog($"[Windows prefix] Stopping Wine processes for this prefix: {prefixRoot}");
-            var startInfo = EmulatorResolverHelper.BuildWineInstallStartInfo(wineServerPath, prefixRoot);
-            startInfo.WorkingDirectory = prefixRoot;
-            startInfo.ArgumentList.Add("-k");
-            using var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var result = await _processService.ExecuteAsync(startInfo, appendLog, stopTimeout.Token).ConfigureAwait(false);
-            if (!result.Started || result.ExitCode != 0)
-                appendLog("[Windows prefix] Wine prefix shutdown failed. Detached Wine processes may still be running.");
-        }
-        catch (Exception ex)
-        {
-            try { appendLog($"[Windows prefix] Could not complete Wine prefix shutdown: {ex.Message}"); }
-            catch { /* A failed diagnostic callback must not replace the user's cancellation. */ }
         }
     }
 

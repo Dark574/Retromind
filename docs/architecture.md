@@ -1477,6 +1477,9 @@ the report never mutates JSON or deletes files.
   compares installed snapshots with the remote base-game and DLC packages. The GOG desktop workflow captures
   snapshots, applies results on the UI thread, marks the library dirty, and owns the manual result dialog. Catalog failures
   leave the last known DLC update state intact; the installer fingerprint format is shared with installation.
+  GOG uninstall marks the owned game folder incomplete before deletion and removes its ownership marker after the
+  other entries. It independently records game removal and optional prefix cleanup, so prefix errors or an
+  interrupted prefix cleanup preserve the prefix path and allow confirmed game removal to be saved.
   The background sweep looks for due checks every five minutes. Completed checks are due after 24 hours.
   A failed installer request, unavailable session, or missing installer sets a separate retry deadline of
   15 minutes, 30 minutes, or one hour respectively. Older records use their status and existing timestamp
@@ -1710,9 +1713,10 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
   unsupported kinds, invalid characters (NUL/CR/LF), and library-relative paths escaping `DataRoot` reject the
   entire update rather than silently omitting discs. File existence is not required. Absolute paths remain as
   configured; portable paths are resolved through `AppPaths` at launch without modifying stored references.
-  Filenames, ordering (index, then case-insensitive label/path), and UTF-8 M3U lines remain unchanged.
+  Safe item IDs retain their filename form. IDs that cannot be used as one filename segment are hashed for the
+  filename. Ordering uses the index and then case-insensitive label/path, with UTF-8 M3U lines.
   Updates write an exclusively created, uniquely named temporary file in the playlist directory, flush and close
-  it, then publish with a same-directory overwrite rename. Failed writes leave the previous playlist intact;
+  it, then publish by rename after verifying the physical directory and regular entries. Failed writes leave the previous playlist intact;
   temporary files are deleted best effort. A failed update never reuses a potentially stale playlist: launch
   falls back to the primary file if its path is valid, otherwise no playlist/primary target is returned. This
   intentionally degrades multi-disc switching for that launch and does not roll back user configuration.
@@ -1856,16 +1860,12 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
   as an install failure. Missing or invalid required files trigger the same interactive System-Wine fallback
   as a process failure. Package verification and the
   unverified outcome for unsupported packages are described in [the GOG provider notes](gog-provider.md).
-  Process exit and redirected-output draining use cancellation-aware `WaitForExitAsync` rather than a synchronous
-  final drain that can hang when a detached Wine child inherits the pipes. Cancel still kills the directly
-  launched process tree. The Windows execution path additionally requests `wineserver -k` for the exact
-  installer prefix, using only a sibling of the selected Wine executable and a five-second cleanup limit.
-  This also reaches Wine setup processes that outlived their original launcher. No global name-based kill or
-  fallback to an unrelated wineserver is used. Missing/failed/timed-out shutdown helpers are logged without
-  changing cancellation into an installation failure. Prefix contents and downloaded installers remain intact.
-  All Wine processes sharing the selected prefix belong to this shutdown scope; other prefixes are unaffected.
-  There is no new overall timeout for an interactive installer, automatic prefix deletion, or repair of arbitrary
-  existing prefix damage. Real Wine setup and host dependency failures still require runtime verification.
+  Process exit and redirected-output draining use cancellation-aware `WaitForExitAsync`. For Windows setup,
+  cancellation stops the direct launcher and selects individual child processes using a per-installation marker,
+  observed parentage or the exact installer argument, and Linux pidfds. It excludes Wine infrastructure and
+  reports detached processes that may remain. A Wine prefix can share a server with external applications, so
+  there is no prefix-wide shutdown. Before each attempt the shortcut policy snapshots the affected directories.
+  Cleanup removes only new entries with the exact prefix and a direct executable target in the installed game directory.
 - `GogInstallerWorkflowService` coordinates the common base-game and DLC pipeline above those platform paths:
   resumable package download, throttled progress reporting, detailed file logging, clean-install preparation,
   execution, cancellation classification, and guarded staging cleanup. It reports plain results and log lines;
@@ -1879,7 +1879,9 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
     before the native MojoSetup repair, and before installer startup. MojoSetup repairs reject links,
     mounts and special files in the metadata tree, then publish only verified regular metadata files by rename.
   - Clean preparation writes the owned incomplete marker before deleting payload and uses the
-    cancellation-aware deletion helper while preserving the active staging tree. Interrupted installation
+    cancellation-aware deletion helper while preserving installer staging. An overlapping archive or download
+    queue blocks cleanup. Queue-referenced files can defer optional cleanup and messages distinguish removed,
+    already absent, retained, deferred and unsuccessful results. Interrupted installation
     leaves recoverable installer files and a base-game marker or DLC incomplete status for retry.
 
 Winetricks follows the same application/infrastructure boundary. `EditMediaViewModel` resolves the effective

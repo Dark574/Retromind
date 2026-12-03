@@ -38,8 +38,10 @@ public sealed class GogWindowsShortcutPolicyTests : IDisposable
         Assert.False(startInfo.Environment.ContainsKey("WINEDLLOVERRIDES"));
     }
 
-    [Fact]
-    public void RemoveUnwantedExports_RemovesOnlyDisabledCategoryAndExactPrefix()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void RemoveUnwantedExports_RequiresNewExportAndExactGameInSharedPrefix(bool desktop, bool menu)
     {
         var prefix = Path.Combine(_root, "prefix");
         var home = Path.Combine(_root, "home");
@@ -47,41 +49,57 @@ public sealed class GogWindowsShortcutPolicyTests : IDisposable
         var menuDirectory = Path.Combine(home, ".local", "share", "applications", "wine");
         Directory.CreateDirectory(desktopDirectory);
         Directory.CreateDirectory(menuDirectory);
-
-        var desktopEntry = WriteDesktopFile(desktopDirectory, "Desktop Game.desktop", prefix);
-        var menuEntry = WriteDesktopFile(menuDirectory, "Menu Game.desktop", prefix);
-        var unrelatedEntry = WriteDesktopFile(
-            menuDirectory,
-            "Other Game.desktop",
-            Path.Combine(_root, "other-prefix"));
+        var install = Directory.CreateDirectory(Path.Combine(_root, "installed game")).FullName;
+        var game = Path.Combine(install, "game.exe");
+        var otherGame = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "other game")).FullName, "game.exe");
+        File.WriteAllText(game, "installed");
+        File.WriteAllText(otherGame, "other game");
+        var existing = WriteDesktopFile(menuDirectory, "Existing.desktop", prefix, otherGame);
+        var existingDesktop = WriteDesktopFile(desktopDirectory, "Existing.desktop", prefix, game);
         var environment = new Dictionary<string, string?> { ["HOME"] = home };
+        var before = GogWindowsShortcutPolicy.CaptureExports(prefix, desktop, menu, environment);
 
-        var removed = GogWindowsShortcutPolicy.RemoveUnwantedExports(
-            prefix,
-            createDesktopShortcut: false,
-            createStartMenuShortcuts: true,
-            environment);
+        WriteDesktopFile(menuDirectory, "Existing.desktop", prefix, game);
+        var newDesktop = WriteDesktopFile(desktopDirectory, "New.desktop", prefix, game);
+        var newMenu = WriteDesktopFile(menuDirectory, "New.desktop", prefix, game);
+        var unrelated = WriteDesktopFile(menuDirectory, "Other Game.desktop", prefix, otherGame);
+        var wrongPrefix = WriteDesktopFile(desktopDirectory, "Other Prefix.desktop", prefix + "2", game);
+        var ambiguous = WriteDesktopFile(menuDirectory, "Relative.desktop", prefix, "game.exe");
 
-        Assert.Equal(1, removed);
-        Assert.False(File.Exists(desktopEntry));
-        Assert.True(File.Exists(menuEntry));
-        Assert.True(File.Exists(unrelatedEntry));
-
-        removed = GogWindowsShortcutPolicy.RemoveUnwantedExports(
-            prefix,
-            createDesktopShortcut: true,
-            createStartMenuShortcuts: false,
-            environment);
+        var removed = GogWindowsShortcutPolicy.RemoveUnwantedExports(before, prefix, install, "/usr/bin/wine");
 
         Assert.Equal(1, removed);
-        Assert.False(File.Exists(menuEntry));
-        Assert.True(File.Exists(unrelatedEntry));
+        Assert.Equal(desktop, File.Exists(newDesktop));
+        Assert.Equal(menu, File.Exists(newMenu));
+        Assert.All(new[] { existing, existingDesktop, unrelated, wrongPrefix, ambiguous }, path => Assert.True(File.Exists(path)));
+
+        // The surviving export is also pre-existing on a subsequent installer attempt.
+        var retry = GogWindowsShortcutPolicy.CaptureExports(prefix, false, false, environment);
+        Assert.Equal(0, GogWindowsShortcutPolicy.RemoveUnwantedExports(retry, prefix, install, "/usr/bin/wine"));
     }
 
-    private static string WriteDesktopFile(string directory, string name, string prefix)
+    [Fact]
+    public void CaptureExports_PreservesAnExternalShortcutDirectoryAliasedUnderWine()
+    {
+        var prefix = Directory.CreateDirectory(Path.Combine(_root, "prefix")).FullName;
+        var home = Path.Combine(_root, "home");
+        var applications = Directory.CreateDirectory(Path.Combine(home, ".local", "share", "applications")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(applications, "wine"), outside);
+        var install = Directory.CreateDirectory(Path.Combine(_root, "install")).FullName;
+        var game = Path.Combine(install, "game.exe");
+        File.WriteAllText(game, "game");
+        var before = GogWindowsShortcutPolicy.CaptureExports(prefix, true, false,
+            new Dictionary<string, string?> { ["HOME"] = home });
+        var shortcut = WriteDesktopFile(outside, "Export.desktop", prefix, game);
+        Assert.Equal(0, GogWindowsShortcutPolicy.RemoveUnwantedExports(before, prefix, install, "/usr/bin/wine"));
+        Assert.True(File.Exists(shortcut));
+    }
+
+    private static string WriteDesktopFile(string directory, string name, string prefix, string executable)
     {
         var path = Path.Combine(directory, name);
-        File.WriteAllText(path, $"Exec=env \"WINEPREFIX={prefix}\" wine game.exe\n");
+        File.WriteAllText(path, $"[Desktop Entry]\nExec=env \"WINEPREFIX={prefix}\" wine \"{executable}\"\n");
         return path;
     }
 

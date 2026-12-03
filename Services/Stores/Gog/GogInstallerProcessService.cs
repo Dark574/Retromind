@@ -50,7 +50,8 @@ public sealed class GogInstallerProcessService
     internal async Task<GogInstallerProcessResult> ExecuteAsync(
         ProcessStartInfo startInfo,
         Action<string> appendLog,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        GogWineInstallerCancellation? windowsInstallerCancellation = null)
     {
         ArgumentNullException.ThrowIfNull(startInfo);
         ArgumentNullException.ThrowIfNull(appendLog);
@@ -90,7 +91,9 @@ public sealed class GogInstallerProcessService
         }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited)
+            if (windowsInstallerCancellation != null)
+                windowsInstallerCancellation.StopKnownProcesses(process, appendLog);
+            else if (!process.HasExited)
             {
                 try
                 {

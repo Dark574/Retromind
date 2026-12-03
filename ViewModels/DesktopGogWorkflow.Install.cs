@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -467,10 +468,13 @@ internal sealed partial class DesktopGogWorkflow
 
             if (!workflowResult.ArchivePending)
             {
-                GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory);
-                await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage);
-                AppendProcessLog(progressLogVm, "Staging data deleted after successful installation.");
+                AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                    GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory)));
+                AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                    await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
             }
+            else
+                AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
 
             AppendProcessLog(progressLogVm, workflowResult.PackageFilesVerified == false
                 ? T("Gog.Install.SuccessUnverified", "Installation completed. File integrity was not verified.")
@@ -502,6 +506,16 @@ internal sealed partial class DesktopGogWorkflow
 
         return true;
     }
+
+    internal static string FormatStagingCleanup(GogStagingCleanup cleanup) => string.Format(CultureInfo.CurrentCulture,
+        cleanup.Status switch
+        {
+            GogStagingCleanupStatus.Removed => T("Gog.Staging.Removed", "Removed installer staging at {0}."),
+            GogStagingCleanupStatus.Missing => T("Gog.Staging.Missing", "Installer staging was already absent at {0}."),
+            GogStagingCleanupStatus.Retained => T("Gog.Staging.Retained", "Installer files were kept at {0}."),
+            GogStagingCleanupStatus.Deferred => T("Gog.Staging.Deferred", "Installer staging at {0} is in use by the download queue. Cleanup was deferred."),
+            _ => T("Gog.Staging.Incomplete", "Installer staging cleanup did not finish at {0}. {1}")
+        }, cleanup.Path, cleanup.Error);
 
     private async Task<(bool Confirmed, PrefixResolution? Prefix)> ConfirmGogPrefixOverrideAsync(
         Window owner, MediaItem item, WinePrefixRuntime? selectedRuntime = null)

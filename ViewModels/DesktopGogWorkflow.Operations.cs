@@ -152,21 +152,35 @@ internal sealed partial class DesktopGogWorkflow
             if (!await ShowConfirmDialog(owner, message))
                 return false;
 
-            await _gogInstallService.UninstallGogGameAsync(item,
+            var result = await _gogInstallService.UninstallGogGameAsync(item,
                 preserveReferencedPath: (path, separatePrefix) => separatePrefix
                     ? IsPrefixUsedByAnotherItemAsync(path, item)
                     : CheckConfirmedUninstallTargetAsync(target, item, path));
 
-            // after successfull deinstall: reload the library
-            Workspace.MarkLibraryDirty();
-            var saved = await SaveData();
+            var saved = true;
+            if (result.GameRemoved)
+            {
+                Workspace.MarkLibraryDirty();
+                saved = await SaveData();
+            }
             NotifyPlayAvailabilityChanged();
 
-            if (saved || !string.IsNullOrWhiteSpace(item.PrefixPath))
-                await ShowInfoDialog(owner, item.PrefixPath is { Length: > 0 } prefix
-                    ? PreservedPrefixMessage(prefix)
-                    : Strings.Gog_Uninstall_Success);
-            return true;
+            if (!result.GameRemoved)
+            {
+                await ShowInfoDialog(owner, string.Format(T("Gog.Uninstall.IncompleteFormat",
+                    "Game removal is incomplete. You can retry removal of {0}.\n\n{1}"), target.Path, result.ErrorMessage));
+                return false;
+            }
+
+            var details = Strings.Gog_Uninstall_Success;
+            if (result.PrefixPreserved && item.PrefixPath is { Length: > 0 } prefix)
+                details += "\n\n" + (result.ErrorMessage == null ? PreservedPrefixMessage(prefix) :
+                    string.Format(T("Gog.Uninstall.PrefixCleanupIncompleteFormat",
+                        "Wine/Proton prefix cleanup did not finish. Retained path: {0}\n{1}"), prefix, result.ErrorMessage));
+            if (!saved)
+                details += "\n\n" + OperationSavePendingMessage();
+            await ShowInfoDialog(owner, details);
+            return saved;
         }
         catch (Exception ex)
         {

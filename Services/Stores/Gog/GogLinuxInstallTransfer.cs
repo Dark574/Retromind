@@ -23,6 +23,9 @@ internal static class GogLinuxInstallTransfer
 
         var source = GogLinuxInstallTree.Inspect(sourceRoot, ct);
         var target = GogLinuxInstallTree.Inspect(targetRoot, ct);
+        var hardLinks = new GogLinuxInstallTree.HardLinkChanges();
+        source.TrackHardLinkChanges(hardLinks);
+        target.TrackHardLinkChanges(hardLinks);
         foreach (var (name, entry) in source.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -60,7 +63,9 @@ internal static class GogLinuxInstallTransfer
             target.Verify(name, old);
             if (entry.Links != 1 || sourceRoot.Entry.MountId != targetRoot.Entry.MountId ||
                 !LinuxFileSystemHelper.TryRename(source.FullPath(name), target.FullPath(name)))
-                await CopyAndPublishAsync(source, target, name, entry, old, ct).ConfigureAwait(false);
+                await CopyAndPublishAsync(source, target, name, entry, old, hardLinks, ct).ConfigureAwait(false);
+            else
+                hardLinks.RecordUnlink(old);
             target.Remember(name);
         }
 
@@ -99,7 +104,8 @@ internal static class GogLinuxInstallTransfer
     }
 
     private static async Task CopyAndPublishAsync(GogLinuxInstallTree source, GogLinuxInstallTree target,
-        string name, GogLinuxInstallTree.Entry entry, GogLinuxInstallTree.Entry? old, CancellationToken ct)
+        string name, GogLinuxInstallTree.Entry entry, GogLinuxInstallTree.Entry? old,
+        GogLinuxInstallTree.HardLinkChanges hardLinks, CancellationToken ct)
     {
         var from = source.FullPath(name);
         var to = target.FullPath(name);
@@ -131,10 +137,12 @@ internal static class GogLinuxInstallTransfer
             ct.ThrowIfCancellationRequested();
             if (!LinuxFileSystemHelper.TryRename(temporary, to))
                 throw new IOException($"Cannot publish the copied GOG file in '{to}'.");
+            hardLinks.RecordUnlink(old);
             tempEntry = null;
             ct.ThrowIfCancellationRequested();
             source.Verify(name, entry);
-            File.Delete(from);
+            LinuxFileSystemHelper.Unlink(from);
+            hardLinks.RecordUnlink(entry);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -2197,4 +2197,14 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <value>Die verwalteten Spieldateien sind entfernt. Andere Dateien im Ordner wurden beibehalten:
 {0}</value>
   </data>
+  <data name="Gog.Staging.Removed" xml:space="preserve"><value>Installer-Zwischenspeicher unter {0} entfernt.</value></data>
+  <data name="Gog.Staging.Missing" xml:space="preserve"><value>Unter {0} war bereits kein Installer-Zwischenspeicher mehr vorhanden.</value></data>
+  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installerdateien wurden unter {0} aufbewahrt.</value></data>
+  <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Die Download-Warteschlange verwendet den Installer-Zwischenspeicher unter {0}. Die Bereinigung wurde aufgeschoben.</value></data>
+  <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Der Installer-Zwischenspeicher unter {0} konnte nicht vollständig bereinigt werden. {1}</value></data>
+  <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Die Deinstallation ist unvollständig. Du kannst die Entfernung von {0} erneut versuchen.
+
+{1}</value></data>
+  <data name="Gog.Uninstall.PrefixCleanupIncompleteFormat" xml:space="preserve"><value>Die Bereinigung des Wine-/Proton-Prefixes wurde nicht abgeschlossen. Erhaltener Pfad: {0}
+{1}</value></data>
 </root>

@@ -12,6 +12,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services;
 
@@ -99,23 +100,25 @@ public sealed class MetadataBackupService
 
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         string? temporaryPath = null;
+        LinuxFileSystemHelper.EntryIdentity? temporaryEntry = null;
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory = default;
         try
         {
-            Directory.CreateDirectory(BackupDirectory);
+            directory = StoreDirectoryDeletionHelper.PrepareDirectory(BackupDirectory);
 
             var createdUtc = _utcNow().ToUniversalTime();
             var finalPath = BuildUniqueArchivePath(createdUtc);
             temporaryPath = Path.Combine(
-                BackupDirectory,
+                directory.Path,
                 $".{Path.GetFileName(finalPath)}.{Guid.NewGuid():N}.tmp");
 
-            await WriteBackupContentArchiveAsync(
-                    temporaryPath,
-                    content,
-                    reason,
-                    createdUtc,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            directory.Verify();
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite,
+                             FileShare.None, bufferSize: 81920, useAsync: true))
+            {
+                temporaryEntry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true);
+                await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, cancellationToken).ConfigureAwait(false);
+            }
 
             // Never publish a partially written or unreadable archive.
             var validated = await ReadBackupCoreAsync(
@@ -123,18 +126,22 @@ public sealed class MetadataBackupService
                     materializeContent: false,
                     cancellationToken)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (temporaryEntry == null || StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true) != temporaryEntry ||
+                StoreDirectoryDeletionHelper.ReadRegularChild(directory, finalPath) != null)
+                throw new IOException($"The backup directory changed before publication: '{finalPath}'.");
             File.Move(temporaryPath, finalPath, overwrite: false);
             temporaryPath = null;
 
             var createdBackup = CreateBackupInfo(finalPath, validated.Manifest);
-            await PruneAutomaticBackupsCoreAsync(createdBackup, cancellationToken).ConfigureAwait(false);
+            await PruneAutomaticBackupsCoreAsync(directory, createdBackup, cancellationToken).ConfigureAwait(false);
             // Recheck file metadata after retention without unpacking the archive again.
             return CreateBackupInfo(finalPath, validated.Manifest);
         }
         finally
         {
-            if (temporaryPath != null)
-                TryDeleteFile(temporaryPath);
+            if (temporaryPath != null && temporaryEntry != null)
+                TryDeleteFile(directory, temporaryPath, temporaryEntry, temporary: true);
 
             _ioGate.Release();
         }
@@ -149,6 +156,7 @@ public sealed class MetadataBackupService
             if (!Directory.Exists(BackupDirectory))
                 return Array.Empty<MetadataBackupInfo>();
 
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
             var backups = new List<MetadataBackupInfo>();
             foreach (var path in Directory.EnumerateFiles(
                          BackupDirectory,
@@ -158,6 +166,8 @@ public sealed class MetadataBackupService
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path) == null)
+                        continue;
                     backups.Add(await ReadBackupInfoCoreAsync(path, cancellationToken).ConfigureAwait(false));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -194,6 +204,9 @@ public sealed class MetadataBackupService
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, safePath) == null)
+                throw new FileNotFoundException("The selected backup is missing.", safePath);
             var validated = await ReadBackupCoreAsync(
                     safePath,
                     materializeContent: true,
@@ -216,7 +229,13 @@ public sealed class MetadataBackupService
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            File.Delete(safePath);
+            if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(BackupDirectory))
+                throw new IOException($"The backup directory contains a symbolic link: '{BackupDirectory}'.");
+            if (!Directory.Exists(BackupDirectory))
+                return;
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, safePath) != null)
+                File.Delete(safePath);
         }
         finally
         {
@@ -225,13 +244,15 @@ public sealed class MetadataBackupService
     }
 
     private async Task PruneAutomaticBackupsCoreAsync(
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory,
         MetadataBackupInfo createdBackup,
         CancellationToken cancellationToken)
     {
         if (!Directory.Exists(BackupDirectory))
             return;
 
-        var automaticBackups = new List<MetadataBackupInfo>();
+        directory.Verify();
+        var automaticBackups = new List<(MetadataBackupInfo Backup, LinuxFileSystemHelper.EntryIdentity Entry)>();
         foreach (var path in Directory.EnumerateFiles(
                      BackupDirectory,
                      ArchivePrefix + "*.zip",
@@ -240,6 +261,8 @@ public sealed class MetadataBackupService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path) is not { } entry)
+                    continue;
                 // Reuse only the archive validated and published by this creation operation.
                 // Existing archives must be checked again in case their contents changed.
                 var backup = string.Equals(path, createdBackup.FilePath, StringComparison.Ordinal)
@@ -248,7 +271,7 @@ public sealed class MetadataBackupService
                 if (backup.Reason is MetadataBackupReason.BeforeBulkEdit or
                     MetadataBackupReason.BeforeBulkScrape or
                     MetadataBackupReason.OnStartup)
-                    automaticBackups.Add(backup);
+                    automaticBackups.Add((backup, entry));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -256,12 +279,13 @@ public sealed class MetadataBackupService
             }
         }
 
-        foreach (var obsolete in automaticBackups
-                     .OrderByDescending(backup => backup.CreatedUtc)
-                     .ThenByDescending(backup => backup.FileName, StringComparer.Ordinal)
+        foreach (var (obsolete, entry) in automaticBackups
+                     .OrderByDescending(backup => backup.Backup.CreatedUtc)
+                     .ThenByDescending(backup => backup.Backup.FileName, StringComparer.Ordinal)
                      .Skip(AutomaticBackupRetention))
         {
-            TryDeleteFile(obsolete.FilePath);
+            cancellationToken.ThrowIfCancellationRequested();
+            TryDeleteFile(directory, obsolete.FilePath, entry);
         }
     }
 
@@ -466,7 +490,7 @@ public sealed class MetadataBackupService
     }
 
     private static async Task WriteBackupContentArchiveAsync(
-        string path,
+        Stream stream,
         MetadataBackupContent content,
         MetadataBackupReason reason,
         DateTimeOffset createdUtc,
@@ -488,7 +512,7 @@ public sealed class MetadataBackupService
         };
 
         await WriteArchiveAsync(
-                path,
+                stream,
                 libraryBytes,
                 settingsBytes,
                 JsonSerializer.SerializeToUtf8Bytes(manifest, ManifestJsonOptions),
@@ -503,19 +527,12 @@ public sealed class MetadataBackupService
     }
 
     private static async Task WriteArchiveAsync(
-        string path,
+        Stream stream,
         byte[] libraryBytes,
         byte[] settingsBytes,
         byte[] manifestBytes,
         CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.CreateNew,
-            FileAccess.ReadWrite,
-            FileShare.None,
-            bufferSize: 81920,
-            useAsync: true);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
 
         await WriteEntryAsync(archive, LibraryEntryName, libraryBytes, cancellationToken).ConfigureAwait(false);
@@ -539,7 +556,7 @@ public sealed class MetadataBackupService
         var stem = ArchivePrefix + createdUtc.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
         var candidate = Path.Combine(BackupDirectory, stem + ".zip");
         var suffix = 2;
-        while (File.Exists(candidate))
+        while (LinuxFileSystemHelper.ReadEntryIdentity(candidate) != null)
         {
             candidate = Path.Combine(
                 BackupDirectory,
@@ -617,11 +634,14 @@ public sealed class MetadataBackupService
            ?? typeof(MetadataBackupService).Assembly.GetName().Version?.ToString()
            ?? "unknown";
 
-    private static void TryDeleteFile(string path)
+    private static void TryDeleteFile(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path,
+        LinuxFileSystemHelper.EntryIdentity? expected, bool temporary = false)
     {
         try
         {
-            File.Delete(path);
+            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: temporary);
+            if (entry != null && entry == expected)
+                File.Delete(path);
         }
         catch
         {

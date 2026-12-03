@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services;
 
@@ -60,7 +64,12 @@ public sealed class LaunchPlaylistService
     private static string BuildPlaylistPath(MediaItem item, List<string> nodePath, string libraryRootPath)
     {
         var nodeFolder = PathHelper.ResolveNodeFolder(nodePath, libraryRootPath);
-        return Path.Combine(nodeFolder, "Playlists", $"{item.Id}_{SanitizeForFilename(item.Title)}.m3u");
+        var id = item.Id ?? string.Empty;
+        const string encodedPrefix = "~retromind-id-";
+        if (string.IsNullOrWhiteSpace(id) || id is "." or ".." || id.StartsWith(encodedPrefix, StringComparison.Ordinal) ||
+            id.Any(c => c is '/' or '\\' || char.IsControl(c) || char.IsSurrogate(c)) || Encoding.UTF8.GetByteCount(id) > 100)
+            id = encodedPrefix + Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(id.AsSpan()))).ToLowerInvariant();
+        return Path.GetFullPath(Path.Combine(nodeFolder, "Playlists", $"{id}_{SanitizeForFilename(item.Title)}.m3u"));
     }
 
     private static string? ResolvePlaylistEntry(MediaFileRef? file)
@@ -80,6 +89,8 @@ public sealed class LaunchPlaylistService
     {
         string? fullPath = null;
         string? temporaryPath = null;
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory = default;
+        LinuxFileSystemHelper.EntryIdentity? temporaryEntry = null;
         var operation = "ResolveDiscs";
         var context = new Dictionary<string, string>
         {
@@ -125,21 +136,28 @@ public sealed class LaunchPlaylistService
             operation = "CreateDirectory";
             fullPath = BuildPlaylistPath(item, nodePath, _libraryRootPath);
             var playlistsFolder = Path.GetDirectoryName(fullPath)!;
-            var fileName = Path.GetFileName(fullPath);
-            Directory.CreateDirectory(playlistsFolder);
+            if (!StoreMutationSafety.Contains(Path.GetFullPath(_libraryRootPath), playlistsFolder))
+                throw new IOException($"The playlist directory is outside the library: '{playlistsFolder}'.");
+            directory = StoreDirectoryDeletionHelper.PrepareDirectory(playlistsFolder);
+            operation = "PublishPlaylist";
+            var original = StoreDirectoryDeletionHelper.ReadRegularChild(directory, fullPath);
 
             operation = "WritePlaylist";
-            var candidatePath = Path.Combine(playlistsFolder, $".{fileName}.{Guid.NewGuid():N}.tmp");
+            var candidatePath = Path.Combine(playlistsFolder, $".retromind-{Guid.NewGuid():N}.tmp");
+            directory.Verify();
             using (var stream = new FileStream(candidatePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 temporaryPath = candidatePath;
+                temporaryEntry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true);
                 _writePlaylist(stream, lines);
                 stream.Flush(flushToDisk: true);
             }
 
             // Same-directory rename publishes only a complete file; never truncate the old playlist.
             operation = "PublishPlaylist";
-            File.Move(temporaryPath, fullPath, overwrite: true);
+            if (temporaryEntry == null || StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true) != temporaryEntry ||
+                StoreDirectoryDeletionHelper.ReadRegularChild(directory, fullPath) != original || !LinuxFileSystemHelper.TryRename(temporaryPath, fullPath))
+                throw new IOException($"The playlist path changed during publication: '{fullPath}'.");
             temporaryPath = null;
             return fullPath;
         }
@@ -154,6 +172,8 @@ public sealed class LaunchPlaylistService
             {
                 try
                 {
+                    if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true) != temporaryEntry)
+                        throw new IOException("The temporary playlist entry changed.");
                     File.Delete(temporaryPath);
                 }
                 catch (Exception ex)
