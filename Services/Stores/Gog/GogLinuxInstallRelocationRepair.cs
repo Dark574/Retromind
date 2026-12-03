@@ -25,12 +25,13 @@ internal static partial class GogLinuxInstallRelocationRepair
         RepairFromManifest(StoreMutationSafety.CaptureInstallDirectory(installRoot, removeRoot: false), CancellationToken.None);
 
     internal static int RepairFromManifest(StoreDirectoryDeletionHelper.DirectoryIdentity install, CancellationToken ct) =>
-        Repair(install, null, ct);
+        Repair(install, install.Path, null, ct);
 
-    internal static int RepairMovedInstallation(StoreDirectoryDeletionHelper.DirectoryIdentity install, string previousRoot,
-        CancellationToken ct) => Repair(install, NormalizeRoot(previousRoot), ct);
+    internal static int RepairInstallerOutput(StoreDirectoryDeletionHelper.DirectoryIdentity source, string destination,
+        string installerRoot, CancellationToken ct) => Repair(source, destination, NormalizeRoot(installerRoot), ct);
 
-    private static int Repair(StoreDirectoryDeletionHelper.DirectoryIdentity install, string? previousRoot, CancellationToken ct)
+    private static int Repair(StoreDirectoryDeletionHelper.DirectoryIdentity install, string destination,
+        string? previousRoot, CancellationToken ct)
     {
         var tree = GogLinuxInstallTree.Inspect(install, ct, MojoDirectory, allowLinks: false);
         if (tree.Get(MojoDirectory) == null)
@@ -59,7 +60,7 @@ internal static partial class GogLinuxInstallRelocationRepair
 
         if (roots.Count == 0)
             throw new IOException($"No readable MojoSetup product manifest was found in '{tree.FullPath(ManifestDirectory)}'.");
-        roots.Remove(install.Path);
+        roots.Remove(destination);
         if (previousRoot != null && roots.Any(root => root != previousRoot))
             throw new IOException($"MojoSetup refers to an unexpected former game directory in '{install.Path}'.");
         if (roots.Count > 1)
@@ -81,15 +82,15 @@ internal static partial class GogLinuxInstallRelocationRepair
             };
             var replacement = extension switch
             {
-                ".xml" => WebUtility.HtmlEncode(install.Path),
-                ".lua" => EscapeLua(install.Path),
-                _ => install.Path
+                ".xml" => WebUtility.HtmlEncode(destination),
+                ".lua" => EscapeLua(destination),
+                _ => destination
             };
             var pattern = $"(?<![\\w/.-])(?:{string.Join('|', candidates.Distinct().Select(Regex.Escape))})(?=$|[/\\s\"'<>,;])";
             var updated = Regex.Replace(text, pattern, _ => replacement);
             if (updated != text)
             {
-                if (extension is ".xml" or ".lua" && ReadManifestRoot(updated, extension, tree.FullPath(name)) != install.Path)
+                if (extension is ".xml" or ".lua" && ReadManifestRoot(updated, extension, tree.FullPath(name)) != destination)
                     throw new IOException($"MojoSetup still references an unexpected directory in '{tree.FullPath(name)}'.");
                 changed.Add((name, entry, text, updated, root != null));
             }

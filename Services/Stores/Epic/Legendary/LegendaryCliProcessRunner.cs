@@ -20,7 +20,7 @@ internal sealed record LegendaryCliCommand(
     string? StandardInput = null,
     bool SuppressBrowserLaunch = false,
     bool IncludeErrorDetails = true,
-    bool UseUninstallConfiguration = false)
+    bool UseExactAppConfiguration = false)
 {
     public override string ToString()
     {
@@ -72,12 +72,12 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
         await _operation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!command.UseUninstallConfiguration)
+            if (!command.UseExactAppConfiguration)
                 return await RunProcessAsync(command, ct).ConfigureAwait(false);
 
             // Keep the real local registration while disabling aliases and Epic Launcher synchronization.
             var temporary = Directory.CreateTempSubdirectory("retromind-legendary-").FullName;
-            var config = Path.Combine(temporary, "uninstall.ini");
+            var config = Path.Combine(temporary, "exact-app.ini");
             try
             {
                 await File.WriteAllTextAsync(config, """
@@ -86,6 +86,7 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
                     egl_sync = false
                     disable_update_check = true
                     disable_update_notice = true
+                    install_platform_fallback = false
                     """, ct).ConfigureAwait(false);
                 return await RunProcessAsync(command with
                 {
@@ -96,7 +97,7 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
             {
                 try { File.Delete(config); Directory.Delete(temporary); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                { Debug.WriteLine("[Legendary] Temporary uninstall configuration could not be removed."); }
+                { Debug.WriteLine("[Legendary] Temporary exact-app configuration could not be removed."); }
             }
         }
         finally

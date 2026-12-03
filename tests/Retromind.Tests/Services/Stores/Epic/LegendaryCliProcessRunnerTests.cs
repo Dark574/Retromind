@@ -1,9 +1,41 @@
 using Retromind.Services.Stores.Epic.Legendary;
+using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services.Stores.Epic;
 
 public sealed class LegendaryCliProcessRunnerTests
 {
+    [Fact]
+    public async Task ExactAppCommandDisablesAliasesWithoutEditingUserConfiguration()
+    {
+        using var root = new TemporaryDirectory();
+        var executable = LegendaryExecutableResolver.GetManagedExecutablePath(root.RootPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        await File.WriteAllTextAsync(executable, """
+            #!/bin/sh
+            [ "$1" = --config-file ] || exit 3
+            /usr/bin/cat "$2"
+            printf '\napp=%s\n' "$5"
+            printf 'config=%s\n' "$2"
+            """);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        const string original = "[Legendary.aliases]\nExactApp = OtherApp\n";
+        var userConfig = root.CreateFile("config/config.ini", original);
+        var runner = new LegendaryCliProcessRunner(new LegendaryExecutableResolver(root.RootPath, root.RootPath, null, null),
+            Path.GetDirectoryName(userConfig)!);
+
+        var result = await runner.RunAsync(new LegendaryCliCommand("managed install", ["--yes", "install", "ExactApp"],
+            TimeSpan.FromSeconds(5), UseExactAppConfiguration: true));
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("disable_auto_aliasing = true", result.StandardOutput);
+        Assert.DoesNotContain("OtherApp", result.StandardOutput);
+        Assert.Contains("app=ExactApp", result.StandardOutput);
+        Assert.Equal(original, File.ReadAllText(userConfig));
+        var suppliedConfig = result.StandardOutput.Split('\n').Single(line => line.StartsWith("config=", StringComparison.Ordinal));
+        Assert.False(File.Exists(suppliedConfig["config=".Length..]));
+    }
+
     [Fact]
     public void Command_ToString_DoesNotExposeStandardInput()
     {

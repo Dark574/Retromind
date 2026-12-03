@@ -98,6 +98,10 @@ public sealed partial class GogInstallerExecutionService
         var compatibilityEnvironment = _processService.PrepareLinuxCompatibilityEnvironment(appendLog);
         try
         {
+            if (request.VerifyInstallMutation != null)
+                await request.VerifyInstallMutation().ConfigureAwait(false);
+            LogMetadataRepair(GogLinuxInstallRelocationRepair.RepairFromManifest(target, cancellationToken));
+
             var profiles = BuildArgumentProfiles(effectiveInstallPath);
             var profileSucceeded = false;
             for (var index = 0; index < profiles.Count; index++)
@@ -173,17 +177,20 @@ public sealed partial class GogInstallerExecutionService
             existingInstallAlias?.Verify();
             if (usesTemporaryInstallPath)
             {
+                // Check the existing and incoming manifests in their own trees before merging.
+                GogLinuxInstallRelocationRepair.RepairInstallerOutput(target, target.Path, target.Path, cancellationToken);
+                LogMetadataRepair(GogLinuxInstallRelocationRepair.RepairInstallerOutput(
+                    effective, target.Path, effective.Path, cancellationToken));
+                if (request.VerifyInstallMutation != null)
+                    await request.VerifyInstallMutation().ConfigureAwait(false);
                 appendLog($"Promoting install from temporary path to requested path: {request.InstallPath}");
-                GogLinuxInstallTree.Inspect(effective, cancellationToken, ".mojosetup", allowLinks: false).RequireSingleLinks();
                 await GogLinuxInstallTransfer.MoveDirectoryContentsOverwrite(effective, target, cancellationToken)
                     .ConfigureAwait(false);
             }
-            if (usesTemporaryInstallPath || existingInstallAlias != null)
+            else
             {
-                var repairedFiles = GogLinuxInstallRelocationRepair.RepairMovedInstallation(
-                    target, effectiveInstallPath, cancellationToken);
-                if (repairedFiles > 0)
-                    appendLog($"Repaired {repairedFiles} relocated MojoSetup metadata file(s).");
+                LogMetadataRepair(GogLinuxInstallRelocationRepair.RepairInstallerOutput(
+                    target, target.Path, effectiveInstallPath, cancellationToken));
             }
 
             EnsureInstalledExecutablePermissionsBestEffort(target, cancellationToken);
@@ -228,6 +235,12 @@ public sealed partial class GogInstallerExecutionService
             existingInstallAlias?.Verify();
             if (VerifyInstallerEntry(staging, installerPath) != installerEntry)
                 throw new IOException($"The Linux GOG installer changed: '{installerPath}'.");
+        }
+
+        void LogMetadataRepair(int repairedFiles)
+        {
+            if (repairedFiles > 0)
+                appendLog($"Repaired {repairedFiles} relocated MojoSetup metadata file(s).");
         }
 
         void LogRecovery()

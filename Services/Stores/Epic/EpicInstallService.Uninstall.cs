@@ -135,7 +135,10 @@ public sealed partial class EpicInstallService
                     if (!current.TryGetValue(game.AppName, out var currentTarget))
                         throw WrongRegistration(game.AppName, install.Path, null);
                     VerifyRegisteredPath(install, currentTarget);
-                    InspectTree(install, ct).VerifyManifestFiles(target.Files);
+                    var currentTree = InspectTree(install, ct);
+                    currentTree.VerifyManifestFiles(target.Files);
+                    // This includes files removed by preceding steps and files already absent on a retry.
+                    var missingBeforeStep = currentTree.FindMissingManifestFiles(target.Files);
                     if (target.Manifest != CaptureManifest(config, game, install.Path))
                         throw BadManifest(game.AppName, install.Path);
 
@@ -156,7 +159,8 @@ public sealed partial class EpicInstallService
                         storedInstallPath != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath))
                         throw Blocked("Epic.Uninstall.BlockedLocalPathFormat",
                             "The saved Epic game folder is missing, invalid or no longer owned by this item: {0}", install.Path);
-                    step = await _client.RunValidatedUninstallAsync(game, outputReceived, ct).ConfigureAwait(false);
+                    step = await _client.RunValidatedUninstallAsync(game, target.Files, missingBeforeStep, outputReceived, ct)
+                        .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (removedDlcs != 0)
                 {

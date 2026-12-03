@@ -131,7 +131,8 @@ public sealed partial class EpicInstallService
 
         return await _client
             .InstallAsync(validatedDlcAppName, installPath, outputReceived, ct,
-                beforeInstall: () => VerifyInstallMutationAsync(target, item, preserveReferencedInstall, ct))
+                beforeInstall: () => VerifyInstallMutationAsync(target, item, preserveReferencedInstall, ct),
+                dlcBaseAppName: baseAppName)
             .ConfigureAwait(false);
     }
 
@@ -246,7 +247,7 @@ public sealed partial class EpicInstallService
         var catalog = await _client.GetDlcCatalogAsync(baseAppName, ct).ConfigureAwait(false);
         var matchingDlc = catalog.SingleOrDefault(
             dlc => string.Equals(dlc.AppName, normalizedDlcAppName, StringComparison.Ordinal));
-        if (matchingDlc == null)
+        if (matchingDlc == null || !string.Equals(matchingDlc.BaseInstallAppName, baseAppName, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"The Epic Games title '{normalizedDlcAppName}' is not a DLC of '{baseAppName}'.");

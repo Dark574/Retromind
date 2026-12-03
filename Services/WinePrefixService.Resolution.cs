@@ -320,6 +320,8 @@ public sealed partial class WinePrefixService
     {
         var input = prefix.Runtime == WinePrefixRuntime.Wine ? prefix.WindowsPrefix : prefix.CompatRoot;
         var current = ResolveRuntimePath(input, prefix.Runtime, prefix.FromOverride);
+        if (current != null && prefix.ExplicitWindowsTree)
+            current = current with { ExplicitWindowsTree = true };
         return current is { CanPrepare: true } &&
                FileSystemPathIdentity.Equals(prefix.ResolvedWindowsPrefix, current.ResolvedWindowsPrefix);
     }

@@ -30,7 +30,8 @@ internal sealed record LegendaryDlc(
     string? AvailableVersion,
     bool IsInstalled,
     string? InstalledVersion,
-    long InstalledSize)
+    long InstalledSize,
+    string? BaseInstallAppName = null)
 {
     internal bool HasUpdateAvailable =>
         IsInstalled &&
@@ -51,7 +52,8 @@ internal sealed record LegendaryInstalledGame(
     string Version,
     string Platform,
     long InstallSize,
-    bool IsDlc);
+    bool IsDlc,
+    string[]? InstallTags = null);
 
 internal sealed record LegendaryUpdateStatus(
     string InstalledVersion,
@@ -154,11 +156,13 @@ internal sealed partial class LegendaryCliClient
                     "installation registration cleanup",
                     ["--yes", "uninstall", normalizedAppName, "--skip-uninstaller", "--keep-files"],
                     Timeout.InfiniteTimeSpan,
-                    outputReceived),
+                    outputReceived,
+                    UseExactAppConfiguration: true),
                 ct)
             .ConfigureAwait(false);
 
-        var installedGames = await GetInstalledGamesAsync(ct).ConfigureAwait(false);
+        var installedGames = await GetInstalledGamesAsync(checkForUpdates: false, ct, useExactAppConfiguration: true)
+            .ConfigureAwait(false);
         if (installedGames.Any(game => string.Equals(game.AppName, normalizedAppName, StringComparison.Ordinal)))
             throw new LegendaryCliException("Legendary finished without removing the game's installation registration.");
     }
@@ -220,11 +224,12 @@ internal sealed partial class LegendaryCliClient
                 new LegendaryCliCommand(
                     "DLC catalog load",
                     ["list", "--json"],
-                    LibraryTimeout),
+                    LibraryTimeout,
+                    UseExactAppConfiguration: true),
                 ct)
             .ConfigureAwait(false);
 
-        List<(string AppName, string Title, string? AvailableVersion)> availableDlcs;
+        List<(string AppName, string Title, string? AvailableVersion, string? BaseInstallAppName)> availableDlcs;
         try
         {
             using var document = JsonDocument.Parse(result.StandardOutput);
@@ -270,7 +275,13 @@ internal sealed partial class LegendaryCliClient
                 if (string.IsNullOrWhiteSpace(title))
                     title = appName;
                 var (_, version) = ReadPreferredAsset(dlc);
-                availableDlcs.Add((appName, title, version?.Trim()));
+                string? baseInstallAppName = null;
+                if (dlc.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
+                    metadata.TryGetProperty("mainGameItem", out var mainGame) && mainGame.ValueKind == JsonValueKind.Object &&
+                    mainGame.TryGetProperty("releaseInfo", out var releases) && releases.ValueKind == JsonValueKind.Array &&
+                    releases.GetArrayLength() > 0 && releases[0].ValueKind == JsonValueKind.Object)
+                    baseInstallAppName = ReadString(releases[0], "appId");
+                availableDlcs.Add((appName, title, version?.Trim(), baseInstallAppName));
             }
         }
         catch (JsonException ex)
@@ -280,7 +291,8 @@ internal sealed partial class LegendaryCliClient
                 ex);
         }
 
-        var installedByAppName = (await GetInstalledGamesAsync(ct).ConfigureAwait(false))
+        var installedByAppName = (await GetInstalledGamesAsync(checkForUpdates: false, ct, useExactAppConfiguration: true)
+                .ConfigureAwait(false))
             .Where(static game => game.IsDlc)
             .GroupBy(static game => game.AppName, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
@@ -295,7 +307,8 @@ internal sealed partial class LegendaryCliClient
                     dlc.AvailableVersion,
                     installed != null,
                     installed?.Version,
-                    installed?.InstallSize ?? 0);
+                    installed?.InstallSize ?? 0,
+                    dlc.BaseInstallAppName);
             })
             .OrderBy(static dlc => dlc.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static dlc => dlc.AppName, StringComparer.Ordinal)
@@ -321,7 +334,8 @@ internal sealed partial class LegendaryCliClient
                         platform.Trim(),
                         "--json"
                     ],
-                    LibraryTimeout),
+                    LibraryTimeout,
+                    UseExactAppConfiguration: true),
                 ct)
             .ConfigureAwait(false);
 
@@ -415,7 +429,8 @@ internal sealed partial class LegendaryCliClient
 
     private async Task<IReadOnlyList<LegendaryInstalledGame>> GetInstalledGamesAsync(
         bool checkForUpdates,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool useExactAppConfiguration = false)
     {
         var arguments = checkForUpdates
             ? new[] { "list-installed", "--check-updates", "--json" }
@@ -424,7 +439,8 @@ internal sealed partial class LegendaryCliClient
                 new LegendaryCliCommand(
                     checkForUpdates ? "game update check" : "installed games check",
                     arguments,
-                    checkForUpdates ? LibraryTimeout : StatusTimeout),
+                    checkForUpdates ? LibraryTimeout : StatusTimeout,
+                    UseExactAppConfiguration: useExactAppConfiguration),
                 ct)
             .ConfigureAwait(false);
 
@@ -453,7 +469,10 @@ internal sealed partial class LegendaryCliClient
                     ReadString(element, "version")?.Trim() ?? string.Empty,
                     ReadString(element, "platform")?.Trim() ?? "Windows",
                     ReadLong(element, "install_size"),
-                    ReadBool(element, "is_dlc")));
+                    ReadBool(element, "is_dlc"),
+                    element.TryGetProperty("install_tags", out var tags) && tags.ValueKind == JsonValueKind.Array
+                        ? tags.EnumerateArray().Select(tag => tag.GetString() ?? throw new JsonException("Invalid install tag.")).ToArray()
+                        : null));
             }
 
             return games;
@@ -473,7 +492,8 @@ internal sealed partial class LegendaryCliClient
         CancellationToken ct = default,
         bool repair = false,
         bool updateOnly = false,
-        Func<Task>? beforeInstall = null)
+        Func<Task>? beforeInstall = null,
+        string? dlcBaseAppName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appName);
         ArgumentException.ThrowIfNullOrWhiteSpace(installPath);
@@ -485,20 +505,23 @@ internal sealed partial class LegendaryCliClient
         if (string.IsNullOrWhiteSpace(basePath) || string.IsNullOrWhiteSpace(gameFolder))
             throw new ArgumentException("The Legendary install path must point to a game directory.", nameof(installPath));
 
-        if (updateOnly)
+        var registry = await GetInstalledGamesAsync(checkForUpdates: false, ct, useExactAppConfiguration: true)
+            .ConfigureAwait(false);
+        var registered = registry.SingleOrDefault(game => game.AppName == normalizedAppName);
+        if (dlcBaseAppName != null && !registry.Any(game => game.AppName == dlcBaseAppName &&
+                MatchesInstallTarget(game, fullInstallPath, isDlc: false)))
+            throw new LegendaryCliException("The main game no longer matches the Legendary installation required by this DLC.");
+
+        if ((updateOnly && registered == null) ||
+            registered != null && (registered.IsDlc != (dlcBaseAppName != null) ||
+                !string.Equals(registered.Platform, "Windows", StringComparison.OrdinalIgnoreCase)))
+            throw new LegendaryCliException("The managed game no longer matches its Legendary installation.");
+        if (registered != null && !MatchesInstallTarget(registered, fullInstallPath, dlcBaseAppName != null))
         {
-            var registered = (await GetInstalledGamesAsync(ct).ConfigureAwait(false)).FirstOrDefault(
-                game => game.AppName == normalizedAppName && !game.IsDlc);
-            if (registered == null ||
-                !string.Equals(registered.Platform, "Windows", StringComparison.OrdinalIgnoreCase) ||
-                !FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(registered.InstallPath)), fullInstallPath))
+            if (updateOnly)
                 throw new LegendaryCliException("The managed game no longer matches its Legendary installation.");
-        }
-        else
-        {
-            await RemoveStaleInstallRegistrationAsync(
-                    normalizedAppName, fullInstallPath, outputReceived, ct)
-                .ConfigureAwait(false);
+            await RemoveStaleInstallRegistrationAsync(registered, outputReceived, ct).ConfigureAwait(false);
+            registered = null;
         }
 
         Directory.CreateDirectory(basePath);
@@ -520,20 +543,42 @@ internal sealed partial class LegendaryCliClient
             installArguments.Add("--repair");
         if (updateOnly)
             installArguments.Add("--update-only");
+        if (registered?.InstallTags is { Length: > 0 } installTags)
+            foreach (var tag in installTags)
+                installArguments.Add($"--install-tag={tag}");
 
         if (beforeInstall != null)
             await beforeInstall().ConfigureAwait(false);
+
+        // Legendary prefers a registered install path over the requested arguments.
+        // Check the local data after the last asynchronous preflight and before spawning it.
+        if (_processRunner.ConfigDirectory is { } config &&
+            (registered != null || dlcBaseAppName != null ||
+                LinuxFileSystemHelper.ReadEntryIdentity(Path.Combine(config, "installed.json")) != null))
+        {
+            var latest = LegendaryUninstallData.ReadRegistry(config);
+            if (latest.TryGetValue(normalizedAppName, out var current) != (registered != null) ||
+                current != null && (current.IsDlc != registered!.IsDlc ||
+                    current.Platform != registered.Platform || current.InstallPath != registered.InstallPath ||
+                    current.Version != registered.Version) ||
+                dlcBaseAppName != null && (!latest.TryGetValue(dlcBaseAppName, out var baseGame) || baseGame.IsDlc ||
+                    !string.Equals(baseGame.Platform, "Windows", StringComparison.OrdinalIgnoreCase) ||
+                    !FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseGame.InstallPath)), fullInstallPath)))
+                throw new LegendaryCliException("The Legendary installation changed before the installer could start.");
+        }
 
         await ExecuteAsync(
                 new LegendaryCliCommand(
                     repair ? "game repair" : "game installation",
                     installArguments,
                     Timeout.InfiniteTimeSpan,
-                    outputReceived),
+                    outputReceived,
+                    UseExactAppConfiguration: true),
                 ct)
             .ConfigureAwait(false);
 
-        var installedGames = await GetInstalledGamesAsync(ct).ConfigureAwait(false);
+        var installedGames = await GetInstalledGamesAsync(checkForUpdates: false, ct, useExactAppConfiguration: true)
+            .ConfigureAwait(false);
         var installedGame = installedGames.FirstOrDefault(game => string.Equals(
             game.AppName,
             normalizedAppName,
@@ -546,7 +591,7 @@ internal sealed partial class LegendaryCliClient
 
         var registeredInstallPath = Path.TrimEndingDirectorySeparator(
             Path.GetFullPath(installedGame.InstallPath));
-        if (!FileSystemPathIdentity.Equals(registeredInstallPath, fullInstallPath))
+        if (!MatchesInstallTarget(installedGame, fullInstallPath, dlcBaseAppName != null))
         {
             throw new LegendaryCliException(
                 $"Legendary registered the game at '{registeredInstallPath}' instead of the requested path '{fullInstallPath}'.");
@@ -555,20 +600,15 @@ internal sealed partial class LegendaryCliClient
         return installedGame;
     }
 
+    private static bool MatchesInstallTarget(LegendaryInstalledGame registration, string path, bool isDlc) =>
+        registration.IsDlc == isDlc && string.Equals(registration.Platform, "Windows", StringComparison.OrdinalIgnoreCase) &&
+        FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(registration.InstallPath)), path);
+
     private async Task RemoveStaleInstallRegistrationAsync(
-        string appName,
-        string requestedInstallPath,
+        LegendaryInstalledGame registeredGame,
         Action<string>? outputReceived,
         CancellationToken ct)
     {
-        var installedGames = await GetInstalledGamesAsync(ct).ConfigureAwait(false);
-        var registeredGame = installedGames.FirstOrDefault(game => string.Equals(
-            game.AppName,
-            appName,
-            StringComparison.Ordinal));
-        if (registeredGame == null)
-            return;
-
         string registeredInstallPath;
         try
         {
@@ -582,9 +622,6 @@ internal sealed partial class LegendaryCliClient
                 ex);
         }
 
-        if (FileSystemPathIdentity.Equals(registeredInstallPath, requestedInstallPath))
-            return;
-
         if (Directory.Exists(registeredInstallPath) || File.Exists(registeredInstallPath))
         {
             throw new LegendaryCliException(
@@ -594,7 +631,7 @@ internal sealed partial class LegendaryCliClient
 
         outputReceived?.Invoke(
             $"[Retromind] Removing stale Legendary registration for missing path '{registeredInstallPath}'...");
-        await RemoveInstallRegistrationAsync(appName, outputReceived, ct).ConfigureAwait(false);
+        await RemoveInstallRegistrationAsync(registeredGame.AppName, outputReceived, ct).ConfigureAwait(false);
     }
 
     internal async Task<LegendaryLaunchParameters> GetLaunchParametersAsync(

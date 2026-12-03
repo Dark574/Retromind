@@ -383,8 +383,10 @@ public sealed class EpicInstallServiceTests
         Assert.NotNull(item.PrefixPath);
     }
 
-    [Fact]
-    public async Task InstallDlcAsync_UsesTheOwnedMainGameDirectory()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstallDlcAsync_UsesOnlyTheRegisteredOwnedMainGameDirectory(bool correctBasePath)
     {
         using var temp = new TemporaryDirectory();
         var installPath = temp.CreateDirectory("installed-game");
@@ -404,14 +406,26 @@ public sealed class EpicInstallServiceTests
               }
             ]
             """;
+        var basePath = correctBasePath ? installPath : temp.CreateDirectory("different-game");
+        var baseRegistration = $$"""
+            [{"app_name":"ExampleGame","install_path":{{System.Text.Json.JsonSerializer.Serialize(basePath)}},
+              "version":"1.0","platform":"Windows","is_dlc":false}]
+            """;
         var runner = new QueueProcessRunner(
             new LegendaryCliResult(0, CreateDlcCatalogJson(), string.Empty),
             new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
+            new LegendaryCliResult(0, baseRegistration, string.Empty),
             new LegendaryCliResult(0, string.Empty, string.Empty),
             new LegendaryCliResult(0, installedDlcJson, string.Empty));
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
+
+        if (!correctBasePath)
+        {
+            await Assert.ThrowsAsync<LegendaryCliException>(() => service.InstallDlcAsync(item, "ExampleDlc"));
+            Assert.DoesNotContain(runner.Commands, command => command.Arguments.Contains("install"));
+            return;
+        }
 
         var installed = await service.InstallDlcAsync(item, "ExampleDlc");
 
@@ -423,7 +437,10 @@ public sealed class EpicInstallServiceTests
             command => Assert.Equal(["list", "--json"], command.Arguments),
             command => Assert.Equal(["list-installed", "--json"], command.Arguments),
             command => Assert.Equal(["list-installed", "--json"], command.Arguments),
-            command => Assert.Equal(
+            command =>
+            {
+                Assert.True(command.UseExactAppConfiguration);
+                Assert.Equal(
                 [
                     "--yes", "install", "ExampleDlc",
                     "--base-path", temp.RootPath,
@@ -431,7 +448,8 @@ public sealed class EpicInstallServiceTests
                     "--platform", "Windows",
                     "--skip-sdl", "--skip-dlcs"
                 ],
-                command.Arguments),
+                command.Arguments);
+            },
             command => Assert.Equal(["list-installed", "--json"], command.Arguments));
     }
 
@@ -528,6 +546,7 @@ public sealed class EpicInstallServiceTests
               {
                 "app_name": "ExampleDlc",
                 "app_title": "Example DLC",
+                "metadata": { "mainGameItem": { "releaseInfo": [{ "appId": "ExampleGame" }] } },
                 "asset_infos": { "Windows": { "build_version": "2.0" } }
               }
             ]

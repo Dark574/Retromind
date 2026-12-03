@@ -422,12 +422,6 @@ public sealed class GogInstallerWorkflowService
             if (request.Platform == GogInstallPlatform.Linux)
             {
                 await VerifyInstallMutationAsync().ConfigureAwait(false);
-                if (request.IsDlc)
-                {
-                    var repaired = GogLinuxInstallRelocationRepair.RepairFromManifest(install.Value, cancellationToken);
-                    if (repaired > 0)
-                        AppendInstallerLog($"Repaired {repaired} relocated MojoSetup metadata file(s).");
-                }
                 MarkBaseGameIncomplete();
                 result = await _executionService.RunLinuxAsync(
                         new GogLinuxInstallerExecutionRequest(
@@ -481,9 +475,7 @@ public sealed class GogInstallerWorkflowService
                 }
 
                 await VerifyInstallMutationAsync().ConfigureAwait(false);
-                MarkBaseGameIncomplete();
-                installerMayHaveChangedPayload = true;
-                result = await _executionService.RunWindowsAsync(
+                result = await Task.Run(() => _executionService.RunWindowsAsync(
                         new GogWindowsInstallerExecutionRequest(
                             request.StoreGameId,
                             request.Item.Title,
@@ -497,9 +489,17 @@ public sealed class GogInstallerWorkflowService
                             windowsPrefix,
                             logDirectory,
                             request.ValidatePackageFiles,
-                            request.TrackBaseGameInstallation ? request.Item.Id : null),
+                            request.TrackBaseGameInstallation ? request.Item.Id : null,
+                            install,
+                            VerifyInstallMutationAsync,
+                            () =>
+                            {
+                                if (!installerMayHaveChangedPayload)
+                                    MarkBaseGameIncomplete();
+                                installerMayHaveChangedPayload = true;
+                            }),
                         AppendInstallerLog,
-                        cancellationToken)
+                        cancellationToken), cancellationToken)
                     .ConfigureAwait(false);
             }
 

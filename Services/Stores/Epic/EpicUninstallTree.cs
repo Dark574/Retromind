@@ -71,6 +71,9 @@ internal sealed class EpicUninstallTree
     internal bool HasManifestFiles(IEnumerable<string> files) =>
         files.Any(file => _entries.ContainsKey(WindowsKey(file)));
 
+    internal HashSet<string> FindMissingManifestFiles(IEnumerable<string> files) =>
+        files.Where(file => !_entries.ContainsKey(WindowsKey(file))).ToHashSet(StringComparer.Ordinal);
+
     internal static string WindowsKey(string relativePath) =>
         relativePath.Replace("\u0130", "i\u0307", StringComparison.Ordinal).Normalize();
 }

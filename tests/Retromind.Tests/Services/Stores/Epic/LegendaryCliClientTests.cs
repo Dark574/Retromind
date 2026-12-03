@@ -450,6 +450,7 @@ public sealed class LegendaryCliClientTests
             command =>
             {
                 Assert.Equal(Timeout.InfiniteTimeSpan, command.Timeout);
+                Assert.True(command.UseExactAppConfiguration);
                 Assert.Equal(
                     [
                         "--yes", "install", "ExampleGame",
@@ -551,6 +552,7 @@ public sealed class LegendaryCliClientTests
         Assert.Equal("game repair", repairCommand.Operation);
         Assert.Contains("--repair", repairCommand.Arguments);
         Assert.DoesNotContain("--repair-and-update", repairCommand.Arguments);
+        Assert.True(repairCommand.UseExactAppConfiguration);
     }
 
     [Fact]
@@ -614,6 +616,7 @@ public sealed class LegendaryCliClientTests
                     ["--yes", "uninstall", "ExampleGame", "--skip-uninstaller", "--keep-files"],
                     command.Arguments);
                 Assert.Equal(Timeout.InfiniteTimeSpan, command.Timeout);
+                Assert.True(command.UseExactAppConfiguration);
             },
             command => Assert.Equal(["list-installed", "--json"], command.Arguments));
     }

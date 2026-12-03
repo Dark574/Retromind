@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -28,7 +29,10 @@ internal sealed record GogWindowsInstallerExecutionRequest(
     PrefixResolution? ResolvedPrefix = null,
     string? LogDirectory = null,
     bool ValidatePackageFiles = false,
-    string? PrefixDeletionOwnerId = null);
+    string? PrefixDeletionOwnerId = null,
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
+    Func<Task>? VerifyInstallMutation = null,
+    Action? InstallerStarting = null);
 
 public sealed partial class GogInstallerExecutionService
 {
@@ -49,9 +53,12 @@ public sealed partial class GogInstallerExecutionService
         var prefix = request.ResolvedPrefix ?? ResolveWindowsPrefix(request.StoreGameId, request.ItemTitle, request.PrefixPath);
         if (!prefix.CanPrepare || prefix.FromOverride && !WinePrefixService.StillSelectsSameTree(prefix))
             return Fail("The Windows prefix could not be safely selected. Check the prefix layout and overrides.");
+        var target = request.ConfirmedDirectory ?? StoreDirectoryDeletionHelper.PrepareDirectory(request.InstallPath);
+        if (!PathsEqual(target.Path, request.InstallPath))
+            return Fail("The Windows GOG destination changed after confirmation.");
+        target.Verify();
         WinePrefixService.PreparePortableProfile(prefix, _libraryRoot, request.PrefixDeletionOwnerId);
         var prefixRoot = prefix.ResolvedWindowsPrefix!;
-        Directory.CreateDirectory(request.InstallPath);
         Directory.CreateDirectory(request.DownloadedPackage.StagingDirectory);
         var prefixDrivePath = Path.Combine(prefixRoot, "drive_c");
         var dosdevicesPath = Path.Combine(prefixRoot, "dosdevices");
@@ -61,6 +68,7 @@ public sealed partial class GogInstallerExecutionService
         // scaffolds that directory first, so supply the defaults before starting Wine. Also fills
         // missing mappings in a prefix left by an earlier failed attempt; never overwrite user mappings.
         Directory.CreateDirectory(prefixDrivePath);
+        var confirmedPrefix = StoreDirectoryDeletionHelper.CaptureDirectory(prefixRoot);
         Exception? mappingFailure = null;
         PrefixPathHelper.EnsureDosDeviceMapping(dosdevicesPath, "c:", "../drive_c", ex => mappingFailure ??= ex);
         PrefixPathHelper.EnsureDosDeviceMapping(dosdevicesPath, "z:", "/", ex => mappingFailure ??= ex);
@@ -154,6 +162,20 @@ public sealed partial class GogInstallerExecutionService
             var shortcutsBefore = GogWindowsShortcutPolicy.CaptureExports(prefixRoot, request.CreateDesktopShortcut,
                 request.CreateStartMenuShortcuts, startInfo.Environment);
             installerCancellation.Mark(startInfo);
+
+            // Metadata extraction and a previous installer attempt can both take substantial time.
+            if (request.VerifyInstallMutation != null)
+                await request.VerifyInstallMutation().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            target.Verify();
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(target.Path, includeRoot: false);
+            confirmedPrefix.Verify();
+            if (!WinePrefixService.StillSelectsSameTree(prefix) ||
+                WinePrefixService.ResolvePrefixReferencePath(Path.Combine(dosdevicesPath, "z:")) != "/")
+                throw new IOException("The Wine prefix or its Z: mapping no longer selects the confirmed installation path.");
+            cancellationToken.ThrowIfCancellationRequested();
+            request.InstallerStarting?.Invoke();
+
             GogInstallerProcessResult execution;
             try
             {

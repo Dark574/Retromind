@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -32,7 +33,7 @@ internal sealed partial class LegendaryCliClient
         var before = LegendaryUninstallData.ReadRegistry(config);
         var result = await ExecuteAsync(new LegendaryCliCommand("uninstall registration check",
             ["list-installed", "--json"], StatusTimeout, IncludeErrorDetails: false,
-            UseUninstallConfiguration: true), ct).ConfigureAwait(false);
+            UseExactAppConfiguration: true), ct).ConfigureAwait(false);
 
         // list-installed can report [] if installed.json could not be loaded. Require a
         // readable, consistent local database before interpreting absence as deregistration.
@@ -58,7 +59,7 @@ internal sealed partial class LegendaryCliClient
     {
         var result = await ExecuteAsync(new LegendaryCliCommand("installed manifest inspection",
             ["list-files", "--manifest", manifest.Path, "--json"], LibraryTimeout,
-            IncludeErrorDetails: false, UseUninstallConfiguration: true), ct).ConfigureAwait(false);
+            IncludeErrorDetails: false, UseExactAppConfiguration: true), ct).ConfigureAwait(false);
         if (result.StandardError.Contains("File names will be obfuscated", StringComparison.OrdinalIgnoreCase))
             throw new IOException("Legendary could not read the file names in the installed manifest.");
 
@@ -77,7 +78,8 @@ internal sealed partial class LegendaryCliClient
     }
 
     internal async Task<LegendaryUninstallStep> RunValidatedUninstallAsync(LegendaryUninstallRegistration planned,
-        Action<string>? outputReceived, CancellationToken ct)
+        IReadOnlyList<string> manifestFiles, IReadOnlySet<string> missingBeforeStep, Action<string>? outputReceived,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var cancelled = false;
@@ -86,8 +88,8 @@ internal sealed partial class LegendaryCliClient
         {
             var result = await _processRunner.RunAsync(new LegendaryCliCommand("game uninstallation",
                 ["--yes", "uninstall", planned.AppName, "--skip-uninstaller"], Timeout.InfiniteTimeSpan,
-                outputReceived, IncludeErrorDetails: false, UseUninstallConfiguration: true), ct).ConfigureAwait(false);
-            failed = result.ExitCode != 0 || ReportsFileFailure(result.StandardError) || ReportsFileFailure(result.StandardOutput);
+                outputReceived, IncludeErrorDetails: false, UseExactAppConfiguration: true), ct).ConfigureAwait(false);
+            failed = result.ExitCode != 0 || ReportsFileFailure(result, planned.InstallPath, manifestFiles, missingBeforeStep);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -117,7 +119,65 @@ internal sealed partial class LegendaryCliClient
         return new LegendaryUninstallStep(registration, cancelled || ct.IsCancellationRequested, failed, cancelled);
     }
 
-    private static bool ReportsFileFailure(string log) =>
-        log.Contains("Failed deleting file ", StringComparison.OrdinalIgnoreCase) ||
-        log.Contains("Deleting failed with ", StringComparison.OrdinalIgnoreCase);
+    private static bool ReportsFileFailure(LegendaryCliResult result, string installPath,
+        IReadOnlyList<string> manifestFiles, IReadOnlySet<string> missingBeforeStep)
+    {
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in manifestFiles)
+        {
+            for (var parent = Path.GetDirectoryName(file); !string.IsNullOrEmpty(parent) && directories.Add(parent);
+                 parent = Path.GetDirectoryName(parent)) { }
+        }
+
+        var knownFileListError = false;
+        var fileListSummary = false;
+        var expectedSummary = $"[Core] ERROR: Deleting \"{installPath}\" failed, please remove manually.";
+        foreach (var line in (result.StandardError + "\n" + result.StandardOutput).Split('\n'))
+        {
+            var message = line.TrimEnd('\r');
+            if (message == expectedSummary)
+            {
+                fileListSummary = true;
+                continue;
+            }
+
+            var missing = MissingUninstallFileDiagnostic().Match(message);
+            if (missing.Success && missingBeforeStep.Contains(missing.Groups["path"].Value))
+            {
+                knownFileListError = true;
+                continue;
+            }
+
+            // A directory can legitimately contain a mod. Independent inventory checks still
+            // require all manifest files to be absent before treating this step as complete.
+            var nonEmpty = NonEmptyUninstallDirectoryDiagnostic().Match(message);
+            if (nonEmpty.Success && directories.Contains(nonEmpty.Groups["path"].Value))
+            {
+                knownFileListError = true;
+                continue;
+            }
+            if (NonEmptyUninstallRootDiagnostic().IsMatch(message))
+                continue;
+
+            if (message.Length != 0 && !UninstallInformationDiagnostic().IsMatch(message))
+                return true;
+        }
+        return fileListSummary && !knownFileListError;
+    }
+
+    // Legendary 0.21.1 prints Python's exception repr. Match the error type and errno
+    // without requiring English strerror text from the host locale.
+    private const string PythonErrorText = """(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""";
+
+    [GeneratedRegex(@"^\[LFS Utils\] ERROR: Failed deleting file (?<path>.+) with FileNotFoundError\(2, " + PythonErrorText + @"\)$")]
+    private static partial Regex MissingUninstallFileDiagnostic();
+
+    [GeneratedRegex("""^\[LFS Utils\] ERROR: Failed removing directory "(?<path>.+)" with OSError\(39, """ + PythonErrorText + @"\)$")]
+    private static partial Regex NonEmptyUninstallDirectoryDiagnostic();
+
+    [GeneratedRegex(@"^\[LFS Utils\] ERROR: Removing game directory failed with OSError\(39, " + PythonErrorText + @"\)$")]
+    private static partial Regex NonEmptyUninstallRootDiagnostic();
+
+    [GeneratedRegex(@"^\[[^\]\r\n]+\] (?:INFO|DEBUG): ")]
+    private static partial Regex UninstallInformationDiagnostic();
 }

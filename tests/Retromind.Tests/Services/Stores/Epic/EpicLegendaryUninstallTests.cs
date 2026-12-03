@@ -10,6 +10,43 @@ namespace Retromind.Tests.Services.Stores.Epic;
 public sealed class EpicLegendaryUninstallTests
 {
     [Theory]
+    [InlineData("overlap", true)]
+    [InlineData("already missing", true)]
+    [InlineData("present before step", false)]
+    [InlineData("outside manifest", false)]
+    [InlineData("mixed diagnostics", false)]
+    [InlineData("unknown diagnostic", false)]
+    public async Task MissingFileDiagnosticMustMatchAnAlreadyAbsentManifestPath(string scenario, bool complete)
+    {
+        using var root = new TemporaryDirectory();
+        using var env = UseDataRoot(root);
+        var install = root.CreateDirectory("Library/Games/Game");
+        var reportedPath = scenario == "outside manifest" ? "unrelated.dat" : "shared.dat";
+        var diagnostic = $"[LFS Utils] ERROR: Failed deleting file {reportedPath} with FileNotFoundError(2, 'No such file or directory')";
+        if (scenario == "mixed diagnostics")
+            diagnostic += "\n[LFS Utils] ERROR: Failed deleting file managed-game.dat with PermissionError(13, 'Permission denied')";
+        if (scenario == "unknown diagnostic")
+            diagnostic += "\n[Core] WARNING: Unrecognized backend problem";
+        diagnostic += $"\n[Core] ERROR: Deleting \"{install}\" failed, please remove manually.";
+        var backend = new LegendaryUninstallBackend(root, install) { MainUninstallOutput = diagnostic };
+        var (service, item) = Prepare(backend, install);
+        backend.WriteManifest("ExampleGame", "shared.dat", "managed-game.dat");
+        if (scenario == "overlap")
+            backend.Add("ExampleDlc", install, isDlc: true, "shared.dat");
+        if (scenario is "overlap" or "present before step")
+            root.CreateFile("Library/Games/Game/shared.dat", "shared bytes");
+        root.CreateFile("Library/Games/Game/managed-game.dat");
+        var mod = root.CreateFile("Library/Games/Game/mod.dat", "keep");
+        var result = await service.UninstallAsync(item, deletePrefix: false);
+
+        Assert.Equal(complete, result.BackendComplete);
+        Assert.Equal(!complete, result.BackendFailed);
+        Assert.Equal(LegendaryRegistrationState.Removed, result.Registration);
+        Assert.Equal(EpicUninstallFiles.Removed, result.Files);
+        Assert.Equal("keep", File.ReadAllText(mod));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
