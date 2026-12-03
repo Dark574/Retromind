@@ -910,7 +910,7 @@ internal sealed partial class DesktopGogWorkflow
     private static bool IsUmuRunAvailable()
         => !string.IsNullOrWhiteSpace(EnvironmentPathHelper.TryFindExecutableInCurrentPath("umu-run"));
 
-    private bool ApplyDetectedGogLaunchConfiguration(
+    internal bool ApplyDetectedGogLaunchConfiguration(
         MediaItem item,
         string storeGameId,
         GogInstallDialogViewModel.GogInstallDialogResult request,
@@ -961,7 +961,7 @@ internal sealed partial class DesktopGogWorkflow
         else
         {
             launcherPath = null;
-            launcherArgs = null;
+            launcherArgs = launchInfo.LaunchArguments?.Replace("{file}", "{{file}}", StringComparison.Ordinal);
             runnerVersionId = null;
             prefixPath = null;
         }
@@ -998,48 +998,51 @@ internal sealed partial class DesktopGogWorkflow
         return true;
     }
 
-    private async Task<GogDetectedLaunchInfo?> DetectGogLaunchInfoAsync(
+    internal async Task<GogDetectedLaunchInfo?> DetectGogLaunchInfoAsync(
         MediaItem item,
         string selectedInstallPath,
         string storeGameId,
         GogInstallPlatform platform)
     {
-        var fromLocalInfo = _gogLaunchDetectionService.DetectFromLocalMetadata(
+        var local = _gogLaunchDetectionService.DetectFromLocalMetadata(
             selectedInstallPath,
             storeGameId,
             platform);
-        if (fromLocalInfo != null && File.Exists(fromLocalInfo.ExecutablePath))
-            return platform == GogInstallPlatform.Linux
-                ? _gogLaunchDetectionService.PreferLinuxStartScript(fromLocalInfo, selectedInstallPath)
-                : fromLocalInfo;
+        if (local.Product is { } product)
+            return PreferInstallerScript(product);
 
         try
         {
             var playTasks = await _gogInstallService.GetGameDetailsPlayTasksAsync(storeGameId).ConfigureAwait(false);
-            var fromPlayTasks = _gogLaunchDetectionService.DetectFromPlayTasks(
+            var fromPlayTasks = GogLaunchDetectionService.DetectFromPlayTasks(
                 selectedInstallPath,
                 platform,
-                playTasks);
-            if (fromPlayTasks != null && File.Exists(fromPlayTasks.ExecutablePath))
-                return platform == GogInstallPlatform.Linux
-                    ? _gogLaunchDetectionService.PreferLinuxStartScript(fromPlayTasks, selectedInstallPath)
-                    : fromPlayTasks;
+                playTasks,
+                allowPathFallback: !local.HasConflictingMetadata,
+                out var ambiguous);
+            if (fromPlayTasks != null)
+                return PreferInstallerScript(fromPlayTasks);
+            if (ambiguous)
+                return null;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"[GOG] playTasks fallback detection failed: {ex.Message}");
         }
 
+        if (local.HasConflictingMetadata)
+            return null;
+        if (local.Legacy is { } legacy)
+            return PreferInstallerScript(legacy);
         var fromFilesystemFallback = _gogLaunchDetectionService.DetectFromFilesystem(
             item.Title,
             selectedInstallPath,
             platform);
-        if (fromFilesystemFallback != null && File.Exists(fromFilesystemFallback.ExecutablePath))
-            return platform == GogInstallPlatform.Linux
-                ? _gogLaunchDetectionService.PreferLinuxStartScript(fromFilesystemFallback, selectedInstallPath)
-                : fromFilesystemFallback;
+        return fromFilesystemFallback == null ? null : PreferInstallerScript(fromFilesystemFallback);
 
-        return null;
+        GogDetectedLaunchInfo PreferInstallerScript(GogDetectedLaunchInfo info) =>
+            platform == GogInstallPlatform.Linux && !local.HasConflictingMetadata
+                ? _gogLaunchDetectionService.PreferLinuxStartScript(info, selectedInstallPath) : info;
     }
 
     private async Task<GogDetectedLaunchInfo?> PromptForManualExecutableFallbackAsync(

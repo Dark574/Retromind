@@ -67,14 +67,15 @@ internal sealed partial class DesktopGogWorkflow
         }
     }
 
-    private async Task<GogDlcInstallBatchResult> InstallGogDlcsAsync(
+    internal async Task<GogDlcInstallBatchResult> InstallGogDlcsAsync(
         MediaItem item,
         IReadOnlyList<GogDlcCatalogEntry> entries,
         Window owner,
         CancellationToken dialogCancellationToken,
         DownloadSettings downloadSettings,
         ProcessLogViewModel? existingProgressLog = null,
-        PrefixResolution? windowsPrefix = null)
+        PrefixResolution? windowsPrefix = null,
+        bool reapplyInstalled = false)
     {
         if (entries.Count == 0)
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
@@ -167,11 +168,6 @@ internal sealed partial class DesktopGogWorkflow
                     AppendProcessLog(progressLogVm, message);
                     continue;
                 }
-                var isUpdate = entry.IsInstalled;
-                AppendProcessLog(
-                    progressLogVm,
-                    $"[DLC {index + 1}/{entries.Count}] {(isUpdate ? "Update" : "Install")} {entry.Title} ({entry.ProductId})");
-
                 GogInstallerPackage? installerPackage;
                 try
                 {
@@ -204,6 +200,24 @@ internal sealed partial class DesktopGogWorkflow
                     continue;
                 }
 
+                var installed = item.GogDlcInstallations?.LastOrDefault(state =>
+                    state.ProductId == entry.ProductId && state.Platform == GogInstallerArchive.GetPlatformName(platform.Value));
+                var isUpdate = installed is { Incomplete: false };
+                var currentInstaller = new GogDlcInstallerMetadata(platform.Value, installerPackage.Version,
+                    entry.CurrentInstallerMetadata?.Signature ?? string.Empty)
+                {
+                    ProviderSignature = GogInstallerFingerprint.HasProviderIdentity(installerPackage)
+                        ? GogInstallerFingerprint.BuildSignature(installerPackage) : null
+                };
+                if (!reapplyInstalled && isUpdate &&
+                    GogDlcUpdateComparer.Evaluate(installed!, currentInstaller) != GogDlcUpdateState.UpdateAvailable)
+                {
+                    installedProductIds.Add(entry.ProductId);
+                    continue;
+                }
+
+                AppendProcessLog(progressLogVm,
+                    $"[DLC {index + 1}/{entries.Count}] {(isUpdate ? "Update" : "Install")} {entry.Title} ({entry.ProductId})");
                 var platformFolder = platform == GogInstallPlatform.Windows ? "windows" : "linux";
                 var stagingRoot = Path.Combine(
                     installPath,
@@ -262,7 +276,7 @@ internal sealed partial class DesktopGogWorkflow
                     UpdateInstalledGogDlcState(item, entry, platform.Value, installerPackage, incomplete: true);
                     Workspace.MarkLibraryDirty();
                     if (!await SaveData())
-                        AppendProcessLog(progressLogVm, OperationSavePendingMessage());
+                        return BuildSavePendingResult();
                 }
                 if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Cancelled)
                     throw new OperationCanceledException(ct);
@@ -295,19 +309,14 @@ internal sealed partial class DesktopGogWorkflow
                 var downloadedPackage = workflowResult.DownloadedPackage!;
 
                 UpdateInstalledGogDlcState(item, entry, platform.Value, installerPackage);
-                Workspace.MarkLibraryDirty();
-                if (!await SaveData())
-                {
-                    var message = OperationSavePendingMessage();
-                    AppendProcessLog(progressLogVm, message);
-                    // Retain applied DLC state and staging. Do not classify the completed installer as failed.
-                    return BuildResult(message, incompleteProductIds);
-                }
                 installedProductIds.Add(entry.ProductId);
                 if (isUpdate)
                     updatedCount++;
                 else
                     installedCount++;
+                Workspace.MarkLibraryDirty();
+                if (!await SaveData())
+                    return BuildSavePendingResult(workflowResult.ArchivePending ? null : downloadedPackage.StagingDirectory);
 
                 var cleanup = workflowResult.ArchivePending
                     ? new GogStagingCleanup(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)
@@ -370,14 +379,34 @@ internal sealed partial class DesktopGogWorkflow
                     T("Gog.Dlc.InstallSuccessFormat", "Successfully installed {0:N0} DLC(s)."),
                     installedCount);
         AppendProcessLog(progressLogVm, successMessage);
-        return BuildResult(successMessage);
+        return BuildResult(successMessage, incompleteProductIds);
 
         GogDlcInstallBatchResult BuildResult(string message, IReadOnlySet<string>? incomplete = null) =>
             new(installedProductIds, message, incomplete)
             {
-                InstalledStates = item.GogDlcInstallations?.Where(state => installedProductIds.Contains(state.ProductId))
-                    .ToDictionary(state => state.ProductId, StringComparer.Ordinal)
+                InstalledStates = item.GogDlcInstallations?.Where(state => installedProductIds.Contains(state.ProductId) ||
+                                                                         incomplete?.Contains(state.ProductId) == true)
+                    .GroupBy(state => state.ProductId, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal)
             };
+
+        GogDlcInstallBatchResult BuildSavePendingResult(string? stagingToRelease = null)
+        {
+            var message = OperationSavePendingMessage();
+            AppendProcessLog(progressLogVm, message);
+            return BuildResult(message, incompleteProductIds) with
+            {
+                RetrySaveAsync = async () =>
+                {
+                    if (!await SaveData())
+                        return false;
+                    if (stagingToRelease != null)
+                        AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                            GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(stagingToRelease)));
+                    return true;
+                }
+            };
+        }
     }
 
     private async Task ReapplyInstalledGogDlcsAsync(
@@ -482,14 +511,15 @@ internal sealed partial class DesktopGogWorkflow
                 progressLogVm.Token,
                 downloadSettings,
                 existingProgressLog: progressLogVm,
-                windowsPrefix: windowsPrefix)
+                windowsPrefix: windowsPrefix,
+                reapplyInstalled: true)
             : new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
         var updatedCount = plan.Targets.Count(target =>
             result.InstalledProductIds.Contains(target.CatalogItem.ProductId));
         var allDlcsUpdated = updatedCount == plan.Targets.Count && plan.Unavailable.Count == 0;
         SetGogDlcUpdateAvailability(item, !allDlcsUpdated);
-        if (!await SaveData())
+        if (!await (result.RetrySaveAsync ?? SaveData)())
         {
             AppendProcessLog(progressLogVm, OperationSavePendingMessage());
             return;

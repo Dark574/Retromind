@@ -205,11 +205,7 @@ public partial class MainWindowViewModel
 
         StoreSteamLibraryPaths(discoveredSteamApps);
 
-        // Determine adds off-thread-safe (pure checks)
-        var itemsToAdd = items
-            .Where(item => !targetNode.Items.Any(existing =>
-                StoreGameIdentityHelper.IsSameGame(existing, item)))
-            .ToList();
+        var itemsToAdd = GetNewSteamImportItems(items, targetNode.Items);
 
         if (itemsToAdd.Count == 0) return;
 
@@ -226,6 +222,11 @@ public partial class MainWindowViewModel
 
         await SaveData();
     }
+
+    internal static List<MediaItem> GetNewSteamImportItems(
+        IEnumerable<MediaItem> importedItems, IEnumerable<MediaItem> existingItems) =>
+        importedItems.Where(item => !existingItems.Any(existing => StoreGameIdentityHelper.IsSameGame(existing, item)))
+            .ToList();
 
     private void StoreSteamLibraryPaths(IEnumerable<string> steamAppsPaths)
     {

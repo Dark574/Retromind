@@ -2233,4 +2233,6 @@ This action cannot be undone.</value>
     <data name="Epic.Launch.RegistrationMismatch" xml:space="preserve"><value>The local Epic installation does not match the Legendary registration.&#10;&#10;Retromind: {0}&#10;Legendary: {1}</value></data>
     <data name="Epic.Launch.RegistrationUnavailable" xml:space="preserve"><value>The saved installation path is unavailable.</value></data>
     <data name="Epic.Launch.IdentityMismatch" xml:space="preserve"><value>Legendary could not verify launch parameters for Epic app '{0}'.</value></data>
+    <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Retry library save</value></data>
+    <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>DLC status saved to the library.</value></data>
 </root>

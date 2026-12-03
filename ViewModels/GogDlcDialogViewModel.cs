@@ -33,6 +33,7 @@ public sealed record GogDlcInstallBatchResult(
     IReadOnlySet<string>? IncompleteProductIds = null)
 {
     internal IReadOnlyDictionary<string, GogDlcInstallationState>? InstalledStates { get; init; }
+    internal Func<Task<bool>>? RetrySaveAsync { get; init; }
 }
 
 public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
@@ -48,6 +49,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     private IReadOnlyList<GogDlcCatalogEntry> _allEntries = Array.Empty<GogDlcCatalogEntry>();
     private int _selectedCount;
     private bool _disposed;
+    private Func<Task<bool>>? _retrySaveAsync;
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -88,6 +90,8 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     public string SelectAllFilteredText => T("Gog.Dlc.SelectAllFiltered", "Select all available");
     public string ClearSelectionText => T("Gog.Dlc.ClearSelection", "Clear selection");
     public string InstallSelectionText => T("Gog.Dlc.InstallSelection", "Install / update selection");
+    public string RetrySaveText => T("Gog.Dlc.RetrySave", "Retry library save");
+    public bool IsSavePending => _retrySaveAsync != null;
     public string LoadingText => T("Gog.Dlc.Loading", "Loading DLCs from GOG...");
     public string EmptyStateText => T("Gog.Dlc.EmptyState", "No DLCs match the current filter.");
     public string UpToDateText => T("Gog.Dlc.UpToDate", "Up to date");
@@ -123,6 +127,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
 
     public IAsyncRelayCommand RefreshCommand { get; }
     public IAsyncRelayCommand InstallSelectedCommand { get; }
+    public IAsyncRelayCommand RetrySaveCommand { get; }
     public IRelayCommand SelectAllFilteredCommand { get; }
     public IRelayCommand ClearSelectionCommand { get; }
     public IRelayCommand CloseCommand { get; }
@@ -165,6 +170,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
 
         RefreshCommand = new AsyncRelayCommand(LoadAsync, () => IsInteractionEnabled);
         InstallSelectedCommand = new AsyncRelayCommand(InstallSelectedAsync, CanInstallSelection);
+        RetrySaveCommand = new AsyncRelayCommand(RetrySaveAsync, () => IsSavePending && IsInteractionEnabled);
         SelectAllFilteredCommand = new RelayCommand(SelectAllFiltered, () => IsInteractionEnabled);
         ClearSelectionCommand = new RelayCommand(ClearSelection, () => IsInteractionEnabled && SelectedCount > 0);
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke());
@@ -191,6 +197,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         IsLoading = true;
         ErrorMessage = string.Empty;
         RefreshCommand.NotifyCanExecuteChanged();
+        RetrySaveCommand.NotifyCanExecuteChanged();
         RefreshPresentationState();
 
         try
@@ -249,6 +256,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         {
             IsLoading = false;
             RefreshCommand.NotifyCanExecuteChanged();
+            RetrySaveCommand.NotifyCanExecuteChanged();
             RefreshPresentationState();
         }
     }
@@ -261,19 +269,20 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     {
         RefreshCommand.NotifyCanExecuteChanged();
         InstallSelectedCommand.NotifyCanExecuteChanged();
+        RetrySaveCommand.NotifyCanExecuteChanged();
         SelectAllFilteredCommand.NotifyCanExecuteChanged();
         ClearSelectionCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanInstallSelection() =>
-        CanInstallDlcs && IsInteractionEnabled && SelectedCount > 0;
+        CanInstallDlcs && IsInteractionEnabled && !IsSavePending && SelectedCount > 0;
 
     private async Task InstallSelectedAsync()
     {
         if (_installAsync == null || !CanInstallSelection())
             return;
 
-        var selected = _allEntries.Where(static entry => entry.IsSelected).ToArray();
+        var selected = _allEntries.Where(static entry => entry.IsSelected && entry.IsSelectionEnabled).ToArray();
         if (selected.Length == 0)
             return;
 
@@ -285,18 +294,21 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
                 selected,
                 KeepOfflineInstallers,
                 _lifetimeCts.Token);
+            SetPendingSave(result.RetrySaveAsync);
             foreach (var productId in result.InstalledProductIds)
             {
                 _installedProductIds.Add(productId);
+                var installed = result.InstalledStates?.GetValueOrDefault(productId);
+                if (installed != null)
+                    _installedDlcs[productId] = installed;
                 var entry = _allEntries.FirstOrDefault(candidate =>
                     string.Equals(candidate.ProductId, productId, StringComparison.Ordinal));
                 if (entry == null)
                     continue;
 
-                if (result.InstalledStates?.GetValueOrDefault(productId) is { } installed)
+                if (installed != null)
                 {
                     entry.MarkInstalledAsCurrent(installed.InstalledProviderSignature != null);
-                    _installedDlcs[productId] = installed;
                 }
                 else
                 {
@@ -308,9 +320,10 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
             foreach (var productId in result.IncompleteProductIds?.AsEnumerable() ?? [])
             {
                 _installedProductIds.Remove(productId);
+                _installedDlcs[productId] = result.InstalledStates?.GetValueOrDefault(productId) ??
+                    new GogDlcInstallationState { ProductId = productId, Incomplete = true };
                 if (_allEntries.FirstOrDefault(entry => entry.ProductId == productId) is not { } entry)
                     continue;
-                _installedDlcs[productId] = new GogDlcInstallationState { ProductId = productId, Incomplete = true };
                 entry.MarkIncomplete();
             }
 
@@ -334,6 +347,34 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         {
             IsInstalling = false;
             RefreshPresentationState();
+        }
+    }
+
+    private void SetPendingSave(Func<Task<bool>>? retrySave)
+    {
+        _retrySaveAsync = retrySave;
+        OnPropertyChanged(nameof(IsSavePending));
+        RetrySaveCommand.NotifyCanExecuteChanged();
+        InstallSelectedCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task RetrySaveAsync()
+    {
+        if (_retrySaveAsync is not { } save || !IsInteractionEnabled)
+            return;
+
+        IsInstalling = true;
+        try
+        {
+            if (await save())
+            {
+                SetPendingSave(null);
+                StatusMessage = T("Gog.Dlc.SaveCompleted", "DLC status saved to the library.");
+            }
+        }
+        finally
+        {
+            IsInstalling = false;
         }
     }
 

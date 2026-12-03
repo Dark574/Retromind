@@ -210,11 +210,12 @@ internal static partial class LaunchCommandLineHelper
         if (string.IsNullOrWhiteSpace(templateArguments))
             return [];
 
-        var arguments = templateArguments;
-        arguments = arguments.Replace("\"{file}\"", string.Empty, StringComparison.Ordinal);
-        arguments = arguments.Replace("{file}", string.Empty, StringComparison.Ordinal);
-        return SplitArguments(arguments);
+        return SplitArguments(NativeFilePlaceholder().Replace(templateArguments,
+            match => match.Value == "{{file}}" ? "{file}" : string.Empty));
     }
+
+    [GeneratedRegex(@"\{\{file\}\}|""\{file\}""|\{file\}")]
+    private static partial Regex NativeFilePlaceholder();
 
     public static IReadOnlyList<string> BuildTemplateArguments(string? filePath, string? templateArguments)
     {

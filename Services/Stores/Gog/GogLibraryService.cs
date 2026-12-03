@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -16,9 +17,14 @@ public sealed class GogLibraryService
     private static readonly TimeSpan OwnedGamesCacheTtl = TimeSpan.FromMinutes(3);
     private readonly GogAuthService _authService;
     private readonly HttpClient _httpClient;
-    private readonly SemaphoreSlim _ownedGamesCacheLock = new(1, 1);
-    private IReadOnlyList<StoreGameRecord>? _cachedOwnedGames;
-    private DateTimeOffset _cachedOwnedGamesValidUntilUtc = DateTimeOffset.MinValue;
+    private sealed class CatalogCache
+    {
+        internal readonly SemaphoreSlim Gate = new(1, 1);
+        internal volatile CatalogSnapshot? Snapshot;
+    }
+
+    private sealed record CatalogSnapshot(IReadOnlyList<StoreGameRecord> Games, DateTimeOffset ExpiresAt);
+    private readonly ConditionalWeakTable<object, CatalogCache> _catalogs = new();
 
     public GogLibraryService(GogAuthService authService, HttpClient httpClient)
     {
@@ -28,21 +34,20 @@ public sealed class GogLibraryService
 
     public async Task<IReadOnlyList<StoreGameRecord>> GetOwnedGamesAsync(CancellationToken ct = default)
     {
-        if (TryGetOwnedGamesFromCache(out var cached))
-            return cached;
+        var session = await _authService.GetCatalogSessionAsync(ct).ConfigureAwait(false);
+        if (session == null)
+            return [];
+        var cache = _catalogs.GetValue(session.Generation, static _ => new CatalogCache());
+        if (cache.Snapshot is { } snapshot && snapshot.ExpiresAt > DateTimeOffset.UtcNow)
+            return _authService.IsCurrentCatalogSession(session) ? snapshot.Games : [];
 
-        await _ownedGamesCacheLock.WaitAsync(ct).ConfigureAwait(false);
+        await cache.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (TryGetOwnedGamesFromCache(out cached))
-                return cached;
-
-            var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(accessToken))
-            {
-                ClearOwnedGamesCache();
+            if (!_authService.IsCurrentCatalogSession(session))
                 return [];
-            }
+            if (cache.Snapshot is { } cached && cached.ExpiresAt > DateTimeOffset.UtcNow)
+                return cached.Games;
 
             var records = new List<StoreGameRecord>();
             var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
@@ -53,7 +58,9 @@ public sealed class GogLibraryService
 
             while (page <= totalPages && page <= maxPages)
             {
-                var pageRoot = await GetFilteredProductsPageAsync(accessToken, page, ct).ConfigureAwait(false);
+                var pageRoot = await GetFilteredProductsPageAsync(session.AccessToken, page, ct).ConfigureAwait(false);
+                if (!_authService.IsCurrentCatalogSession(session))
+                    return [];
 
                 var parsedTotalPages = GogJsonValueReader.ReadInt32(pageRoot, "totalPages");
                 if (parsedTotalPages.HasValue && parsedTotalPages.Value > 0)
@@ -82,34 +89,22 @@ public sealed class GogLibraryService
                 page++;
             }
 
-            var snapshot = records.ToArray();
-            _cachedOwnedGames = snapshot;
-            _cachedOwnedGamesValidUntilUtc = DateTimeOffset.UtcNow.Add(OwnedGamesCacheTtl);
-            return snapshot;
+            ct.ThrowIfCancellationRequested();
+            if (!_authService.IsCurrentCatalogSession(session))
+                return [];
+            var result = records.AsReadOnly();
+            cache.Snapshot = new(result, DateTimeOffset.UtcNow.Add(OwnedGamesCacheTtl));
+            return _authService.IsCurrentCatalogSession(session) ? result : [];
+        }
+        catch (Exception ex) when ((ex is HttpRequestException or JsonException or InvalidOperationException) &&
+                                   !_authService.IsCurrentCatalogSession(session))
+        {
+            return [];
         }
         finally
         {
-            _ownedGamesCacheLock.Release();
+            cache.Gate.Release();
         }
-    }
-
-    private bool TryGetOwnedGamesFromCache(out IReadOnlyList<StoreGameRecord> records)
-    {
-        if (_cachedOwnedGames is { } cached &&
-            DateTimeOffset.UtcNow < _cachedOwnedGamesValidUntilUtc)
-        {
-            records = cached;
-            return true;
-        }
-
-        records = Array.Empty<StoreGameRecord>();
-        return false;
-    }
-
-    private void ClearOwnedGamesCache()
-    {
-        _cachedOwnedGames = null;
-        _cachedOwnedGamesValidUntilUtc = DateTimeOffset.MinValue;
     }
 
     private async Task<JsonElement> GetFilteredProductsPageAsync(string accessToken, int page, CancellationToken ct)
@@ -121,11 +116,10 @@ public sealed class GogLibraryService
         request.Headers.Accept.ParseAdd("application/json");
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        var responseBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException(
-                $"GOG library request failed ({(int)response.StatusCode} {response.ReasonPhrase}): {ExtractErrorDetail(responseBody)}");
+            throw new InvalidOperationException($"GOG library request failed (HTTP {(int)response.StatusCode}).");
 
+        var responseBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         using var json = JsonDocument.Parse(responseBody);
         return json.RootElement.Clone();
     }
@@ -164,12 +158,4 @@ public sealed class GogLibraryService
         };
     }
 
-    private static string ExtractErrorDetail(string? jsonOrText)
-    {
-        if (string.IsNullOrWhiteSpace(jsonOrText))
-            return "No response body.";
-
-        var trimmed = jsonOrText.Trim();
-        return trimmed.Length <= 220 ? trimmed : trimmed[..220] + "...";
-    }
 }

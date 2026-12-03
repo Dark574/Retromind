@@ -15,6 +15,8 @@ internal static class GogPlayTaskParser
         var result = new List<GogPlayTaskInfo>();
         foreach (var task in playTasks.EnumerateArray())
         {
+            if (task.ValueKind != JsonValueKind.Object)
+                continue;
             var path = GetString(task, "path");
             if (string.IsNullOrWhiteSpace(path))
                 continue;
@@ -59,13 +61,13 @@ internal static class GogPlayTaskParser
                 continue;
 
             var argument = value.GetString();
-            if (string.IsNullOrWhiteSpace(argument))
+            if (argument == null)
                 continue;
 
             if (builder.Length > 0)
                 builder.Append(' ');
 
-            builder.Append(QuoteArgumentIfNeeded(argument));
+            builder.Append(LaunchCommandLineHelper.QuoteIfNeeded(argument));
         }
 
         return builder.Length == 0 ? null : builder.ToString();

@@ -40,19 +40,28 @@ public sealed class GogAuthService
     private readonly string _clientSecret;
     private readonly Uri _redirectUri;
 
-    private volatile GogTokenSet? _currentToken;
+    private sealed record SessionState(GogTokenSet? Token, object Generation, bool SignedOut = false);
+    internal sealed record CatalogSession(string AccessToken, object Generation)
+    {
+        public override string ToString() => nameof(CatalogSession);
+    }
+
+    private volatile SessionState _session = new(null, new object());
+    private GogTokenSet? CurrentToken => _session.Token;
+    private readonly TimeProvider _clock;
     private StoreAccountInfo? _currentAccountInfo;
 
     /// <summary>Authentication can succeed for this session without a durable refresh token.</summary>
     public SecretStorageStatus RefreshTokenStorageStatus => _secretStore.GetStorageStatus(GogRefreshTokenKey);
 
     public GogAuthService(ISecretStore secretStore, GogOAuthClient oAuthClient, GogPkceService pkceService,
-        IErrorService errorService)
+        IErrorService errorService, TimeProvider? clock = null)
     {
         _secretStore = secretStore ?? throw new ArgumentNullException(nameof(secretStore));
         _oAuthClient = oAuthClient ?? throw new ArgumentNullException(nameof(oAuthClient));
         _pkceService = pkceService ?? throw new ArgumentNullException(nameof(pkceService));
         _errorService = errorService ?? throw new ArgumentNullException(nameof(errorService));
+        _clock = clock ?? TimeProvider.System;
 
         _clientId = GetEnvironmentOrDefault(GogClientIdEnv, DefaultGogClientId);
         _clientSecret = GetEnvironmentOrDefault(GogClientSecretEnv, DefaultGogClientSecret);
@@ -62,9 +71,9 @@ public sealed class GogAuthService
     public Task<StoreAuthState> GetAuthStateAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var token = _currentToken;
+        var token = CurrentToken;
         var isAuthenticated = token is { AccessTokenExpiresAtUtc: var expiry } &&
-                              expiry > DateTimeOffset.UtcNow;
+                              expiry > _clock.GetUtcNow();
         var expiresAt = isAuthenticated ? token?.AccessTokenExpiresAtUtc : null;
         return Task.FromResult(new StoreAuthState(isAuthenticated, expiresAt));
     }
@@ -75,15 +84,37 @@ public sealed class GogAuthService
     private async Task<GogTokenSet?> GetValidTokenAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var currentToken = _currentToken;
-        if (HasUsableAccessToken(currentToken, DateTimeOffset.UtcNow))
+        var currentToken = CurrentToken;
+        if (HasUsableAccessToken(currentToken, _clock.GetUtcNow()))
             return currentToken;
 
         var refreshed = await TryRefreshSessionAsync(ct).ConfigureAwait(false);
         if (!refreshed)
             return null;
 
-        return _currentToken;
+        return CurrentToken;
+    }
+
+    internal async Task<CatalogSession?> GetCatalogSessionAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var session = _session;
+        if (session.SignedOut)
+            return null;
+        if (!HasUsableAccessToken(session.Token, _clock.GetUtcNow()))
+        {
+            if (!await TryRefreshSessionCoreAsync(ct, allowSignedOut: false).ConfigureAwait(false))
+                return null;
+            session = _session;
+        }
+        return session.Token is { } token ? new CatalogSession(token.AccessToken, session.Generation) : null;
+    }
+
+    internal bool IsCurrentCatalogSession(CatalogSession catalogSession)
+    {
+        var session = _session;
+        return ReferenceEquals(catalogSession.Generation, session.Generation) &&
+               HasUsableAccessToken(session.Token, _clock.GetUtcNow());
     }
 
     internal async Task<GogGameplayCredentials?> GetGameplayCredentialsAsync(
@@ -98,7 +129,7 @@ public sealed class GogAuthService
     internal async Task<string?> GetGameplayUserIdAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var currentUserId = _currentToken?.UserId?.Trim();
+        var currentUserId = CurrentToken?.UserId?.Trim();
         if (!string.IsNullOrWhiteSpace(currentUserId))
             return currentUserId;
 
@@ -132,7 +163,7 @@ public sealed class GogAuthService
         try
         {
             // Login/logout may have completed while waiting; use one committed token/account snapshot.
-            var token = _currentToken;
+            var token = CurrentToken;
             if (token == null)
                 return null;
             var galaxyUserId = token.UserId;
@@ -175,12 +206,18 @@ public sealed class GogAuthService
         return SignInInteractiveInternalAsync(challengeResolver, ct);
     }
 
-    public async Task<bool> TryRefreshSessionAsync(CancellationToken ct = default)
+    public Task<bool> TryRefreshSessionAsync(CancellationToken ct = default) =>
+        TryRefreshSessionCoreAsync(ct, allowSignedOut: true);
+
+    private async Task<bool> TryRefreshSessionCoreAsync(CancellationToken ct, bool allowSignedOut)
     {
         await _sessionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (HasUsableAccessToken(_currentToken, DateTimeOffset.UtcNow))
+            var previous = _session;
+            if (previous.SignedOut && !allowSignedOut)
+                return false;
+            if (HasUsableAccessToken(previous.Token, _clock.GetUtcNow()))
                 return true;
 
             var refreshToken = await _secretStore.GetAsync(GogRefreshTokenKey, ct).ConfigureAwait(false);
@@ -196,9 +233,11 @@ public sealed class GogAuthService
                 await StoreRefreshTokenAsync(token.RefreshToken, "Refresh", ct).ConfigureAwait(false);
                 await TryStoreGameplayUserIdAsync(token.UserId, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!string.Equals(_currentToken?.UserId, token.UserId, StringComparison.Ordinal))
+                var sameAccount = !string.IsNullOrWhiteSpace(token.UserId) &&
+                    string.Equals(previous.Token?.UserId, token.UserId, StringComparison.Ordinal);
+                if (!sameAccount)
                     _currentAccountInfo = null;
-                _currentToken = token; // Commit: no fallible/awaited work follows activation.
+                _session = new(token, sameAccount ? previous.Generation : new object());
                 return true;
             }
             catch (OperationCanceledException)
@@ -225,7 +264,7 @@ public sealed class GogAuthService
         await _sessionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _currentToken = null;
+            _session = new(null, new object(), SignedOut: true);
             _currentAccountInfo = null;
 
             if (forgetPersistentToken)
@@ -336,7 +375,7 @@ public sealed class GogAuthService
             var result = accountInfo ?? new StoreAccountInfo("gog-user", null, null);
             ct.ThrowIfCancellationRequested();
             _currentAccountInfo = accountInfo; // Never retain an earlier account's profile on login fallback.
-            _currentToken = token;
+            _session = new(token, new object());
             return result;
         }
         finally { _sessionGate.Release(); }

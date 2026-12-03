@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -27,11 +27,16 @@ public class StoreImportService
         Path.Combine(".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "steamapps")
     };
 
-    // Regex to parse Steam's ACF format lines: "key"		"value"
-    // Captures the key in group 1 and the value in group 2.
-    private static readonly Regex SteamAcfRegex = new("\"(.+?)\"\\s+\"(.+?)\"", RegexOptions.Compiled);
-    private static readonly Regex SteamLibraryPathRegex = new("\"path\"\\s+\"(.+?)\"", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex SteamLibraryIndexRegex = new("\"\\d+\"\\s+\"(.+?)\"", RegexOptions.Compiled);
+    [Flags]
+    private enum SteamAppState : uint
+    {
+        Uninstalled = 1,
+        FullyInstalled = 4,
+        FilesMissing = 32,
+        SharedOnly = 64,
+        FilesCorrupt = 128,
+        Uninstalling = 2048
+    }
 
     public StoreImportService(AppSettings settings)
     {
@@ -136,23 +141,15 @@ public class StoreImportService
             {
                 continue;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 Debug.WriteLine($"[StoreImport] Error reading a Steam library list: {ex.GetType().Name}");
                 continue;
             }
             foreach (var root in libraryRoots)
             {
-                if (string.IsNullOrWhiteSpace(root)) continue;
-
-                var steamApps = root.EndsWith("steamapps", StringComparison.OrdinalIgnoreCase)
-                    ? root
-                    : Path.Combine(root, "steamapps");
-
-                if (Directory.Exists(steamApps))
-                {
-                    paths.Add(Path.GetFullPath(steamApps));
-                }
+                if (ResolveSteamAppsPath(root) is { } steamApps)
+                    paths.Add(steamApps);
             }
         }
 
@@ -243,69 +240,36 @@ public class StoreImportService
         return !string.IsNullOrWhiteSpace(appImage) || !string.IsNullOrWhiteSpace(appDir);
     }
 
-    private async Task<List<string>> ParseSteamLibraryFoldersAsync(string vdfPath)
+    private static async Task<List<string>> ParseSteamLibraryFoldersAsync(string vdfPath)
     {
-        var results = new List<string>();
-        var lines = await File.ReadAllLinesAsync(vdfPath);
-        var hasPathEntries = lines.Any(line => line.Contains("\"path\"", StringComparison.OrdinalIgnoreCase));
-
-        foreach (var line in lines)
-        {
-            if (hasPathEntries)
-            {
-                var match = SteamLibraryPathRegex.Match(line);
-                if (!match.Success) continue;
-                var value = UnescapeVdfValue(match.Groups[1].Value);
-                if (!string.IsNullOrWhiteSpace(value))
-                    results.Add(value);
-            }
-            else
-            {
-                var match = SteamLibraryIndexRegex.Match(line);
-                if (!match.Success) continue;
-                var value = UnescapeVdfValue(match.Groups[1].Value);
-                if (string.IsNullOrWhiteSpace(value)) continue;
-                if (value.Contains('/') || value.Contains('\\') || value.Contains(':'))
-                    results.Add(value);
-            }
-        }
-
-        return results.Distinct(FileSystemPathIdentity.Comparer).ToList();
-    }
-
-    private static string UnescapeVdfValue(string value)
-    {
-        return value.Replace("\\\\", "\\").Replace("\\\"", "\"");
+        var entries = await ReadSteamMetadataAsync(vdfPath);
+        return (FindUnique(entries, "libraryfolders")?.Children ?? [])
+            .Where(entry => entry.Key.Length != 0 && entry.Key.All(char.IsAsciiDigit))
+            .Select(entry => entry.Value ?? (entry.Children is { } children ? FindUnique(children, "path")?.Value : null))
+            .OfType<string>()
+            .Where(Path.IsPathFullyQualified)
+            .Distinct(FileSystemPathIdentity.Comparer)
+            .ToList();
     }
 
     /// <summary>
     /// Parses a single Steam ACF manifest file.
     /// </summary>
-    private async Task<(MediaItem? Item, string? AppId)> ParseSteamAcfFileAsync(string filePath)
+    private static async Task<(MediaItem? Item, string? AppId)> ParseSteamAcfFileAsync(string filePath)
     {
         try
         {
-            var lines = await File.ReadAllLinesAsync(filePath);
-            string? name = null;
-            string? appId = null;
-
-            foreach (var line in lines)
-            {
-                var match = SteamAcfRegex.Match(line);
-                if (match.Success)
-                {
-                    var key = match.Groups[1].Value;
-                    var value = match.Groups[2].Value;
-
-                    if (key == "name") name = value;
-                    else if (key == "appid") appId = value;
-                }
-
-                if (name != null && appId != null) break; // Found everything we need
-            }
-
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(appId))
+            const string prefix = "appmanifest_";
+            var fileId = Path.GetFileNameWithoutExtension(filePath)[prefix.Length..];
+            var metadata = await ReadSteamMetadataAsync(filePath);
+            if (FindUnique(metadata, "AppState")?.Children is not { } state ||
+                !TryReadId(fileId, out var expected) ||
+                !TryReadId(FindUnique(state, "appid")?.Value, out var actual) ||
+                expected != actual ||
+                FindUnique(state, "name")?.Value is not { } name || string.IsNullOrWhiteSpace(name) ||
+                !IsInstalled(state, Path.GetDirectoryName(filePath)!))
                 return (null, null);
+            var appId = actual.ToString(CultureInfo.InvariantCulture);
 
             // Filter internal tools
             if (name.Contains("Steamworks Common Redist") || 
@@ -340,11 +304,50 @@ public class StoreImportService
                 }
             }, appId);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
-            Debug.WriteLine($"[StoreImport] Failed to parse ACF '{filePath}': {ex.Message}");
+            Debug.WriteLine($"[StoreImport] Skipping Steam manifest: {ex.GetType().Name}");
             return (null, null);
         }
     }
 
+    private static bool IsInstalled(IReadOnlyList<SteamKeyValue> state, string steamApps)
+    {
+        if (!uint.TryParse(FindUnique(state, "StateFlags")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
+            FindUnique(state, "installdir")?.Value is not { } directory ||
+            string.IsNullOrWhiteSpace(directory) || directory is "." or ".." || directory.IndexOfAny(['/', '\\', '\0', ':']) >= 0)
+            return false;
+
+        // Steam can update or validate a game while retaining the FullyInstalled bit.
+        // A first download has no fully installed payload, even when its folder already exists.
+        const SteamAppState unusable = SteamAppState.Uninstalled | SteamAppState.FilesMissing |
+            SteamAppState.SharedOnly | SteamAppState.FilesCorrupt | SteamAppState.Uninstalling;
+        var appState = (SteamAppState)flags;
+        return (appState & SteamAppState.FullyInstalled) != 0 && (appState & unusable) == 0 &&
+               Directory.Exists(Path.Combine(steamApps, "common", directory));
+    }
+
+    private static bool TryReadId(string? value, out uint id) =>
+        uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id != 0;
+
+    private static SteamKeyValue? FindUnique(IReadOnlyList<SteamKeyValue> entries, string key)
+    {
+        SteamKeyValue? match = null;
+        foreach (var entry in entries)
+        {
+            if (!entry.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (match != null)
+                return null;
+            match = entry;
+        }
+        return match;
+    }
+
+    private static async Task<IReadOnlyList<SteamKeyValue>> ReadSteamMetadataAsync(string path)
+    {
+        if (OperatingSystem.IsLinux() && !LinuxFileSystemHelper.IsRegularFile(path))
+            throw new IOException("Steam metadata is not a regular file.");
+        return new SteamKeyValues(await File.ReadAllTextAsync(path)).Read();
+    }
 }

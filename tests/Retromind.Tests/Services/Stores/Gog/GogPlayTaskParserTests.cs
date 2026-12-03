@@ -44,7 +44,7 @@ public sealed class GogPlayTaskParserTests
             task =>
             {
                 Assert.Equal("primary.exe", task.Path);
-                Assert.Equal("--flag \"value with space\" \"quoted\\\"value\"", task.Arguments);
+                Assert.Equal("--flag \"value with space\" \"quoted\\\"value\" \"\"", task.Arguments);
                 Assert.Equal("bin", task.WorkingDirectory);
                 Assert.True(task.IsPrimary);
             });

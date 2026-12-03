@@ -13,73 +13,81 @@ internal sealed record GogDetectedLaunchInfo(
     string? WorkingDirectory,
     string InstallRoot);
 
+internal sealed record GogLocalLaunchMetadata(
+    GogDetectedLaunchInfo? Product, GogDetectedLaunchInfo? Legacy, bool HasConflictingMetadata);
+
 /// <summary>
 /// Resolves an installed GOG game's launch configuration from installer metadata,
 /// account play tasks, or conservative filesystem heuristics.
 /// </summary>
 public sealed class GogLaunchDetectionService
 {
-    internal GogDetectedLaunchInfo? DetectFromLocalMetadata(
+    internal GogLocalLaunchMetadata DetectFromLocalMetadata(
         string selectedInstallPath,
         string storeGameId,
         GogInstallPlatform platform)
     {
         if (string.IsNullOrWhiteSpace(selectedInstallPath) || !Directory.Exists(selectedInstallPath))
-            return null;
+            return new(null, null, false);
 
         var candidates = new List<GogDetectedLaunchInfo>();
-        var weakCandidates = new List<GogDetectedLaunchInfo>();
+        var legacyCandidates = new List<GogDetectedLaunchInfo>();
+        var hasForeignMetadata = false;
 
         foreach (var infoFile in EnumerateFilesSafe(selectedInstallPath, "goggame-*.info"))
         {
-            var parsed = TryParseLaunchInfoFromGogInfoFile(infoFile, platform);
-            if (parsed == null)
+            if (IsInsideInstallerStaging(infoFile))
                 continue;
-
-            if (string.Equals(parsed.Value.RootGameId, storeGameId, StringComparison.OrdinalIgnoreCase))
-                candidates.Add(parsed.Value.LaunchInfo);
-            else
-                weakCandidates.Add(parsed.Value.LaunchInfo);
-        }
-
-        var firstValid = candidates.FirstOrDefault(candidate => File.Exists(candidate.ExecutablePath))
-                         ?? weakCandidates.FirstOrDefault(candidate => File.Exists(candidate.ExecutablePath));
-        if (firstValid != null)
-            return firstValid;
-
-        if (platform == GogInstallPlatform.Linux)
-        {
-            var fallbackStartScript = EnumerateFilesSafe(selectedInstallPath, "start.sh")
-                .FirstOrDefault(path => !IsInsideInstallerStaging(path));
-            if (!string.IsNullOrWhiteSpace(fallbackStartScript))
+            var fileId = Path.GetFileNameWithoutExtension(infoFile)["goggame-".Length..];
+            var namedId = fileId.Length > 0 && fileId.All(char.IsAsciiDigit) ? fileId : null;
+            var parsed = TryParseLaunchInfoFromGogInfoFile(infoFile, platform);
+            var productId = parsed?.GameId ?? parsed?.RootGameId ?? namedId;
+            // A DLC can name the base game as rootGameId while its own gameId differs.
+            if (productId != null && productId != storeGameId ||
+                parsed?.RootGameId is { } rootId && rootId != storeGameId ||
+                namedId != null && namedId != storeGameId)
             {
-                var installRoot = Directory.GetParent(fallbackStartScript)?.FullName ?? selectedInstallPath;
-                return new GogDetectedLaunchInfo(
-                    fallbackStartScript,
-                    null,
-                    installRoot,
-                    installRoot);
+                hasForeignMetadata = true;
+                continue;
             }
+            if (parsed?.LaunchInfo is { } info)
+                (productId == null ? legacyCandidates : candidates).Add(info);
+            else if (parsed?.Ambiguous == true)
+                hasForeignMetadata = true;
         }
 
-        return candidates.FirstOrDefault() ?? weakCandidates.FirstOrDefault();
+        var matching = candidates.Distinct().Take(2).ToArray();
+        var legacy = legacyCandidates.Distinct().Take(2).ToArray();
+        var conflicts = hasForeignMetadata || matching.Length > 1 || legacy.Length > 1;
+        return new(matching.Length == 1 ? matching[0] : null,
+            !conflicts && legacy.Length == 1 ? legacy[0] : null, conflicts);
     }
 
     internal GogDetectedLaunchInfo? DetectFromPlayTasks(
         string installRoot,
         GogInstallPlatform platform,
-        IReadOnlyList<GogPlayTaskInfo> playTasks)
+        IReadOnlyList<GogPlayTaskInfo> playTasks,
+        bool allowPathFallback = true)
+        => DetectFromPlayTasks(installRoot, platform, playTasks, allowPathFallback, out _);
+
+    internal static GogDetectedLaunchInfo? DetectFromPlayTasks(
+        string installRoot, GogInstallPlatform platform, IReadOnlyList<GogPlayTaskInfo> playTasks,
+        bool allowPathFallback, out bool ambiguous)
     {
+        ambiguous = false;
         if (string.IsNullOrWhiteSpace(installRoot) || !Directory.Exists(installRoot) || playTasks.Count == 0)
             return null;
 
-        foreach (var task in playTasks.OrderByDescending(task => task.IsPrimary))
+        var primary = new List<GogDetectedLaunchInfo>();
+        var other = new List<GogDetectedLaunchInfo>();
+        foreach (var task in playTasks)
         {
             if (string.IsNullOrWhiteSpace(task.Path))
                 continue;
 
-            var executablePath = ResolveExecutablePath(installRoot, task.Path, platform);
-            if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
+            var executablePath = ResolveExecutablePath(installRoot, task.Path, platform, allowPathFallback);
+            if (string.IsNullOrWhiteSpace(executablePath) || IsInsideInstallerStaging(executablePath) ||
+                !File.Exists(executablePath))
                 continue;
 
             if (platform == GogInstallPlatform.Windows &&
@@ -90,14 +98,16 @@ public sealed class GogLaunchDetectionService
 
             var workingDirectory = ResolveWorkingDirectory(installRoot, task.WorkingDirectory)
                                    ?? Path.GetDirectoryName(executablePath);
-            return new GogDetectedLaunchInfo(
+            (task.IsPrimary ? primary : other).Add(new GogDetectedLaunchInfo(
                 executablePath,
                 task.Arguments,
                 workingDirectory,
-                installRoot);
+                installRoot));
         }
 
-        return null;
+        var matches = (primary.Count == 0 ? other : primary).Distinct().Take(2).ToArray();
+        ambiguous = matches.Length > 1;
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     internal GogDetectedLaunchInfo? DetectFromFilesystem(
@@ -132,13 +142,13 @@ public sealed class GogLaunchDetectionService
 
         if (string.IsNullOrWhiteSpace(preferred))
         {
-            preferred = EnumerateFilesSafe(selectedInstallPath, "start.sh")
-                .Where(path => File.Exists(path) && !IsInsideInstallerStaging(path))
-                .OrderBy(path => path.Length)
-                .FirstOrDefault();
+            var scripts = EnumerateFilesSafe(selectedInstallPath, "start.sh")
+                .Where(path => File.Exists(path) && !IsInsideInstallerStaging(path)).Take(2).ToArray();
+            if (scripts.Length == 1)
+                preferred = scripts[0];
         }
 
-        if (string.IsNullOrWhiteSpace(preferred))
+        if (string.IsNullOrWhiteSpace(preferred) || FileSystemPathIdentity.Equals(preferred, launchInfo.ExecutablePath))
             return launchInfo;
 
         return new GogDetectedLaunchInfo(
@@ -150,8 +160,15 @@ public sealed class GogLaunchDetectionService
 
     private static GogDetectedLaunchInfo? DetectLinuxLaunchByFilesystem(string? title, string installRoot)
     {
-        var startScript = EnumerateFilesSafe(installRoot, "start.sh")
-            .FirstOrDefault(path => File.Exists(path) && !IsInsideInstallerStaging(path));
+        var startScript = Path.Combine(installRoot, "start.sh");
+        if (!File.Exists(startScript))
+        {
+            var scripts = EnumerateFilesSafe(installRoot, "start.sh")
+                .Where(path => !IsInsideInstallerStaging(path)).Take(2).ToArray();
+            if (scripts.Length > 1)
+                return null;
+            startScript = scripts.SingleOrDefault();
+        }
         if (!string.IsNullOrWhiteSpace(startScript))
         {
             return new GogDetectedLaunchInfo(
@@ -170,13 +187,7 @@ public sealed class GogLaunchDetectionService
         }
 
         var normalizedTitle = NormalizeForComparison(title);
-        var best = candidates
-            .Select(path => new { Path = path, Score = ScoreLinuxExecutable(path, normalizedTitle) })
-            .Where(entry => entry.Score > int.MinValue)
-            .OrderByDescending(entry => entry.Score)
-            .ThenBy(entry => entry.Path.Length)
-            .Select(entry => entry.Path)
-            .FirstOrDefault();
+        var best = SelectUniqueBest(candidates, path => ScoreLinuxExecutable(path, normalizedTitle));
 
         return string.IsNullOrWhiteSpace(best)
             ? null
@@ -186,19 +197,24 @@ public sealed class GogLaunchDetectionService
     private static GogDetectedLaunchInfo? DetectWindowsLaunchByFilesystem(string? title, string installRoot)
     {
         var normalizedTitle = NormalizeForComparison(title);
-        var best = EnumerateFilesSafe(installRoot, "*.exe")
+        var best = SelectUniqueBest(EnumerateFilesSafe(installRoot, "*.exe")
             .Where(File.Exists)
-            .Where(path => !IsInsideInstallerStaging(path))
-            .Select(path => new { Path = path, Score = ScoreWindowsExecutable(path, normalizedTitle) })
-            .Where(entry => entry.Score > int.MinValue)
-            .OrderByDescending(entry => entry.Score)
-            .ThenBy(entry => entry.Path.Length)
-            .Select(entry => entry.Path)
-            .FirstOrDefault();
+            .Where(path => !IsInsideInstallerStaging(path)), path => ScoreWindowsExecutable(path, normalizedTitle));
 
         return string.IsNullOrWhiteSpace(best)
             ? null
             : new GogDetectedLaunchInfo(best, null, Path.GetDirectoryName(best), installRoot);
+    }
+
+    private static string? SelectUniqueBest(IEnumerable<string> paths, Func<string, int> score)
+    {
+        var ranked = paths.Distinct(FileSystemPathIdentity.Comparer)
+            .Select(path => (Path: path, Score: score(path)))
+            .Where(entry => entry.Score > int.MinValue)
+            .OrderByDescending(entry => entry.Score)
+            .Take(2).ToArray();
+        return ranked.Length == 0 || ranked.Length == 2 && ranked[0].Score == ranked[1].Score
+            ? null : ranked[0].Path;
     }
 
     private static int ScoreWindowsExecutable(string path, string normalizedTitle)
@@ -267,7 +283,7 @@ public sealed class GogLaunchDetectionService
         return score;
     }
 
-    private static (string? RootGameId, GogDetectedLaunchInfo LaunchInfo)? TryParseLaunchInfoFromGogInfoFile(
+    private static (string? GameId, string? RootGameId, GogDetectedLaunchInfo? LaunchInfo, bool Ambiguous)? TryParseLaunchInfoFromGogInfoFile(
         string infoFilePath,
         GogInstallPlatform platform)
     {
@@ -275,13 +291,10 @@ public sealed class GogLaunchDetectionService
         {
             using var json = JsonDocument.Parse(File.ReadAllText(infoFilePath));
             var root = json.RootElement;
-            var rootGameId = GetJsonString(root, "rootGameId") ?? GetJsonString(root, "gameId");
+            var gameId = GetJsonString(root, "gameId");
+            var rootGameId = GetJsonString(root, "rootGameId");
             if (!root.TryGetProperty("playTasks", out var playTasks) || playTasks.ValueKind != JsonValueKind.Array)
-                return null;
-
-            var task = GogPlayTaskParser.SelectPrimary(GogPlayTaskParser.Parse(playTasks));
-            if (task == null)
-                return null;
+                return (gameId, rootGameId, null, false);
 
             var infoFolder = Directory.GetParent(infoFilePath)?.FullName;
             if (string.IsNullOrWhiteSpace(infoFolder))
@@ -291,15 +304,9 @@ public sealed class GogLaunchDetectionService
             if (string.Equals(Path.GetFileName(installRoot), "game", StringComparison.OrdinalIgnoreCase))
                 installRoot = Directory.GetParent(installRoot)?.FullName ?? installRoot;
 
-            var executablePath = ResolveExecutablePath(installRoot, task.Path, platform);
-            if (string.IsNullOrWhiteSpace(executablePath))
-                return null;
-
-            return (rootGameId, new GogDetectedLaunchInfo(
-                executablePath,
-                task.Arguments,
-                ResolveWorkingDirectory(installRoot, task.WorkingDirectory),
-                installRoot));
+            var launchInfo = DetectFromPlayTasks(installRoot, platform, GogPlayTaskParser.Parse(playTasks),
+                allowPathFallback: platform == GogInstallPlatform.Linux, out var ambiguous);
+            return (gameId, rootGameId, launchInfo, ambiguous);
         }
         catch
         {
@@ -310,7 +317,8 @@ public sealed class GogLaunchDetectionService
     private static string? ResolveExecutablePath(
         string installRoot,
         string relativeExecutable,
-        GogInstallPlatform platform)
+        GogInstallPlatform platform,
+        bool allowPathFallback)
     {
         if (string.IsNullOrWhiteSpace(relativeExecutable))
             return null;
@@ -342,6 +350,8 @@ public sealed class GogLaunchDetectionService
             expectDirectory: false);
         if (!string.IsNullOrWhiteSpace(resolvedDirect))
             return resolvedDirect;
+        if (!allowPathFallback)
+            return null;
 
         if (platform == GogInstallPlatform.Linux)
         {
