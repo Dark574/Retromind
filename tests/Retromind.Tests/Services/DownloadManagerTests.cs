@@ -685,7 +685,7 @@ public sealed partial class DownloadManagerTests
     [InlineData((int)DownloadStore.Gog, (int)DownloadState.Paused, true)]
     [InlineData((int)DownloadStore.Epic, (int)DownloadState.Queued, true)]
     [InlineData((int)DownloadStore.Gog, (int)DownloadState.Failed, false)]
-    public async Task ManualInstallation_CompletesOnlyMatchingUpdatesAndPersistsTheResult(
+    public async Task ManualRepair_CompletesMatchingUpdateAndKeepsOtherTargetPending(
         int providerValue, int stateValue, bool librarySaved)
     {
         var provider = (DownloadStore)providerValue;
@@ -725,7 +725,16 @@ public sealed partial class DownloadManagerTests
             Assert.Equal(DownloadState.Completed, completed.State);
             Assert.Equal(librarySaved ? DownloadReason.None : DownloadReason.SavePending, completed.Reason);
             Assert.False(completed.InstallRequested || completed.RepairRequested || completed.OverrideWindow);
-            Assert.Equal(before.Skip(1), manager.Snapshot().Skip(1).Select(row => row.Job));
+            var pending = before[1] with
+            {
+                State = DownloadState.Paused,
+                Reason = librarySaved ? DownloadReason.UpdatePendingAfterRepair : DownloadReason.SavePending,
+                InstallRequested = false,
+                RepairRequested = false,
+                OverrideWindow = false
+            };
+            Assert.Equal(pending, manager.Snapshot()[1].Job);
+            Assert.Equal(before.Skip(2), manager.Snapshot().Skip(2).Select(row => row.Job));
         }
         finally { await manager.StopAsync(); manager.Release(); }
 

@@ -66,9 +66,12 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
     internal void Write(string directory) =>
         GogInstallerArchive.WriteMetadata(ReceiptPath(directory, PackageRevision), this);
 
+    internal static bool HasArchiveRetry(string directory) =>
+        GogInstallerArchive.EnsureSafeFile(ArchiveRetryPath(directory)) != null;
+
     internal static string? ReadArchiveRetryRevision(string directory)
     {
-        var path = Path.Combine(directory, ".retromind-gog-archive-pending-v1");
+        var path = ArchiveRetryPath(directory);
         if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
             return null;
         using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
@@ -85,8 +88,17 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
         }
     }
 
-    internal void RememberArchiveRetry(string directory) =>
-        GogInstallerArchive.WriteMetadata(Path.Combine(directory, ".retromind-gog-archive-pending-v1"), Revision);
+    internal static void RememberArchiveRetry(string directory, string payloadRevision) =>
+        GogInstallerArchive.WriteMetadata(ArchiveRetryPath(directory), payloadRevision);
+
+    internal static void ClearArchiveRetry(string directory, string payloadRevision)
+    {
+        if (ReadArchiveRetryRevision(directory) == payloadRevision)
+            GogInstallerArchive.DeleteRegularFile(ArchiveRetryPath(directory));
+    }
+
+    private static string ArchiveRetryPath(string directory) =>
+        Path.Combine(directory, ".retromind-gog-archive-pending-v1");
 
     internal static string ReceiptPath(string directory, string packageRevision) =>
         Path.Combine(directory, ".retromind-gog-payload-v1-" + packageRevision + ".json");

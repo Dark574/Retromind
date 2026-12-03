@@ -71,16 +71,12 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
         {
-            if (!_loaded || _persistenceFailed || string.IsNullOrWhiteSpace(installed.Revision))
+            if (!_loaded || _persistenceFailed || (!installed.ConfirmsRepair && string.IsNullOrWhiteSpace(installed.Revision)))
                 return;
 
             var next = _jobs.Select(job =>
             {
-                if (job.Kind != DownloadKind.Update || IsHistory(job.State) || (NeedsRepair(job) && !installed.ConfirmsRepair) ||
-                    job.ItemId != installed.ItemId || job.Store != installed.Store ||
-                    job.StoreGameId != null && job.StoreGameId != installed.StoreGameId ||
-                    !MatchesInstalledRevision(job, installed) ||
-                    (job.Platform ?? installed.PreviousPlatform ?? installed.Platform) != installed.Platform)
+                if (!CanReconcileInstallation(job, installed))
                     return job;
 
                 if (_active is { } active && active.Id == job.Id)
@@ -92,28 +88,58 @@ public sealed class DownloadManagerService
                     return job;
                 }
 
-                return CompleteJob(job, installed, librarySaved);
+                return ReconcileInstallation(job, installed, librarySaved);
             }).ToList();
 
             if (!_jobs.SequenceEqual(next) && Save(next))
-                foreach (var job in next.Where(job => job.State == DownloadState.Completed))
+                foreach (var job in next.Where(job => job.State is DownloadState.Completed or DownloadState.Paused))
                     _blockedUntil.Remove(job.Id);
         }
     }
 
     private static bool MatchesInstalledRevision(DownloadJob job, InstalledGameVersion installed) =>
-        job.Revision == installed.Revision ||
-        job.Revision.Length == 0 && job.PayloadRevision == null && installed.CompletesUnversionedUpdates;
+        installed.CanMatchUpdateRevision && !string.IsNullOrWhiteSpace(installed.Revision) &&
+        (job.Revision == installed.Revision ||
+            job.Revision.Length == 0 && job.PayloadRevision == null && installed.CompletesUnversionedUpdates);
 
-    private static DownloadJob CompleteJob(DownloadJob job, InstalledGameVersion installed, bool librarySaved) => job with
+    private static bool CanReconcileInstallation(DownloadJob job, InstalledGameVersion installed)
     {
-        State = DownloadState.Completed,
-        Revision = installed.Revision,
-        Reason = librarySaved ? DownloadReason.None : DownloadReason.SavePending,
-        InstallRequested = false,
-        RepairRequested = false,
-        OverrideWindow = false
-    };
+        if (job.Kind != DownloadKind.Update || IsHistory(job.State) ||
+            job.ItemId != installed.ItemId || job.Store != installed.Store ||
+            (job.Platform ?? installed.PreviousPlatform ?? installed.Platform) != installed.Platform ||
+            job.StoreGameId != null && job.StoreGameId != installed.StoreGameId)
+            return false;
+
+        if (NeedsRepair(job))
+            return installed.ConfirmsRepair && (MatchesInstalledRevision(job, installed) ||
+                job.StoreGameId != null && (job.Platform != null || installed.PreviousPlatform != null));
+
+        return MatchesInstalledRevision(job, installed);
+    }
+
+    private static DownloadJob ReconcileInstallation(DownloadJob job, InstalledGameVersion installed, bool librarySaved)
+    {
+        var sameRevision = MatchesInstalledRevision(job, installed);
+        var updateRemains = !sameRevision && job.Revision.Length != 0;
+        return job with
+        {
+            State = updateRemains ? DownloadState.Paused : DownloadState.Completed,
+            Revision = updateRemains ? job.Revision : installed.Revision,
+            Reason = !librarySaved ? DownloadReason.SavePending
+                : updateRemains ? DownloadReason.UpdatePendingAfterRepair : DownloadReason.None,
+            PayloadReady = (sameRevision || updateRemains) && job.PayloadReady,
+            PayloadRevision = sameRevision || updateRemains ? job.PayloadRevision : null,
+            InstallRequested = false,
+            RepairRequested = false,
+            OverrideWindow = false
+        };
+    }
+
+    internal bool IsFinishingPause(Guid id)
+    {
+        lock (_gate)
+            return _active is { InterruptedJob.State: DownloadState.Paused } active && active.Id == id;
+    }
 
     internal void Start(DownloadSettings? settings, ExecuteDownloadAsync execute,
         IEnumerable<string>? excludedItemIds = null)
@@ -280,11 +306,12 @@ public sealed class DownloadManagerService
                     ? job with { State = DownloadState.Paused,
                         Reason = job.RepairRequested ? DownloadReason.InstallInterrupted : DownloadReason.None }
                     : CancelJob(job);
-                if (!Update(interrupted))
-                    return false;
+                var previousInterruption = active.InterruptedJob;
                 active.InterruptedJob = interrupted;
-                Notify();
-                return true;
+                if (Update(interrupted))
+                    return true;
+                active.InterruptedJob = previousInterruption;
+                return false;
             }
 
             var next = new List<DownloadJob>(_jobs);
@@ -487,30 +514,14 @@ public sealed class DownloadManagerService
         {
             _active = null;
             var finished = active.InterruptedJob ?? (job with { State = outcome.State, Reason = outcome.Reason });
-            if (active.InterruptedJob == null && outcome.RedownloadRequired)
+            finished = ApplyAutomaticUpdateExclusion(ApplyDownloadPayload(finished, outcome));
+            if (active.InstalledVersion is { } installation && finished.State != DownloadState.Cancelled &&
+                (!outcome.RedownloadRequired || installation.Version.ConfirmsRepair && job.RepairRequested) &&
+                CanReconcileInstallation(finished with { State = job.State }, installation.Version))
+                finished = ReconcileInstallation(finished, installation.Version, installation.LibrarySaved);
+            else if (job.RepairRequested)
             {
-                finished = finished with { PayloadReady = false, PayloadRevision = null, InstallRequested = false, OverrideWindow = false };
-                _progress.Remove(job.Id);
-            }
-            else
-            {
-                finished = finished with
-                {
-                    PayloadReady = finished.PayloadReady || outcome.PayloadReady,
-                    PayloadRevision = outcome.PayloadRevision ?? finished.PayloadRevision,
-                    Revision = outcome.ResolvedRevision ?? (job.Kind == DownloadKind.Update
-                        ? outcome.PayloadRevision ?? finished.Revision
-                        : finished.Revision)
-                };
-            }
-            finished = ApplyAutomaticUpdateExclusion(finished);
-            if (active.InstalledVersion is { } installation && !outcome.RedownloadRequired &&
-                finished.State != DownloadState.Cancelled && MatchesInstalledRevision(finished, installation.Version))
-                finished = CompleteJob(finished, installation.Version, installation.LibrarySaved);
-            if (job.RepairRequested)
-            {
-                if (finished.State == DownloadState.Completed &&
-                    (active.Installing || active.InstalledVersion?.Version.ConfirmsRepair == true))
+                if (finished.State == DownloadState.Completed && active.Installing)
                 {
                     finished = finished with { RepairRequested = false, InstallRequested = false, OverrideWindow = false };
                 }
@@ -531,6 +542,37 @@ public sealed class DownloadManagerService
             Update(finished);
             Notify();
         }
+    }
+
+    private DownloadJob ApplyDownloadPayload(DownloadJob job, DownloadOutcome outcome)
+    {
+        var revision = outcome.ResolvedRevision ?? (job.Kind == DownloadKind.Update
+            ? outcome.PayloadRevision ?? job.Revision
+            : job.Revision);
+        var changed = revision != job.Revision;
+        if (outcome.RedownloadRequired || (job.Store == DownloadStore.Gog && changed &&
+            (!outcome.PayloadReady || outcome.PayloadRevision == null)))
+        {
+            _progress.Remove(job.Id);
+            return job with
+            {
+                Revision = revision,
+                PayloadReady = false,
+                PayloadRevision = null,
+                InstallRequested = job.RepairRequested && job.InstallRequested,
+                OverrideWindow = job.RepairRequested && job.OverrideWindow
+            };
+        }
+
+        if (outcome.PayloadUnavailable)
+            _progress.Remove(job.Id);
+
+        return job with
+        {
+            Revision = revision,
+            PayloadRevision = outcome.PayloadRevision ?? (changed ? null : job.PayloadRevision),
+            PayloadReady = !outcome.PayloadUnavailable && (outcome.PayloadReady || (!changed && job.PayloadReady))
+        };
     }
 
     private async Task<DownloadOutcome> ExecuteAsync(DownloadExecution execution, CancellationToken token)
@@ -559,7 +601,7 @@ public sealed class DownloadManagerService
         {
             if (_queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
-                active.InstalledVersion is { } installed && MatchesInstalledRevision(job, installed.Version) ||
+                active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
                 job.Automatic && (_settings.AutomaticUpdates != AutomaticUpdateMode.DownloadAndInstall ||
                                   _automaticUpdateExclusions.Contains(job.ItemId)) ||
                 job.Store == DownloadStore.Epic && !job.OverrideWindow && !IsWindowOpen(_settings))

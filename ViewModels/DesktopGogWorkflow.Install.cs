@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -28,6 +29,40 @@ internal sealed partial class DesktopGogWorkflow
 
     internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
         Action NeedsRedownload);
+
+    private async Task<string?> OfferGogArchiveRetryAsync(Window owner, GogInstallerPackage package,
+        string staging, string installPath, string baseGameId, string gameTitle, DownloadSettings settings, CancellationToken ct)
+    {
+        if (!settings.KeepGogInstallers)
+            return null;
+
+        bool hasPending;
+        try { hasPending = GogInstallerWorkflowService.HasPendingArchives(staging); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        if (!hasPending || !await ShowConfirmDialog(owner,
+                T("Gog.Archive.RetryOnlyConfirmation",
+                    "Retry only the outstanding offline installer archive? Choose No to continue with the new installation.")))
+            return null;
+
+        string message;
+        try
+        {
+            var count = await Task.Run(() => _gogInstallerWorkflowService.RetryPendingArchivesAsync(
+                package, staging, installPath, baseGameId, gameTitle, settings, ct), ct);
+            message = count == 0
+                ? T("Gog.Archive.RetryUnavailable", "The retained installer files could not be verified for archiving.")
+                : T("Gog.Archive.RetrySucceeded", "The retained installer was archived.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            message = string.Format(T("Gog.Archive.RetryFailedFormat", "The retained installer could not be archived. {0}"),
+                BuildShortErrorDetail(ex));
+        }
+
+        await ShowInfoDialog(owner, message, showCopyButton: false);
+        return message;
+    }
 
     internal async Task<bool> InstallGogItemAsync(
         MediaItem item,
@@ -243,6 +278,11 @@ internal sealed partial class DesktopGogWorkflow
             storeGameId,
             platformFolder,
             revision);
+
+        if (installationStarted == null && queuedPayload == null &&
+            await OfferGogArchiveRetryAsync(owner, selectedInstallerPackage, stagingRoot, installRequest.InstallPath,
+                storeGameId, item.Title, downloadSettings, CancellationToken.None) != null)
+            return false;
 
         if (!await ConfirmGogInstallSpaceAsync(
                 owner,
@@ -475,8 +515,9 @@ internal sealed partial class DesktopGogWorkflow
             {
                 AppendProcessLog(progressLogVm, FormatStagingCleanup(
                     GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory)));
-                AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                    await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
+                if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
+                    AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                        await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
             }
             else
                 AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));

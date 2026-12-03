@@ -616,7 +616,7 @@ public sealed class GogInstallService
         try
         {
             var outcome = await transfer().ConfigureAwait(false);
-            ready = outcome.PayloadReady;
+            ready = outcome.State is DownloadState.Completed or DownloadState.InstallationPending && outcome.PayloadReady;
             return outcome;
         }
         finally
@@ -1387,7 +1387,13 @@ public sealed class GogInstallService
 
     internal async Task<string?> FindArchivedPackageAsync(GogInstallerPackage package, string? gameDirectory,
         string? legacyDirectory, CancellationToken ct, string? preparedPayloadRevision = null,
-        GogArchiveVolume? archiveVolume = null)
+        GogArchiveVolume? archiveVolume = null) =>
+        (await FindVerifiedArchiveAsync(package, gameDirectory, legacyDirectory, ct, preparedPayloadRevision,
+            archiveVolume).ConfigureAwait(false))?.Directory;
+
+    internal async Task<(string Directory, string PayloadRevision)?> FindVerifiedArchiveAsync(
+        GogInstallerPackage package, string? gameDirectory, string? legacyDirectory, CancellationToken ct,
+        string? preparedPayloadRevision = null, GogArchiveVolume? archiveVolume = null)
     {
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
@@ -1408,23 +1414,51 @@ public sealed class GogInstallService
         if (legacyDirectory != null)
             candidates.Add(legacyDirectory);
 
+        var expectedPayload = providerVerified ? GogInstallerArchive.GetRevision(package) : preparedPayloadRevision!;
         foreach (var directory in candidates)
         {
             archiveVolume?.VerifyPath(directory);
             GogInstallerArchive.EnsureSafeDirectory(directory);
-            if (providerVerified
-                ? await ValidateArchivedPackageAsync(package, directory, ct).ConfigureAwait(false)
-                : await GogInstallerPayload.VerifyAsync(package, directory, preparedPayloadRevision!, ct).ConfigureAwait(false) != null)
+            if (await VerifyPreparedPackageAsync(package, directory, expectedPayload, ct).ConfigureAwait(false))
             {
                 archiveVolume?.VerifyPath(directory);
-                return directory;
+                return (directory, expectedPayload);
             }
         }
 
         return null;
     }
 
-    private static async Task<bool> ValidateArchivedPackageAsync(GogInstallerPackage package, string directory,
+    private static async Task<bool> VerifyPreparedPackageAsync(GogInstallerPackage package, string directory,
+        string payloadRevision, CancellationToken ct)
+    {
+        if (GogInstallerFingerprint.HasProviderIdentity(package))
+            return payloadRevision == GogInstallerArchive.GetRevision(package) &&
+                   await ValidateProviderFilesAsync(package, directory, ct).ConfigureAwait(false);
+        return await GogInstallerPayload.VerifyAsync(package, directory, payloadRevision, ct).ConfigureAwait(false) != null;
+    }
+
+    internal async Task<bool> VerifyStagedPackageAsync(GogInstallerPackage package, string staging, string payloadRevision,
+        CancellationToken ct)
+    {
+        await _transfer.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            GogInstallerArchive.EnsureSafeDirectory(staging);
+            return await VerifyPreparedPackageAsync(package, staging, payloadRevision, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return false;
+        }
+        finally
+        {
+            _transfer.Release();
+        }
+    }
+
+    private static async Task<bool> ValidateProviderFilesAsync(GogInstallerPackage package, string directory,
         CancellationToken ct)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);

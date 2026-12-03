@@ -213,6 +213,13 @@ internal sealed partial class DesktopGogWorkflow
                     platformFolder,
                     GogInstallerArchive.GetRevision(installerPackage));
 
+                if (ownsProgressLog && await OfferGogArchiveRetryAsync(owner, installerPackage, stagingRoot,
+                        installPath, baseGameId, item.Title, downloadSettings, ct) is { } archiveMessage)
+                {
+                    AppendProcessLog(progressLogVm, archiveMessage);
+                    return BuildResult(archiveMessage, incompleteProductIds);
+                }
+
                 if (!await ConfirmGogInstallSpaceAsync(
                         owner,
                         installerPackage,

@@ -88,11 +88,14 @@ internal sealed partial class DesktopGogWorkflow
         new(DownloadState.Queued, DownloadReason.GogPayloadChanged, RedownloadRequired: true);
 
     internal Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
-        GogInstallPlatform? previousPlatform, bool confirmsRepair = false) =>
-        GogInstallerFingerprint.HasProviderIdentity(package)
+        GogInstallPlatform? previousPlatform, bool confirmsRepair = false)
+    {
+        var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
+        return providerVerified || confirmsRepair
             ? SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Gog, package.GameId,
                 GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
-                ConfirmsRepair: confirmsRepair))
+                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified))
             : SaveData();
+    }
 }

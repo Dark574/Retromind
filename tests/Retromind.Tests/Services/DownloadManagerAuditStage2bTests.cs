@@ -112,8 +112,16 @@ public sealed partial class DownloadManagerTests
         Seed(path, job);
         var firstAttempt = Signal();
         var left = Signal();
+        var releasePause = Signal();
+        var pauseSettled = Signal();
         var attempts = 0;
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Changed += () =>
+        {
+            if (!manager.IsFinishingPause(job.Id) && manager.Snapshot().Any(row =>
+                    row.Job.Id == job.Id && row.Job.State == DownloadState.Paused))
+                pauseSettled.TrySetResult();
+        };
         manager.Start(new(), async (work, ct) =>
         {
             if (Interlocked.Increment(ref attempts) > 1)
@@ -123,7 +131,12 @@ public sealed partial class DownloadManagerTests
             }
             firstAttempt.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
-            finally { left.TrySetResult(); }
+            finally
+            {
+                left.TrySetResult();
+                if (interruption == "pause")
+                    await releasePause.Task;
+            }
             return new DownloadOutcome(DownloadState.Completed);
         });
 
@@ -151,6 +164,13 @@ public sealed partial class DownloadManagerTests
             }
 
             await left.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (interruption == "pause")
+            {
+                Assert.True(manager.IsFinishingPause(job.Id));
+                Assert.False(manager.Change(job.Id, DownloadAction.Resume));
+                releasePause.TrySetResult();
+                await pauseSettled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
             var expected = interruption == "pause" ? DownloadState.Paused : DownloadState.RepairRequired;
             var restored = await ObserveJobAsync(manager, job.Id, row => row.State == expected);
             Assert.True(manager.GetQueueStatus().NeedsRepair);
@@ -170,6 +190,7 @@ public sealed partial class DownloadManagerTests
         }
         finally
         {
+            releasePause.TrySetResult();
             await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
             manager.Release();
         }

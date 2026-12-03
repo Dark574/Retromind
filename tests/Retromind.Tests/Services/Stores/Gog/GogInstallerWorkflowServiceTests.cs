@@ -476,6 +476,122 @@ public sealed class GogInstallerWorkflowServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ArchiveRecoveryAndInstallationUseDifferentPayloadIntents(bool dlc, bool providerVerified)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var target = root.CreateDirectory("Library", "Games", "Game");
+        var item = new MediaItem("Game");
+        var gameExe = Path.Combine(target, "main-game.x86_64");
+        File.WriteAllText(gameExe, "existing base game");
+        SetOwnedLaunch(item, target, gameExe);
+        var fixture = CreateInstallerScript(root.CreateDirectory("fixture"));
+        var resultName = dlc ? "dlc-data.bin" : "game.x86_64";
+        var script = File.ReadAllText(fixture).Replace("game.x86_64", resultName, StringComparison.Ordinal)
+            .Replace("printf 'game'", "printf 'ZZZ'", StringComparison.Ordinal);
+        // Equal sizes and metadata still permit distinct representations when GOG has no hash.
+        byte[] Variant(char value) => Encoding.UTF8.GetBytes(script.Replace("ZZZ", value.ToString(), StringComparison.Ordinal));
+        var handler = new ReplacementInstallerHandler(Variant('A'));
+        using var client = new HttpClient(handler);
+        var service = CreateService(root.RootPath, client);
+        var file = new GogInstallerDownloadFile("https://cdn.invalid/setup.sh", "setup.sh", handler.Payload.Length)
+        {
+            Checksum = providerVerified ? new GogDownloadChecksum(handler.Payload.Length,
+                Convert.ToHexString(System.Security.Cryptography.MD5.HashData(handler.Payload))) : null
+        };
+        var package = new GogInstallerPackage(dlc ? "456" : "123", GogInstallPlatform.Linux,
+            dlc ? "DLC" : "Main game", "1.0", [file]);
+        var staging = Path.Combine(target, ".retromind-gog-installers", package.GameId, "linux",
+            GogInstallerArchive.GetRevision(package));
+        var unavailable = new DownloadSettings { KeepGogInstallers = true, GogArchiveDirectory = "Offline" };
+        var request = new GogInstallerWorkflowRequest(item, "123", target, GogInstallPlatform.Linux, package,
+            staging, GogWindowsInstallerPreference.AutoPrefer64, false, false, false, false, false,
+            DownloadSettings: unavailable);
+        var first = await service.RunAsync(request, _ => { });
+        Assert.True(first.Success, first.ErrorMessage);
+        Assert.True(first.ArchivePending);
+        var oldestFile = first.DownloadedPackage!.EntryFilePath;
+        var oldestPayload = first.DownloadedPackage.LocalPayload?.Revision ?? GogInstallerArchive.GetRevision(package);
+        Assert.Equal("A", File.ReadAllText(Path.Combine(target, resultName)));
+        Assert.Equal(oldestPayload, GogInstallerPayload.ReadArchiveRetryRevision(staging));
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(GogStagingCleanupStatus.Retained,
+            GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
+
+        if (!providerVerified)
+        {
+            handler.Payload = Variant('B');
+            // Installing the explicitly selected prepared payload still executes its own verified snapshot.
+            var explicitInstall = await service.RunAsync(request with
+            {
+                RequireCachedPayload = true,
+                PreparedPayloadRevision = oldestPayload
+            }, _ => { });
+            Assert.True(explicitInstall.Success, explicitInstall.ErrorMessage);
+            Assert.Equal("A", File.ReadAllText(Path.Combine(target, resultName)));
+            Assert.Equal(1, handler.Requests);
+
+            handler.Reject = true;
+            var failed = await service.RunAsync(request, _ => { });
+            Assert.False(failed.Success);
+            Assert.Equal(GogInstallerWorkflowFailureStage.Download, failed.FailureStage);
+            Assert.Equal(Variant('A'), File.ReadAllBytes(oldestFile));
+            Assert.Equal(oldestPayload, GogInstallerPayload.ReadArchiveRetryRevision(staging));
+            handler.Reject = false;
+        }
+
+        var second = await service.RunAsync(request, _ => { });
+        Assert.True(second.Success, second.ErrorMessage);
+        Assert.Equal(providerVerified ? "A" : "B", File.ReadAllText(Path.Combine(target, resultName)));
+        Assert.Equal(providerVerified ? 1 : 3, handler.Requests);
+        Assert.Equal(Variant('A'), File.ReadAllBytes(oldestFile));
+        Assert.Equal(providerVerified, second.DownloadedPackage!.EntryFilePath == oldestFile);
+
+        if (!providerVerified)
+        {
+            handler.Payload = Variant('C');
+            var third = await service.RunAsync(request, _ => { });
+            Assert.True(third.Success, third.ErrorMessage);
+            Assert.Equal("C", File.ReadAllText(Path.Combine(target, resultName)));
+            Assert.NotEqual(oldestFile, third.DownloadedPackage!.EntryFilePath);
+            Assert.Equal(Variant('B'), File.ReadAllBytes(second.DownloadedPackage.EntryFilePath));
+        }
+
+        var confirmed = GogArchiveVolume.Confirm(unavailable);
+        var transfers = handler.Requests;
+        Assert.True(GogInstallerWorkflowService.HasPendingArchives(staging));
+        var archived = await service.RetryPendingArchivesAsync(package, staging, target, "123", "Game",
+            confirmed, CancellationToken.None);
+        Assert.Equal(providerVerified ? 1 : 3, archived);
+        Assert.False(GogInstallerWorkflowService.HasPendingArchives(staging));
+        Assert.Equal(transfers, handler.Requests);
+        Assert.Equal(providerVerified ? "A" : "C", File.ReadAllText(Path.Combine(target, resultName)));
+        var archive = GogInstallerArchive.GetPackageDirectory(confirmed, package, "123", "Game");
+        var archivedContent = Directory.GetFiles(archive, "setup.sh", SearchOption.AllDirectories)
+            .Select(File.ReadAllText).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(providerVerified ? [Encoding.UTF8.GetString(Variant('A'))]
+            : new[] { Variant('A'), Variant('B'), Variant('C') }.Select(Encoding.UTF8.GetString).Order(StringComparer.Ordinal),
+            archivedContent);
+    }
+
+    private sealed class ReplacementInstallerHandler(byte[] payload) : HttpMessageHandler
+    {
+        internal byte[] Payload { get; set; } = payload;
+        internal bool Reject { get; set; }
+        internal int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(Reject ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) });
+        }
+    }
+
     [Fact]
     public async Task RunAsync_ManualMainGameAndDlcShareArchiveFolder()
     {

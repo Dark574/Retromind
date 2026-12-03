@@ -80,9 +80,11 @@
 
         <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="{x:Static p:DownloadStrings.Start}" Command="{Binding Start}" />
+                <Button Content="{x:Static p:DownloadStrings.Start}" Command="{Binding Start}"
+                        ToolTip.Tip="{Binding PauseCompletionHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.Pause}" Command="{Binding Pause}" />
-                <Button Content="{x:Static p:DownloadStrings.Resume}" Command="{Binding Resume}" />
+                <Button Content="{x:Static p:DownloadStrings.Resume}" Command="{Binding Resume}"
+                        ToolTip.Tip="{Binding PauseCompletionHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
                 <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}" />
                 <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}"

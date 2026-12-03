@@ -12,37 +12,44 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         GogInstallPlatform platform, string? installPath, string? installedRevision, CancellationToken ct,
         string? gameTitle = null)
     {
+        string? revision = null;
         try
         {
             var package = await installer.ResolveInstallerPackageAsync(gameId, platform, ct).ConfigureAwait(false);
             if (package == null)
-                return new(DownloadState.Failed, DownloadReason.InstallerUnavailable);
+                return new(DownloadState.Failed, DownloadReason.InstallerUnavailable, PayloadUnavailable: true);
 
-            var revision = GogInstallerArchive.GetRevision(package);
+            revision = GogInstallerArchive.GetRevision(package);
             if (request.Job.Kind == DownloadKind.Update && revision == installedRevision &&
                 GogInstallerFingerprint.HasProviderIdentity(package))
-                return new(DownloadState.Completed, ResolvedRevision: revision);
+                return new(DownloadState.Completed, ResolvedRevision: revision, PayloadUnavailable: true);
 
             return await installer.UseQueuedStagingAsync(package,
                 () => DownloadPackageAsync(request, package, revision, installPath, gameTitle, ct)).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new(DownloadState.Queued, ResolvedRevision: revision);
+        }
         catch (GogInstallerLinkRejectedException)
         {
-            return new(DownloadState.Failed, DownloadReason.GogInstallerLinkRejected);
+            return Unavailable(DownloadReason.GogInstallerLinkRejected);
         }
         catch (GogInstallerInactivityException)
         {
-            return new(DownloadState.Failed, DownloadReason.GogNetworkInactivity);
+            return Unavailable(DownloadReason.GogNetworkInactivity);
         }
         catch (GogInstallerChecksumException ex)
         {
-            return new(DownloadState.Failed, ex.IsInvalid
-                ? DownloadReason.GogChecksumInvalid : DownloadReason.GogChecksumUnavailable);
+            return Unavailable(ex.IsInvalid ? DownloadReason.GogChecksumInvalid : DownloadReason.GogChecksumUnavailable);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && GogInstallService.IsLikelyAuthenticationIssue(ex))
         {
-            return new(DownloadState.Failed, DownloadReason.SignIn);
+            return Unavailable(DownloadReason.SignIn);
         }
+
+        DownloadOutcome Unavailable(DownloadReason reason) =>
+            new(DownloadState.Failed, reason, ResolvedRevision: revision, PayloadUnavailable: true);
     }
 
     private async Task<DownloadOutcome> DownloadPackageAsync(DownloadExecution request, GogInstallerPackage package,
@@ -65,21 +72,21 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 GogInstallerArchive.EnsureSeparateFromInstallation(archive, installPath);
                 GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, installPath);
                 archiveVolume.VerifyPath(archive);
-                if (await installer.FindArchivedPackageAsync(package, archive, legacyArchive, ct,
-                        pendingPayload, archiveVolume).ConfigureAwait(false) != null)
-                    return Ready(offlineOnly, revision, pendingPayload ?? revision);
+                if (await installer.FindVerifiedArchiveAsync(package, archive, legacyArchive, ct,
+                        pendingPayload, archiveVolume).ConfigureAwait(false) is { } existing)
+                    return Ready(offlineOnly, revision, existing.PayloadRevision);
             }
 
             var space = GogInstallSpaceService.Assess(package, staging, staging);
             if (space.Status is GogInstallSpaceStatus.InsufficientForDownload or GogInstallSpaceStatus.FreeSpaceUnavailable)
-                return new(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace);
+                return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace).ConfigureAwait(false);
             if (archive != null && space.InstallerBytes is > 0 &&
                 !GogInstallSpaceService.CanFitAdditionalCopy(staging, archive, space, archiveVolume))
-                return new(DownloadState.WaitingForSpace, DownloadReason.ArchiveSpace);
+                return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.ArchiveSpace).ConfigureAwait(false);
 
             if (!offlineOnly && installPath != null && space.InstallerBytes is > 0 &&
                 !GogInstallSpaceService.CanFitAdditionalCopy(staging, installPath, space))
-                return new(DownloadState.WaitingForSpace, DownloadReason.InstallationSpace);
+                return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.InstallationSpace).ConfigureAwait(false);
 
             var limit = request.Settings.BytesPerSecond;
             var limiter = limit > 0 ? new DownloadRateLimiter(limit, TimeProvider.System) : null;
@@ -96,33 +103,47 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
             // The queue keeps its pause/cancel state and persists the payload it can verify on retry.
-            return ArchiveFailure(DownloadReason.None);
+            return new(DownloadState.Failed, PayloadReady: true,
+                PayloadRevision: downloaded.LocalPayload?.Revision ?? revision, ResolvedRevision: revision);
         }
         catch (GogArchiveVolumeException ex)
         {
-            return ArchiveFailure(ex.Reason);
+            return await RetainedPayloadAsync(DownloadState.Failed, ex.Reason).ConfigureAwait(false);
         }
         catch (GogInsufficientDiskSpaceException)
         {
             return downloaded != null
-                ? ArchiveFailure(DownloadReason.ArchiveSpace)
-                : new(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace);
+                ? await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveSpace).ConfigureAwait(false)
+                : await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace).ConfigureAwait(false);
         }
         catch (Exception ex) when (archive != null && downloaded != null && ex is IOException or UnauthorizedAccessException)
         {
-            return ArchiveFailure(DownloadReason.ArchiveTransferFailed);
+            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveTransferFailed).ConfigureAwait(false);
         }
         catch (IOException) when (archiveVolume != null && archive == null)
         {
-            return ArchiveFailure(DownloadReason.ArchiveVolumeUnverified);
+            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveVolumeUnverified).ConfigureAwait(false);
         }
 
-        DownloadOutcome ArchiveFailure(DownloadReason reason)
+        async Task<DownloadOutcome> RetainedPayloadAsync(DownloadState state, DownloadReason reason)
         {
-            var payload = downloaded == null ? pendingPayload : downloaded.LocalPayload?.Revision ?? revision;
-            return new(DownloadState.Failed, reason, PayloadReady: payload != null,
-                PayloadRevision: payload, ResolvedRevision: revision,
-                RedownloadRequired: payload == null && request.Job.PayloadReady);
+            var payload = GogInstallerFingerprint.HasProviderIdentity(package) ? revision
+                : downloaded?.LocalPayload?.Revision ?? pendingPayload;
+            var available = false;
+            try
+            {
+                if (payload != null)
+                    available = await installer.VerifyStagedPackageAsync(package, staging, payload, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Cancellation leaves the local reference intact, but does not confirm availability.
+            }
+            return new(state, reason, PayloadReady: available,
+                PayloadRevision: available ? payload : null, ResolvedRevision: revision,
+                RedownloadRequired: request.Job.Revision != revision && !available &&
+                    (request.Job.PayloadRevision != null || request.Job.PayloadReady),
+                PayloadUnavailable: !available);
         }
     }
 
