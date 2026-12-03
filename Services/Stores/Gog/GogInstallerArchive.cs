@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
@@ -62,7 +63,7 @@ internal static class GogInstallerArchive
     private static string GetPackageKey(GogInstallerPackage package, string? revision = null) =>
         $"{GetGameDirectoryName(package)}-{GetPlatformName(package.Platform)}-{revision ?? GetRevision(package)}";
 
-    private static string GetArchiveRoot(DownloadSettings settings)
+    internal static string GetArchiveRoot(DownloadSettings settings)
     {
         var root = string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
             ? DefaultRoot
@@ -144,31 +145,37 @@ internal static class GogInstallerArchive
     }
 
     internal static async Task<string> PublishAsync(string directory, GogInstallerPackage package,
-        GogDownloadedInstallerPackage downloaded, CancellationToken ct)
+        GogDownloadedInstallerPackage downloaded, CancellationToken ct, GogArchiveVolume? volume = null)
     {
         var names = GetSafeFileNames(package);
         if (!names.Order(StringComparer.Ordinal).SequenceEqual(
                 downloaded.DownloadedFiles.Select(Path.GetFileName).Order(StringComparer.Ordinal), StringComparer.Ordinal))
             throw new IOException("The downloaded files do not match the installer package.");
 
-        EnsureSafeDirectory(directory);
+        VerifyArchiveDirectory(directory);
         var conflictDirectory = GetConflictDirectory(directory, package);
+        VerifyArchiveDirectory(conflictDirectory);
         if (Directory.Exists(conflictDirectory))
         {
             if (await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
             {
+                VerifyArchiveDirectory(conflictDirectory);
                 downloaded.LocalPayload?.Write(conflictDirectory);
+                VerifyArchiveDirectory(conflictDirectory);
                 return conflictDirectory;
             }
             if (downloaded.LocalPayload is not { } payload)
                 throw new IOException("An existing archive for this provider revision has different files.");
             // Metadata can describe more than one locally downloaded representation when GOG has no hashes.
             conflictDirectory = GetConflictDirectory(directory, package, payload.Revision);
+            VerifyArchiveDirectory(conflictDirectory);
             if (Directory.Exists(conflictDirectory))
             {
                 if (!await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
                     throw new IOException("An existing archive for this local payload has different files.");
+                VerifyArchiveDirectory(conflictDirectory);
                 payload.Write(conflictDirectory);
+                VerifyArchiveDirectory(conflictDirectory);
                 return conflictDirectory;
             }
         }
@@ -191,17 +198,22 @@ internal static class GogInstallerArchive
             }
         }
 
-        EnsureSafeDirectory(destination);
+        VerifyArchiveDirectory(destination);
         var parent = Path.GetDirectoryName(destination)!;
+        VerifyArchiveDirectory(parent);
         Directory.CreateDirectory(parent);
         var temporary = Path.Combine(parent, ".incoming-" + Guid.NewGuid().ToString("N"));
+        VerifyArchiveDirectory(temporary);
         Directory.CreateDirectory(temporary);
+        VerifyArchiveDirectory(temporary);
+        var temporaryIdentity = StoreDirectoryDeletionHelper.CaptureDirectory(temporary);
         try
         {
             var totalBytes = missing.Aggregate(0L,
                 (total, path) => StoreDiskSpaceHelper.SaturatingAdd(total, new FileInfo(path).Length));
             if (totalBytes > 0)
                 GogInstallSpaceService.EnsureDownloadCanFit(Path.Combine(destination, "installer"), totalBytes);
+            VerifyArchiveDirectory(destination);
             foreach (var path in missing)
             {
                 ct.ThrowIfCancellationRequested();
@@ -210,15 +222,17 @@ internal static class GogInstallerArchive
                 var receipt = downloaded.LocalPayload?.Files.Single(entry => entry.Name == name);
                 await CopyFileAsync(path, Path.Combine(temporary, name), ct, verify: candidate => receipt != null
                     ? GogInstallerPayload.MatchesFileAsync(candidate, receipt, ct)
-                    : GogInstallService.IsDownloadedFileValidAsync(candidate, file.ExpectedSize, file.Checksum?.Md5, ct))
-                    .ConfigureAwait(false);
+                    : GogInstallService.IsDownloadedFileValidAsync(candidate, file.ExpectedSize, file.Checksum?.Md5, ct),
+                    volume: volume).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
-            EnsureSafeDirectory(destination);
+            VerifyArchiveDirectory(destination);
+            VerifyArchiveDirectory(temporary);
             if (destination == conflictDirectory)
             {
                 downloaded.LocalPayload?.Write(temporary);
                 Directory.Move(temporary, conflictDirectory);
+                VerifyArchiveDirectory(conflictDirectory);
                 return conflictDirectory;
             }
 
@@ -229,13 +243,14 @@ internal static class GogInstallerArchive
             {
                 ct.ThrowIfCancellationRequested();
                 var target = Path.Combine(directory, Path.GetFileName(source));
-                EnsureSafeDirectory(directory);
+                VerifyArchiveDirectory(directory);
+                VerifyArchiveDirectory(temporary);
                 EnsureSafeFile(target);
                 File.Move(source, target);
             }
 
-            // A flat archive is reusable only after every file has been published.
             ct.ThrowIfCancellationRequested();
+            VerifyArchiveDirectory(directory);
             EnsureSafeFile(marker);
             if (!File.Exists(marker))
             {
@@ -243,16 +258,24 @@ internal static class GogInstallerArchive
                 registration.Flush(flushToDisk: true);
             }
             downloaded.LocalPayload?.Write(directory);
+            VerifyArchiveDirectory(directory);
             return directory;
         }
         finally
         {
-            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+            if (LinuxFileSystemHelper.ReadEntryIdentity(temporary) == temporaryIdentity.Entry)
+                StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+        }
+
+        void VerifyArchiveDirectory(string path)
+        {
+            volume?.VerifyPath(path);
+            EnsureSafeDirectory(path);
         }
 
         async Task<bool> MatchesPackageAsync(string candidate)
         {
-            EnsureSafeDirectory(candidate);
+            VerifyArchiveDirectory(candidate);
             foreach (var source in downloaded.DownloadedFiles)
                 if (!await MatchesExistingFileAsync(source, candidate, ct).ConfigureAwait(false))
                     return false;
@@ -281,8 +304,10 @@ internal static class GogInstallerArchive
     }
 
     internal static async Task CopyFileAsync(string source, string target, CancellationToken ct,
-        bool allowReplace = false, Func<string, Task<bool>>? verify = null)
+        bool allowReplace = false, Func<string, Task<bool>>? verify = null, GogArchiveVolume? volume = null)
     {
+        var parent = Path.GetDirectoryName(target)!;
+        volume?.VerifyPath(parent);
         var original = EnsureSafeFile(target);
         if (original != null && !allowReplace)
             throw new IOException("The installer copy destination already exists.");
@@ -294,15 +319,22 @@ internal static class GogInstallerArchive
             await using (var output = LinuxFileSystemHelper.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null, out var opened))
             {
                 created = opened;
+                if (volume != null && opened.MountId != volume.MountId)
+                    throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
                 if (EnsureSafeFile(temporary) != opened)
                     throw new IOException("The temporary installer copy changed.");
-                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+                if (volume == null)
+                    await input.CopyToAsync(output, ct).ConfigureAwait(false);
+                else
+                    await CopyToVerifiedArchiveAsync(input, output, volume, parent, ct).ConfigureAwait(false);
+                volume?.VerifyPath(parent);
                 await output.FlushAsync(ct).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
             if (verify != null && !await verify(temporary).ConfigureAwait(false))
                 throw new IOException("The copied installer could not be verified.");
             ct.ThrowIfCancellationRequested();
+            volume?.VerifyPath(parent);
             if (created == null || EnsureSafeFile(temporary) != created || EnsureSafeFile(target) != original)
                 throw new IOException("The installer copy source or destination changed.");
             File.Move(temporary, target, overwrite: allowReplace);
@@ -311,6 +343,25 @@ internal static class GogInstallerArchive
         {
             if (created != null && EnsureSafeFile(temporary) == created)
                 File.Delete(temporary);
+        }
+    }
+
+    private static async Task CopyToVerifiedArchiveAsync(FileStream input, FileStream output, GogArchiveVolume volume,
+        string directory, CancellationToken ct)
+    {
+        const int verificationInterval = 8 * 1024 * 1024;
+        var buffer = new byte[128 * 1024];
+        var copiedSinceCheck = verificationInterval;
+        int read;
+        while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            if (copiedSinceCheck >= verificationInterval)
+            {
+                volume.VerifyPath(directory);
+                copiedSinceCheck = 0;
+            }
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            copiedSinceCheck += read;
         }
     }
 

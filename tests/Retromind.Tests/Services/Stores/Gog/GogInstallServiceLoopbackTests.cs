@@ -335,7 +335,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var downloads = new GogQueuedDownloadService(service);
         var statePath = temp.GetPath("state", "downloads.json");
         var manager = new DownloadManagerService(statePath, errors, TimeProvider.System);
-        var settings = new DownloadSettings { KeepGogInstallers = true, GogArchiveDirectory = "Offline" };
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { KeepGogInstallers = true, GogArchiveDirectory = "Offline" });
         manager.Start(settings, (execution, ct) => downloads.DownloadAsync(execution, execution.Job.StoreGameId!,
             GogInstallPlatform.Linux, null, null, ct, "Fixture"));
         try

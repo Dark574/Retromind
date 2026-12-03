@@ -35,7 +35,8 @@ internal sealed partial class DesktopGogWorkflow
         GogInstallOperation operation = GogInstallOperation.Install,
         Action? installationStarted = null,
         QueuedGogPayload? queuedPayload = null,
-        Action? librarySavePending = null)
+        Action? librarySavePending = null,
+        Action? installationConfirmed = null)
     {
         var owner = ownerOverride ?? CurrentWindow;
         if (owner == null)
@@ -461,13 +462,15 @@ internal sealed partial class DesktopGogWorkflow
 
             Workspace.MarkLibraryDirty();
             NotifyPlayAvailabilityChanged();
-            if (!await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform))
+            if (!await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
+                    confirmsRepair: operation == GogInstallOperation.Reinstall))
             {
                 librarySavePending?.Invoke();
                 AppendProcessLog(progressLogVm, OperationSavePendingMessage());
                 return true; // Physical success; preserve staging while metadata is unsaved.
             }
 
+            installationConfirmed?.Invoke();
             if (!workflowResult.ArchivePending)
             {
                 AppendProcessLog(progressLogVm, FormatStagingCleanup(

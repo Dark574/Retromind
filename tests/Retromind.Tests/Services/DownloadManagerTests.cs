@@ -6,7 +6,7 @@ using Retromind.ViewModels;
 
 namespace Retromind.Tests.Services;
 
-public sealed class DownloadManagerTests
+public sealed partial class DownloadManagerTests
 {
     [Fact]
     public async Task Restart_RequeuesDownloadAndFlagsInterruptedInstallation()
@@ -719,7 +719,7 @@ public sealed class DownloadManagerTests
         var before = manager.Snapshot().Select(row => row.Job).ToArray();
         try
         {
-            manager.CompleteInstalledUpdate(new("game", provider, "store-game", revision, "windows"), librarySaved);
+            manager.CompleteInstalledUpdate(new("game", provider, "store-game", revision, "windows", ConfirmsRepair: true), librarySaved);
 
             var completed = manager.Snapshot()[0].Job;
             Assert.Equal(DownloadState.Completed, completed.State);

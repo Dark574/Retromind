@@ -1,0 +1,183 @@
+using System;
+using System.IO;
+using System.Text;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Resources;
+using Retromind.Services.Downloads;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed class GogArchiveVolumeException(DownloadReason reason)
+    : IOException(GogArchiveVolume.Message(reason))
+{
+    internal DownloadReason Reason { get; } = reason;
+}
+
+// The persisted token identifies a confirmed archive root. The current kernel mount and inode
+// pin one operation, including space checks and publication, to the directory that was verified.
+internal sealed class GogArchiveVolume
+{
+    internal const string MarkerName = ".retromind-gog-archive-volume-v1";
+    private readonly StoreDirectoryDeletionHelper.DirectoryIdentity _anchor;
+    private readonly string? _token;
+    private readonly string? _mountBoundary;
+
+    private GogArchiveVolume(string root, StoreDirectoryDeletionHelper.DirectoryIdentity anchor, string? token,
+        string? mountBoundary = null)
+    {
+        Root = root;
+        _anchor = anchor;
+        _token = token;
+        _mountBoundary = mountBoundary;
+    }
+
+    internal string Root { get; }
+    internal ulong MountId => _anchor.Entry.MountId;
+
+    internal static GogArchiveVolume Validate(DownloadSettings settings)
+    {
+        try
+        {
+            var root = GogInstallerArchive.GetArchiveRoot(settings);
+            if (settings.GogArchiveIdentity == null)
+            {
+                if (!string.IsNullOrWhiteSpace(settings.GogArchiveDirectory))
+                    throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+
+                var local = StoreDirectoryDeletionHelper.CaptureDirectory(AppPaths.DataRoot);
+                var volume = new GogArchiveVolume(root, local, null);
+                volume.VerifyPath(root);
+                return volume;
+            }
+
+            var identity = settings.GogArchiveIdentity.Split(':');
+            if (identity.Length != 3 || identity[0] != "v1" || !IsToken(identity[1]) ||
+                !int.TryParse(identity[2], out var depth) || depth is < -1 or > 1024)
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            if (LinuxFileSystemHelper.ReadEntryIdentity(root) == null)
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeMissing);
+
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(root);
+            if (ReadToken(directory) != identity[1])
+            {
+                throw new GogArchiveVolumeException(IsUnavailable(BoundaryPath(root, depth))
+                    ? DownloadReason.ArchiveVolumeMissing : DownloadReason.ArchiveVolumeDifferent);
+            }
+
+            return new GogArchiveVolume(root, directory, identity[1], BoundaryPath(root, MountBoundaryDepth(directory)));
+        }
+        catch (Exception ex) when (ex is not GogArchiveVolumeException &&
+                                   ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        }
+    }
+
+    internal static DownloadSettings Confirm(DownloadSettings settings)
+    {
+        var root = GogInstallerArchive.GetArchiveRoot(settings);
+        var directory = StoreDirectoryDeletionHelper.PrepareDirectory(root);
+        var token = ReadToken(directory);
+        if (token == null)
+        {
+            token = Guid.NewGuid().ToString("N");
+            var path = Path.Combine(root, MarkerName);
+            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.CreateNew, FileAccess.Write, null,
+                out var opened);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) != opened)
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            stream.Write(Encoding.ASCII.GetBytes(token));
+            stream.Flush(flushToDisk: true);
+        }
+
+        directory.Verify();
+        var depth = MountBoundaryDepth(directory);
+        var confirmed = settings with { GogArchiveIdentity = $"v1:{token}:{depth}" };
+        _ = Validate(confirmed);
+        return confirmed;
+    }
+
+    internal void VerifyPath(string path)
+    {
+        try
+        {
+            if (!StoreMutationSafety.Contains(Root, path))
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            if (_token != null)
+            {
+                var current = LinuxFileSystemHelper.ReadEntryIdentity(Root);
+                if (current != _anchor.Entry)
+                {
+                    throw new GogArchiveVolumeException(current == null || IsUnavailable(_mountBoundary)
+                        ? DownloadReason.ArchiveVolumeMissing : DownloadReason.ArchiveVolumeDifferent);
+                }
+                if (ReadToken(_anchor) != _token)
+                    throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
+            }
+
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(_anchor, path);
+        }
+        catch (Exception ex) when (ex is not GogArchiveVolumeException &&
+                                   ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        }
+    }
+
+    internal static string Message(DownloadReason reason) =>
+        Strings.ResourceManager.GetString("Downloads.Reason." + reason, Strings.Culture) ?? reason switch
+        {
+            DownloadReason.ArchiveVolumeMissing => "The GOG archive drive is unavailable.",
+            DownloadReason.ArchiveVolumeDifferent => "The GOG archive is on a different drive than the confirmed target.",
+            DownloadReason.ArchiveVolumeUnverified => "The GOG archive target could not be verified. Confirm it in Download settings.",
+            _ => "The verified GOG installer could not be copied to the archive."
+        };
+
+    private static string? ReadToken(StoreDirectoryDeletionHelper.DirectoryIdentity directory)
+    {
+        var path = Path.Combine(directory.Path, MarkerName);
+        if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) is not { } entry)
+            return null;
+        using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        if (stream.Length != 32)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        Span<byte> token = stackalloc byte[32];
+        stream.ReadExactly(token);
+        var value = Encoding.ASCII.GetString(token);
+        return IsToken(value) ? value : throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+    }
+
+    private static bool IsToken(string value) => Guid.TryParseExact(value, "N", out _);
+
+    private static string? BoundaryPath(string root, int depth)
+    {
+        if (depth < 0)
+            return null;
+        for (var index = 0; index < depth && Path.GetDirectoryName(root) is { } parent; index++)
+            root = parent;
+        return root;
+    }
+
+    private static bool IsUnavailable(string? boundary)
+    {
+        if (boundary == null || Path.GetDirectoryName(boundary) is not { } parent)
+            return false;
+        var current = LinuxFileSystemHelper.ReadEntryIdentity(boundary);
+        return current == null || current.Value.MountId == LinuxFileSystemHelper.ReadEntryIdentity(parent)?.MountId;
+    }
+
+    private static int MountBoundaryDepth(StoreDirectoryDeletionHelper.DirectoryIdentity directory)
+    {
+        var current = directory.Path;
+        for (var depth = 0; Path.GetDirectoryName(current) is { } parent; depth++, current = parent)
+        {
+            var entry = LinuxFileSystemHelper.ReadEntryIdentity(parent) ??
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            if (entry.MountId != directory.Entry.MountId)
+                return depth;
+        }
+
+        return -1;
+    }
+}

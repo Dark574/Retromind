@@ -127,7 +127,7 @@ internal sealed partial class DesktopEpicWorkflow
             await _epicInstallService.InstallDlcAsync(
                 item,
                 entry.AppName,
-                line => AppendProcessLog(progressVm, line),
+                progressVm.AppendStreamingLine,
                 linkedCancellation.Token,
                 preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
             AppendProcessLog(

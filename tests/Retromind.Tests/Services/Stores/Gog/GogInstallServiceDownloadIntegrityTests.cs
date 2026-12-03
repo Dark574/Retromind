@@ -107,7 +107,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         }
         var installer = await CreateAuthenticatedServiceAsync(client);
         var package = (await installer.ResolveInstallerPackageAsync("123", GogInstallPlatform.Linux))!;
-        var settings = new DownloadSettings { KeepGogInstallers = true, GogArchiveDirectory = "Offline" };
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { KeepGogInstallers = true, GogArchiveDirectory = "Offline" });
         var archive = GogInstallerArchive.GetPackageDirectory(settings, package, gameTitle: "My Game");
         Directory.CreateDirectory(archive);
         await File.WriteAllTextAsync(Path.Combine(archive, "dlc.sh"), "existing DLC");

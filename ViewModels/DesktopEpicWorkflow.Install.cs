@@ -237,7 +237,7 @@ internal sealed partial class DesktopEpicWorkflow
             var installed = await _epicInstallService.InstallAsync(
                 item,
                 directoryAssessment.FullPath,
-                line => AppendProcessLog(progressVm, line),
+                progressVm.AppendStreamingLine,
                 progressVm.Token,
                 preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
 

@@ -2210,4 +2210,18 @@ This action cannot be undone.</value>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>GOG installer checksum information is temporarily unavailable.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG returned invalid installer checksum information.</value></data>
     <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG did not provide enough information to verify the installed revision.</value></data>
+    <data name="Downloads.ArchiveConfirm" xml:space="preserve"><value>Confirm archive target</value></data>
+    <data name="Downloads.ArchiveConfirmed" xml:space="preserve"><value>Archive target confirmed.</value></data>
+    <data name="Downloads.ArchiveNeedsConfirmation" xml:space="preserve"><value>Confirm the chosen archive target before use.</value></data>
+    <data name="Downloads.ArchiveConfirmFormat" xml:space="preserve"><value>Confirm this archive directory when the intended drive is connected. The folder will be created if it does not exist.
+{0}</value></data>
+    <data name="Downloads.ArchivePendingFormat" xml:space="preserve"><value>The verified installer is available in staging. {0}</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeMissing" xml:space="preserve"><value>The GOG archive drive is unavailable.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>The GOG archive is on a different drive than the confirmed target.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Download settings.</value></data>
+    <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>The verified GOG installer could not be copied to the archive.</value></data>
+    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>There is not enough space on the GOG archive drive.</value></data>
+    <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>The network request failed.</value></data>
+    <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Legendary output was shortened.</value></data>
+    <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Epic installation metadata could not be checked.</value></data>
 </root>

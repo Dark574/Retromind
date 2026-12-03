@@ -19,7 +19,8 @@ internal enum DownloadReason
     UnsafeDirectory, InstallerUnavailable, ManualGogInstallation, EpicCombinedUpdate,
     Excluded,
     InstallInterrupted, OperationFailed, SavePending, ArchiveUnavailable, GogPayloadChanged,
-    GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid
+    GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid,
+    NetworkFailure, ArchiveVolumeMissing, ArchiveVolumeDifferent, ArchiveVolumeUnverified, ArchiveTransferFailed, ArchiveSpace, ProviderCheckFailed
 }
 
 internal sealed record DownloadJob(
@@ -36,7 +37,7 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.
 internal sealed record InstalledGameVersion(string ItemId, DownloadStore Store, string StoreGameId,
-    string Revision, string Platform, string? PreviousPlatform = null, bool CompletesUnversionedUpdates = true);
+    string Revision, string Platform, string? PreviousPlatform = null, bool CompletesUnversionedUpdates = true, bool ConfirmsRepair = false);
 internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove, DiscardRepair }
 
 internal sealed record DownloadExecution(

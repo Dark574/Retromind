@@ -1162,6 +1162,11 @@
                                             Command="{Binding BrowseGogInstallerArchiveCommand}" />
                                 </Grid>
                                 <TextBlock Text="{Binding GogArchiveHint}" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="{x:Static p:DownloadStrings.ArchiveConfirm}"
+                                            Command="{Binding ConfirmGogArchiveCommand}" />
+                                    <TextBlock Text="{Binding GogArchiveConfirmationStatus}" VerticalAlignment="Center" />
+                                </StackPanel>
                                 <CheckBox IsChecked="{Binding KeepGogOfflineInstallers}"
                                           Content="{x:Static p:DownloadStrings.KeepInstallers}" />
                             </StackPanel>

@@ -1,4 +1,10 @@
 using System;
+using System.IO;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Retromind.Views;
+using Retromind.Services.Downloads;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.Input;
@@ -74,8 +80,44 @@ public partial class SettingsViewModel
         get => DownloadOptions.GogArchiveDirectory;
         set
         {
-            DownloadOptions = DownloadOptions with { GogArchiveDirectory = value?.Trim() };
+            var path = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (string.Equals(DownloadOptions.GogArchiveDirectory, path, StringComparison.Ordinal))
+                return;
+            DownloadOptions = DownloadOptions with { GogArchiveDirectory = path, GogArchiveIdentity = null };
             OnPropertyChanged();
+            OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
+        }
+    }
+
+    public string GogArchiveConfirmationStatus => DownloadOptions.GogArchiveIdentity != null
+        ? T("Downloads.ArchiveConfirmed", "Archive target confirmed.")
+        : !string.IsNullOrWhiteSpace(DownloadOptions.GogArchiveDirectory)
+            ? T("Downloads.ArchiveNeedsConfirmation", "Confirm the chosen archive target before use.")
+            : string.Empty;
+
+    [RelayCommand]
+    private async Task ConfirmGogArchiveAsync()
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
+            (desktop.Windows.LastOrDefault(window => window.IsActive) ?? desktop.MainWindow) is not { } owner)
+            return;
+
+        var settings = DownloadOptions;
+        try
+        {
+            var path = GogInstallerArchive.GetArchiveRoot(settings);
+            var prompt = T("Downloads.ArchiveConfirmFormat",
+                "Confirm this archive directory when the intended drive is connected. The folder will be created if it does not exist.\n{0}");
+            if (!await DesktopDialogs.ShowConfirmAsync(owner, string.Format(prompt, path)) ||
+                settings != DownloadOptions)
+                return;
+
+            DownloadOptions = GogArchiveVolume.Confirm(settings);
+            OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await DesktopDialogs.ShowInfoAsync(owner, GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
         }
     }
 

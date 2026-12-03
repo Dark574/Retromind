@@ -20,7 +20,8 @@ internal sealed record LegendaryCliCommand(
     string? StandardInput = null,
     bool SuppressBrowserLaunch = false,
     bool IncludeErrorDetails = true,
-    bool UseExactAppConfiguration = false)
+    bool UseExactAppConfiguration = false,
+    bool LimitStreamingOutput = false)
 {
     public override string ToString()
     {
@@ -32,7 +33,9 @@ internal sealed record LegendaryCliCommand(
 internal sealed record LegendaryCliResult(
     int ExitCode,
     string StandardOutput,
-    string StandardError);
+    string StandardError,
+    string? DiagnosticOutput = null,
+    bool OutputTruncated = false);
 
 internal interface ILegendaryCliProcessRunner
 {
@@ -42,6 +45,8 @@ internal interface ILegendaryCliProcessRunner
 
 internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
 {
+    internal const int StreamingHistoryCharacters = 32 * 1024;
+    internal const int StreamingLineCharacters = 4 * 1024;
     internal const string ConfigPathEnvironmentVariable = "LEGENDARY_CONFIG_PATH";
 
     private readonly LegendaryExecutableResolver _executableResolver;
@@ -182,11 +187,13 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
 
         var stdoutTask = ReadOutputAsync(
             process.StandardOutput,
-            ReportOutput,
+            command.OutputReceived == null ? null : ReportOutput,
+            command.LimitStreamingOutput,
             timeoutCts.Token);
         var stderrTask = ReadOutputAsync(
             process.StandardError,
-            ReportOutput,
+            command.OutputReceived == null ? null : ReportOutput,
+            command.LimitStreamingOutput,
             timeoutCts.Token);
 
         try
@@ -209,20 +216,37 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
             throw;
         }
 
-        return new LegendaryCliResult(
-            process.ExitCode,
-            await stdoutTask.ConfigureAwait(false),
-            await stderrTask.ConfigureAwait(false));
+        var stdout = await stdoutTask.ConfigureAwait(false);
+        var stderr = await stderrTask.ConfigureAwait(false);
+        var truncated = stdout.Truncated || stderr.Truncated;
+        if (truncated)
+            ReportOutput(TruncationNotice);
+        return new LegendaryCliResult(process.ExitCode, stdout.Text, stderr.Text,
+            stderr.Diagnostic ?? stdout.Diagnostic, truncated);
     }
 
-    private static async Task<string> ReadOutputAsync(
-        StreamReader reader,
-        Action<string> outputReceived,
-        CancellationToken ct)
+    private static string TruncationNotice =>
+        Resources.Strings.ResourceManager.GetString("Downloads.LegendaryOutputTruncated", Resources.Strings.Culture) ??
+        "Legendary output was shortened.";
+
+    private sealed record CapturedOutput(string Text, string? Diagnostic, bool Truncated);
+
+    private static async Task<CapturedOutput> ReadOutputAsync(
+        StreamReader reader, Action<string>? outputReceived, bool limited, CancellationToken ct)
     {
-        var completeOutput = new StringBuilder();
-        var pendingLine = new StringBuilder();
+        var completeOutput = limited ? null : new StringBuilder();
+        const int startingCharacters = 2048;
+        var beginning = limited ? new StringBuilder(startingCharacters) : null;
+        var history = limited ? new char[StreamingHistoryCharacters - startingCharacters] : null;
+        var pendingLine = outputReceived != null || limited ? new StringBuilder() : null;
         var buffer = new char[2048];
+        var position = 0;
+        var retained = 0;
+        var shortenedHistory = false;
+        var shortenedLine = false;
+        var shortenedAnyLine = false;
+        string? firstDiagnostic = null;
+        string? lastDiagnostic = null;
 
         while (true)
         {
@@ -230,34 +254,79 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
             if (read == 0)
                 break;
 
-            completeOutput.Append(buffer, 0, read);
+            completeOutput?.Append(buffer, 0, read);
+            if (history != null)
+            {
+                var startLength = Math.Min(read, startingCharacters - beginning!.Length);
+                beginning.Append(buffer, 0, startLength);
+                var remaining = read - startLength;
+                var beforeWrap = Math.Min(remaining, history.Length - position);
+                buffer.AsSpan(startLength, beforeWrap).CopyTo(history.AsSpan(position));
+                buffer.AsSpan(startLength + beforeWrap, remaining - beforeWrap).CopyTo(history);
+                position = (position + remaining) % history.Length;
+                shortenedHistory |= remaining > history.Length - retained;
+                retained = Math.Min(history.Length, retained + remaining);
+            }
+
+            if (pendingLine == null)
+                continue;
             for (var index = 0; index < read; index++)
             {
                 var character = buffer[index];
                 if (character is '\r' or '\n')
-                {
-                    ReportPendingLine(pendingLine, outputReceived);
-                    continue;
-                }
-
-                pendingLine.Append(character);
+                    ReportPendingLine();
+                else if (limited && pendingLine.Length == StreamingLineCharacters)
+                    shortenedLine = true;
+                else
+                    pendingLine.Append(character);
             }
         }
 
-        ReportPendingLine(pendingLine, outputReceived);
-        return completeOutput.ToString();
+        ReportPendingLine();
+        if (history == null)
+            return new CapturedOutput(completeOutput!.ToString(), null, false);
+        var start = (position + history.Length - retained) % history.Length;
+        var firstPart = Math.Min(retained, history.Length - start);
+        var notice = shortenedHistory || shortenedAnyLine ? Environment.NewLine + TruncationNotice + Environment.NewLine : string.Empty;
+        var text = beginning!.ToString() + notice + new string(history, start, firstPart) + new string(history, 0, retained - firstPart);
+        var diagnostic = lastDiagnostic == firstDiagnostic ? firstDiagnostic
+            : lastDiagnostic + Environment.NewLine + firstDiagnostic;
+        return new CapturedOutput(text, diagnostic, shortenedHistory || shortenedAnyLine);
+
+        void ReportPendingLine()
+        {
+            if (pendingLine is not { Length: > 0 })
+                return;
+
+            var line = pendingLine.ToString().Trim();
+            pendingLine.Clear();
+            if (shortenedLine)
+            {
+                shortenedAnyLine = true;
+                shortenedLine = false;
+                line += " […]";
+            }
+            if (line.Length == 0)
+                return;
+            if (limited && IsDiagnosticLine(line))
+            {
+                firstDiagnostic ??= line;
+                lastDiagnostic = line;
+            }
+            outputReceived?.Invoke(line);
+        }
     }
 
-    private static void ReportPendingLine(StringBuilder pendingLine, Action<string> outputReceived)
-    {
-        if (pendingLine.Length == 0)
-            return;
-
-        var line = pendingLine.ToString().Trim();
-        pendingLine.Clear();
-        if (line.Length > 0)
-            outputReceived(line);
-    }
+    private static bool IsDiagnosticLine(string line) =>
+        line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("exception", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("critical", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("fatal", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("denied", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("refused", StringComparison.OrdinalIgnoreCase) ||
+        line.StartsWith("Traceback", StringComparison.Ordinal);
 
     private ProcessStartInfo CreateStartInfo(
         string executablePath,
@@ -291,7 +360,7 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
         return startInfo;
     }
 
-    private static async Task ObserveOutputTasksAsync(Task<string> stdoutTask, Task<string> stderrTask)
+    private static async Task ObserveOutputTasksAsync(Task<CapturedOutput> stdoutTask, Task<CapturedOutput> stderrTask)
     {
         try
         {

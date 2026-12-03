@@ -66,6 +66,28 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
     internal void Write(string directory) =>
         GogInstallerArchive.WriteMetadata(ReceiptPath(directory, PackageRevision), this);
 
+    internal static string? ReadArchiveRetryRevision(string directory)
+    {
+        var path = Path.Combine(directory, ".retromind-gog-archive-pending-v1");
+        if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
+            return null;
+        using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        if (stream.Length is > 128 or 0)
+            return null;
+        try
+        {
+            var revision = JsonSerializer.Deserialize<string>(stream);
+            return revision is { Length: 64 } && revision.All(Uri.IsHexDigit) ? revision : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal void RememberArchiveRetry(string directory) =>
+        GogInstallerArchive.WriteMetadata(Path.Combine(directory, ".retromind-gog-archive-pending-v1"), Revision);
+
     internal static string ReceiptPath(string directory, string packageRevision) =>
         Path.Combine(directory, ".retromind-gog-payload-v1-" + packageRevision + ".json");
 }

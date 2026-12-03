@@ -148,11 +148,15 @@ internal static class GogInstallSpaceService
         return reusableBytes;
     }
 
-    internal static bool CanFitAdditionalCopy(string staging, string destination, GogInstallSpaceAssessment assessment)
+    internal static bool CanFitAdditionalCopy(string staging, string destination, GogInstallSpaceAssessment assessment,
+        GogArchiveVolume? archiveVolume = null)
     {
+        archiveVolume?.VerifyPath(destination);
         var downloadPath = StoreDiskSpaceHelper.GetNearestExistingPath(staging);
         var destinationPath = StoreDiskSpaceHelper.GetNearestExistingPath(destination);
-        if (!StoreDiskSpaceHelper.TryGetFileSystem(destinationPath, out var destinationRoot, out var available))
+        var resolved = StoreDiskSpaceHelper.TryGetFileSystem(destinationPath, out var destinationRoot, out var available);
+        archiveVolume?.VerifyPath(destination);
+        if (!resolved)
             return false;
         var sharedFileSystem = StoreDiskSpaceHelper.TryGetFileSystem(downloadPath, out var downloadRoot, out _) &&
                                FileSystemPathIdentity.Equals(destinationRoot, downloadRoot);

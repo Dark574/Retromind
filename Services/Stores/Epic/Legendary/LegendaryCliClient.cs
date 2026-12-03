@@ -573,7 +573,8 @@ internal sealed partial class LegendaryCliClient
                     installArguments,
                     Timeout.InfiniteTimeSpan,
                     outputReceived,
-                    UseExactAppConfiguration: true),
+                    UseExactAppConfiguration: true,
+                    LimitStreamingOutput: true),
                 ct)
             .ConfigureAwait(false);
 
@@ -812,10 +813,14 @@ internal sealed partial class LegendaryCliClient
             return result;
 
         var detail = command.IncludeErrorDetails
-            ? GetSafeErrorDetail(result.StandardError, result.StandardOutput)
+            ? GetSafeErrorDetail(result.DiagnosticOutput ?? result.StandardError, result.StandardOutput)
+            : string.Empty;
+        var truncation = result.OutputTruncated
+            ? " " + (Resources.Strings.ResourceManager.GetString("Downloads.LegendaryOutputTruncated", Resources.Strings.Culture) ??
+                "Legendary output was shortened.")
             : string.Empty;
         throw new LegendaryCliException(
-            $"Legendary's '{command.Operation}' operation failed with exit code {result.ExitCode}{detail}.");
+            $"Legendary's '{command.Operation}' operation failed with exit code {result.ExitCode}{detail}.{truncation}");
     }
 
     private static LegendaryCliException CreateInvalidOutputException(

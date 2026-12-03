@@ -175,6 +175,33 @@ public sealed class GogInstallerWorkflowService
         {
             return new(false, GogInstallerWorkflowFailureStage.Execution, ex.Message);
         }
+        var package = request.InstallerPackage;
+        var settings = request.DownloadSettings ?? new DownloadSettings();
+        GogArchiveVolume? archiveVolume = null;
+        string? archive = null;
+        string? legacyArchive = null;
+        string? archiveProblem = null;
+        try
+        {
+            archiveVolume = GogArchiveVolume.Validate(settings);
+            archive = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+            legacyArchive = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
+            archiveVolume.VerifyPath(archive);
+            archiveVolume.VerifyPath(legacyArchive);
+            GogInstallerArchive.EnsureSeparateFromInstallation(archive, request.InstallPath);
+            GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, request.InstallPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            archive = null;
+            legacyArchive = null;
+            archiveVolume = null;
+            archiveProblem = ex is GogArchiveVolumeException volumeFailure ? volumeFailure.Message
+                : GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified);
+            if (settings.KeepGogInstallers)
+                appendLog($"[Storage] {archiveProblem}");
+        }
+
         var spaceAssessment = GogInstallSpaceService.Assess(
             request.InstallerPackage,
             request.StagingDirectory,
@@ -202,8 +229,6 @@ public sealed class GogInstallerWorkflowService
         }
 
         GogDownloadedInstallerPackage downloadedPackage;
-        var package = request.InstallerPackage;
-        var settings = request.DownloadSettings ?? new DownloadSettings();
         var archivePending = false;
         try
         {
@@ -212,47 +237,64 @@ public sealed class GogInstallerWorkflowService
                 package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
             var legacyStaging = FileSystemPathIdentity.Equals(Path.GetDirectoryName(request.StagingDirectory), priorStagingRoot)
                 ? priorStagingRoot : null;
-            string? archive = null;
-            string? legacyArchive = null;
-            try
-            {
-                archive = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
-                legacyArchive = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
-                GogInstallerArchive.EnsureSeparateFromInstallation(archive, request.InstallPath);
-                GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, request.InstallPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                archive = null;
-                legacyArchive = null;
-            }
-
             var limiter = settings.BytesPerSecond > 0
                 ? new DownloadRateLimiter(settings.BytesPerSecond, TimeProvider.System)
                 : null;
-            downloadedPackage = await _installService.DownloadInstallerPackageAsync(
+            var prepared = request.PreparedPayloadRevision ??
+                (settings.KeepGogInstallers && !GogInstallerFingerprint.HasProviderIdentity(package)
+                    ? GogInstallerPayload.ReadArchiveRetryRevision(request.StagingDirectory) : null);
+            try
+            {
+                downloadedPackage = await PrepareAsync(archive, legacyArchive, archiveVolume).ConfigureAwait(false);
+            }
+            catch (GogArchiveVolumeException ex)
+            {
+                archive = null;
+                legacyArchive = null;
+                archiveVolume = null;
+                archiveProblem = ex.Message;
+                downloadedPackage = await PrepareAsync(null, null, null).ConfigureAwait(false);
+            }
+
+            Task<GogDownloadedInstallerPackage> PrepareAsync(string? currentArchive, string? oldArchive, GogArchiveVolume? volume) =>
+                _installService.DownloadInstallerPackageAsync(
                     package, request.StagingDirectory, CreateDownloadProgress(appendLog), limiter, queuedStaging,
-                    cancellationToken, archiveDirectory: archive, requireCachedPayload: request.RequireCachedPayload,
-                    legacyArchiveDirectory: legacyArchive, preparedPayloadRevision: request.PreparedPayloadRevision,
-                    legacyStagingDirectory: legacyStaging)
-                .ConfigureAwait(false);
+                    cancellationToken, archiveDirectory: currentArchive, requireCachedPayload: request.RequireCachedPayload,
+                    legacyArchiveDirectory: oldArchive, preparedPayloadRevision: prepared,
+                    legacyStagingDirectory: legacyStaging, archiveVolume: volume);
 
             if (settings.KeepGogInstallers)
             {
                 try
                 {
                     if (archive == null)
-                        throw new IOException("The archive directory is unavailable.");
+                        throw new IOException(archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
                     var archivedDirectory = await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
-                            downloadedPackage.LocalPayload?.Revision)
-                        .ConfigureAwait(false) ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage, cancellationToken)
-                        .ConfigureAwait(false);
+                            downloadedPackage.LocalPayload?.Revision, archiveVolume)
+                        .ConfigureAwait(false) ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
+                            cancellationToken, archiveVolume: archiveVolume).ConfigureAwait(false);
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    appendLog("[Storage] Could not save the offline installer archive. Staging will be retained.");
+                    var reason = ex switch
+                    {
+                        GogArchiveVolumeException volumeFailure => volumeFailure.Message,
+                        GogInsufficientDiskSpaceException => GogArchiveVolume.Message(DownloadReason.ArchiveSpace),
+                        _ => archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveTransferFailed)
+                    };
+                    var message = Strings.ResourceManager.GetString("Downloads.ArchivePendingFormat", Strings.Culture) ??
+                        "The verified installer is available in staging. {0}";
+                    appendLog("[Storage] " + string.Format(message, reason));
                     archivePending = true;
+                    try
+                    {
+                        downloadedPackage.LocalPayload?.RememberArchiveRetry(request.StagingDirectory);
+                    }
+                    catch (Exception markerError) when (markerError is IOException or UnauthorizedAccessException)
+                    {
+                        Debug.WriteLine("[GOG] Could not record the local archive retry.");
+                    }
                 }
             }
         }

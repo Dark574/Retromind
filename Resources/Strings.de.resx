@@ -2212,4 +2212,18 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>Die Prüfsummeninformationen für den GOG-Installer sind vorübergehend nicht verfügbar.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Prüfsummeninformationen für den Installer geliefert.</value></data>
     <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG hat zu wenige Informationen bereitgestellt, um die installierte Revision zu bestätigen.</value></data>
+    <data name="Downloads.ArchiveConfirm" xml:space="preserve"><value>Archivziel bestätigen</value></data>
+    <data name="Downloads.ArchiveConfirmed" xml:space="preserve"><value>Archivziel bestätigt.</value></data>
+    <data name="Downloads.ArchiveNeedsConfirmation" xml:space="preserve"><value>Bestätige das gewählte Archivziel vor der Verwendung.</value></data>
+    <data name="Downloads.ArchiveConfirmFormat" xml:space="preserve"><value>Bestätige diesen Archivordner, wenn der gewünschte Datenträger eingebunden ist. Falls nötig, wird der Ordner angelegt.
+{0}</value></data>
+    <data name="Downloads.ArchivePendingFormat" xml:space="preserve"><value>Der geprüfte Installer bleibt im Staging-Ordner verfügbar. {0}</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeMissing" xml:space="preserve"><value>Der Datenträger des GOG-Archivs ist nicht erreichbar.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>Das GOG-Archiv liegt auf einem anderen Datenträger als dem bestätigten Ziel.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Download-Einstellungen.</value></data>
+    <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>Der geprüfte GOG-Installer konnte nicht ins Archiv kopiert werden.</value></data>
+    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>Auf dem GOG-Archivdatenträger ist nicht genug Speicherplatz frei.</value></data>
+    <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>Die Netzwerkanfrage ist fehlgeschlagen.</value></data>
+    <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Die Legendary-Ausgabe wurde gekürzt.</value></data>
+    <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Die Epic-Installationsdaten konnten nicht geprüft werden.</value></data>
 </root>

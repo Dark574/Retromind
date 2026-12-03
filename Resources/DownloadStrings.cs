@@ -38,5 +38,6 @@ public static class DownloadStrings
     public static string Archive => Get("Archive", "GOG offline installer archive");
     public static string ArchiveHintFormat => Get("ArchiveHintFormat", "Leave this field blank to use {0} as the archive folder.");
     public static string Browse => Get("Browse", "Browse…");
+    public static string ArchiveConfirm => Get("ArchiveConfirm", "Confirm archive target");
     public static string KeepInstallers => Get("KeepInstallers", "Keep offline installers after installation");
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Threading;
+using System.Collections.Generic;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -11,6 +13,12 @@ namespace Retromind.ViewModels;
 public partial class ProcessLogViewModel : ViewModelBase, IDisposable
 {
     private readonly bool _newestFirst;
+    private const int StreamingLogLimit = 64 * 1024;
+    private readonly Queue<string> _streamingLines = new();
+    private int _streamingCharacters;
+    private bool _streamingPostPending;
+    private bool _streamingLinesDropped;
+    private bool _hasStreamingLog;
     public bool NewestFirst => _newestFirst;
 
     private CancellationTokenSource? _cts;
@@ -118,9 +126,69 @@ public partial class ProcessLogViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        LogText = _newestFirst
-            ? line + Environment.NewLine + LogText
-            : LogText + Environment.NewLine + line;
+        AppendBlock(line);
+    }
+
+    internal void AppendStreamingLine(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+
+        if (line.Length > StreamingLogLimit / 2)
+            line = line[..(StreamingLogLimit / 2)] + " […]";
+        lock (_streamingLines)
+        {
+            while (_streamingCharacters + line.Length + Environment.NewLine.Length > StreamingLogLimit)
+            {
+                _streamingCharacters -= _streamingLines.Dequeue().Length + Environment.NewLine.Length;
+                _streamingLinesDropped = true;
+            }
+            _streamingLines.Enqueue(line);
+            _streamingCharacters += line.Length + Environment.NewLine.Length;
+            if (_streamingPostPending)
+                return;
+            _streamingPostPending = true;
+        }
+
+        Dispatcher.UIThread.Post(FlushStreamingLines, DispatcherPriority.Background);
+    }
+
+    private void FlushStreamingLines()
+    {
+        string[] lines;
+        bool dropped;
+        lock (_streamingLines)
+        {
+            lines = _streamingLines.ToArray();
+            dropped = _streamingLinesDropped;
+            _streamingLines.Clear();
+            _streamingCharacters = 0;
+            _streamingPostPending = false;
+            _streamingLinesDropped = false;
+        }
+
+        if (_disposed || lines.Length == 0)
+            return;
+        _hasStreamingLog = true;
+        if (dropped)
+            AppendBlock(T("Downloads.LegendaryOutputTruncated", "Legendary output was shortened."));
+        if (_newestFirst)
+            Array.Reverse(lines);
+        AppendBlock(string.Join(Environment.NewLine, lines));
+    }
+
+    private void AppendBlock(string block)
+    {
+        var text = string.IsNullOrEmpty(LogText) ? block : _newestFirst
+            ? block + Environment.NewLine + LogText
+            : LogText + Environment.NewLine + block;
+        if (_hasStreamingLog && text.Length > StreamingLogLimit)
+        {
+            var notice = T("Downloads.LegendaryOutputTruncated", "Legendary output was shortened.") + Environment.NewLine;
+            var limit = StreamingLogLimit - notice.Length;
+            text = _newestFirst ? text[..limit] + Environment.NewLine + notice.TrimEnd() : notice + text[^limit..];
+        }
+        LogText = text;
     }
 
     public void Dispose()

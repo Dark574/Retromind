@@ -112,7 +112,7 @@ internal sealed partial class DesktopEpicWorkflow
         InvalidateUpdateCatalog();
         return await SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Epic, appName,
             string.IsNullOrWhiteSpace(version) ? string.Empty : GetAvailableRevision(version), "windows",
-            CompletesUnversionedUpdates: !repair));
+            CompletesUnversionedUpdates: !repair, ConfirmsRepair: repair));
     }
 
     internal async Task<DownloadOutcome> RunQueuedUpdateAsync(MediaItem item, DownloadExecution execution, CancellationToken ct)
@@ -127,7 +127,15 @@ internal sealed partial class DesktopEpicWorkflow
 
         if (!await HasUpdateSessionAsync(ct))
             return new(DownloadState.Failed, DownloadReason.SignIn);
-        var updates = await GetQueuedUpdateCatalogAsync(ct);
+        IReadOnlyDictionary<string, LegendaryUpdateStatus> updates;
+        try
+        {
+            updates = await GetQueuedUpdateCatalogAsync(ct);
+        }
+        catch (LegendaryCliException)
+        {
+            return new(DownloadState.Failed, DownloadReason.ProviderCheckFailed);
+        }
         if (!IsCurrentUpdateCatalog(updates))
             return new(DownloadState.Queued);
         if (IsLaunchInProgress)
@@ -164,6 +172,7 @@ internal sealed partial class DesktopEpicWorkflow
             return new(DownloadState.InstallationPending, DownloadReason.EpicCombinedUpdate, ResolvedRevision: targetRevision);
 
         IsLaunchInProgress = true;
+        var confirmed = false;
         try
         {
             var progress = new LegendaryDownloadProgress(execution.Progress);
@@ -174,6 +183,7 @@ internal sealed partial class DesktopEpicWorkflow
                 !execution.Job.RepairRequested && installed.Version == status.InstalledVersion)
                 throw new LegendaryCliException("Legendary did not report a newer installed build.");
 
+            confirmed = true;
             ApplyEpicExecutablePath(item, installed);
             item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = StoreInstallPathHelper.ToStoredPath(
                 installed.InstallPath, Workspace.Settings.PreferPortableLaunchPaths);
@@ -187,6 +197,10 @@ internal sealed partial class DesktopEpicWorkflow
             NotifyPlayAvailabilityChanged();
             InvalidateUpdateCatalog();
             return new(DownloadState.Completed, await SaveData() ? DownloadReason.None : DownloadReason.SavePending);
+        }
+        catch (Exception) when (confirmed)
+        {
+            return new(DownloadState.Completed, DownloadReason.SavePending);
         }
         finally
         {

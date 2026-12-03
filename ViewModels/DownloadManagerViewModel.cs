@@ -131,7 +131,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
                   (!_manager.IsQueuePaused || action != DownloadAction.Repair &&
                       (action != DownloadAction.Install || DownloadManagerService.HasPreparedGogInstaller(selected.Job))) &&
-                  allowed.Contains(selected.Job.State));
+                  (allowed.Contains(selected.Job.State) ||
+                   action == DownloadAction.Retry && DownloadManagerService.CanRetryCancelledInstaller(selected.Job)));
 
     private void Enqueue(DownloadKind kind, string? platform = null)
     {
@@ -241,7 +242,20 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                 : Job.InstallRequested ? Retromind.Resources.DownloadStrings.Install
                 : T("Downloads.Update", "Update");
         public string Status => T("Downloads.State." + Job.State, Job.State.ToString());
-        public string? Reason => Job.Reason == DownloadReason.None ? null : T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
+        public string? Reason
+        {
+            get
+            {
+                if (Job.Reason == DownloadReason.None)
+                    return null;
+                var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
+                return Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
+                    or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
+                    ? string.Format(CultureInfo.CurrentCulture,
+                        T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason)
+                    : reason;
+            }
+        }
         public bool IsActive => Job.State is DownloadState.Installing or DownloadState.Downloading;
         public bool Indeterminate => IsActive && !_progress.Fraction.HasValue && !_progress.Total.HasValue;
         public double Percent => Math.Clamp(100d * (_progress.Fraction ??

@@ -174,6 +174,92 @@ public sealed class LegendaryCliProcessRunnerTests
             result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingCaptureBoundsBothPipesAndKeepsEarlyOrLateErrorAndProgress(bool lateError)
+    {
+        using var root = new TemporaryDirectory();
+        var runner = CreateRunner(root, """
+            #!/bin/sh
+            if [ "$1" = early ]; then printf '[Core] ERROR early fixture\n' >&2; fi
+            printf 'Downloading 10%%\r' >&2
+            head -c 10000000 /dev/zero | tr '\000' x
+            printf '\nstdout-end\n'
+            head -c 10000000 /dev/zero | tr '\000' y >&2
+            printf '\nstderr-end\nDownloading 90%%\r' >&2
+            if [ "$1" = late ]; then printf '[Core] ERROR late fixture\n' >&2; fi
+            exit 7
+            """);
+        var progress = new List<string>();
+        var result = await runner.RunAsync(new LegendaryCliCommand("fixture", [lateError ? "late" : "early"],
+            TimeSpan.FromSeconds(15), progress.Add, LimitStreamingOutput: true));
+
+        Assert.Equal(7, result.ExitCode);
+        Assert.True(result.OutputTruncated);
+        Assert.Contains(lateError ? "ERROR late fixture" : "ERROR early fixture", result.DiagnosticOutput);
+        Assert.True(result.StandardOutput.Length < LegendaryCliProcessRunner.StreamingHistoryCharacters + 256);
+        Assert.True(result.StandardError.Length < LegendaryCliProcessRunner.StreamingHistoryCharacters + 256);
+        Assert.Contains("stdout-end", result.StandardOutput);
+        Assert.Contains("stderr-end", result.StandardError);
+        Assert.Contains("Downloading 10%", progress);
+        Assert.Contains("Downloading 90%", progress);
+        Assert.All(progress, line => Assert.True(line.Length <= LegendaryCliProcessRunner.StreamingLineCharacters + 4));
+    }
+
+    [Fact]
+    public async Task StructuredJsonAndRemovalDiagnosticsUseTheFullCapture()
+    {
+        using var root = new TemporaryDirectory();
+        var runner = CreateRunner(root, """
+            #!/bin/sh
+            printf '{"padding":"'
+            head -c 200000 /dev/zero | tr '\000' z
+            printf '","status":"complete"}'
+            printf 'first diagnostic\n' >&2
+            head -c 200000 /dev/zero | tr '\000' x >&2
+            printf '\nlast diagnostic\n' >&2
+            """);
+        var result = await runner.RunAsync(new LegendaryCliCommand("fixture", [], TimeSpan.FromSeconds(10)));
+        using var json = System.Text.Json.JsonDocument.Parse(result.StandardOutput);
+        Assert.Equal("complete", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(200000, json.RootElement.GetProperty("padding").GetString()!.Length);
+        Assert.StartsWith("first diagnostic", result.StandardError);
+        Assert.EndsWith("last diagnostic\n", result.StandardError);
+        Assert.False(result.OutputTruncated);
+    }
+
+    [Fact]
+    public async Task CancellingAStreamingCommandReleasesProcessAndRunner()
+    {
+        using var root = new TemporaryDirectory();
+        var runner = CreateRunner(root, """
+            #!/bin/sh
+            [ "$1" = finished ] && exit 0
+            printf 'running %s\n' "$$"
+            while :; do sleep 1; done
+            """);
+        using var cancellation = new CancellationTokenSource();
+        var started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = runner.RunAsync(new LegendaryCliCommand("fixture", [], TimeSpan.FromSeconds(10),
+            line => started.TrySetResult(int.Parse(line.Split(' ')[1])), LimitStreamingOutput: true), cancellation.Token);
+        var pid = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => active.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(Directory.Exists($"/proc/{pid}"));
+        Assert.Equal(0, (await runner.RunAsync(new LegendaryCliCommand("next", ["finished"], TimeSpan.FromSeconds(5)))).ExitCode);
+    }
+
+    private static LegendaryCliProcessRunner CreateRunner(TemporaryDirectory root, string script)
+    {
+        var executable = LegendaryExecutableResolver.GetManagedExecutablePath(root.RootPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        File.WriteAllText(executable, script);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return new LegendaryCliProcessRunner(new LegendaryExecutableResolver(root.RootPath, root.RootPath, null, null),
+            root.GetPath("config"));
+    }
+
     private sealed class TempDirectory : IDisposable
     {
         internal TempDirectory()

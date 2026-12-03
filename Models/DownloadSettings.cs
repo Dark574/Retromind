@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace Retromind.Models;
 
@@ -17,6 +18,8 @@ public sealed record DownloadSettings
     public TimeOnly WindowEnd { get; init; } = new(6, 0);
     public decimal MegabytesPerSecond { get; init; }
     public string? GogArchiveDirectory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GogArchiveIdentity { get; init; }
     public bool KeepGogInstallers { get; init; }
 
     internal long BytesPerSecond => MegabytesPerSecond <= 0

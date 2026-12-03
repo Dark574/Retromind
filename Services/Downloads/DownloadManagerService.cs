@@ -13,6 +13,8 @@ namespace Retromind.Services.Downloads;
 public sealed class DownloadManagerService
 {
     private static readonly TimeSpan BlockedRetryDelay = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan WindowRecheckInterval = TimeSpan.FromSeconds(45);
+    private long? _lastSystemZoneRefresh;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly DownloadQueueStore _store;
@@ -55,7 +57,7 @@ public sealed class DownloadManagerService
             var activity = _persistenceFailed
                 ? null
                 : _jobs.Find(job => job.State is DownloadState.Downloading or DownloadState.Installing)?.State;
-            return (activity, _jobs.Exists(job => job.State == DownloadState.RepairRequired), _pendingGogInstallations);
+            return (activity, _jobs.Exists(NeedsRepair), _pendingGogInstallations);
         }
     }
 
@@ -74,7 +76,7 @@ public sealed class DownloadManagerService
 
             var next = _jobs.Select(job =>
             {
-                if (job.Kind != DownloadKind.Update || IsHistory(job.State) ||
+                if (job.Kind != DownloadKind.Update || IsHistory(job.State) || (NeedsRepair(job) && !installed.ConfirmsRepair) ||
                     job.ItemId != installed.ItemId || job.Store != installed.Store ||
                     job.StoreGameId != null && job.StoreGameId != installed.StoreGameId ||
                     !MatchesInstalledRevision(job, installed) ||
@@ -275,7 +277,8 @@ public sealed class DownloadManagerService
                 if (active.Installing || action is not (DownloadAction.Pause or DownloadAction.Cancel))
                     return false;
                 var interrupted = action == DownloadAction.Pause
-                    ? job with { State = DownloadState.Paused, Reason = DownloadReason.None }
+                    ? job with { State = DownloadState.Paused,
+                        Reason = job.RepairRequested ? DownloadReason.InstallInterrupted : DownloadReason.None }
                     : CancelJob(job);
                 if (!Update(interrupted))
                     return false;
@@ -298,7 +301,8 @@ public sealed class DownloadManagerService
                     next.RemoveAt(index);
                     break;
                 case DownloadAction.Pause when IsWaiting(job.State):
-                    next[index] = job with { State = DownloadState.Paused, Reason = DownloadReason.None };
+                    next[index] = job with { State = DownloadState.Paused,
+                        Reason = job.RepairRequested ? DownloadReason.InstallInterrupted : DownloadReason.None };
                     break;
                 case DownloadAction.Cancel when IsWaiting(job.State) ||
                     job.State is DownloadState.Paused or DownloadState.InstallationPending or DownloadState.Failed:
@@ -318,7 +322,8 @@ public sealed class DownloadManagerService
                         Automatic = false, OverrideWindow = true };
                     break;
                 case DownloadAction.Resume when job.State == DownloadState.Paused && job.Reason != DownloadReason.Excluded:
-                case DownloadAction.Retry when job.State == DownloadState.Failed || IsWaiting(job.State):
+                case DownloadAction.Retry when job.State == DownloadState.Failed || IsWaiting(job.State) ||
+                    CanRetryCancelledInstaller(job):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None };
                     break;
                 default:
@@ -395,7 +400,8 @@ public sealed class DownloadManagerService
     private (DownloadJob?, TimeSpan?) SelectJob(DownloadSettings settings)
     {
         var now = _time.GetUtcNow();
-        var allowed = IsWindowOpen(settings);
+        var zone = GetScheduleTimeZone(settings);
+        var allowed = DownloadSchedule.IsAllowed(settings, TimeZoneInfo.ConvertTime(now, zone));
         TimeSpan? wait = null;
         var waitingForWindow = new HashSet<Guid>();
         var hasWindowBlockedJobs = false;
@@ -407,9 +413,11 @@ public sealed class DownloadManagerService
             if (_blockedUntil.TryGetValue(job.Id, out var retry) && retry > now)
             {
                 wait = Earlier(wait, retry - now);
+                if (!allowed && !job.OverrideWindow && !CanRunDuringQueuePause(job))
+                    hasWindowBlockedJobs = true;
                 continue;
             }
-            if (allowed || job.OverrideWindow || job.PayloadReady)
+            if (allowed || job.OverrideWindow || CanRunDuringQueuePause(job))
                 return (job, null);
 
             hasWindowBlockedJobs = true;
@@ -428,7 +436,7 @@ public sealed class DownloadManagerService
                 : job).ToList());
         }
         if (hasWindowBlockedJobs)
-            wait = Earlier(wait, DownloadSchedule.UntilTransition(settings, now, _time.LocalTimeZone));
+            wait = Earlier(wait, GetWindowWait(settings, now, zone));
         return (null, wait);
     }
 
@@ -453,16 +461,16 @@ public sealed class DownloadManagerService
                     if (state == null && (_queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed || job.Automatic &&
                         _settings.AutomaticUpdates == AutomaticUpdateMode.Disabled))
                         state = DownloadState.Queued;
-                    if (state == null && !job.OverrideWindow && !job.PayloadReady && !IsWindowOpen(_settings))
+                    if (state == null && !job.OverrideWindow && !CanRunDuringQueuePause(job) && !IsWindowOpen(_settings))
                         state = DownloadState.WaitingForWindow;
                     if (state != null)
                     {
                         active.InterruptedJob ??= job with { State = state.Value, Reason = DownloadReason.None };
                         interrupt = true;
                     }
-                    else if (!job.OverrideWindow && !job.PayloadReady)
+                    else if (!job.OverrideWindow && !CanRunDuringQueuePause(job))
                     {
-                        wait = DownloadSchedule.UntilTransition(_settings, _time.GetUtcNow(), _time.LocalTimeZone);
+                        wait = GetWindowWait(_settings, _time.GetUtcNow(), GetScheduleTimeZone(_settings));
                     }
                 }
             }
@@ -490,17 +498,31 @@ public sealed class DownloadManagerService
                 {
                     PayloadReady = finished.PayloadReady || outcome.PayloadReady,
                     PayloadRevision = outcome.PayloadRevision ?? finished.PayloadRevision,
-                    Revision = job.Kind == DownloadKind.Update
-                        ? outcome.ResolvedRevision ?? outcome.PayloadRevision ?? finished.Revision
-                        : finished.Revision
+                    Revision = outcome.ResolvedRevision ?? (job.Kind == DownloadKind.Update
+                        ? outcome.PayloadRevision ?? finished.Revision
+                        : finished.Revision)
                 };
             }
             finished = ApplyAutomaticUpdateExclusion(finished);
             if (active.InstalledVersion is { } installation && !outcome.RedownloadRequired &&
                 finished.State != DownloadState.Cancelled && MatchesInstalledRevision(finished, installation.Version))
                 finished = CompleteJob(finished, installation.Version, installation.LibrarySaved);
-            if (finished is { State: DownloadState.InstallationPending, InstallRequested: true })
+            if (job.RepairRequested)
+            {
+                if (finished.State == DownloadState.Completed &&
+                    (active.Installing || active.InstalledVersion?.Version.ConfirmsRepair == true))
+                {
+                    finished = finished with { RepairRequested = false, InstallRequested = false, OverrideWindow = false };
+                }
+                else if (active.InterruptedJob?.State != DownloadState.Paused)
+                {
+                    finished = RestoreRepair(finished);
+                }
+            }
+            else if (finished is { State: DownloadState.InstallationPending, InstallRequested: true })
+            {
                 finished = RestorePendingInstallation(finished);
+            }
             if (finished.State is DownloadState.WaitingForSpace or DownloadState.WaitingForGame)
                 _blockedUntil[job.Id] = _time.GetUtcNow() + BlockedRetryDelay;
             else
@@ -526,7 +548,8 @@ public sealed class DownloadManagerService
             Report("Downloads.JobFailed", ex, execution.Job);
             return IsInstalling
                 ? new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.InstallInterrupted)
-                : new DownloadOutcome(DownloadState.Failed, DownloadReason.OperationFailed);
+                : new DownloadOutcome(DownloadState.Failed, ex is System.Net.Http.HttpRequestException or TimeoutException
+                    ? DownloadReason.NetworkFailure : DownloadReason.OperationFailed);
         }
     }
 
@@ -580,7 +603,27 @@ public sealed class DownloadManagerService
         catch (OperationCanceledException) { }
     }
 
-    private bool IsWindowOpen(DownloadSettings settings) => DownloadSchedule.IsAllowed(settings, _time.GetLocalNow());
+    private bool IsWindowOpen(DownloadSettings settings) =>
+        DownloadSchedule.IsAllowed(settings, TimeZoneInfo.ConvertTime(_time.GetUtcNow(), GetScheduleTimeZone(settings)));
+
+    private static TimeSpan? GetWindowWait(DownloadSettings settings, DateTimeOffset now, TimeZoneInfo zone) =>
+        DownloadSchedule.UntilTransition(settings, now, zone) is { } transition
+            ? Earlier(transition, WindowRecheckInterval)
+            : null;
+
+    private TimeZoneInfo GetScheduleTimeZone(DownloadSettings settings)
+    {
+        if (!settings.LimitToTimeWindow || settings.WindowStart == settings.WindowEnd)
+            return TimeZoneInfo.Utc;
+
+        if (ReferenceEquals(_time, TimeProvider.System) &&
+            (_lastSystemZoneRefresh is not { } last || _time.GetElapsedTime(last) >= WindowRecheckInterval))
+        {
+            TimeZoneInfo.ClearCachedData();
+            _lastSystemZoneRefresh = _time.GetTimestamp();
+        }
+        return _time.LocalTimeZone;
+    }
     private static TimeSpan? Earlier(TimeSpan? first, TimeSpan? second) =>
         !first.HasValue ? second : !second.HasValue || first.Value < second.Value ? first : second;
 
@@ -674,6 +717,11 @@ public sealed class DownloadManagerService
     };
 
     // Repairs can fetch installers again; only explicit version-bound cached installs bypass the pause.
+    internal static bool CanRetryCancelledInstaller(DownloadJob job) => job is
+    {
+        State: DownloadState.Cancelled, Store: DownloadStore.Gog, PayloadReady: true, PayloadRevision: not null
+    };
+
     private static bool CanRunDuringQueuePause(DownloadJob job) =>
         job.InstallRequested && !job.Automatic && HasPreparedGogInstaller(job);
 
@@ -682,8 +730,13 @@ public sealed class DownloadManagerService
     private static bool IsHistory(DownloadState state) =>
         state is DownloadState.Completed or DownloadState.Cancelled;
 
+    private static bool NeedsRepair(DownloadJob job) =>
+        job.State == DownloadState.RepairRequired || job.RepairRequested && (!IsHistory(job.State) || job.InstallRequested);
+
     private static DownloadJob CancelJob(DownloadJob job)
     {
+        if (job.RepairRequested)
+            return RestoreRepair(job);
         if (job.InstallRequested && job.State != DownloadState.InstallationPending)
             return RestorePendingInstallation(job);
 
@@ -694,22 +747,27 @@ public sealed class DownloadManagerService
         };
     }
 
-    private static DownloadJob RestorePendingInstallation(DownloadJob job)
+    private static DownloadJob RestoreRepair(DownloadJob job) => job with
     {
-        var state = job.RepairRequested ? DownloadState.RepairRequired : DownloadState.InstallationPending;
-        var reason = job.RepairRequested ? DownloadReason.InstallInterrupted
-            : job.Store == DownloadStore.Gog ? DownloadReason.ManualGogInstallation : DownloadReason.EpicCombinedUpdate;
-        return job with
-        {
-            State = state, Reason = reason, OverrideWindow = false,
-            InstallRequested = false, RepairRequested = false
-        };
-    }
+        State = DownloadState.RepairRequired,
+        Reason = job.Reason == DownloadReason.None ? DownloadReason.InstallInterrupted : job.Reason,
+        OverrideWindow = false, InstallRequested = false, RepairRequested = false
+    };
+
+    private static DownloadJob RestorePendingInstallation(DownloadJob job) => job with
+    {
+        State = DownloadState.InstallationPending,
+        Reason = job.Store == DownloadStore.Gog ? DownloadReason.ManualGogInstallation : DownloadReason.EpicCombinedUpdate,
+        OverrideWindow = false, InstallRequested = false, RepairRequested = false
+    };
 
     private static DownloadJob Recover(DownloadJob job) => job.State switch
     {
+        DownloadState.Installing => RestoreRepair(job with { Reason = DownloadReason.InstallInterrupted }),
+        DownloadState.Completed when job.RepairRequested => job with
+            { RepairRequested = false, InstallRequested = false, OverrideWindow = false },
+        _ when NeedsRepair(job) && job.RepairRequested && job.State != DownloadState.Paused => RestoreRepair(job),
         DownloadState.Downloading => job with { State = DownloadState.Queued },
-        DownloadState.Installing => job with { State = DownloadState.RepairRequired, Reason = DownloadReason.InstallInterrupted },
         DownloadState.Cancelled when job.InstallRequested => RestorePendingInstallation(job),
         _ => job
     };
