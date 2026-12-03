@@ -261,6 +261,29 @@ public sealed class MediaDataServiceLoadTests
         Assert.Equal("{ invalid backup", File.ReadAllText(backupPath));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyQuarantineOrNewQuarantineProtectsAcrossServiceInstances(bool alreadyQuarantined)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        temp.CreateFile(alreadyQuarantined ? "retromind_tree.json.corrupt-1234" : "retromind_tree.json", "{");
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var service = new MediaDataService();
+            await Assert.ThrowsAsync<LibraryLoadException>(() => service.LoadAsync());
+            await Assert.ThrowsAsync<LibraryLoadException>(() => service.SaveJsonAsync("[]"));
+            Assert.False(File.Exists(temp.GetPath("retromind_tree.json")));
+        }
+
+        var recovery = new MediaDataService();
+        await recovery.RestoreJsonAsync("[]");
+        Assert.Empty(await new MediaDataService().LoadAsync());
+        Assert.Single(Directory.EnumerateFiles(temp.RootPath, "retromind_tree.json.corrupt-*"));
+    }
+
     [Fact]
     public async Task LoadAsync_ThrowsWhenPrimaryAndBackupAreSemanticallyInvalid()
     {

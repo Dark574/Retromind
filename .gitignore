@@ -19,7 +19,12 @@ Library/
 retromind_tree.json
 retromind_tree.bak
 retromind_tree.tmp
+retromind_tree.json.*
+retromind_tree.bak.copy.tmp
 app_settings.json
+app_settings.json.*
+.retromind-restore/
+.retromind-restore-preparing/
 .retromind.instance.lock
 Backups/
 Logs/

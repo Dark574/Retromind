@@ -1550,6 +1550,8 @@ Die aktuellen Anwendungseinstellungen bleiben erhalten.</value></data>
     <data name="MetadataBackup.InvalidFormat" xml:space="preserve"><value>Ungültiges Backup: {0}</value></data>
     <data name="MetadataBackup.UnknownError" xml:space="preserve"><value>Unbekannter Fehler</value></data>
     <data name="MetadataBackup.LibraryUnavailable" xml:space="preserve"><value>Es kann kein Metadaten-Backup erstellt werden, weil die Bibliothek nicht erfolgreich geladen wurde.</value></data>
+    <data name="MetadataBackup.SettingsRecovery" xml:space="preserve"><value>Retromind konnte die Einstellungen nicht laden. Stelle Bibliothek und Einstellungen aus einem Metadaten-Backup wieder her und starte Retromind anschließend neu. Du kannst Retromind auch schließen und die Einstellungsdateien sowie etwaige Quarantänekopien prüfen.</value></data>
+    <data name="MetadataBackup.RunnerChangeInProgress" xml:space="preserve"><value>Warte, bis die Runner-Änderung abgeschlossen ist, bevor du ein Metadaten-Backup erstellst oder wiederherstellst.</value></data>
     <data name="MetadataBackup.SettingsUnavailable" xml:space="preserve"><value>Es kann kein Metadaten-Backup erstellt werden, weil die Anwendungseinstellungen nicht erfolgreich geladen wurden.</value></data>
     <data name="MetadataBackup.BeforeBulkEditFailedFormat" xml:space="preserve"><value>Die ausgewählten Elemente wurden nicht geändert, weil das Sicherheits-Backup nicht erstellt werden konnte.
 

@@ -18,6 +18,7 @@ internal sealed class DesktopMetadataBackupCoordinator
     private readonly Func<ObservableCollection<MediaNode>> _getRootItems;
     private readonly Func<bool> _libraryLoadFailed;
     private readonly Action _cancelPendingSettingsSave;
+    private readonly Func<bool>? _hasPendingRunnerMutation;
 
     internal DesktopMetadataBackupCoordinator(
         MetadataBackupService backupService,
@@ -27,7 +28,8 @@ internal sealed class DesktopMetadataBackupCoordinator
         AppSettings settings,
         Func<ObservableCollection<MediaNode>> getRootItems,
         Func<bool> libraryLoadFailed,
-        Action cancelPendingSettingsSave)
+        Action cancelPendingSettingsSave,
+        Func<bool>? hasPendingRunnerMutation = null)
     {
         _backupService = backupService;
         _dataService = dataService;
@@ -37,13 +39,21 @@ internal sealed class DesktopMetadataBackupCoordinator
         _getRootItems = getRootItems;
         _libraryLoadFailed = libraryLoadFailed;
         _cancelPendingSettingsSave = cancelPendingSettingsSave;
+        _hasPendingRunnerMutation = hasPendingRunnerMutation;
     }
 
     internal bool RequiresRestart { get; private set; }
 
     internal async Task<MetadataBackupInfo> CreateBackupAsync(MetadataBackupReason reason)
     {
-        if (_libraryLoadFailed())
+        var content = await CaptureCurrentMetadataAsync();
+        return await _backupService.CreateBackupAsync(content, reason);
+    }
+
+    private (ObservableCollection<MediaNode> Library, string Settings) CaptureSnapshots()
+    {
+        EnsureMetadataStable();
+        if (_libraryLoadFailed() || !_libraryTracker.IsTracking)
         {
             throw new InvalidOperationException(T(
                 "MetadataBackup.LibraryUnavailable",
@@ -57,16 +67,24 @@ internal sealed class DesktopMetadataBackupCoordinator
                 "A metadata backup cannot be created because the application settings were not loaded successfully."));
         }
 
-        var content = await CaptureCurrentMetadataAsync();
-        return await _backupService.CreateBackupAsync(content, reason);
+        // Serializing the small settings model once detaches all its nested data. The
+        // much larger library is copied in the same dispatcher turn, then encoded off-thread.
+        return (_dataService.CreateSnapshot(_getRootItems()), _settingsService.Serialize(_settings));
+    }
+
+    private void EnsureMetadataStable()
+    {
+        MetadataRestoreTransaction.RequireNoPending(AppPaths.DataRoot);
+        if (_hasPendingRunnerMutation?.Invoke() == true)
+            throw new InvalidOperationException(T("MetadataBackup.RunnerChangeInProgress",
+                "Wait until the runner change is complete before creating or restoring a metadata backup."));
     }
 
     private async Task<MetadataBackupContent> CaptureCurrentMetadataAsync()
     {
-        var librarySnapshot = await UiThreadHelper.InvokeAsync(() => _dataService.CreateSnapshot(_getRootItems()));
-        var libraryJson = await Task.Run(() => _dataService.Serialize(librarySnapshot));
-        var settingsJson = await CaptureCurrentSettingsAsync();
-        return new MetadataBackupContent(libraryJson, settingsJson);
+        var snapshots = await UiThreadHelper.InvokeAsync(CaptureSnapshots);
+        var libraryJson = await Task.Run(() => _dataService.Serialize(snapshots.Library));
+        return new MetadataBackupContent(libraryJson, snapshots.Settings);
     }
 
     private Task<string> CaptureCurrentSettingsAsync() =>
@@ -83,12 +101,14 @@ internal sealed class DesktopMetadataBackupCoordinator
         if (restoreMode == MetadataRestoreMode.LibraryAndSettings)
             SettingsService.ValidateSerializedSettings(restored.SettingsJson);
 
+        await UiThreadHelper.InvokeAsync(EnsureMetadataStable);
+
         // Block every regular settings save before capturing the preceding state.
         // The scope drains an active write and unblocks automatically if restore fails.
         _cancelPendingSettingsSave();
         using var settingsRestore = await _settingsService.BeginRestoreAsync();
 
-        var libraryLoaded = !_libraryLoadFailed();
+        var libraryLoaded = !_libraryLoadFailed() && _libraryTracker.IsTracking;
         await _libraryTracker.RunRestoreAsync(async () =>
         {
             if (libraryLoaded && !_settingsService.HasLoadFailure && ShouldCreateAutomaticBackup(MetadataBackupReason.BeforeRestore))
@@ -99,8 +119,7 @@ internal sealed class DesktopMetadataBackupCoordinator
 
             if (restoreMode == MetadataRestoreMode.LibraryAndSettings)
             {
-                await _dataService.RestoreWithSettingsAsync(restored.LibraryJson,
-                    () => _settingsService.RestoreJsonAsync(restored.SettingsJson));
+                await _dataService.RestoreWithSettingsAsync(restored.LibraryJson, restored.SettingsJson, settingsRestore);
             }
             else
             {

@@ -1,13 +1,11 @@
 using System;
 using System.IO;
-using System.Text.Json;
+using Retromind.Models;
 
 namespace Retromind.Helpers;
 
 public static class PortableEnvironment
 {
-    private readonly record struct PortableHomeMode(bool Enabled, bool Force);
-
     internal static string? GetPortableCacheRoot(bool enabled)
     {
         if (!enabled || !IsRunningFromAppImage())
@@ -18,14 +16,10 @@ public static class PortableEnvironment
             : null;
     }
 
-    public static void ApplyPortableXdgPaths()
+    internal static void ApplyPortableXdgPaths(AppSettings settings)
     {
         // AppImage-specific behavior: only apply if running from an AppImage.
-        if (!IsRunningFromAppImage())
-            return;
-
-        var mode = ReadPortableHomeMode();
-        if (!mode.Enabled)
+        if (!IsRunningFromAppImage() || !settings.UsePortableHomeInAppImage)
             return;
 
         var dataRoot = AppPaths.DataRoot;
@@ -45,7 +39,7 @@ public static class PortableEnvironment
         CreateDirectorySafe(xdgState);
         CreateDirectorySafe(dotnetHome);
 
-        if (mode.Force)
+        if (settings.ForcePortableHomeInAppImage)
         {
             SetAlways("HOME", homeRoot);
             SetAlways("XDG_CONFIG_HOME", xdgConfig);
@@ -70,44 +64,6 @@ public static class PortableEnvironment
         var appImage = Environment.GetEnvironmentVariable("APPIMAGE");
         var appDir = Environment.GetEnvironmentVariable("APPDIR");
         return !string.IsNullOrWhiteSpace(appImage) || !string.IsNullOrWhiteSpace(appDir);
-    }
-
-    private static PortableHomeMode ReadPortableHomeMode()
-    {
-        var settingsPath = Path.Combine(AppPaths.DataRoot, "app_settings.json");
-        if (!File.Exists(settingsPath))
-            return default;
-
-        try
-        {
-            using var stream = File.OpenRead(settingsPath);
-            using var doc = JsonDocument.Parse(stream);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                return default;
-
-            if (!doc.RootElement.TryGetProperty("UsePortableHomeInAppImage", out var prop))
-                return default;
-
-            if (prop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                return default;
-
-            var enabled = prop.GetBoolean();
-            if (!enabled)
-                return default;
-
-            var force = false;
-            if (doc.RootElement.TryGetProperty("ForcePortableHomeInAppImage", out var forceProp) &&
-                forceProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            {
-                force = forceProp.GetBoolean();
-            }
-
-            return new PortableHomeMode(Enabled: true, Force: force);
-        }
-        catch
-        {
-            return default;
-        }
     }
 
     private static void SetIfMissing(string key, string value)

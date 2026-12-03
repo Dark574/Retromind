@@ -111,6 +111,17 @@ internal static partial class LinuxFileSystemHelper
         throw new IOException($"Could not rename '{source}' to '{destination}' (errno {error}).");
     }
 
+    internal static void FlushDirectory(string path)
+    {
+        const int directoryCloseOnExec = 0x10000 | 0x80000;
+        var fd = Open(path, directoryCloseOnExec, 0);
+        if (fd < 0)
+            throw new IOException($"Could not open directory '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+        using var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+        if (Fsync(handle) != 0)
+            throw new IOException($"Could not synchronize directory '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+    }
+
     internal static void Unlink(string path)
     {
         if (UnlinkEntry(path) != 0)
@@ -152,6 +163,9 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "flock", SetLastError = true)]
     private static partial int FileLock(int fd, int operation);
+
+    [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static partial int Fsync(SafeFileHandle fd);
 
     [LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Rename(string source, string destination);

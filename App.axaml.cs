@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Achievements;
 using Retromind.Services.GameIdentification;
@@ -29,6 +30,7 @@ using Retromind.Services.Stores.Gog.Comet;
 using Retromind.Services.Stores.Gog.Playtime;
 using Retromind.Services.Stores.Security;
 using Retromind.ViewModels;
+using Retromind.Views;
 
 namespace Retromind;
 
@@ -43,6 +45,8 @@ public partial class App : Application
     /// Gets the <see cref="IServiceProvider"/> instance to resolve application services.
     /// </summary>
     public IServiceProvider? Services { get; private set; }
+
+    internal (SettingsService Service, AppSettings? Settings)? StartupSettings { get; set; }
     
     /// <summary>
     /// Global flag indicating if the application should run in BigMode (UI optimized for controllers/TV).
@@ -66,22 +70,23 @@ public partial class App : Application
     {
         try
         {
-            // Ensure portable themes are present in the user directory.
-            AppPaths.EnsurePortableThemes();
+            if (StartupSettings is not { } startup)
+            {
+                // The designer does not own the portable data directory.
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
 
-            // Load settings before constructing dependent services, then keep this exact
-            // service instance so a protected load failure remains visible for the session.
-            var settingsService = new SettingsService();
-            AppSettings settings;
-            try
+            var (settingsService, settings) = startup;
+            if (settings == null)
             {
-                settings = Task.Run(settingsService.LoadAsync).GetAwaiter().GetResult();
+                if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime recoveryDesktop)
+                    recoveryDesktop.MainWindow = CreateSettingsRecoveryWindow(settingsService);
+                base.OnFrameworkInitializationCompleted();
+                return;
             }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[App] Warning: Failed to load settings. Using defaults. Error: {ex.Message}");
-                settings = new AppSettings();
-            }
+
+            AppPaths.EnsurePortableThemes();
 
             // Now build the final container exactly once (single Settings instance for the whole app).
             var services = new ServiceCollection();
@@ -124,14 +129,6 @@ public partial class App : Application
                 {
                     IsBigModeOnly = true;
                     Debug.WriteLine("[App] CLI: --bigmode detected.");
-                }
-
-                // Keep the desktop visible when settings recovery failed so the persistent
-                // warning cannot be hidden behind a direct BigMode startup.
-                if (IsBigModeOnly && mainViewModel.ShowSettingsLoadError)
-                {
-                    IsBigModeOnly = false;
-                    Debug.WriteLine("[App] Direct BigMode startup skipped because settings could not be loaded.");
                 }
 
                 var mainWindow = new MainWindow
@@ -182,6 +179,23 @@ public partial class App : Application
         }
         
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static MetadataBackupView CreateSettingsRecoveryWindow(SettingsService settingsService)
+    {
+        var backups = new MetadataBackupService();
+        var library = new MediaDataService();
+        var tracker = new LibraryChangeTracker(library, (_, _) => { });
+        var coordinator = new DesktopMetadataBackupCoordinator(backups, library, settingsService,
+            tracker, new AppSettings(), () => [], () => true, () => { });
+        var viewModel = new MetadataBackupViewModel(backups, null, coordinator.RestoreAsync, false)
+        {
+            StatusText = Strings.ResourceManager.GetString("MetadataBackup.SettingsRecovery", Strings.Culture)
+                ?? "Retromind could not load its settings. Restore the library and settings from a metadata backup, then restart."
+        };
+        viewModel.SelectedRestoreMode = viewModel.RestoreModes.Single(mode =>
+            mode.Value == MetadataRestoreMode.LibraryAndSettings);
+        return new MetadataBackupView { DataContext = viewModel };
     }
 
     private static void AttachGlobalExceptionHandlers()

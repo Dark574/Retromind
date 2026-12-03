@@ -32,7 +32,7 @@ public sealed record MetadataRestoreModeOption(MetadataRestoreMode Value, string
 public sealed partial class MetadataBackupViewModel : ViewModelBase
 {
     private readonly MetadataBackupService _backupService;
-    private readonly Func<MetadataBackupReason, Task<MetadataBackupInfo>> _createCurrentBackup;
+    private readonly Func<MetadataBackupReason, Task<MetadataBackupInfo>>? _createCurrentBackup;
     private readonly Func<MetadataBackupInfo, MetadataRestoreMode, Task> _restoreBackup;
     private readonly bool _createsSafetyBackupBeforeRestore;
 
@@ -87,12 +87,12 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
 
     public MetadataBackupViewModel(
         MetadataBackupService backupService,
-        Func<MetadataBackupReason, Task<MetadataBackupInfo>> createCurrentBackup,
+        Func<MetadataBackupReason, Task<MetadataBackupInfo>>? createCurrentBackup,
         Func<MetadataBackupInfo, MetadataRestoreMode, Task> restoreBackup,
         bool createsSafetyBackupBeforeRestore)
     {
         _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
-        _createCurrentBackup = createCurrentBackup ?? throw new ArgumentNullException(nameof(createCurrentBackup));
+        _createCurrentBackup = createCurrentBackup;
         _restoreBackup = restoreBackup ?? throw new ArgumentNullException(nameof(restoreBackup));
         _createsSafetyBackupBeforeRestore = createsSafetyBackupBeforeRestore;
 
@@ -107,13 +107,13 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         ];
         _selectedRestoreMode = RestoreModes[0];
 
-        CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync, () => !IsBusy);
+        CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync, () => !IsBusy && _createCurrentBackup != null);
         RestoreBackupCommand = new AsyncRelayCommand(
             RestoreSelectedBackupAsync,
             () => !IsBusy && SelectedBackup?.IsValid == true);
         DeleteBackupCommand = new AsyncRelayCommand(
             DeleteSelectedBackupAsync,
-            () => !IsBusy && SelectedBackup != null);
+            () => !IsBusy && SelectedBackup != null && _createCurrentBackup != null);
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke(false), () => !IsBusy);
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
@@ -123,6 +123,9 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
 
     private async Task CreateBackupAsync()
     {
+        if (_createCurrentBackup == null)
+            return;
+
         await RunBusyAsync(async () =>
         {
             var created = await _createCurrentBackup(MetadataBackupReason.Manual);
@@ -169,7 +172,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     private async Task DeleteSelectedBackupAsync()
     {
         var selected = SelectedBackup;
-        if (selected == null)
+        if (selected == null || _createCurrentBackup == null)
             return;
 
         var format = T(

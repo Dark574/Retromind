@@ -15,10 +15,13 @@ AGENTS.md
 **/[Oo]bj
 Library
 app_settings.json
+app_settings.json.*
 retromind_tree.json
-retromind_tree.json.bak
-retromind_tree.json.tmp
+retromind_tree.json.*
 retromind_tree.bak
+retromind_tree.bak.copy.tmp
 retromind_tree.tmp
+.retromind-restore
+.retromind-restore-preparing
 *.user
 *.suo

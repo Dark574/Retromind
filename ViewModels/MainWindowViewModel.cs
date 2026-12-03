@@ -497,7 +497,10 @@ public partial class MainWindowViewModel : ViewModelBase
             _currentSettings,
             () => RootItems,
             () => _libraryLoadFailed,
-            _persistence.CancelPendingSettingsSave);
+            _persistence.CancelPendingSettingsSave,
+            () => _backupSettingsEditor is { } editor &&
+                (editor.IsRemovingRunnerVersion || editor.IsReplacingRunnerVersionAssignments ||
+                 editor.IsGeReleaseDownloadActive));
         _fileService.LibraryChanged += _libraryTracker.MarkDirty;
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(new DesktopStoreWorkspace(
             _currentSettings,

@@ -14,21 +14,25 @@ This document summarizes how Retromind is structured today and where core behavi
   - `--bigmode` startup mode
   - Linux defaults to X11/XWayland; `--avalonia-platform=wayland` opts into Avalonia's experimental native
     Wayland backend with X11 initialization fallback, while `x11` and `auto` retain the stable X11 path
-  - AppImage portable HOME/XDG redirection via `PortableEnvironment.ApplyPortableXdgPaths()`
-  - mandatory LibVLC initialization (`Core.Initialize()`)
+  - under the data root's instance lock, completes any pending full metadata restore before loading settings
+  - uses the validated primary, backup, or genuine first-start settings for AppImage HOME/XDG redirection
+  - initializes LibVLC for the desktop session (`Core.Initialize()`)
 - Release AppImages use checksum-pinned official `appimagetool` and static Type-2 runtime artifacts, removing
   the host `libfuse2` dependency. Their versioned filename, embedded GitHub Releases update information, and
   matching `.zsync` metadata are produced together and must not be renamed after the build. Release artifacts
   use `Retromind-<version>-x86_64.AppImage` and its matching `.zsync` and `.manifest.tsv` files.
 - `App.OnFrameworkInitializationCompleted` then:
   - synchronizes portable themes (`AppPaths.EnsurePortableThemes()`)
-  - bootstraps settings first
+  - uses the exact settings instance selected during startup
   - builds final DI container
   - creates `MainWindow` and triggers async `MainWindowViewModel.LoadData()`
   - falls back to the visible maximized desktop when direct BigMode startup cannot continue after a library-load failure
   - suppresses native Wayland server-side decoration negotiation before the first surface is created,
     then keeps the startup surface transparent until the compositor confirms the requested
     maximized/fullscreen state; together these prevent a brief decorated normal-window flash
+- When settings are unrecoverable, the existing metadata backup window opens in recovery mode without
+  initializing the regular desktop, media or provider services. An unresolved full restore blocks startup
+  and reports the transaction path and the recovery error.
 
 ## Repository map (logical)
 - `Views/`: Avalonia views, including host-level behavior (`BigModeHostView`)
@@ -89,7 +93,9 @@ and the RetroAchievements and Steam Web API keys) are stored through `ISecretSto
 
 ### Library (`retromind_tree.json`)
 - service: `MediaDataService`
-- atomic write strategy: temp -> backup -> replace
+- writes and flushes the temporary primary before publishing it by rename. The old primary becomes a
+  fallback only after a separate staged copy has been flushed and published. Backup failure leaves a
+  prior fallback intact and allows the primary write to complete.
 - IO is serialized with `SemaphoreSlim`
 - `LibraryChangeTracker` owns versioned dirty tracking and debounced saves
 - Desktop startup rescans each node through the shared asset scanner using captured item prefixes and folder names.
@@ -100,15 +106,19 @@ and the RetroAchievements and Steam Web API keys) are stored through `ISecretSto
 - dirty state is cleared only after a successful write; save failures remain dirty and are surfaced to the user
 - a valid empty primary library is authoritative; the backup is used only when the primary file is missing,
   unreadable, or invalid
-- if persisted library files exist but neither primary nor backup can be loaded, startup keeps the library
-  untracked and read-only so shutdown cannot replace the failed data with an empty library
+- if neither primary nor backup can be loaded, their presence, any matching quarantine file or a
+  legacy rollback file protects the store across restarts. Startup keeps the library untracked, and
+  its save service rejects ordinary writes. A successful load or authorized restore enables use of
+  the store while keeping any older quarantine files available.
 
 ### Settings (`app_settings.json`)
 - service: `SettingsService`
 - same atomic temp/backup strategy with serialized IO
 - debounced saves carry cancellation through the write gate; once a write starts, its atomic
   temp/backup/replace transaction completes before a restore can proceed
-- corrupt or structurally unusable settings are quarantined and fallback restore from `.bak` is attempted
+- corrupt or structurally unusable settings are quarantined under unique names. A validated `.bak` can
+  repair the primary using a flushed copy and atomic rename. The next ordinary write preserves that
+  fallback even if quarantine or primary repair failed.
 - save failures propagate to the caller and are surfaced to the user
 - scraper profile metadata remains portable, while runtime-only API keys, passwords, and client secrets are
   hydrated from the host keyring by `ScraperCredentialService`
@@ -171,7 +181,7 @@ Callers distinguish durable completion from applied in-memory or filesystem work
 Library save failures retain dirty state and version; later explicit/debounced saves can retry. Settings
 failures leave the live settings available for a later save. There is no automatic rollback of completed
 library, file or installation work. Process crashes before a successful retry can still lose in-memory
-metadata. There is no cross-file journal or new retry framework.
+metadata. The full metadata restore has a separate recovery journal.
 
 Shutdown deliberately keeps its separate safe-close contract: protected stores are skipped rather than
 overwritten. A real final-write failure still cancels cleanup and returns control to the existing
@@ -300,6 +310,8 @@ keyring writers are coordinated across multiple Retromind processes.
 - service: `MetadataBackupService`; UI: `MetadataBackupViewModel` / `MetadataBackupView`
 - `DesktopMetadataBackupCoordinator` coordinates metadata snapshots, backup triggers and restore,
   including rollback. The main window handles the dialogs and closes after a successful restore.
+- the library snapshot and detached settings JSON are captured in one dispatcher turn. The library is
+  serialized in the worker. Backup and restore reject an active multi-step runner change.
 - each ZIP contains serialized snapshots of `retromind_tree.json` and `app_settings.json` plus a manifest
   with format version, Retromind version, creation reason, and SHA-256 checksums
 - archives are written to a temporary file, fully reopened and validated, and only then published
@@ -324,8 +336,13 @@ keyring writers are coordinated across multiple Retromind processes.
   the pre-restore state, including direct runner-registration saves. Restore and rollback writes remain
   available; failure releases the block, while success retains it until the application restarts
 - the library save sequencer stays locked from the initial flush through restoration and tracking shutdown.
-  During a full restore, Retromind retains the previous library file for rollback if writing the settings
-  fails, including when settings could not be loaded or the library file was absent
+  A full restore also holds both IO gates while writing a prepared directory with the two new files,
+  any original files and a journal containing the transaction ID, original presence and SHA-256 digests.
+  Renaming the directory to `.retromind-restore` publishes that intent before either primary changes.
+  On a handled failure the journal is renamed to record rollback before applying the originals.
+  Both directions can resume from any recorded primary version. An unknown version or invalid journal
+  blocks use of the data root. A verified, synchronized pair allows the journal to be retired as one
+  directory before cleanup. Existing `.bak` and legacy rollback files are kept.
 - library-only restore commits the current settings while regular saves are blocked and before writing
   the library. A failed settings write aborts the restore. Settings files protected after a load failure
   are skipped so the library can still be recovered independently.

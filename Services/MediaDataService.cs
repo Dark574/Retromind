@@ -18,7 +18,7 @@ namespace Retromind.Services;
 /// </summary>
 public class MediaDataService
 {
-    private const string FileName = "retromind_tree.json";
+    internal const string FileName = "retromind_tree.json";
     private const string BackupFileName = "retromind_tree.bak";
     private const string TempFileName = "retromind_tree.tmp";
 
@@ -29,6 +29,9 @@ public class MediaDataService
 
     // Serialize library IO to avoid concurrent temp/backup/replace races.
     private readonly SemaphoreSlim _ioGate = new(1, 1);
+    private LibraryLoadException? _loadFailure;
+    private bool _loaded;
+    private bool _loadedFromBackup;
     
     /// <summary>
     /// Serializes the given nodes to JSON using the library serializer options.
@@ -59,148 +62,86 @@ public class MediaDataService
     /// Saves a pre-serialized JSON snapshot to disk asynchronously using
     /// the same atomic write strategy as SaveAsync.
     /// </summary>
-    public async Task SaveJsonAsync(string json)
-    {
-        if (json == null) throw new ArgumentNullException(nameof(json));
-
-        await _ioGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            Directory.CreateDirectory(AppPaths.DataRoot);
-
-            // 1) Write to temp first
-            await WriteTemporaryLibraryAsync(json).ConfigureAwait(false);
-
-            // 2) Backup current file (best effort)
-            if (File.Exists(FilePath))
-            {
-                try
-                {
-                    File.Copy(FilePath, BackupPath, overwrite: true);
-                }
-                catch
-                {
-                    // best effort
-                }
-            }
-
-            // 3) Atomic replace
-            File.Move(TempPath, FilePath, overwrite: true);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[MediaDataService] Save failed: {ex.Message}");
-
-            // Cleanup temp file if something went wrong
-            try
-            {
-                if (File.Exists(TempPath)) File.Delete(TempPath);
-            }
-            catch
-            {
-                // ignore
-            }
-
-            // Optional: Try to restore backup if the main file got lost during the move
-            try
-            {
-                if (!File.Exists(FilePath) && File.Exists(BackupPath))
-                {
-                    File.Copy(BackupPath, FilePath, overwrite: true);
-                }
-            }
-            catch
-            {
-                // ignore
-            }
-
-            // The caller must know that persistence failed. In particular, the
-            // library tracker may only clear its dirty state after a successful write.
-            throw;
-        }
-        finally
-        {
-            _ioGate.Release();
-        }
-    }
+    public Task SaveJsonAsync(string json) => SaveJsonCoreAsync(json, restoring: false);
 
     /// <summary>
     /// Validates and restores a serialized library through the normal atomic write gate.
     /// </summary>
-    public async Task RestoreJsonAsync(string json)
+    public Task RestoreJsonAsync(string json)
     {
         ValidateSerializedLibrary(json);
-        await SaveJsonAsync(json).ConfigureAwait(false);
+        return SaveJsonCoreAsync(json, restoring: true);
     }
 
-    internal async Task RestoreWithSettingsAsync(string json, Func<Task> restoreSettings)
+    private async Task SaveJsonCoreAsync(string json, bool restoring)
     {
-        ValidateSerializedLibrary(json);
+        ArgumentNullException.ThrowIfNull(json);
         await _ioGate.WaitAsync().ConfigureAwait(false);
-        var rollbackPath = FilePath + $".{Guid.NewGuid():N}.rollback";
-        var retainRollback = false;
         try
         {
+            MetadataRestoreTransaction.RequireNoPending(AppPaths.DataRoot);
             Directory.CreateDirectory(AppPaths.DataRoot);
-            var hadLibrary = File.Exists(FilePath);
-            if (hadLibrary)
-                File.Copy(FilePath, rollbackPath);
+            if (!restoring)
+            {
+                if (_loadFailure != null)
+                    throw _loadFailure;
+                if (!_loaded)
+                    await VerifyExistingLibraryAsync().ConfigureAwait(false);
+            }
 
-            await WriteTemporaryLibraryAsync(json).ConfigureAwait(false);
-            File.Move(TempPath, FilePath, overwrite: true);
             try
             {
-                await restoreSettings().ConfigureAwait(false);
-            }
-            catch (Exception restoreFailure)
-            {
-                try
-                {
-                    if (hadLibrary)
-                        File.Move(rollbackPath, FilePath, overwrite: true);
-                    else
-                        File.Delete(FilePath);
-                }
-                catch (Exception rollbackFailure)
-                {
-                    retainRollback = true;
-                    throw new AggregateException("The metadata restore failed and the previous library could not be restored.",
-                        restoreFailure, rollbackFailure);
-                }
-                throw;
-            }
+                MetadataFileStorage.PrepareTemporaryPath(TempPath);
+                await MetadataFileStorage.WriteNewAsync(TempPath, json).ConfigureAwait(false);
+                if (!restoring && !_loadedFromBackup)
+                    MetadataFileStorage.TryPublishCopy(FilePath, BackupPath);
 
-            if (hadLibrary)
+                MetadataFileStorage.Publish(TempPath, FilePath);
+                _loadFailure = null;
+                _loaded = true;
+                _loadedFromBackup = false;
+            }
+            finally
             {
-                try { File.Move(rollbackPath, BackupPath, overwrite: true); }
-                catch (IOException) { retainRollback = true; }
-                catch (UnauthorizedAccessException) { retainRollback = true; }
+                MetadataFileStorage.TryDeleteTemporaryFile(TempPath);
             }
         }
         finally
         {
-            TryDeleteRestoreFile(TempPath);
-            if (!retainRollback)
-                TryDeleteRestoreFile(rollbackPath);
             _ioGate.Release();
         }
     }
 
-    private static void TryDeleteRestoreFile(string path)
+    private async Task VerifyExistingLibraryAsync()
     {
-        try { File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        try
+        {
+            if (MetadataFileStorage.Exists(FilePath))
+                await LoadFromFileAsync(FilePath).ConfigureAwait(false);
+            else if (MetadataFileStorage.Exists(BackupPath) || MetadataFileStorage.HasPreviousData(FilePath))
+                throw new IOException("Load the existing library before saving it.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new LibraryLoadException(ex, null);
+        }
     }
 
-    private async Task WriteTemporaryLibraryAsync(string json)
+    internal async Task RestoreWithSettingsAsync(string libraryJson, string settingsJson,
+        SettingsService.RestoreScope settingsRestore)
     {
-        await using var file = new FileStream(TempPath, FileMode.Create, FileAccess.Write, FileShare.None,
-            64 * 1024, FileOptions.Asynchronous);
-        await using var writer = new StreamWriter(file);
-        await writer.WriteAsync(json).ConfigureAwait(false);
-        await writer.FlushAsync().ConfigureAwait(false);
-        file.Flush(flushToDisk: true);
+        await _ioGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await settingsRestore.RestoreBothAsync(libraryJson, settingsJson).ConfigureAwait(false);
+            _loadFailure = null;
+            _loaded = true;
+            _loadedFromBackup = false;
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
     }
 
     internal static void ValidateSerializedLibrary(string json)
@@ -229,90 +170,54 @@ public class MediaDataService
         Exception? backupError = null;
         try
         {
+            MetadataRestoreTransaction.RequireNoPending(AppPaths.DataRoot);
             Directory.CreateDirectory(AppPaths.DataRoot);
+            MetadataFileStorage.TryDeleteTemporaryFile(TempPath);
+            MetadataFileStorage.TryDeleteTemporaryFile(MetadataFileStorage.CopyTemporaryPath(BackupPath));
 
-            // Cleanup stale temp file (e.g. after crash during SaveAsync)
-            try
-            {
-                if (File.Exists(TempPath))
-                    File.Delete(TempPath);
-            }
-            catch
-            {
-                // ignore
-            }
-
-            ObservableCollection<MediaNode>? result = null;
-            var mainFileExists = PathEntryExists(FilePath);
-
-            // 1. Try loading the main file
+            var mainFileExists = MetadataFileStorage.Exists(FilePath);
             if (mainFileExists)
             {
                 try
                 {
-                    result = await LoadFromFileAsync(FilePath).ConfigureAwait(false);
+                    return AcceptLoaded(await LoadFromFileAsync(FilePath).ConfigureAwait(false));
                 }
                 catch (JsonException ex)
                 {
                     primaryError = ex;
-                    Console.Error.WriteLine($"[MediaDataService] CRITICAL: Main DB corrupt: {ex.Message}");
-
-                    // Quarantine the corrupt file for manual inspection
-                    try
-                    {
-                        var corruptPath = FilePath + ".corrupt-" + DateTime.Now.Ticks;
-                        File.Move(FilePath, corruptPath, overwrite: true);
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
+                    MetadataFileStorage.TryQuarantine(FilePath, ".corrupt-");
                 }
                 catch (Exception ex)
                 {
                     primaryError = ex;
-                    Console.Error.WriteLine($"[MediaDataService] General Load Error: {ex.Message}");
                 }
             }
 
-            if (result != null)
-                return result;
-
-            // 2. If main file failed or didn't exist, try backup
-            var backupFileExists = PathEntryExists(BackupPath);
+            var backupFileExists = MetadataFileStorage.Exists(BackupPath);
             if (backupFileExists)
             {
-                Console.WriteLine("[MediaDataService] Attempting to restore from backup...");
                 try
                 {
-                    result = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
+                    return AcceptLoaded(await LoadFromFileAsync(BackupPath).ConfigureAwait(false), fromBackup: true);
                 }
                 catch (Exception ex)
                 {
                     backupError = ex;
-                    Console.Error.WriteLine($"[MediaDataService] Failed to load backup: {ex.Message}");
                 }
             }
 
-            if (result != null)
-                return result;
+            if (!mainFileExists && !backupFileExists && !MetadataFileStorage.HasPreviousData(FilePath))
+                return AcceptLoaded(new ObservableCollection<MediaNode>());
 
-            // No files means a legitimate first start. Existing but unreadable or
-            // invalid files must never be treated as an authoritative empty library.
-            if (!mainFileExists && !backupFileExists)
-                return new ObservableCollection<MediaNode>();
-
-            throw new LibraryLoadException(primaryError, backupError);
-        }
-        catch (LibraryLoadException)
-        {
-            throw;
+            throw new LibraryLoadException(
+                primaryError ?? (!backupFileExists ? new IOException("Previous library recovery files exist.") : null),
+                backupError);
         }
         catch (Exception ex)
         {
-            throw new LibraryLoadException(
-                primaryError ?? ex,
-                primaryError != null ? backupError ?? ex : backupError);
+            _loadFailure = ex as LibraryLoadException ??
+                new LibraryLoadException(primaryError ?? ex, primaryError != null ? backupError ?? ex : backupError);
+            throw _loadFailure;
         }
         finally
         {
@@ -320,9 +225,17 @@ public class MediaDataService
         }
     }
 
+    private ObservableCollection<MediaNode> AcceptLoaded(ObservableCollection<MediaNode> roots, bool fromBackup = false)
+    {
+        _loaded = true;
+        _loadedFromBackup = fromBackup;
+        _loadFailure = null;
+        return roots;
+    }
+
     private static async Task<ObservableCollection<MediaNode>> LoadFromFileAsync(string path)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = MetadataFileStorage.OpenRead(path);
         var roots = await JsonSerializer.DeserializeAsync<ObservableCollection<MediaNode>>(stream)
                         .ConfigureAwait(false)
                     ?? throw new JsonException($"Library file '{path}' contains null instead of a media tree.");
@@ -437,23 +350,6 @@ public class MediaDataService
 
     private static JsonException InvalidNull(string path) =>
         new($"Library member '{path}' must not be null.");
-
-    private static bool PathEntryExists(string path)
-    {
-        try
-        {
-            _ = File.GetAttributes(path);
-            return true;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
 
     private static MediaNode CloneNode(MediaNode node)
     {

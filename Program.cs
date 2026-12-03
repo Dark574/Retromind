@@ -1,9 +1,12 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using LibVLCSharp.Shared;
 using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services;
 
 namespace Retromind;
 
@@ -48,23 +51,55 @@ internal sealed class Program
 
     private static void RunApplication(string[] args, bool isBigModeOnly, bool useWayland)
     {
-        // AppImage portability: redirect XDG dirs into a local "Home" folder.
-        // Safe to call before Avalonia initialization.
-        PortableEnvironment.ApplyPortableXdgPaths();
-
-        // VLC is REQUIRED for this build.
+        (SettingsService Service, AppSettings? Settings) startupSettings;
         try
         {
-            Core.Initialize(); 
+            startupSettings = PrepareStartupSettingsAsync().GetAwaiter().GetResult();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.WriteLine($"VLC Init Failed: {ex.Message}");
-            Environment.Exit(1);
+            Console.Error.WriteLine($"[Startup] {ex.Message}");
+            if (ex.InnerException is { } cause)
+                Console.Error.WriteLine($"[Startup] {cause.Message}");
+            Environment.ExitCode = 1;
+            return;
         }
-        
-        BuildAvaloniaApp(isBigModeOnly, useWayland)
+
+        // The metadata recovery window has no playback or provider dependencies.
+        if (startupSettings.Settings != null)
+        {
+            try
+            {
+                Core.Initialize();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"VLC Init Failed: {ex.Message}");
+                Environment.ExitCode = 1;
+                return;
+            }
+        }
+
+        BuildAvaloniaApp(isBigModeOnly, useWayland, startupSettings)
             .StartWithClassicDesktopLifetime(args);
+    }
+
+    // Called after acquiring the instance lock and before any file-backed component starts.
+    internal static async Task<(SettingsService Service, AppSettings? Settings)> PrepareStartupSettingsAsync()
+    {
+        new MetadataRestoreTransaction(AppPaths.DataRoot).Recover();
+        var service = new SettingsService();
+        try
+        {
+            var settings = await service.LoadAsync().ConfigureAwait(false);
+            PortableEnvironment.ApplyPortableXdgPaths(settings);
+            return (service, settings);
+        }
+        catch (SettingsLoadException ex)
+        {
+            Console.Error.WriteLine($"[Startup] {ex.Message}");
+            return (service, null);
+        }
     }
 
     private static bool ConfigureLinuxDisplayBackend(string[] args)
@@ -98,9 +133,18 @@ internal sealed class Program
     }
 
     // Avalonia configuration, used by the application
-    public static AppBuilder BuildAvaloniaApp(bool isBigModeOnly, bool useWayland = false)
+    public static AppBuilder BuildAvaloniaApp(bool isBigModeOnly, bool useWayland = false) =>
+        BuildAvaloniaApp(isBigModeOnly, useWayland, startupSettings: null);
+
+    private static AppBuilder BuildAvaloniaApp(bool isBigModeOnly, bool useWayland,
+        (SettingsService Service, AppSettings? Settings)? startupSettings)
     {
-        var builder = AppBuilder.Configure<App>()
+        var builder = AppBuilder.Configure(() => new App
+            {
+                StartupSettings = startupSettings,
+                IsBigModeOnly = isBigModeOnly,
+                IsWaylandRequested = useWayland
+            })
             .UsePlatformDetect();
 
         if (OperatingSystem.IsLinux())
@@ -135,16 +179,7 @@ internal sealed class Program
             .WithInterFont()
             .AfterPlatformServicesSetup(LinuxSkiaPngDecoder.Configure)
             // Only log errors (suppress most binding warnings like "Value is null")
-            .LogToTrace(Avalonia.Logging.LogEventLevel.Error)
-            .AfterSetup(builder => 
-            {
-                if (App.Current is App app)
-                {
-                    app.IsBigModeOnly = isBigModeOnly;
-                    app.IsWaylandRequested = useWayland;
-                }
-
-            });
+            .LogToTrace(Avalonia.Logging.LogEventLevel.Error);
     }
     
     // Avalonia designer configuration, MUST be parameterless

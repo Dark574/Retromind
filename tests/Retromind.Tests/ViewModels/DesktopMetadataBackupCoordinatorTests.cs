@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -10,6 +11,84 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopMetadataBackupCoordinatorTests
 {
+    [Theory]
+    [InlineData(MetadataBackupReason.Manual)]
+    [InlineData(MetadataBackupReason.OnStartup)]
+    [InlineData(MetadataBackupReason.BeforeRestore)]
+    public async Task BackupCapturesReferencesAndSettingsBeforeQueuedModelChange(MetadataBackupReason reason)
+    {
+        using var state = new BackupState();
+        var root = Assert.Single(state.Roots);
+        root.DefaultEmulatorId = "emulator-a";
+        state.Settings.LastSelectedNodeId = root.Id;
+        state.Settings.RunnerVersions = [new RunnerVersionConfig { Id = "runner-a" }];
+        state.Settings.Emulators = [new EmulatorConfig { Id = "emulator-a", DefaultRunnerVersionId = "runner-a" }];
+        var originalNavigation = root.Id;
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new DesktopMetadataBackupCoordinator(state.Backups, state.Library, state.SettingsService,
+            state.Tracker, state.Settings, () =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    root.DefaultEmulatorId = "emulator-b";
+                    state.Settings.RunnerVersions = [new RunnerVersionConfig { Id = "runner-b" }];
+                    state.Settings.Emulators =
+                        [new EmulatorConfig { Id = "emulator-b", DefaultRunnerVersionId = "runner-b" }];
+                    state.Settings.LastSelectedNodeId = "next-node";
+                    changed.TrySetResult();
+                });
+                return state.Roots;
+            }, () => false, () => { });
+        await state.SaveCurrentMetadataAsync();
+
+        MetadataBackupInfo backup;
+        if (reason == MetadataBackupReason.BeforeRestore)
+        {
+            var source = await state.CreateRestoreSourceAsync();
+            await coordinator.RestoreAsync(source, MetadataRestoreMode.LibraryAndSettings);
+            backup = Assert.Single(await state.Backups.GetBackupsAsync(),
+                entry => entry.Reason == MetadataBackupReason.BeforeRestore);
+        }
+        else
+        {
+            backup = await coordinator.CreateBackupAsync(reason);
+        }
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var content = await state.Backups.ReadBackupAsync(backup.FilePath);
+        var savedLibrary = JsonSerializer.Deserialize<ObservableCollection<MediaNode>>(content.LibraryJson)!;
+        var savedSettings = JsonSerializer.Deserialize<AppSettings>(content.SettingsJson)!;
+        Assert.Equal("emulator-a", Assert.Single(savedLibrary).DefaultEmulatorId);
+        var emulator = Assert.Single(savedSettings.Emulators);
+        Assert.Equal("emulator-a", emulator.Id);
+        Assert.Equal("runner-a", emulator.DefaultRunnerVersionId);
+        Assert.Equal("runner-a", Assert.Single(savedSettings.RunnerVersions).Id);
+        Assert.Equal(originalNavigation, savedSettings.LastSelectedNodeId);
+        Assert.Equal("emulator-b", root.DefaultEmulatorId);
+    }
+
+    [Fact]
+    public async Task BackupRejectsAnInFlightRunnerMutation()
+    {
+        using var state = new BackupState();
+        var coordinator = new DesktopMetadataBackupCoordinator(state.Backups, state.Library, state.SettingsService,
+            state.Tracker, state.Settings, () => state.Roots, () => false, () => { }, () => true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.CreateBackupAsync(MetadataBackupReason.OnStartup));
+        Assert.Empty(await state.Backups.GetBackupsAsync());
+    }
+
+    [Fact]
+    public async Task StartupBackupDoesNotCaptureAnUntrackedLibrary()
+    {
+        using var state = new BackupState();
+        await UiThreadHelper.InvokeAsync(state.Tracker.StopTracking);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            state.Coordinator.CreateBackupAsync(MetadataBackupReason.OnStartup));
+        Assert.Empty(await state.Backups.GetBackupsAsync());
+    }
+
     [Theory]
     [InlineData(MetadataRestoreMode.LibraryOnly, true, 111)]
     [InlineData(MetadataRestoreMode.LibraryAndSettings, false, 234)]

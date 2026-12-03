@@ -302,6 +302,16 @@ public sealed class SettingsServiceLoadTests
         Assert.Same(firstException, secondException);
         Assert.False(File.Exists(temp.GetPath("app_settings.json")));
         Assert.False(File.Exists(temp.GetPath("app_settings.json.bak")));
+
+        var restarted = new SettingsService();
+        await Assert.ThrowsAsync<SettingsLoadException>(() => restarted.LoadAsync());
+        await Assert.ThrowsAsync<SettingsLoadException>(() => restarted.SaveJsonAsync("{}"));
+        await Assert.ThrowsAsync<SettingsLoadException>(() =>
+            restarted.UpdateStoredSettingsAsync(settings => settings.ItemWidth = 250, () => Task.CompletedTask));
+        Assert.False(File.Exists(temp.GetPath("app_settings.json")));
+        await restarted.RestoreJsonAsync("{\"ItemWidth\":234}");
+        Assert.Equal(234, (await new SettingsService().LoadAsync()).ItemWidth);
+        Assert.Single(Directory.EnumerateFiles(temp.RootPath, "app_settings.json.corrupt_*"));
     }
 
     private static EnvironmentVariableScope UseDataRoot(string rootPath)

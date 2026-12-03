@@ -1315,23 +1315,31 @@ public partial class MainWindowViewModel
             await ChangeParentalPasswordAsync(owner);
         };
 
-        await dialog.ShowDialog(owner);
-        await _settingsWorkflow.CompleteAsync(
-            settingsVm,
-            portableHomeWasEnabled,
-            _metadataBackups.RequiresRestart,
-            _libraryTracker.MarkDirty,
-            SaveDataWithStatusAsync,
-            settingsAccepted: () =>
-            {
-                _bigModeSession.ActiveViewModel?.RefreshControlHints();
-                _downloads.SettingsChanged();
-                OnPropertyChanged(nameof(ShowStoreBadges));
-                _metadataService.ClearProviderCache();
-                NotifyNodeCommandsCanExecuteChanged();
-            },
-            refreshAchievements: forceRefresh =>
-                RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh));
+        _backupSettingsEditor = settingsVm;
+        try
+        {
+            await dialog.ShowDialog(owner);
+            await _settingsWorkflow.CompleteAsync(
+                settingsVm,
+                portableHomeWasEnabled,
+                _metadataBackups.RequiresRestart,
+                _libraryTracker.MarkDirty,
+                SaveDataWithStatusAsync,
+                settingsAccepted: () =>
+                {
+                    _bigModeSession.ActiveViewModel?.RefreshControlHints();
+                    _downloads.SettingsChanged();
+                    OnPropertyChanged(nameof(ShowStoreBadges));
+                    _metadataService.ClearProviderCache();
+                    NotifyNodeCommandsCanExecuteChanged();
+                },
+                refreshAchievements: forceRefresh =>
+                    RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh));
+        }
+        finally
+        {
+            _backupSettingsEditor = null;
+        }
     }
 
     /// <summary>

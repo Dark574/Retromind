@@ -1552,6 +1552,8 @@ The current application settings will be kept.</value></data>
     <data name="MetadataBackup.InvalidFormat" xml:space="preserve"><value>Invalid backup: {0}</value></data>
     <data name="MetadataBackup.UnknownError" xml:space="preserve"><value>Unknown error</value></data>
     <data name="MetadataBackup.LibraryUnavailable" xml:space="preserve"><value>A metadata backup cannot be created because the library was not loaded successfully.</value></data>
+    <data name="MetadataBackup.SettingsRecovery" xml:space="preserve"><value>Retromind could not load its settings. Restore the library and settings from a metadata backup, then restart Retromind. You can also close Retromind to inspect the settings files and any quarantined copies.</value></data>
+    <data name="MetadataBackup.RunnerChangeInProgress" xml:space="preserve"><value>Wait until the runner change is complete before creating or restoring a metadata backup.</value></data>
     <data name="MetadataBackup.SettingsUnavailable" xml:space="preserve"><value>A metadata backup cannot be created because the application settings were not loaded successfully.</value></data>
     <data name="MetadataBackup.BeforeBulkEditFailedFormat" xml:space="preserve"><value>The selected items were not changed because the safety backup could not be created.
 

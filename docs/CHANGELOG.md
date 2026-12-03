@@ -73,7 +73,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - align the launch preview with the actual command, wrapper order, working directory and configured environment
 - refresh current GOG update filters and result counts when update availability changes
 - check parental protection when a game is started, including when a search refresh is still pending
-- protect restored libraries against overlapping saves and roll back a full restore when writing settings fails
+- keep the library and settings together when creating metadata backups and recover interrupted full restores before opening either file
+- keep damaged libraries and settings protected across restarts, preserve valid fallback copies when disk space runs out, and use the recovered settings for portable HOME and XDG paths
 - preserve current settings and runner registrations when runner changes and desktop saves overlap
 - require all installer parts and validate the destination of authenticated GOG downlink requests
 - download changed GOG installers through the queue and ask for installation approval again

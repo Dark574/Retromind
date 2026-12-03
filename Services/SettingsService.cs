@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -16,7 +15,7 @@ namespace Retromind.Services;
 /// </summary>
 public class SettingsService
 {
-    private const string FileName = "app_settings.json";
+    internal const string FileName = "app_settings.json";
 
     // Ensure the application has write permissions to its own folder!
     private string SettingsFolder => AppPaths.DataRoot;
@@ -32,6 +31,8 @@ public class SettingsService
     private readonly SemaphoreSlim _savePipelineGate = new(1, 1);
     private SettingsLoadException? _loadFailure;
     private bool _regularSavesBlocked;
+    private bool _loaded;
+    private bool _loadedFromBackup;
 
     public SettingsLoadException? LoadFailure => Volatile.Read(ref _loadFailure);
 
@@ -108,6 +109,23 @@ public class SettingsService
             return service.SaveJsonCoreAsync(json, service.ThrowIfLoadFailed);
         }
 
+        internal async Task RestoreBothAsync(string libraryJson, string settingsJson)
+        {
+            var service = _owner;
+            ObjectDisposedException.ThrowIf(service == null, this);
+            await service._ioGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => new MetadataRestoreTransaction(AppPaths.DataRoot)
+                    .RestoreAsync(libraryJson, settingsJson)).ConfigureAwait(false);
+                service.AcceptWritten();
+            }
+            finally
+            {
+                service._ioGate.Release();
+            }
+        }
+
         public void Complete()
         {
             ObjectDisposedException.ThrowIf(_owner == null, this);
@@ -140,86 +158,53 @@ public class SettingsService
         {
             ThrowIfLoadFailed();
 
-            // Ensure settings directory exists so later SaveAsync won't fail on missing folder.
+            MetadataRestoreTransaction.RequireNoPending(SettingsFolder);
             Directory.CreateDirectory(SettingsFolder);
+            MetadataFileStorage.TryDeleteTemporaryFile(TempPath);
+            MetadataFileStorage.TryDeleteTemporaryFile(MigrationBackupTempPath);
+            MetadataFileStorage.TryDeleteTemporaryFile(MetadataFileStorage.CopyTemporaryPath(FilePath));
+            MetadataFileStorage.TryDeleteTemporaryFile(MetadataFileStorage.CopyTemporaryPath(BackupPath));
 
-            // Cleanup stale temp file (e.g. after a crash during SaveAsync).
-            try
-            {
-                if (File.Exists(TempPath))
-                    File.Delete(TempPath);
-                if (File.Exists(MigrationBackupTempPath))
-                    File.Delete(MigrationBackupTempPath);
-            }
-            catch
-            {
-                // best effort
-            }
-
-            var mainFileExists = PathEntryExists(FilePath);
+            var mainFileExists = MetadataFileStorage.Exists(FilePath);
             if (mainFileExists)
             {
                 try
                 {
-                    return await LoadFromFileAsync(FilePath).ConfigureAwait(false);
+                    return AcceptLoaded(await LoadFromFileAsync(FilePath).ConfigureAwait(false));
                 }
                 catch (JsonException ex)
                 {
                     primaryError = ex;
-                    Debug.WriteLine($"[SettingsService] Settings file corrupted: {ex.Message}");
-
-                    // Quarantine corrupt JSON for inspection. Other read failures stay untouched.
-                    try
-                    {
-                        var corruptPath = FilePath + $".corrupt_{DateTime.Now:yyyyMMdd_HHmmss}";
-                        File.Move(FilePath, corruptPath, overwrite: true);
-                        Debug.WriteLine($"[SettingsService] Corrupted settings moved to: {corruptPath}");
-                    }
-                    catch
-                    {
-                        // best effort
-                    }
+                    MetadataFileStorage.TryQuarantine(FilePath, ".corrupt_");
                 }
                 catch (Exception ex)
                 {
                     primaryError = ex;
-                    Debug.WriteLine($"[SettingsService] Error loading settings: {ex.Message}");
                 }
             }
 
-            var backupFileExists = PathEntryExists(BackupPath);
+            var backupFileExists = MetadataFileStorage.Exists(BackupPath);
             if (backupFileExists)
             {
-                Debug.WriteLine("[SettingsService] Attempting to restore settings from .bak ...");
                 try
                 {
-                    var restored = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
-
-                    // Best effort: restore backup to the primary path so the next start is clean.
-                    try
-                    {
-                        File.Copy(BackupPath, FilePath, overwrite: true);
-                    }
-                    catch
-                    {
-                        // best effort
-                    }
-
-                    return restored;
+                    var recovered = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
+                    // Preserve the validated fallback even if quarantine or this repair fails.
+                    MetadataFileStorage.TryPublishCopy(BackupPath, FilePath);
+                    return AcceptLoaded(recovered, fromBackup: true);
                 }
                 catch (Exception ex)
                 {
                     backupError = ex;
-                    Debug.WriteLine($"[SettingsService] Failed to load backup: {ex.Message}");
                 }
             }
 
-            // No persisted settings means a legitimate first start. Existing but unreadable
-            // or invalid settings must never be treated as authoritative defaults.
-            if (!mainFileExists && !backupFileExists)
-                return new AppSettings();
+            if (!mainFileExists && !backupFileExists && !MetadataFileStorage.HasPreviousData(FilePath))
+                return AcceptLoaded(new AppSettings());
 
-            throw RecordLoadFailure(primaryError, backupError);
+            throw RecordLoadFailure(
+                primaryError ?? (!backupFileExists ? new IOException("Previous settings recovery files exist.") : null),
+                backupError);
         }
         catch (SettingsLoadException)
         {
@@ -235,9 +220,23 @@ public class SettingsService
         }
     }
 
+    private AppSettings AcceptLoaded(AppSettings settings, bool fromBackup = false)
+    {
+        _loaded = true;
+        _loadedFromBackup = fromBackup;
+        return settings;
+    }
+
+    private void AcceptWritten()
+    {
+        _loaded = true;
+        _loadedFromBackup = false;
+        Interlocked.Exchange(ref _loadFailure, null);
+    }
+
     private async Task<AppSettings> LoadFromFileAsync(string path)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = MetadataFileStorage.OpenRead(path);
         var settings = await JsonSerializer.DeserializeAsync<AppSettings>(stream).ConfigureAwait(false)
                        ?? throw new JsonException($"Settings file '{path}' contains null instead of settings.");
 
@@ -279,20 +278,26 @@ public class SettingsService
             cancellationToken.ThrowIfCancellationRequested();
             ThrowIfRegularSaveDisallowed();
             Directory.CreateDirectory(SettingsFolder);
+            if (!_loaded)
+                await VerifyExistingSettingsAsync().ConfigureAwait(false);
 
-            // Once publication starts, finish both atomic replacements without
-            // cancellation. Publishing the sanitized backup first leaves at least
-            // one valid settings copy at every point in the transaction.
-            await File.WriteAllTextAsync(TempPath, json).ConfigureAwait(false);
-            await File.WriteAllTextAsync(MigrationBackupTempPath, json).ConfigureAwait(false);
-            File.Move(MigrationBackupTempPath, BackupPath, overwrite: true);
-            File.Move(TempPath, FilePath, overwrite: true);
-        }
-        catch
-        {
-            TryDeleteTemporaryFile(TempPath);
-            TryDeleteTemporaryFile(MigrationBackupTempPath);
-            throw;
+            try
+            {
+                // Publishing the sanitized backup first leaves a valid copy if
+                // the process stops before the primary replacement.
+                MetadataFileStorage.PrepareTemporaryPath(TempPath);
+                MetadataFileStorage.PrepareTemporaryPath(MigrationBackupTempPath);
+                await MetadataFileStorage.WriteNewAsync(TempPath, json).ConfigureAwait(false);
+                await MetadataFileStorage.WriteNewAsync(MigrationBackupTempPath, json).ConfigureAwait(false);
+                MetadataFileStorage.Publish(MigrationBackupTempPath, BackupPath);
+                MetadataFileStorage.Publish(TempPath, FilePath);
+                AcceptWritten();
+            }
+            finally
+            {
+                MetadataFileStorage.TryDeleteTemporaryFile(TempPath);
+                MetadataFileStorage.TryDeleteTemporaryFile(MigrationBackupTempPath);
+            }
         }
         finally
         {
@@ -317,7 +322,6 @@ public class SettingsService
     {
         ValidateSerializedSettings(json);
         await SaveJsonCoreAsync(json, ensureSaveAllowed: null).ConfigureAwait(false);
-        Interlocked.Exchange(ref _loadFailure, null);
     }
 
     internal static void ValidateSerializedSettings(string json)
@@ -423,81 +427,47 @@ public class SettingsService
             cancellationToken.ThrowIfCancellationRequested();
             ensureSaveAllowed?.Invoke();
 
-            // Once writing begins, finish the atomic transaction without cancellation.
-            // A restore must acquire this same gate before it can block subsequent saves.
-            // Ensure settings directory exists (portable installs may start from a fresh folder).
+            MetadataRestoreTransaction.RequireNoPending(SettingsFolder);
             Directory.CreateDirectory(SettingsFolder);
+            if (ensureSaveAllowed != null && !_loaded)
+                await VerifyExistingSettingsAsync().ConfigureAwait(false);
 
-            // 1) Write to temp first
-            await File.WriteAllTextAsync(TempPath, json).ConfigureAwait(false);
-
-            // 2) Backup current file (best effort)
-            if (File.Exists(FilePath))
-            {
-                try
-                {
-                    File.Copy(FilePath, BackupPath, overwrite: true);
-                }
-                catch
-                {
-                    // Best effort: backup must not block saving.
-                }
-            }
-
-            // 3) Atomic replace (no "delete then move" gap)
-            File.Move(TempPath, FilePath, overwrite: true);
-            if (publish != null)
-                await publish().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancellation and restore-blocked saves have not modified any files.
-            throw;
-        }
-        catch (SettingsLoadException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            if (ex is UnauthorizedAccessException)
-            {
-                Debug.WriteLine("[SettingsService] Write permission denied. Move Retromind to a user-writable folder.");
-            }
-            else
-            {
-                Debug.WriteLine($"[SettingsService] Critical error saving settings: {ex.Message}");
-            }
-
-            // Best effort cleanup of temp
+            // Once writing begins, finish publishing without cancellation.
             try
             {
-                if (File.Exists(TempPath))
-                    File.Delete(TempPath);
-            }
-            catch
-            {
-                // ignore
-            }
+                MetadataFileStorage.PrepareTemporaryPath(TempPath);
+                await MetadataFileStorage.WriteNewAsync(TempPath, json).ConfigureAwait(false);
+                if (ensureSaveAllowed != null && !_loadedFromBackup)
+                    MetadataFileStorage.TryPublishCopy(FilePath, BackupPath);
 
-            // Optional: if the main file is missing but we have a backup, restore it
-            try
-            {
-                if (!File.Exists(FilePath) && File.Exists(BackupPath))
-                    File.Copy(BackupPath, FilePath, overwrite: true);
+                MetadataFileStorage.Publish(TempPath, FilePath);
+                AcceptWritten();
+                if (publish != null)
+                    await publish().ConfigureAwait(false);
             }
-            catch
+            finally
             {
-                // ignore
+                MetadataFileStorage.TryDeleteTemporaryFile(TempPath);
             }
-
-            // Do not report a failed write as success. UI and orchestration layers
-            // decide how to notify the user or whether to retry.
-            throw;
         }
         finally
         {
             _ioGate.Release();
+        }
+    }
+
+    private async Task VerifyExistingSettingsAsync()
+    {
+        try
+        {
+            if (MetadataFileStorage.Exists(FilePath))
+                await LoadFromFileAsync(FilePath).ConfigureAwait(false);
+            else if (MetadataFileStorage.Exists(BackupPath) || MetadataFileStorage.HasPreviousData(FilePath))
+                throw new IOException("Load the existing settings before saving them.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new SettingsLoadException(ex, null);
         }
     }
 
@@ -516,27 +486,11 @@ public class SettingsService
     private void ThrowIfRegularSaveDisallowed()
     {
         ThrowIfLoadFailed();
+        MetadataRestoreTransaction.RequireNoPending(SettingsFolder);
         if (Volatile.Read(ref _regularSavesBlocked))
             throw new OperationCanceledException("Regular settings saves are blocked by a metadata restore.");
     }
 
-    private static bool PathEntryExists(string path)
-    {
-        try
-        {
-            _ = File.GetAttributes(path);
-            return true;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
-    
     private void UnprotectSensitiveData(AppSettings settings)
     {
         foreach (var scraper in settings.Scrapers)
@@ -552,16 +506,4 @@ public class SettingsService
         return new JsonSerializerOptions { WriteIndented = true };
     }
 
-    private static void TryDeleteTemporaryFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch
-        {
-            // best effort
-        }
-    }
 }

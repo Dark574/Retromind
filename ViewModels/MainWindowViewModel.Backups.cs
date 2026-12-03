@@ -9,6 +9,7 @@ namespace Retromind.ViewModels;
 public partial class MainWindowViewModel
 {
     private bool _startupMetadataBackupAttempted;
+    private SettingsViewModel? _backupSettingsEditor;
 
     private async Task RestoreMetadataBackupAsync(MetadataBackupInfo backup, MetadataRestoreMode restoreMode)
     {
