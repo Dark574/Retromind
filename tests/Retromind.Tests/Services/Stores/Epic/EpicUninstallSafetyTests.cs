@@ -9,6 +9,7 @@ using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
+using Backend = Retromind.Tests.TestInfrastructure.LegendaryUninstallBackend;
 
 namespace Retromind.Tests.Services.Stores.Epic;
 
@@ -23,7 +24,7 @@ public sealed class EpicUninstallSafetyTests
         var prefix = item.PrefixPath;
         var candidate = new MediaItem("Uninstalled game") { LauncherPath = "proton" };
         ObservableCollection<MediaNode> roots = [new MediaNode { Items = [item, candidate] }];
-        var backend = new Backend
+        var backend = new Backend(temp, InstallPath(temp))
         {
             AfterMainConfirmation = () =>
                 candidate.EnvironmentOverrides["STEAM_COMPAT_DATA_PATH"] = "Library/Prefixes/epic_ExampleGame"
@@ -56,7 +57,7 @@ public sealed class EpicUninstallSafetyTests
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
         const string backendMessage = "[LFS Utils] ERROR: Removing game directory failed with OSError(39, 'Directory not empty')";
-        var backend = new Backend { MainUninstallOutput = backendMessage };
+        var backend = new Backend(temp, InstallPath(temp)) { MainUninstallOutput = backendMessage };
         var errors = new RecordingErrorService();
         var service = CreateService(backend, errors);
         service.WriteMarker(InstallPath(temp), item);
@@ -101,7 +102,7 @@ public sealed class EpicUninstallSafetyTests
         var item = CreateInstalledItem(temp);
         var prefix = item.PrefixPath;
         var errors = new RecordingErrorService { ThrowOnReport = true };
-        var service = CreateService(new Backend(), errors, deletePrefix: (_, _) =>
+        var service = CreateService(new Backend(temp, InstallPath(temp)), errors, deletePrefix: (_, _) =>
         {
             AssertUninstalled(item);
             throw new UnauthorizedAccessException("cannot delete prefix");
@@ -140,7 +141,7 @@ public sealed class EpicUninstallSafetyTests
             AssertUninstalled(item);
             throw new IOException("cleanup failed");
         }
-        var service = CreateService(new Backend(), errors,
+        var service = CreateService(new Backend(temp, InstallPath(temp)), errors,
             deleteMarker: markerFailure ? Fail : null, deleteDirectory: markerFailure ? null : Fail);
         service.WriteMarker(InstallPath(temp), item);
 
@@ -168,13 +169,15 @@ public sealed class EpicUninstallSafetyTests
         var item = CreateInstalledItem(temp);
         var before = JsonSerializer.Serialize(item);
         var errors = new RecordingErrorService();
-        var backend = new Backend { FailMain = !stillRegistered, KeepMainRegistered = stillRegistered };
+        var backend = new Backend(temp, InstallPath(temp)) { FailMain = !stillRegistered, KeepMainRegistered = stillRegistered };
         var service = CreateService(backend, errors);
         service.WriteMarker(InstallPath(temp), item);
         var saves = 0;
 
-        await Assert.ThrowsAsync<LegendaryCliException>(() => DesktopEpicWorkflow.UninstallEpicAndPersistAsync(
-            service, item, true, () => { saves++; return Task.FromResult(true); }));
+        var (result, _) = await DesktopEpicWorkflow.UninstallEpicAndPersistAsync(
+            service, item, true, () => { saves++; return Task.FromResult(true); });
+        Assert.Equal(LegendaryRegistrationState.StillRegistered, result.Registration);
+        Assert.False(result.BackendComplete);
 
         Assert.Equal(before, JsonSerializer.Serialize(item));
         Assert.True(EpicMediaItemStateHelper.CanUninstall(item));
@@ -196,12 +199,14 @@ public sealed class EpicUninstallSafetyTests
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
         var before = JsonSerializer.Serialize(item);
-        var backend = new Backend(withDlc: true) { FailMain = true };
+        var backend = new Backend(temp, InstallPath(temp), withDlc: true) { FailMain = true };
         var errors = new RecordingErrorService();
         var service = CreateService(backend, errors);
         service.WriteMarker(InstallPath(temp), item);
 
-        await Assert.ThrowsAsync<LegendaryCliException>(() => service.UninstallAsync(item));
+        var result = await service.UninstallAsync(item);
+        Assert.Equal(LegendaryRegistrationState.StillRegistered, result.Registration);
+        Assert.Equal(1, result.RemovedDlcCount);
 
         Assert.Equal(new[] { "ExampleDlc", "ExampleGame" }, backend.UninstallAttempts);
         Assert.DoesNotContain("ExampleDlc", backend.Installed);
@@ -219,12 +224,14 @@ public sealed class EpicUninstallSafetyTests
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
         using var cts = new CancellationTokenSource();
-        var backend = new Backend(withDlc: true) { AfterDlcConfirmation = cts.Cancel };
+        var backend = new Backend(temp, InstallPath(temp), withDlc: true) { AfterDlcConfirmation = cts.Cancel };
         var errors = new RecordingErrorService();
         var service = CreateService(backend, errors);
         service.WriteMarker(InstallPath(temp), item);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.UninstallAsync(item, ct: cts.Token));
+        var result = await service.UninstallAsync(item, ct: cts.Token);
+        Assert.Equal(LegendaryRegistrationState.StillRegistered, result.Registration);
+        Assert.True(result.BackendCancelled);
 
         Assert.Equal(new[] { "ExampleDlc" }, backend.UninstallAttempts);
         Assert.True(EpicMediaItemStateHelper.CanUninstall(item));
@@ -239,7 +246,7 @@ public sealed class EpicUninstallSafetyTests
         var item = CreateInstalledItem(temp);
         using var cts = new CancellationTokenSource();
         var errors = new RecordingErrorService();
-        var service = CreateService(new Backend(), errors, deletePrefix: (path, ct) =>
+        var service = CreateService(new Backend(temp, InstallPath(temp)), errors, deletePrefix: (path, ct) =>
         {
             File.Delete(Path.Combine(path, "save.dat"));
             File.WriteAllText(Path.Combine(path, "remaining.dat"), "retained");
@@ -276,7 +283,7 @@ public sealed class EpicUninstallSafetyTests
         var data = new MediaDataService();
         await data.SaveJsonAsync(data.Serialize(roots));
         using var cts = new CancellationTokenSource();
-        var backend = new Backend { AfterMainConfirmation = mode == "Cancelled" ? cts.Cancel : null };
+        var backend = new Backend(temp, InstallPath(temp)) { AfterMainConfirmation = mode == "Cancelled" ? cts.Cancel : null };
         var service = CreateService(backend,
             deletePrefix: mode == "PrefixFailure" ? (_, _) => throw new IOException() : null,
             deleteDirectory: mode == "DirectoryFailure" ? _ => throw new IOException() : null);
@@ -302,7 +309,7 @@ public sealed class EpicUninstallSafetyTests
         if (mode is "DirectoryFailure" or "Cancelled")
             Assert.Equal(storedInstallPath, reloaded.CustomFields[CustomFieldKeyHelper.StoreUninstallRemainingInstallPath]);
         Assert.Equal(mode is "PrefixFailure" or "DirectoryFailure", result.CleanupFailed);
-        Assert.Equal(mode == "Cancelled", result.CleanupCancelled);
+        Assert.Equal(mode == "Cancelled", result.BackendCancelled);
     }
 
     [Fact]
@@ -311,7 +318,7 @@ public sealed class EpicUninstallSafetyTests
         using var temp = new TemporaryDirectory();
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
-        var service = CreateService(new Backend());
+        var service = CreateService(new Backend(temp, InstallPath(temp)));
         service.WriteMarker(InstallPath(temp), item);
 
         var (_, saved) = await DesktopEpicWorkflow.UninstallEpicAndPersistAsync(service, item, true,
@@ -331,7 +338,7 @@ public sealed class EpicUninstallSafetyTests
         var item = CreateInstalledItem(temp);
         var install = InstallPath(temp);
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, ancestor ? Path.GetDirectoryName(install)! : install);
-        var service = CreateService(new Backend());
+        var service = CreateService(new Backend(temp, InstallPath(temp)));
         service.WriteMarker(install, item);
         var userFile = temp.CreateFile("Library/Games/Epic/ExampleGame/mod.dat", "unknown file");
 
@@ -350,7 +357,7 @@ public sealed class EpicUninstallSafetyTests
         using var temp = new TemporaryDirectory();
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
-        var backend = new Backend { AfterMainConfirmation = () => File.Delete(Path.Combine(InstallPath(temp), ".retromind-install.json")) };
+        var backend = new Backend(temp, InstallPath(temp)) { AfterMainConfirmation = () => File.Delete(Path.Combine(InstallPath(temp), ".retromind-install.json")) };
         var errors = new RecordingErrorService();
         var service = CreateService(backend, errors);
         service.WriteMarker(InstallPath(temp), item);
@@ -375,10 +382,10 @@ public sealed class EpicUninstallSafetyTests
         Directory.Delete(InstallPath(temp));
         Directory.CreateSymbolicLink(InstallPath(temp), external.RootPath);
         var sentinel = external.CreateFile("must-remain.dat", "external");
-        var backend = new Backend();
+        var backend = new Backend(temp, InstallPath(temp));
         var errors = new RecordingErrorService();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(backend, errors).UninstallAsync(item));
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => CreateService(backend, errors).UninstallAsync(item));
 
         Assert.Empty(backend.UninstallAttempts);
         Assert.True(EpicMediaItemStateHelper.CanUninstall(item));
@@ -393,10 +400,10 @@ public sealed class EpicUninstallSafetyTests
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
         Directory.Delete(InstallPath(temp));
-        var backend = new Backend();
+        var backend = new Backend(temp, InstallPath(temp));
         var service = CreateService(backend);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UninstallAsync(item,
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => service.UninstallAsync(item,
             preserveReferencedPrefix: _ => Task.FromResult(false)));
 
         Assert.Empty(backend.UninstallAttempts);
@@ -411,11 +418,11 @@ public sealed class EpicUninstallSafetyTests
         using var temp = new TemporaryDirectory();
         using var environment = UseDataRoot(temp);
         var item = CreateInstalledItem(temp);
-        var backend = new Backend();
+        var backend = new Backend(temp, InstallPath(temp));
         var service = CreateService(backend);
         service.WriteMarker(InstallPath(temp), item);
 
-        await Assert.ThrowsAsync<IOException>(() => service.UninstallAsync(item,
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => service.UninstallAsync(item,
             preserveReferencedInstall: _ => Task.FromResult(true)));
 
         Assert.Empty(backend.UninstallAttempts);
@@ -469,62 +476,4 @@ public sealed class EpicUninstallSafetyTests
         Action<string, CancellationToken>? deletePrefix = null, Action<string>? deleteMarker = null, Action<string>? deleteDirectory = null)
         => new(new LegendaryCliClient(backend), errors ?? new RecordingErrorService(), deletePrefix, deleteMarker, deleteDirectory);
 
-    private sealed class Backend : ILegendaryCliProcessRunner
-    {
-        internal HashSet<string> Installed { get; } = new(StringComparer.Ordinal) { "ExampleGame" };
-        internal List<string> UninstallAttempts { get; } = [];
-        internal bool FailMain { get; init; }
-        internal bool KeepMainRegistered { get; init; }
-        internal string? MainUninstallOutput { get; init; }
-        internal Action? AfterMainConfirmation { get; init; }
-        internal Action? AfterDlcConfirmation { get; init; }
-        private readonly bool _withDlc;
-        private bool _mainAttempted;
-        private bool _dlcAttempted;
-
-        internal Backend(bool withDlc = false)
-        {
-            _withDlc = withDlc;
-            if (withDlc) Installed.Add("ExampleDlc");
-        }
-
-        public Task<LegendaryCliResult> RunAsync(LegendaryCliCommand command, CancellationToken ct = default)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (command.Arguments[0] == "list")
-            {
-                var catalog = JsonSerializer.Serialize(new[] { new
-                {
-                    app_name = "ExampleGame", app_title = "Game",
-                    dlcs = _withDlc ? new[] { new { app_name = "ExampleDlc", app_title = "DLC" } } : []
-                } });
-                return Task.FromResult(new LegendaryCliResult(0, catalog, ""));
-            }
-            if (command.Arguments[0] == "list-installed")
-            {
-                if (_mainAttempted && !Installed.Contains("ExampleGame")) AfterMainConfirmation?.Invoke();
-                else if (_dlcAttempted && !Installed.Contains("ExampleDlc")) AfterDlcConfirmation?.Invoke();
-                var installed = JsonSerializer.Serialize(Installed.Select(app => new
-                {
-                    app_name = app, title = app, install_path = "/test-install", executable = "Game.exe", version = "1.0", is_dlc = app == "ExampleDlc"
-                }));
-                return Task.FromResult(new LegendaryCliResult(0, installed, ""));
-            }
-            var appName = command.Arguments[2];
-            UninstallAttempts.Add(appName);
-            if (appName == "ExampleGame")
-            {
-                _mainAttempted = true;
-                if (FailMain) return Task.FromResult(new LegendaryCliResult(1, "", "unlabeled-credential"));
-                if (!KeepMainRegistered) Installed.Remove(appName);
-                if (MainUninstallOutput != null) command.OutputReceived?.Invoke(MainUninstallOutput);
-            }
-            else
-            {
-                _dlcAttempted = true;
-                Installed.Remove(appName);
-            }
-            return Task.FromResult(new LegendaryCliResult(0, "", ""));
-        }
-    }
 }

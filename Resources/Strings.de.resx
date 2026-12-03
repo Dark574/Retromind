@@ -2124,4 +2124,77 @@ Legendary entfernt die verwalteten Spieldateien und die Registrierung. Falls der
 
 Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
   </data>
+  <data name="Epic.Uninstall.BlockedLocalPathFormat" xml:space="preserve">
+    <value>Der gespeicherte Epic-Spielordner fehlt, ist ungültig oder gehört nicht mehr zu diesem Eintrag: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedTreeFormat" xml:space="preserve">
+    <value>Der Epic-Spielordner kann nicht sicher geprüft werden oder enthält einen Link, eine Spezialdatei oder einen Einhängepunkt: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedVersionFormat" xml:space="preserve">
+    <value>Diese Legendary-Version wurde nicht für die Dateilöschung geprüft. Verwende die mitgelieferte Version für: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedRegistryFormat" xml:space="preserve">
+    <value>Die lokalen Legendary-Installationsregistrierungen konnten nicht überprüft werden für: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedDlcFormat" xml:space="preserve">
+    <value>Legendary kann nicht nachweisen, dass der DLC „{0}“ zu dem Spiel in diesem Ordner gehört: {1}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedDlcMetadataFormat" xml:space="preserve">
+    <value>Die lokal installierten DLCs konnten nicht sicher zugeordnet werden für: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedSharedDlcFilesFormat" xml:space="preserve">
+    <value>Dieser DLC teilt Manifestdateien mit dem Spiel oder einem anderen installierten DLC: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedVerificationFormat" xml:space="preserve">
+    <value>Die Epic-Installation konnte für die Deinstallation nicht sicher überprüft werden: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedPlatformFormat" xml:space="preserve">
+    <value>Retromind kann eine mit dem Epic Launcher synchronisierte Installation oder eine Installation für eine andere Plattform als Windows nicht sicher entfernen: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedRegistrationFormat" xml:space="preserve">
+    <value>Die Legendary-Registrierung für „{0}“ passt nicht zum verwalteten Spielordner. Erwartet: {1}. Registriert: {2}.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationMissing" xml:space="preserve">
+    <value>fehlt</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedManifestFormat" xml:space="preserve">
+    <value>Das installierte Manifest für „{0}“ konnte nicht verifiziert werden oder enthält unsichere Pfade. Spielordner: {1}</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationRemoved" xml:space="preserve">
+    <value>Legendary hat die Installationsregistrierung entfernt.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationRetained" xml:space="preserve">
+    <value>Die Installation ist weiterhin in Legendary registriert.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationUnknown" xml:space="preserve">
+    <value>Retromind konnte den aktuellen Legendary-Registrierungszustand nicht überprüfen.</value>
+  </data>
+  <data name="Epic.Uninstall.DlcRegistrationsRemovedFormat" xml:space="preserve">
+    <value>Bestätigt entfernte DLC-Registrierungen: {0}.</value>
+  </data>
+  <data name="Epic.Uninstall.CancelledDuringCommand" xml:space="preserve">
+    <value>Die Deinstallation wurde während eines Legendary-Aufrufs unterbrochen.</value>
+  </data>
+  <data name="Epic.Uninstall.CancelledAfterCommand" xml:space="preserve">
+    <value>Die Deinstallation wurde nach der Rückkehr eines Legendary-Aufrufs unterbrochen.</value>
+  </data>
+  <data name="Epic.Uninstall.BackendReportedFailure" xml:space="preserve">
+    <value>Legendary meldete einen Dateilösch- oder Prozessfehler.</value>
+  </data>
+  <data name="Epic.Uninstall.ManagedFilesRemain" xml:space="preserve">
+    <value>Verwaltete Dateien sind noch vorhanden. Prüfe den Spielordner manuell.</value>
+  </data>
+  <data name="Epic.Uninstall.AttemptedFilesAbsent" xml:space="preserve">
+    <value>Die bisher geprüften verwalteten Dateien sind nicht mehr vorhanden. Prüfe den Spielordner vor einer weiteren Bereinigung.</value>
+  </data>
+  <data name="Epic.Uninstall.FilesUnknown" xml:space="preserve">
+    <value>Retromind konnte die vollständige Dateilöschung nicht bestätigen. Prüfe den Spielordner manuell.</value>
+  </data>
+  <data name="Epic.Uninstall.FolderFormat" xml:space="preserve">
+    <value>Spielordner: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.VerifiedUserFilesPreservedFormat" xml:space="preserve">
+    <value>Die verwalteten Spieldateien sind entfernt. Andere Dateien im Ordner wurden beibehalten:
+{0}</value>
+  </data>
 </root>

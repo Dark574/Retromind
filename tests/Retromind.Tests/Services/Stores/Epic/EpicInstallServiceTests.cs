@@ -153,11 +153,7 @@ public sealed class EpicInstallServiceTests
         item.LauncherArgs = "{file}";
         item.WorkingDirectory = installPath;
         item.RunnerVersionId = "proton-test";
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
@@ -177,14 +173,9 @@ public sealed class EpicInstallServiceTests
         Assert.Null(item.LauncherArgs);
         Assert.Null(item.WorkingDirectory);
         Assert.Null(item.RunnerVersionId);
-        Assert.Collection(
-            runner.Commands,
-            command => Assert.Equal(["list", "--json"], command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments),
-            command => Assert.Equal(
-                ["--yes", "uninstall", "ExampleGame", "--skip-uninstaller"],
-                command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments));
+        Assert.Equal("ExampleGame", Assert.Single(runner.UninstallAttempts));
+        Assert.False(runner.Installed.Any());
+        Assert.True(result.BackendComplete);
     }
 
     [Fact]
@@ -194,11 +185,7 @@ public sealed class EpicInstallServiceTests
         var installPath = temp.CreateDirectory("installed-game");
         var item = CreateEpicItem();
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = installPath;
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
         var userFile = Path.Combine(installPath, "custom-mod.dat");
@@ -231,11 +218,7 @@ public sealed class EpicInstallServiceTests
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
         ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
@@ -261,11 +244,7 @@ public sealed class EpicInstallServiceTests
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] =
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = externalPrefixPath;
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
@@ -293,7 +272,7 @@ public sealed class EpicInstallServiceTests
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
         ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
         Directory.CreateSymbolicLink(Path.Combine(prefixPath, "external-link"), external.RootPath);
-        var service = CreateService(CreateSuccessfulUninstallRunner());
+        var service = CreateService(new LegendaryUninstallBackend(temp, installPath));
         service.WriteMarker(installPath, item);
 
         var result = await service.UninstallAsync(item, preserveReferencedPrefix: _ => Task.FromResult(false));
@@ -321,7 +300,7 @@ public sealed class EpicInstallServiceTests
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] =
             Path.GetRelativePath(AppPaths.DataRoot, installPath);
         item.PrefixPath = Path.Combine("prefix-link", "prefix");
-        var service = CreateService(CreateSuccessfulUninstallRunner());
+        var service = CreateService(new LegendaryUninstallBackend(temp, installPath));
         service.WriteMarker(installPath, item);
 
         var result = await service.UninstallAsync(item);
@@ -353,7 +332,7 @@ public sealed class EpicInstallServiceTests
         item.PrefixPath = Path.GetRelativePath(AppPaths.LibraryRoot, prefixPath);
         ManagedPrefixFixture.Create(prefixPath, AppPaths.LibraryRoot, item.Id);
         var changed = false;
-        var runner = CreateSuccessfulUninstallRunner();
+        var runner = new LegendaryUninstallBackend(temp, installPath);
         runner.CommandReceived = _ =>
         {
             if (changed)
@@ -436,28 +415,18 @@ public sealed class EpicInstallServiceTests
         var installPath = temp.CreateDirectory("installed-game");
         var item = CreateEpicItem();
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = installPath;
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, CreateDlcCatalogJson(), string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath, withDlc: true);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
         var gameFile = Path.Combine(installPath, "main-game.dat");
         File.WriteAllText(gameFile, "keep main game");
 
-        await service.UninstallDlcAsync(item, "ExampleDlc");
+        var result = await service.UninstallDlcAsync(item, "ExampleDlc");
 
-        Assert.True(Directory.Exists(installPath));
+        Assert.True(result.BackendComplete);
         Assert.True(File.Exists(gameFile));
-        Assert.Collection(
-            runner.Commands,
-            command => Assert.Equal(["list", "--json"], command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments),
-            command => Assert.Equal(
-                ["--yes", "uninstall", "ExampleDlc", "--skip-uninstaller"],
-                command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments));
+        Assert.Equal("ExampleDlc", Assert.Single(runner.UninstallAttempts));
+        Assert.Equal("ExampleGame", Assert.Single(runner.Installed));
     }
 
     [Fact]
@@ -471,7 +440,7 @@ public sealed class EpicInstallServiceTests
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(
             () => service.UninstallDlcAsync(item, "ExampleGame"));
 
         Assert.Empty(runner.Commands);
@@ -501,79 +470,26 @@ public sealed class EpicInstallServiceTests
     }
 
     [Fact]
-    public async Task UninstallAsync_UnregistersInstalledDlcsBeforeTheMainGame()
+    public async Task UninstallAsync_UnregistersLocalDlcsBeforeTheMainGameWithoutAnOnlineCatalog()
     {
         using var temp = new TemporaryDirectory();
         var installPath = temp.CreateDirectory("installed-game");
         var item = CreateEpicItem();
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = installPath;
-        var catalogJson = """
-            [
-              {
-                "app_name": "ExampleGame",
-                "app_title": "Example Game",
-                "asset_infos": { "Windows": { "build_version": "1.0" } },
-                "dlcs": [
-                  {
-                    "app_name": "ExampleDlc",
-                    "app_title": "Example DLC",
-                    "asset_infos": { "Windows": { "build_version": "2.0" } }
-                  }
-                ]
-              }
-            ]
-            """;
-        var installedJson = $$"""
-            [
-              {
-                "app_name": "ExampleDlc",
-                "title": "Example DLC",
-                "install_path": {{System.Text.Json.JsonSerializer.Serialize(installPath)}},
-                "executable": "",
-                "version": "2.0",
-                "platform": "Windows",
-                "install_size": 2048,
-                "is_dlc": true
-              }
-            ]
-            """;
-        var runner = new QueueProcessRunner(
-            new LegendaryCliResult(0, catalogJson, string.Empty),
-            new LegendaryCliResult(0, installedJson, string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty),
-            new LegendaryCliResult(0, string.Empty, string.Empty),
-            new LegendaryCliResult(0, "[]", string.Empty));
+        var runner = new LegendaryUninstallBackend(temp, installPath, withDlc: true);
         var service = CreateService(runner);
         service.WriteMarker(installPath, item);
+        temp.CreateFile("installed-game/managed-game.dat");
+        temp.CreateFile("installed-game/managed-dlc.dat");
 
-        await service.UninstallAsync(item);
+        var result = await service.UninstallAsync(item);
 
+        Assert.True(result.BackendComplete);
+        Assert.Equal(new[] { "ExampleDlc", "ExampleGame" }, runner.UninstallAttempts);
+        Assert.Equal(1, result.RemovedDlcCount);
+        Assert.DoesNotContain(runner.Commands, command => command.Arguments[0] == "list");
         Assert.False(Directory.Exists(installPath));
-        Assert.Collection(
-            runner.Commands,
-            command => Assert.Equal(["list", "--json"], command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments),
-            command => Assert.Equal(
-                ["--yes", "uninstall", "ExampleDlc", "--skip-uninstaller"],
-                command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments),
-            command => Assert.Equal(
-                ["--yes", "uninstall", "ExampleGame", "--skip-uninstaller"],
-                command.Arguments),
-            command => Assert.Equal(["list-installed", "--json"], command.Arguments));
     }
-
-    private static string CreateEmptyDlcCatalogJson() => """
-        [
-          {
-            "app_name": "ExampleGame",
-            "app_title": "Example Game",
-            "asset_infos": { "Windows": { "build_version": "1.0" } },
-            "dlcs": []
-          }
-        ]
-        """;
 
     private static string CreateDlcCatalogJson() => """
         [
@@ -603,12 +519,6 @@ public sealed class EpicInstallServiceTests
 
     private static EpicInstallService CreateService(ILegendaryCliProcessRunner runner) =>
         new(new LegendaryCliClient(runner), new RecordingErrorService());
-
-    private static QueueProcessRunner CreateSuccessfulUninstallRunner() => new(
-        new LegendaryCliResult(0, CreateEmptyDlcCatalogJson(), string.Empty),
-        new LegendaryCliResult(0, "[]", string.Empty),
-        new LegendaryCliResult(0, string.Empty, string.Empty),
-        new LegendaryCliResult(0, "[]", string.Empty));
 
     private static MediaItem CreateEpicItem() => new("Example Game")
     {

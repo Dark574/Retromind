@@ -19,6 +19,7 @@ internal static partial class LinuxFileSystemHelper
     {
         internal bool IsDirectory => FileType == 0x4000;
         internal bool IsLink => FileType == 0xA000;
+        internal bool IsRegularFile => FileType == RegularFile;
     }
 
     internal static EntryIdentity? ReadEntryIdentity(string path)

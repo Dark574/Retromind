@@ -142,42 +142,25 @@ internal sealed partial class LegendaryCliClient
             .ConfigureAwait(false);
     }
 
-    internal async Task UninstallAsync(
+    internal async Task RemoveInstallRegistrationAsync(
         string appName,
-        bool keepFiles,
         Action<string>? outputReceived = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appName);
         var normalizedAppName = appName.Trim();
-        var arguments = new List<string>
-        {
-            "--yes",
-            "uninstall",
-            normalizedAppName,
-            "--skip-uninstaller"
-        };
-        if (keepFiles)
-            arguments.Add("--keep-files");
-
         await ExecuteAsync(
                 new LegendaryCliCommand(
-                    keepFiles ? "installation registration cleanup" : "game uninstallation",
-                    arguments,
+                    "installation registration cleanup",
+                    ["--yes", "uninstall", normalizedAppName, "--skip-uninstaller", "--keep-files"],
                     Timeout.InfiniteTimeSpan,
                     outputReceived),
                 ct)
             .ConfigureAwait(false);
 
         var installedGames = await GetInstalledGamesAsync(ct).ConfigureAwait(false);
-        if (installedGames.Any(game => string.Equals(
-                game.AppName,
-                normalizedAppName,
-                StringComparison.Ordinal)))
-        {
-            throw new LegendaryCliException(
-                "Legendary finished without removing the game's installation registration.");
-        }
+        if (installedGames.Any(game => string.Equals(game.AppName, normalizedAppName, StringComparison.Ordinal)))
+            throw new LegendaryCliException("Legendary finished without removing the game's installation registration.");
     }
 
     internal async Task<IReadOnlyList<LegendaryGame>> GetGamesAsync(CancellationToken ct = default)
@@ -611,7 +594,7 @@ internal sealed partial class LegendaryCliClient
 
         outputReceived?.Invoke(
             $"[Retromind] Removing stale Legendary registration for missing path '{registeredInstallPath}'...");
-        await UninstallAsync(appName, keepFiles: true, outputReceived, ct).ConfigureAwait(false);
+        await RemoveInstallRegistrationAsync(appName, outputReceived, ct).ConfigureAwait(false);
     }
 
     internal async Task<LegendaryLaunchParameters> GetLaunchParametersAsync(

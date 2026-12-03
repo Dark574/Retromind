@@ -1,12 +1,14 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
 using Retromind.Views;
 
@@ -164,6 +166,14 @@ internal sealed partial class DesktopEpicWorkflow
         Window owner,
         CancellationToken dialogCancellationToken)
     {
+        StoreDirectoryDeletionHelper.DirectoryIdentity target;
+        try { target = await CaptureUninstallTargetAsync(item); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ShowInfoDialog(owner, BuildShortErrorDetail(ex));
+            return false;
+        }
+
         var confirmed = await ShowConfirmDialog(
             owner,
             string.Format(
@@ -195,14 +205,20 @@ internal sealed partial class DesktopEpicWorkflow
                     CultureInfo.CurrentCulture,
                     T("Epic.Dlc.UninstallStartingFormat", "Uninstalling DLC \"{0}\" through Legendary..."),
                     entry.Title));
-            await _epicInstallService.UninstallDlcAsync(
+            var result = await _epicInstallService.UninstallDlcAsync(
                 item,
                 entry.AppName,
                 line => AppendProcessLog(progressVm, line),
                 linkedCancellation.Token,
-                preserveReferencedInstall: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item));
-            AppendProcessLog(progressVm, T("Epic.Dlc.UninstallSuccess", "DLC uninstalled."));
-            return true;
+                preserveReferencedInstall: path => CheckConfirmedUninstallTargetAsync(target, item, path));
+            if (result.BackendComplete)
+                AppendProcessLog(progressVm, T("Epic.Dlc.UninstallSuccess", "DLC uninstalled."));
+            else
+                AppendProcessLog(progressVm, FormatEpicUninstallAttention(result, result.PreservedInstallDirectory ?? item.Title));
+            if (result.PrefixPreserved && item.PrefixPath is { Length: > 0 } prefix)
+                AppendProcessLog(progressVm, PreservedPrefixMessage(prefix));
+            // A confirmed deregistration must refresh the DLC list even when some files remain.
+            return result.Registration == LegendaryRegistrationState.Removed;
         }
         catch (OperationCanceledException)
         {
@@ -217,7 +233,7 @@ internal sealed partial class DesktopEpicWorkflow
                 string.Format(
                     CultureInfo.CurrentCulture,
                     T("Epic.Dlc.OperationFailedFormat", "The DLC operation failed: {0}"),
-                    BuildShortErrorDetail(ex)));
+                    ex is EpicUninstallBlockedException ? ex.Message : BuildShortErrorDetail(ex)));
             return false;
         }
         finally

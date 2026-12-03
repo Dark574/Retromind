@@ -19,7 +19,8 @@ internal sealed record LegendaryCliCommand(
     Action<string>? OutputReceived = null,
     string? StandardInput = null,
     bool SuppressBrowserLaunch = false,
-    bool IncludeErrorDetails = true)
+    bool IncludeErrorDetails = true,
+    bool UseUninstallConfiguration = false)
 {
     public override string ToString()
     {
@@ -35,6 +36,7 @@ internal sealed record LegendaryCliResult(
 
 internal interface ILegendaryCliProcessRunner
 {
+    string? ConfigDirectory => null;
     Task<LegendaryCliResult> RunAsync(LegendaryCliCommand command, CancellationToken ct = default);
 }
 
@@ -45,6 +47,8 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
     private readonly LegendaryExecutableResolver _executableResolver;
     private readonly string _configDirectory;
     private readonly SemaphoreSlim _operation = new(1, 1);
+
+    public string ConfigDirectory => _configDirectory;
 
     internal LegendaryCliProcessRunner(
         LegendaryExecutableResolver executableResolver,
@@ -68,7 +72,32 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
         await _operation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await RunProcessAsync(command, ct).ConfigureAwait(false);
+            if (!command.UseUninstallConfiguration)
+                return await RunProcessAsync(command, ct).ConfigureAwait(false);
+
+            // Keep the real local registration while disabling aliases and Epic Launcher synchronization.
+            var temporary = Directory.CreateTempSubdirectory("retromind-legendary-").FullName;
+            var config = Path.Combine(temporary, "uninstall.ini");
+            try
+            {
+                await File.WriteAllTextAsync(config, """
+                    [Legendary]
+                    disable_auto_aliasing = true
+                    egl_sync = false
+                    disable_update_check = true
+                    disable_update_notice = true
+                    """, ct).ConfigureAwait(false);
+                return await RunProcessAsync(command with
+                {
+                    Arguments = ["--config-file", config, .. command.Arguments]
+                }, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                try { File.Delete(config); Directory.Delete(temporary); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { Debug.WriteLine("[Legendary] Temporary uninstall configuration could not be removed."); }
+            }
         }
         finally
         {

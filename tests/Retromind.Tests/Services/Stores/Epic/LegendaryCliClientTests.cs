@@ -597,21 +597,21 @@ public sealed class LegendaryCliClientTests
     }
 
     [Fact]
-    public async Task UninstallAsync_RemovesLegendaryRegistrationAndVerifiesResult()
+    public async Task RemoveInstallRegistrationAsync_UsesKeepFilesAndVerifiesResult()
     {
         var runner = new FakeProcessRunner(
             new LegendaryCliResult(0, string.Empty, string.Empty),
             new LegendaryCliResult(0, "[]", string.Empty));
         var client = new LegendaryCliClient(runner);
 
-        await client.UninstallAsync("ExampleGame", keepFiles: false);
+        await client.RemoveInstallRegistrationAsync("ExampleGame");
 
         Assert.Collection(
             runner.Commands,
             command =>
             {
                 Assert.Equal(
-                    ["--yes", "uninstall", "ExampleGame", "--skip-uninstaller"],
+                    ["--yes", "uninstall", "ExampleGame", "--skip-uninstaller", "--keep-files"],
                     command.Arguments);
                 Assert.Equal(Timeout.InfiniteTimeSpan, command.Timeout);
             },

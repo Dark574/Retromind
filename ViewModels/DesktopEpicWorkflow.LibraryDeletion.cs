@@ -34,7 +34,7 @@ internal sealed partial class DesktopEpicWorkflow
             var message = string.Format(CultureInfo.CurrentCulture, T("Epic.Delete.ManagedPrefixOwnershipFormat",
                 "Delete \"{0}\" from the library?\n\nLegendary will remove the managed game files and registration. If the Wine/Proton prefix must be kept, the library entry will remain with its path.\n\nThis action cannot be undone."),
                 item.Title);
-            if (!await ShowConfirmDialog(owner, message) || !await EnsureEpicSignInAsync(owner))
+            if (!await ShowConfirmDialog(owner, message))
                 return (false, null);
 
             EpicUninstallResult uninstallResult;
@@ -49,6 +49,15 @@ internal sealed partial class DesktopEpicWorkflow
                     preserveReferencedInstall: path => CheckConfirmedUninstallTargetAsync(target, item, path));
                 preservedEpicInstallDirectory = uninstallResult.PreservedInstallDirectory;
             }
+            if (!uninstallResult.BackendComplete)
+            {
+                var details = FormatEpicUninstallAttention(uninstallResult, target.Path);
+                if (uninstallResult.PrefixPreserved && item.PrefixPath is { Length: > 0 } keptPrefix)
+                    details += Environment.NewLine + PreservedPrefixMessage(keptPrefix);
+                await ShowInfoDialog(owner, details);
+                return (false, null);
+            }
+
             if (uninstallResult.PrefixPreserved && item.PrefixPath is { Length: > 0 } prefix)
             {
                 await ShowInfoDialog(owner, PreservedPrefixMessage(prefix));
@@ -75,7 +84,7 @@ internal sealed partial class DesktopEpicWorkflow
                     T(
                         "Epic.Delete.UninstallFailedFormat",
                         "The Epic Games installation could not be removed, so the library item was kept:\n\n{0}"),
-                    BuildShortErrorDetail(ex)));
+                    ex is EpicUninstallBlockedException ? ex.Message : BuildShortErrorDetail(ex)));
             return (false, null);
         }
         return (true, preservedEpicInstallDirectory);

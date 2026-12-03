@@ -2122,4 +2122,77 @@ Legendary will remove the managed game files and registration. If the Wine/Proto
 
 This action cannot be undone.</value>
   </data>
+  <data name="Epic.Uninstall.BlockedLocalPathFormat" xml:space="preserve">
+    <value>The saved Epic game folder is missing, invalid or no longer owned by this item: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedTreeFormat" xml:space="preserve">
+    <value>The Epic game folder cannot be safely inspected or contains a link, special file or mount: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedVersionFormat" xml:space="preserve">
+    <value>This Legendary version has not been verified for file removal. Use the bundled Legendary for: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedRegistryFormat" xml:space="preserve">
+    <value>Legendary's local installation registrations could not be verified for: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedDlcFormat" xml:space="preserve">
+    <value>Legendary cannot verify that DLC '{0}' belongs to the game in: {1}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedDlcMetadataFormat" xml:space="preserve">
+    <value>The locally installed DLCs could not be assigned safely for: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedSharedDlcFilesFormat" xml:space="preserve">
+    <value>This DLC shares manifest files with the game or another installed DLC: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedVerificationFormat" xml:space="preserve">
+    <value>The Epic installation could not be safely verified for removal: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedPlatformFormat" xml:space="preserve">
+    <value>Retromind cannot safely remove an Epic Launcher-synchronized or non-Windows registration: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedRegistrationFormat" xml:space="preserve">
+    <value>Legendary's registration for '{0}' does not match the managed game folder. Expected {1}. Registered {2}.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationMissing" xml:space="preserve">
+    <value>missing</value>
+  </data>
+  <data name="Epic.Uninstall.BlockedManifestFormat" xml:space="preserve">
+    <value>The installed manifest for '{0}' could not be verified or contains unsafe paths. Game folder: {1}</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationRemoved" xml:space="preserve">
+    <value>Legendary removed the installation registration.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationRetained" xml:space="preserve">
+    <value>The installation is still registered in Legendary.</value>
+  </data>
+  <data name="Epic.Uninstall.RegistrationUnknown" xml:space="preserve">
+    <value>Retromind could not verify the current Legendary registration.</value>
+  </data>
+  <data name="Epic.Uninstall.DlcRegistrationsRemovedFormat" xml:space="preserve">
+    <value>Confirmed DLC registrations removed: {0}.</value>
+  </data>
+  <data name="Epic.Uninstall.CancelledDuringCommand" xml:space="preserve">
+    <value>Removal was interrupted during a Legendary command.</value>
+  </data>
+  <data name="Epic.Uninstall.CancelledAfterCommand" xml:space="preserve">
+    <value>Removal was interrupted after a Legendary command returned.</value>
+  </data>
+  <data name="Epic.Uninstall.BackendReportedFailure" xml:space="preserve">
+    <value>Legendary reported a file removal or process error.</value>
+  </data>
+  <data name="Epic.Uninstall.ManagedFilesRemain" xml:space="preserve">
+    <value>Some managed files remain. Review the game folder manually.</value>
+  </data>
+  <data name="Epic.Uninstall.AttemptedFilesAbsent" xml:space="preserve">
+    <value>The managed files checked so far are absent. Review the game folder before further cleanup.</value>
+  </data>
+  <data name="Epic.Uninstall.FilesUnknown" xml:space="preserve">
+    <value>Retromind could not confirm complete file removal. Review the game folder manually.</value>
+  </data>
+  <data name="Epic.Uninstall.FolderFormat" xml:space="preserve">
+    <value>Game folder: {0}</value>
+  </data>
+  <data name="Epic.Uninstall.VerifiedUserFilesPreservedFormat" xml:space="preserve">
+    <value>The managed game files are absent. Other files in the folder were kept:
+{0}</value>
+  </data>
 </root>
