@@ -47,12 +47,26 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
 
     protected Task<bool> SaveData() => Workspace.SaveLibraryAsync();
     internal event Action<InstalledGameVersion, bool>? InstallationCompleted;
+    internal event Action<InstalledGameVersion>? InstallationApplied;
 
-    protected async Task<bool> SaveInstalledGameAsync(InstalledGameVersion installed)
+    protected async Task<bool> SaveInstalledGameAsync(MediaItem item, InstalledGameVersion installed, Action? release = null)
     {
-        var saved = await SaveData();
+        StampInstallation(item);
+        var proof = StoreInstallationReceipt.Read(item);
+        if (proof != null && release != null)
+            Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
+        installed = installed with { Receipt = proof?.Receipt };
+        InstallationApplied?.Invoke(installed);
+        var saved = await Workspace.SaveStoreMetadata();
+        saved |= Workspace.StorePersistence.IsPublished(proof);
         InstallationCompleted?.Invoke(installed, saved);
         return saved;
+    }
+
+    protected void StampInstallation(MediaItem item)
+    {
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = Guid.NewGuid().ToString("N");
+        Workspace.MarkLibraryDirty();
     }
 
     protected void NotifyPlayAvailabilityChanged() => Workspace.RefreshActions();

@@ -61,7 +61,8 @@ internal sealed record GogInstallerWorkflowResult(
     bool ArchivePending = false,
     bool? PackageFilesVerified = null,
     bool PayloadMayBeIncomplete = false,
-    StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null);
+    StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null,
+    GogInstallerStagingUse? StagingUse = null);
 
 /// <summary>
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
@@ -109,10 +110,12 @@ public sealed class GogInstallerWorkflowService
 
         await Task.Yield();
         StoreDirectoryDeletionHelper.DirectoryIdentity? install = null;
+        GogInstallerStagingUse stagingUse;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             request = request with { StagingDirectory = GetInstallStaging(request) };
+            stagingUse = GogInstallerStagingUse.Begin(request.StagingDirectory);
             if (request.IsDlc && (request.TrackBaseGameInstallation || request.CleanInstall || request.UseTemporaryLinuxDestination))
                 throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
             if (request.CleanInstall)
@@ -329,6 +332,7 @@ public sealed class GogInstallerWorkflowService
                 ex.Message);
         }
 
+        stagingUse.Capture(downloadedPackage.StagingDirectory);
         installationStarted?.Invoke();
         appendLog("[Install] Starting installer execution...");
         var executionResult = await RunDownloadedInstallerAsync(
@@ -338,7 +342,7 @@ public sealed class GogInstallerWorkflowService
                 install,
                 cancellationToken)
             .ConfigureAwait(false);
-        return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending };
+        return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse };
     }
 
     // A fresh install can reuse provider-verified files, but cannot replace a different retained snapshot.
@@ -442,7 +446,8 @@ public sealed class GogInstallerWorkflowService
         { Debug.WriteLine("[GOG] Could not clear the local archive retry."); }
     }
 
-    internal static GogStagingCleanup DeleteStagingDirectoryBestEffort(string? stagingDirectory)
+    internal static GogStagingCleanup DeleteStagingDirectoryBestEffort(string? stagingDirectory,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? expected = null)
     {
         if (string.IsNullOrWhiteSpace(stagingDirectory))
             return new(string.Empty, GogStagingCleanupStatus.Missing);
@@ -455,7 +460,7 @@ public sealed class GogInstallerWorkflowService
                 return new(fullPath, GogStagingCleanupStatus.Incomplete, "The path is outside managed installer staging.");
             if (GogInstallerPayload.HasArchiveRetry(fullPath))
                 return new(fullPath, GogStagingCleanupStatus.Retained);
-            return GogStagingCleanup.RemoveDirectory(fullPath);
+            return GogStagingCleanup.RemoveDirectory(fullPath, expected);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
         {

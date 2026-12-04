@@ -8,6 +8,7 @@ public static class CustomFieldKeyHelper
 
     public const string StoreProviderId = InternalStorePrefix + "ProviderId";
     public const string StoreGameId = InternalStorePrefix + "GameId";
+    internal const string StoreInstallationReceipt = InternalStorePrefix + "InstallationReceipt";
     public const string StoreInstallPath = InternalStorePrefix + "InstallPath";
     public const string StoreInstallPlatform = InternalStorePrefix + "InstallPlatform";
     public const string StoreInstallRunnerVersionId = InternalStorePrefix + "InstallRunnerVersionId";

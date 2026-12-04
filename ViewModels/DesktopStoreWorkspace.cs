@@ -26,4 +26,9 @@ internal sealed record DesktopStoreWorkspace(
     Func<MediaNode, Task> RefreshItemAsync,
     Func<MediaNode, IReadOnlyList<MediaItem>, Task> PublishImportAsync,
     Func<int>? GetLibraryVersion = null,
-    Func<int>? GetSettingsVersion = null);
+    Func<int>? GetSettingsVersion = null,
+    Func<Task<bool>>? SaveStoreMetadataAsync = null)
+{
+    internal DesktopStorePersistence StorePersistence { get; } = new();
+    internal Task<bool> SaveStoreMetadata() => (SaveStoreMetadataAsync ?? SaveLibraryAsync)();
+}

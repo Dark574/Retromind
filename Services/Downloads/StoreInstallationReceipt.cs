@@ -1,0 +1,55 @@
+using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Stores.Gog;
+
+namespace Retromind.Services.Downloads;
+
+internal sealed record StoreInstallationReceipt(string Token, string Revision, string PathHash)
+{
+    internal static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    internal bool IsValid => Guid.TryParseExact(Token, "N", out _) &&
+        IsHash(Revision) && IsHash(PathHash);
+
+    private static bool IsHash(string? value) =>
+        value is { Length: 64 } && System.Linq.Enumerable.All(value, Uri.IsHexDigit);
+
+    internal static InstalledGameVersion? Read(MediaItem item)
+    {
+        if (!StoreGameIdentityHelper.HasStoredIdentity(item) ||
+            !StoreGameIdentityHelper.TryGetIdentity(item, out var provider, out var gameId))
+            return null;
+
+        var fields = item.CustomFields;
+        var token = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt);
+        var path = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);
+        var version = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);
+        if (!Guid.TryParseExact(token, "N", out _) || string.IsNullOrWhiteSpace(path))
+            return null;
+
+        if (provider == StoreProviderBadgeHelper.EpicProviderId && !string.IsNullOrWhiteSpace(version))
+        {
+            var revision = Hash(version);
+            return new(item.Id, DownloadStore.Epic, gameId, revision, "windows",
+                Receipt: new(token!, revision, Hash(path)));
+        }
+
+        var platform = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform);
+        if (provider == StoreProviderBadgeHelper.GogProviderId && platform is "linux" or "windows")
+        {
+            var signature = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature);
+            if (!string.IsNullOrWhiteSpace(version) || !string.IsNullOrWhiteSpace(signature))
+            {
+                var revision = GogInstallerArchive.GetRevision(version, signature);
+                return new(item.Id, DownloadStore.Gog, gameId, revision, platform,
+                    Receipt: new(token!, revision, Hash(path)));
+            }
+        }
+
+        return null;
+    }
+}

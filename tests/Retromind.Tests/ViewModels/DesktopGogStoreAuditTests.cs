@@ -1,9 +1,11 @@
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Services.Stores.Security;
@@ -91,6 +93,7 @@ public sealed class DesktopGogStoreAuditTests
         using var fixture = await CreateFixtureAsync(temp, handler,
             () => Task.FromResult(++saveAttempts > 2));
         var (item, installedPath) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
         var stages = Path.Combine(installedPath, ".retromind-gog-installers", "dlc");
         var settings = new DownloadSettings { KeepGogInstallers = false };
         GogDlcCatalogEntry[]? originallySelected = null;
@@ -101,6 +104,7 @@ public sealed class DesktopGogStoreAuditTests
                 originallySelected ??= selected.ToArray();
                 return fixture.Desktop.InstallGogDlcsAsync(item, selected, null!, ct, settings, progress);
             });
+        fixture.Desktop.ConnectDlcSaveStatus(dialog, item);
         await dialog.LoadAsync();
         dialog.SelectAllFilteredCommand.Execute(null);
         Assert.Equal(2, dialog.SelectedCount);
@@ -117,23 +121,35 @@ public sealed class DesktopGogStoreAuditTests
         Assert.False(dialog.InstallSelectedCommand.CanExecute(null));
         Assert.NotEmpty(Directory.EnumerateFiles(Path.Combine(stages, "456"), "*.sh", SearchOption.AllDirectories));
 
-        await dialog.RetrySaveCommand.ExecuteAsync(null);
-        Assert.True(dialog.IsSavePending);
+        dialog.Dispose();
+        using var reopened = new GogDlcDialogViewModel(fixture.Installer, "123", GogInstallPlatform.Linux,
+            item.GogDlcInstallations, (selected, _, ct) =>
+                fixture.Desktop.InstallGogDlcsAsync(item, selected, null!, ct, settings, progress));
+        fixture.Desktop.ConnectDlcSaveStatus(reopened, item);
+        await reopened.LoadAsync();
+        Assert.True(reopened.IsSavePending);
+        var savedDlc = Assert.Single(reopened.FilteredDlcs, entry => entry.ProductId == "456");
+        Assert.True(savedDlc.IsInstalled);
+        Assert.False(savedDlc.IsSelected);
+
+        await reopened.RetrySaveCommand.ExecuteAsync(null);
+        Assert.True(reopened.IsSavePending);
         Assert.Equal(2, saveAttempts);
-        await dialog.RetrySaveCommand.ExecuteAsync(null);
-        Assert.False(dialog.IsSavePending);
+        await reopened.RetrySaveCommand.ExecuteAsync(null);
+        Assert.False(reopened.IsSavePending);
         Assert.Equal(3, saveAttempts);
         Assert.Equal(1, InstallerRuns("456"));
         Assert.False(Directory.Exists(Path.Combine(stages, "456")) &&
             Directory.EnumerateFiles(Path.Combine(stages, "456"), "*.sh", SearchOption.AllDirectories).Any());
 
-        await dialog.InstallSelectedCommand.ExecuteAsync(null);
+        reopened.SelectAllFilteredCommand.Execute(null);
+        await reopened.InstallSelectedCommand.ExecuteAsync(null);
         Assert.True(item.GogDlcInstallations!.Single(state => state.ProductId == "457").Incomplete);
         Assert.Equal(1, InstallerRuns("457"));
         temp.CreateFile("Library/Games/fixture/allow-457");
-        dialog.SelectAllFilteredCommand.Execute(null);
-        Assert.Equal(1, dialog.SelectedCount);
-        await dialog.InstallSelectedCommand.ExecuteAsync(null);
+        reopened.SelectAllFilteredCommand.Execute(null);
+        Assert.Equal(1, reopened.SelectedCount);
+        await reopened.InstallSelectedCommand.ExecuteAsync(null);
         Assert.False(item.GogDlcInstallations!.Single(state => state.ProductId == "457").Incomplete);
         Assert.Equal(2, InstallerRuns("457"));
 
@@ -166,10 +182,12 @@ public sealed class DesktopGogStoreAuditTests
         var saves = 0;
         using var fixture = await CreateFixtureAsync(temp, handler, () => Task.FromResult(++saves != 2));
         var (item, installPath) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
         var progress = new ProcessLogViewModel("Audit", newestFirst: true);
         using var dialog = new GogDlcDialogViewModel(fixture.Installer, "123", GogInstallPlatform.Linux,
             installAsync: (selected, _, ct) => fixture.Desktop.InstallGogDlcsAsync(item, selected, null!, ct,
                 new DownloadSettings { KeepGogInstallers = false }, progress));
+        fixture.Desktop.ConnectDlcSaveStatus(dialog, item);
         await dialog.LoadAsync();
         dialog.SelectAllFilteredCommand.Execute(null);
 
@@ -185,6 +203,90 @@ public sealed class DesktopGogStoreAuditTests
         Assert.Single(File.ReadAllLines(Path.Combine(installPath, "457.runs")));
         dialog.SelectAllFilteredCommand.Execute(null);
         Assert.Equal("457", Assert.Single(dialog.FilteredDlcs, entry => entry.IsSelected).ProductId);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task BackgroundSaveReleasesOnlyTheOriginalUnusedDlcStaging(bool usedAgain, bool archivePending)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Fixture.AppImage")));
+        using var handler = new GogResponses();
+        var saves = 0;
+        using var fixture = await CreateFixtureAsync(temp, handler, () => Task.FromResult(++saves > 1));
+        var (item, path) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
+        var progress = new ProcessLogViewModel("Audit", newestFirst: true);
+        var settings = new DownloadSettings { KeepGogInstallers = false };
+        using (var dialog = new GogDlcDialogViewModel(fixture.Installer, "123", GogInstallPlatform.Linux,
+                   installAsync: (selected, _, ct) => fixture.Desktop.InstallGogDlcsAsync(item, selected,
+                       null!, ct, settings, progress)))
+        {
+            fixture.Desktop.ConnectDlcSaveStatus(dialog, item);
+            await dialog.LoadAsync();
+            Assert.Single(dialog.FilteredDlcs, entry => entry.ProductId == "456").IsSelected = true;
+            await dialog.InstallSelectedCommand.ExecuteAsync(null);
+            Assert.True(dialog.IsSavePending);
+        }
+
+        var stage = Assert.Single(Directory.EnumerateFiles(Path.Combine(path, ".retromind-gog-installers", "dlc"),
+            "*.sh", SearchOption.AllDirectories));
+        var directory = Path.GetDirectoryName(stage)!;
+        // A new staging owner is enough to revoke the old cleanup right even when it uses the same inode.
+        var activeUse = usedAgain ? GogInstallerStagingUse.Begin(directory) : null;
+        if (archivePending)
+            GogInstallerPayload.RememberArchiveRetry(directory, new string('A', 64));
+
+        item.Title = "Another change before save";
+        Assert.True(await fixture.Workspace.SaveStoreMetadata());
+        Assert.False(fixture.Workspace.StorePersistence.IsDlcSavePending(item));
+        Assert.Equal(usedAgain || archivePending, File.Exists(stage));
+        Assert.Single(File.ReadAllLines(Path.Combine(path, "456.runs")));
+        GC.KeepAlive(activeUse);
+    }
+
+    [Fact]
+    public async Task BaseInstallerCompletesOnceAndItsStagingSurvivesUntilTheLaterSave()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Fixture.AppImage")));
+        using var handler = new GogResponses();
+        var attempts = 0;
+        using var fixture = await CreateFixtureAsync(temp, handler, () => Task.FromResult(++attempts > 1));
+        var gameId = "456";
+        var installPath = temp.CreateDirectory("Library", "Games", "main-fixture");
+        var item = new MediaItem("GOG base fixture")
+        {
+            CustomFields =
+            {
+                [CustomFieldKeyHelper.StoreProviderId] = "gog",
+                [CustomFieldKeyHelper.StoreGameId] = gameId
+            }
+        };
+        fixture.Category.Items.Add(item);
+        var package = await fixture.Installer.ResolveInstallerPackageAsync(gameId, GogInstallPlatform.Linux, default);
+        Assert.NotNull(package);
+        var staging = Path.Combine(installPath, ".retromind-gog-installers", "base");
+        var result = await fixture.InstallerWorkflow.RunAsync(new GogInstallerWorkflowRequest(
+            item, gameId, installPath, GogInstallPlatform.Linux, package, staging,
+            GogWindowsInstallerPreference.AutoPrefer64, CreateDesktopShortcut: false,
+            CreateStartMenuShortcuts: false, CleanInstall: false, UseTemporaryLinuxDestination: false,
+            RequireLinuxPayloadChange: false, TrackBaseGameInstallation: true), _ => { });
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.NotNull(result.StagingUse);
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = installPath;
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "linux";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = GogInstallerFingerprint.NormalizeVersion(package.Version)!;
+        item.CustomFields[CustomFieldKeyHelper.StoreInstalledInstallerSignature] = GogInstallerFingerprint.BuildSignature(package);
+        Assert.False(await fixture.Desktop.SaveGogInstallationAsync(item, package, null,
+            release: () => result.StagingUse.Release()));
+        Assert.NotNull(StoreInstallationReceipt.Read(item));
+        Assert.True(Directory.Exists(staging));
+        Assert.True(await fixture.Workspace.SaveStoreMetadata());
+        Assert.False(Directory.Exists(staging));
+        Assert.Single(File.ReadAllLines(Path.Combine(installPath, "456.runs")));
     }
 
     private static (MediaItem Item, string InstallPath) CreateInstalledItem(TemporaryDirectory temp)
@@ -222,20 +324,37 @@ public sealed class DesktopGogStoreAuditTests
         var auth = new GogAuthService(secrets, new GogOAuthClient(http), new GogPkceService(), new RecordingErrorService());
         var provider = new GogProvider(auth, new GogLibraryService(auth, http));
         Assert.True(await provider.TryRefreshSessionAsync());
-        var workspace = new DesktopStoreWorkspace(settings, () => null, () => null, () => new(),
-            () => false, () => false, _ => { }, _ => null, _ => null, save ?? (() => Task.FromResult(true)),
-            () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
+        var category = new MediaNode("Fixture");
+        var roots = new ObservableCollection<MediaNode> { category };
+        var version = 0;
+        var workspace = new DesktopStoreWorkspace(settings, () => null, () => null, () => roots,
+            () => false, () => false, _ => { }, item => category.Items.Contains(item) ? category : null,
+            _ => null, save ?? (() => Task.FromResult(true)),
+            () => version++, () => version++, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask,
+            GetLibraryVersion: () => version);
+        var desktopWorkspace = workspace with
+        {
+            SaveStoreMetadataAsync = async () =>
+            {
+                if (!await workspace.SaveLibraryAsync())
+                    return false;
+                var snapshot = new MediaDataService().CreateSnapshot(roots);
+                workspace.StorePersistence.Confirm(version, snapshot.Single().Items, workspace.FindParentNode);
+                return true;
+            }
+        };
         var installer = new GogInstallService(auth, http, http);
         var library = temp.CreateDirectory("Library");
         var installWorkflow = new GogInstallerWorkflowService(installer,
             new GogInstallerExecutionService(new GogInstallerProcessService(), library),
             new ProtonPrefixRelocationService(library, settings), temp.GetPath("installer-logs"));
-        var desktop = new DesktopGogWorkflow(workspace, provider, provider, installer,
+        var desktop = new DesktopGogWorkflow(desktopWorkspace, provider, provider, installer,
             new GogLaunchDetectionService(), installWorkflow);
-        return new GogFixture(http, desktop, installer);
+        return new GogFixture(http, desktop, installer, category, desktopWorkspace, installWorkflow);
     }
 
-    private sealed record GogFixture(HttpClient Http, DesktopGogWorkflow Desktop, GogInstallService Installer) : IDisposable
+    private sealed record GogFixture(HttpClient Http, DesktopGogWorkflow Desktop, GogInstallService Installer,
+        MediaNode Category, DesktopStoreWorkspace Workspace, GogInstallerWorkflowService InstallerWorkflow) : IDisposable
     {
         public void Dispose() => Http.Dispose();
     }

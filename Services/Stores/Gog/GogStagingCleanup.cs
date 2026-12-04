@@ -8,7 +8,8 @@ internal enum GogStagingCleanupStatus { Removed, Missing, Retained, Deferred, In
 
 internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus Status, string? Error = null)
 {
-    internal static GogStagingCleanup RemoveDirectory(string path)
+    internal static GogStagingCleanup RemoveDirectory(string path,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? expected = null)
     {
         try
         {
@@ -16,7 +17,14 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 throw new IOException("The staging directory path contains a symbolic link.");
             if (LinuxFileSystemHelper.ReadEntryIdentity(path) == null)
                 return new(path, GogStagingCleanupStatus.Missing);
-            StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(path);
+            if (expected is { } directory)
+            {
+                if (!FileSystemPathIdentity.Equals(path, directory.Path))
+                    throw new IOException("The staging directory path changed.");
+                StoreDirectoryDeletionHelper.DeleteDirectoryTree(directory, default);
+            }
+            else
+                StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(path);
             if (LinuxFileSystemHelper.ReadEntryIdentity(path) != null)
                 throw new IOException("The staging directory still exists after cleanup.");
             return new(path, GogStagingCleanupStatus.Removed);

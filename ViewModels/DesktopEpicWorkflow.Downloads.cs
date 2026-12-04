@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -32,8 +30,7 @@ internal sealed partial class DesktopEpicWorkflow
         return changed;
     }
 
-    private static string GetAvailableRevision(string version) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(version)));
+    private static string GetAvailableRevision(string version) => StoreInstallationReceipt.Hash(version);
 
     private static bool SetEpicUpdateAvailability(MediaItem item, bool available, string? revision = null)
     {
@@ -110,7 +107,7 @@ internal sealed partial class DesktopEpicWorkflow
     internal async Task<bool> SaveEpicInstallationAsync(MediaItem item, string appName, string version, bool repair = false)
     {
         InvalidateUpdateCatalog();
-        return await SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Epic, appName,
+        return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Epic, appName,
             string.IsNullOrWhiteSpace(version) ? string.Empty : GetAvailableRevision(version), "windows",
             CompletesUnversionedUpdates: !repair, ConfirmsRepair: repair));
     }
@@ -150,7 +147,8 @@ internal sealed partial class DesktopEpicWorkflow
 
             Workspace.MarkLibraryDirty();
             NotifyPlayAvailabilityChanged();
-            return new(DownloadState.Completed, await SaveData() ? DownloadReason.None : DownloadReason.SavePending);
+            return new(DownloadState.Completed,
+                await Workspace.SaveStoreMetadata() ? DownloadReason.None : DownloadReason.SavePending);
         }
         if (!execution.MayInstall)
             return new(DownloadState.InstallationPending, DownloadReason.EpicCombinedUpdate, ResolvedRevision: targetRevision);
@@ -196,7 +194,9 @@ internal sealed partial class DesktopEpicWorkflow
             Workspace.MarkLibraryDirty();
             NotifyPlayAvailabilityChanged();
             InvalidateUpdateCatalog();
-            return new(DownloadState.Completed, await SaveData() ? DownloadReason.None : DownloadReason.SavePending);
+            var saved = await SaveEpicInstallationAsync(item, appName, installed.Version, repair: execution.Job.RepairRequested);
+            return new(DownloadState.Completed, saved ? DownloadReason.None : DownloadReason.SavePending,
+                Installation: StoreInstallationReceipt.Read(item));
         }
         catch (Exception) when (confirmed)
         {

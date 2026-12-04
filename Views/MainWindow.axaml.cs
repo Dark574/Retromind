@@ -291,7 +291,7 @@ public partial class MainWindow : Window
 
                 if (!exitWithoutSaving)
                 {
-                    vm.ResumeDownloadsAfterCancelledClose();
+                    vm.ResumeAfterCancelledClose();
                     _closeInProgress = false;
                     return;
                 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using Retromind.Helpers;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
@@ -28,11 +30,25 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
     private CancellationTokenSource? _settingsSaveCancellation;
     private int _settingsDirtyVersion;
     internal int SettingsVersion => Volatile.Read(ref _settingsDirtyVersion);
-    private int _settingsSaveFailureVersion;
+    private int _settingsPublishedVersion;
+    private int _settingsRetryAttempt;
+    private bool _shutdown;
+    private bool _disposed;
     private bool _librarySaveFailed;
     private bool _settingsSaveFailed;
     private int _saveFailureNoticeShown;
     private int _suppressSaveFailureNotice;
+
+    internal event Action? SaveStatusChanged;
+
+    internal (bool Library, bool Settings) PendingFailures
+    {
+        get
+        {
+            lock (_stateLock)
+                return (_librarySaveFailed, _settingsSaveFailed);
+        }
+    }
 
     internal DesktopPersistenceCoordinator(
         LibraryChangeTracker libraryTracker,
@@ -83,9 +99,9 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
         if (_settingsService.HasLoadFailure)
             return (false, false);
 
+        var saveVersion = Volatile.Read(ref _settingsDirtyVersion);
         try
         {
-            var saveVersion = Volatile.Read(ref _settingsDirtyVersion);
             await SaveSettingsSnapshotAsync(saveVersion).ConfigureAwait(false);
             lock (_stateLock)
                 return (librarySaved && !_libraryLoadFailed() && _libraryTracker.IsTracking && !_libraryTracker.IsDirty &&
@@ -97,10 +113,24 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
             // Restore deliberately rejects regular settings writes.
             return (false, false);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            OnSettingsSaveFailed(ex);
             return (false, false);
+        }
+    }
+
+    internal async Task<bool> SaveLibraryAsync()
+    {
+        if (_libraryLoadFailed() || !_libraryTracker.IsTracking)
+            return false;
+        try
+        {
+            await _libraryTracker.SaveIfDirtyAsync(force: false).ConfigureAwait(false);
+            return _libraryTracker.IsTracking && !_libraryTracker.IsDirty;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -109,75 +139,149 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
         if (_settingsService.HasLoadFailure)
             return Task.CompletedTask;
 
-        var saveVersion = Interlocked.Increment(ref _settingsDirtyVersion);
-        CancelPendingSettingsSave();
-        _settingsSaveCancellation?.Dispose();
+        lock (_stateLock)
+        {
+            var version = Interlocked.Increment(ref _settingsDirtyVersion);
+            _settingsRetryAttempt = 0;
+            return _shutdown || _disposed ? Task.CompletedTask : ScheduleSettingsWrite(version, SettingsSaveDelay);
+        }
+    }
+
+    // Called under _stateLock. Both a newer edit and a restore cancel the active debounce.
+    private Task ScheduleSettingsWrite(int version, TimeSpan delay)
+    {
+        CancelSettingsWrite();
         _settingsSaveCancellation = new CancellationTokenSource();
         var token = _settingsSaveCancellation.Token;
-
         return Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(SettingsSaveDelay, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                await SaveSettingsSnapshotAsync(saveVersion, token).ConfigureAwait(false);
+                await Task.Delay(delay, token).ConfigureAwait(false);
+                await SaveSettingsSnapshotAsync(version, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                // A newer edit, restore, or shutdown can cancel the debounce.
+                // A later edit, restore or shutdown owns persistence now.
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[Settings] Debounced save failed: {ex.Message}");
-                OnSettingsSaveFailed(ex);
             }
-        }, token);
+        });
     }
 
-    internal void CancelPendingSettingsSave() => _settingsSaveCancellation?.Cancel();
+    internal void CancelPendingSettingsSave()
+    {
+        lock (_stateLock)
+            CancelSettingsWrite();
+    }
 
-    // Keep notices suppressed until the caller has finished closing its desktop session.
-    internal async Task FlushAsync(Func<Task> onSaved)
+    private void CancelSettingsWrite()
+    {
+        _settingsSaveCancellation?.Cancel();
+        _settingsSaveCancellation?.Dispose();
+        _settingsSaveCancellation = null;
+    }
+
+    internal void ResumeAfterCancelledShutdown()
+    {
+        Interlocked.Exchange(ref _suppressSaveFailureNotice, 0);
+        lock (_stateLock)
+        {
+            _shutdown = false;
+            if (!_settingsService.HasLoadFailure && (_settingsSaveFailed || SettingsVersion != _settingsPublishedVersion))
+            {
+                _settingsRetryAttempt = 0;
+                _ = ScheduleSettingsWrite(SettingsVersion, MetadataSaveRetry.Delays[0]);
+            }
+        }
+        _libraryTracker.ResumeSaveRetry();
+    }
+
+    internal void BeginShutdown()
     {
         Interlocked.Exchange(ref _suppressSaveFailureNotice, 1);
-        try
+        _libraryTracker.SuspendSaveRetry();
+        lock (_stateLock)
         {
-            if (!_libraryLoadFailed())
-                await _libraryTracker.SaveIfDirtyAsync(force: true).ConfigureAwait(false);
-
-            if (!_settingsService.HasLoadFailure)
-                await SaveSettingsSnapshotAsync(Volatile.Read(ref _settingsDirtyVersion)).ConfigureAwait(false);
-
-            lock (_stateLock) TryClearSaveFailureNotice();
-            await onSaved().ConfigureAwait(false);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _suppressSaveFailureNotice, 0);
+            _shutdown = true;
+            CancelSettingsWrite();
         }
     }
 
-    private Task SaveSettingsSnapshotAsync(int saveVersion, CancellationToken token = default) =>
-        _settingsService.RunSavePipelineAsync(async () =>
+    internal async Task FlushAsync(Func<Task> onSaved)
+    {
+        BeginShutdown();
+
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            int failureVersion;
-            lock (_stateLock) failureVersion = _settingsSaveFailureVersion;
-            var json = await _captureSettings().ConfigureAwait(false);
-            await _settingsService.SaveJsonAsync(json, token).ConfigureAwait(false);
-            lock (_stateLock)
+            var saveLibrary = !_libraryLoadFailed() && _libraryTracker.IsTracking;
+            if (saveLibrary)
+                await _libraryTracker.SaveIfDirtyAsync(force: attempt == 0).ConfigureAwait(false);
+
+            var settingsVersion = SettingsVersion;
+            if (!_settingsService.HasLoadFailure)
+                await SaveSettingsSnapshotAsync(settingsVersion).ConfigureAwait(false);
+
+            if (await _libraryTracker.TrySealAsync(() =>
+                (!saveLibrary || !_libraryTracker.IsDirty) &&
+                (_settingsService.HasLoadFailure || SettingsVersion == settingsVersion))
+                .ConfigureAwait(false))
             {
-                if (Volatile.Read(ref _settingsDirtyVersion) == saveVersion && failureVersion == _settingsSaveFailureVersion)
-                {
-                    _settingsSaveFailed = false;
-                    TryClearSaveFailureNotice();
-                }
+                await onSaved().ConfigureAwait(false);
+                return;
             }
-        }, token);
+        }
+
+        throw new IOException("Retromind metadata kept changing during the final save.");
+    }
+
+    private async Task SaveSettingsSnapshotAsync(int saveVersion, CancellationToken token = default)
+    {
+        var reported = false;
+        try
+        {
+            await _settingsService.RunSavePipelineAsync(async () =>
+            {
+                try
+                {
+                    var json = await _captureSettings().ConfigureAwait(false);
+                    await _settingsService.SaveJsonAsync(json, token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
+                {
+                    // Report before releasing the pipeline gate so a later successful
+                    // publication always supersedes this attempt's failure.
+                    reported = true;
+                    OnSettingsSaveFailed(ex, saveVersion, token);
+                    throw;
+                }
+                lock (_stateLock)
+                {
+                    if (SettingsVersion == saveVersion)
+                    {
+                        _settingsPublishedVersion = saveVersion;
+                        _settingsSaveFailed = false;
+                        _settingsRetryAttempt = 0;
+                        CancelSettingsWrite();
+                        TryClearSaveFailureNotice();
+                    }
+                }
+                SaveStatusChanged?.Invoke();
+            }, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!reported && ex is not OperationCanceledException && !token.IsCancellationRequested)
+        {
+            OnSettingsSaveFailed(ex, saveVersion, token);
+            throw;
+        }
+    }
 
     private void OnLibrarySaveFailed(Exception exception)
     {
         lock (_stateLock) _librarySaveFailed = true;
+        SaveStatusChanged?.Invoke();
         if (exception is not OperationCanceledException)
             ReportSaveFailure(exception);
     }
@@ -190,15 +294,19 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
                 _librarySaveFailed = false;
             TryClearSaveFailureNotice();
         }
+        SaveStatusChanged?.Invoke();
     }
 
-    private void OnSettingsSaveFailed(Exception exception)
+    private void OnSettingsSaveFailed(Exception exception, int version, CancellationToken token = default)
     {
         lock (_stateLock)
         {
             _settingsSaveFailed = true;
-            _settingsSaveFailureVersion++;
+            if (!_disposed && !_shutdown && !token.IsCancellationRequested && version == SettingsVersion &&
+                MetadataSaveRetry.IsRetryable(exception) && _settingsRetryAttempt < MetadataSaveRetry.Delays.Length)
+                _ = ScheduleSettingsWrite(version, MetadataSaveRetry.Delays[_settingsRetryAttempt++]);
         }
+        SaveStatusChanged?.Invoke();
         ReportSaveFailure(exception);
     }
 
@@ -250,8 +358,10 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
     {
         _libraryTracker.SaveFailed -= OnLibrarySaveFailed;
         _libraryTracker.SaveSucceeded -= OnLibrarySaveSucceeded;
-        CancelPendingSettingsSave();
-        _settingsSaveCancellation?.Dispose();
-        _settingsSaveCancellation = null;
+        lock (_stateLock)
+        {
+            _disposed = true;
+            CancelSettingsWrite();
+        }
     }
 }

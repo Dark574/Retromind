@@ -33,7 +33,6 @@ public sealed record GogDlcInstallBatchResult(
     IReadOnlySet<string>? IncompleteProductIds = null)
 {
     internal IReadOnlyDictionary<string, GogDlcInstallationState>? InstalledStates { get; init; }
-    internal Func<Task<bool>>? RetrySaveAsync { get; init; }
 }
 
 public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
@@ -50,6 +49,8 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     private int _selectedCount;
     private bool _disposed;
     private Func<Task<bool>>? _retrySaveAsync;
+    private DesktopStorePersistence? _storePersistence;
+    private MediaItem? _saveItem;
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -91,7 +92,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     public string ClearSelectionText => T("Gog.Dlc.ClearSelection", "Clear selection");
     public string InstallSelectionText => T("Gog.Dlc.InstallSelection", "Install / update selection");
     public string RetrySaveText => T("Gog.Dlc.RetrySave", "Retry library save");
-    public bool IsSavePending => _retrySaveAsync != null;
+    public bool IsSavePending => _saveItem != null && _storePersistence?.IsDlcSavePending(_saveItem) == true;
     public string LoadingText => T("Gog.Dlc.Loading", "Loading DLCs from GOG...");
     public string EmptyStateText => T("Gog.Dlc.EmptyState", "No DLCs match the current filter.");
     public string UpToDateText => T("Gog.Dlc.UpToDate", "Up to date");
@@ -294,7 +295,6 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
                 selected,
                 KeepOfflineInstallers,
                 _lifetimeCts.Token);
-            SetPendingSave(result.RetrySaveAsync);
             foreach (var productId in result.InstalledProductIds)
             {
                 _installedProductIds.Add(productId);
@@ -350,12 +350,29 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void SetPendingSave(Func<Task<bool>>? retrySave)
+    internal void ConnectSaveStatus(DesktopStorePersistence persistence, MediaItem item,
+        Func<Task<bool>> retrySave)
     {
+        _storePersistence = persistence;
+        _saveItem = item;
         _retrySaveAsync = retrySave;
+        persistence.DlcSaveChanged += OnPendingSaveChanged;
+        if (IsSavePending)
+            OnPendingSaveChanged(item);
+    }
+
+    private void OnPendingSaveChanged(MediaItem item)
+    {
+        if (!ReferenceEquals(item, _saveItem))
+            return;
+
         OnPropertyChanged(nameof(IsSavePending));
         RetrySaveCommand.NotifyCanExecuteChanged();
         InstallSelectedCommand.NotifyCanExecuteChanged();
+        if (IsSavePending)
+            StatusMessage = DesktopPersistenceCoordinator.OperationSavePendingMessage();
+        else if (StatusMessage == DesktopPersistenceCoordinator.OperationSavePendingMessage())
+            StatusMessage = string.Empty;
     }
 
     private async Task RetrySaveAsync()
@@ -366,11 +383,9 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         IsInstalling = true;
         try
         {
-            if (await save())
-            {
-                SetPendingSave(null);
+            await save();
+            if (!IsSavePending)
                 StatusMessage = T("Gog.Dlc.SaveCompleted", "DLC status saved to the library.");
-            }
         }
         finally
         {
@@ -454,6 +469,8 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
             return;
 
         _disposed = true;
+        if (_storePersistence != null)
+            _storePersistence.DlcSaveChanged -= OnPendingSaveChanged;
         foreach (var entry in _allEntries)
             entry.SelectionChanged -= OnEntrySelectionChanged;
         _lifetimeCts.Cancel();

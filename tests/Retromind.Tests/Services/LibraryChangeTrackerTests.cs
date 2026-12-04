@@ -7,6 +7,35 @@ namespace Retromind.Tests.Services;
 public sealed class LibraryChangeTrackerTests
 {
     [Fact]
+    public async Task FailedAutosaveRetriesTheCurrentVersionWithoutAnotherEdit()
+    {
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var roots = new ObservableCollection<MediaNode>();
+        var tracker = new LibraryChangeTracker(new MediaDataService(), (_, _) => { }, null, null, null,
+            () => Interlocked.Increment(ref attempts) == 1
+                ? Task.FromException(new IOException("Temporary write failure"))
+                : Task.CompletedTask);
+        tracker.Initialize(roots);
+        tracker.SaveFailed += _ => failed.TrySetResult();
+        tracker.SaveSucceeded += () => saved.TrySetResult();
+        try
+        {
+            roots.Add(new MediaNode("Save me"));
+            await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(tracker.IsDirty);
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(7));
+            Assert.Equal(2, attempts);
+            Assert.False(tracker.IsDirty);
+        }
+        finally
+        {
+            tracker.StopTracking();
+        }
+    }
+
+    [Fact]
     public void AddingRootNode_MarksLibraryDirty()
     {
         var roots = new ObservableCollection<MediaNode>();

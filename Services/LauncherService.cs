@@ -41,6 +41,13 @@ public sealed class LauncherService
     private readonly IErrorService? _errorService;
     private PendingGogCometCompletion? _pendingGogCometCompletion;
     private int _shutdownRequested;
+    private readonly object _launchLifecycleLock = new();
+    private readonly List<(MediaItem Item, DateTime CompletedAt, TimeSpan PlayTime)> _deferredStatistics = [];
+    private bool _statisticsFrozen;
+    private bool _statisticsStopped;
+
+    internal bool IsShuttingDown => Volatile.Read(ref _shutdownRequested) != 0;
+    internal event Action<MediaItem>? StatisticsUpdated;
 
     public LauncherService(
         string libraryRootPath,
@@ -116,6 +123,8 @@ public sealed class LauncherService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
+        if (IsShuttingDown)
+            return LaunchResult.Failed("Retromind is closing.");
         if (ParentalControlHelper.IsPlaybackBlocked(_settings, item))
             return ParentalBlockResult();
 
@@ -612,7 +621,7 @@ public sealed class LauncherService
         if (gracePeriod < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(gracePeriod));
 
-        Interlocked.Exchange(ref _shutdownRequested, 1);
+        BeginShutdown();
         var stopwatch = Stopwatch.StartNew();
         Task[] activeLaunchCompletions;
         lock (_gogLaunchCompletionLock)
@@ -642,6 +651,8 @@ public sealed class LauncherService
             remainingGracePeriod = TimeSpan.Zero;
 
         await StopPendingGogCometCompletionAsync(remainingGracePeriod).ConfigureAwait(false);
+        lock (_launchLifecycleLock)
+            _statisticsFrozen = true;
     }
 
     private async Task StopPendingGogCometCompletionAsync(TimeSpan gracefulWait)
@@ -680,13 +691,46 @@ public sealed class LauncherService
 
     internal void CancelPendingGogCometCompletion()
     {
-        Interlocked.Exchange(ref _shutdownRequested, 1);
+        BeginShutdown();
+        lock (_launchLifecycleLock)
+        {
+            _statisticsStopped = true;
+            _deferredStatistics.Clear();
+        }
         lock (_gogCometCompletionLock)
             _pendingGogCometCompletion?.Cancellation.Cancel();
     }
 
+    internal void BeginShutdown()
+    {
+        lock (_launchLifecycleLock)
+            Volatile.Write(ref _shutdownRequested, 1);
+    }
+
     internal void ResumeAfterCancelledShutdown() =>
-        Interlocked.Exchange(ref _shutdownRequested, 0);
+        UiThreadHelper.Post(() =>
+        {
+            lock (_launchLifecycleLock)
+            {
+                if (_statisticsStopped)
+                    return;
+                _statisticsFrozen = false;
+                Volatile.Write(ref _shutdownRequested, 0);
+                foreach (var (item, completedAt, playTime) in _deferredStatistics)
+                    UpdateStats(item, completedAt, playTime);
+                _deferredStatistics.Clear();
+            }
+        });
+
+    private Process? StartLaunchProcess(ProcessStartInfo startInfo, LaunchProcessOwnership? ownership)
+    {
+        lock (_launchLifecycleLock)
+        {
+            if (IsShuttingDown)
+                throw new OperationCanceledException("Retromind is closing.");
+            return _launchProcessService.Start(startInfo, ownership);
+        }
+    }
 
     private void ScheduleGogCometCompletion(IGogCometGameSession session)
     {
@@ -749,7 +793,7 @@ public sealed class LauncherService
     {
         var (startInfo, target) = PrepareCommandStartInfo(item, environmentOverrides, _launchEnvironmentService);
         launchLog.CaptureProcessStart(startInfo, target, environmentOverrides);
-        return _launchProcessService.Start(startInfo, ownership);
+        return StartLaunchProcess(startInfo, ownership);
     }
 
     internal static (ProcessStartInfo StartInfo, string Target) PrepareCommandStartInfo(MediaItem item,
@@ -904,7 +948,7 @@ public sealed class LauncherService
         {
             ValidateLaunchPrefix(WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime), knownRuntime);
         }
-        return _launchProcessService.Start(startInfo, ownership);
+        return StartLaunchProcess(startInfo, ownership);
     }
 
     internal static (ProcessStartInfo StartInfo, PrefixResolution? Prefix) PrepareNativeOrEmulatorStartInfo(
@@ -1290,7 +1334,7 @@ public sealed class LauncherService
                nativeWrappers.Any(w => LaunchRuntimeHelper.ContainsUmuToken(w.Path));
     }
 
-    private static async Task EvaluateSessionAsync(MediaItem item, TimeSpan elapsed)
+    private async Task EvaluateSessionAsync(MediaItem item, TimeSpan elapsed)
     {
         var seconds = elapsed.TotalSeconds;
 
@@ -1305,18 +1349,33 @@ public sealed class LauncherService
             ? elapsed
             : TimeSpan.Zero;
 
-        await UiThreadHelper.InvokeAsync(() => UpdateStats(item, effectiveSessionTime))
-            .ConfigureAwait(false);
+        await PublishStatisticsAsync(item, effectiveSessionTime).ConfigureAwait(false);
     }
 
-    private static Task RecordLaunchAsync(MediaItem item) =>
-        UiThreadHelper.InvokeAsync(() => UpdateStats(item, TimeSpan.Zero));
+    private Task RecordLaunchAsync(MediaItem item) => PublishStatisticsAsync(item, TimeSpan.Zero);
 
-    private static void UpdateStats(MediaItem item, TimeSpan sessionTime)
+    private Task PublishStatisticsAsync(MediaItem item, TimeSpan sessionTime)
     {
-        item.LastPlayed = DateTime.Now;
+        var completedAt = DateTime.Now;
+        return UiThreadHelper.InvokeAsync(() =>
+        {
+            lock (_launchLifecycleLock)
+            {
+                if (_statisticsStopped)
+                    return;
+                if (_statisticsFrozen)
+                    _deferredStatistics.Add((item, completedAt, sessionTime));
+                else
+                    UpdateStats(item, completedAt, sessionTime);
+            }
+        });
+    }
+
+    private void UpdateStats(MediaItem item, DateTime completedAt, TimeSpan sessionTime)
+    {
+        item.LastPlayed = completedAt;
         item.PlayCount++;
         item.TotalPlayTime += sessionTime;
+        StatisticsUpdated?.Invoke(item);
     }
-
 }

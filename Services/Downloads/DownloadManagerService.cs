@@ -34,6 +34,8 @@ public sealed class DownloadManagerService
     private bool _stopping;
     private bool _loaded;
     private bool _persistenceFailed;
+    private IReadOnlyDictionary<string, InstalledGameVersion> _publishedInstallations =
+        new Dictionary<string, InstalledGameVersion>(StringComparer.Ordinal);
 
     public DownloadManagerService(IErrorService errors)
         : this(Path.Combine(AppPaths.DataRoot, "State", "downloads.json"), errors, TimeProvider.System) { }
@@ -67,6 +69,81 @@ public sealed class DownloadManagerService
             return _jobs.Select(job => (job, _progress.GetValueOrDefault(job.Id))).ToArray();
     }
 
+    internal void SetPublishedInstallations(IEnumerable<InstalledGameVersion> installations)
+    {
+        lock (_gate)
+        {
+            // Duplicate IDs cannot authorize a queue acknowledgement.
+            _publishedInstallations = installations.GroupBy(item => item.ItemId, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+            if (!_loaded || _persistenceFailed)
+                return;
+
+            var reconciled = _jobs.Select(ConfirmPendingInstallation).ToList();
+            if (!_jobs.SequenceEqual(reconciled))
+                Save(reconciled);
+        }
+    }
+
+    private DownloadJob ConfirmPendingInstallation(DownloadJob job)
+    {
+        if (job is not
+            {
+                Kind: DownloadKind.Update, Reason: DownloadReason.SavePending,
+                State: DownloadState.Completed or DownloadState.Paused, PendingInstallation: { } receipt
+            } ||
+            !_publishedInstallations.TryGetValue(job.ItemId, out var published) ||
+            published.Store != job.Store || published.StoreGameId != job.StoreGameId ||
+            published.Platform != job.Platform || published.Receipt != receipt ||
+            (job.State == DownloadState.Completed ? job.Revision != receipt.Revision : job.Revision == receipt.Revision) ||
+            (_active != null && _active.Id == job.Id))
+            return job;
+
+        return job with
+        {
+            Reason = job.State == DownloadState.Completed ? DownloadReason.None : DownloadReason.UpdatePendingAfterRepair,
+            PendingInstallation = null
+        };
+    }
+
+    internal void RecordAppliedInstallation(InstalledGameVersion installed)
+    {
+        if (installed.Receipt == null || !installed.CanMatchUpdateRevision)
+            return;
+
+        lock (_gate)
+        {
+            if (_active is not { Installing: true } active || _persistenceFailed)
+                return;
+
+            var job = _jobs.FirstOrDefault(entry => entry.Id == active.Id);
+            if (job is not { Kind: DownloadKind.Update, State: DownloadState.Installing } ||
+                job.ItemId != installed.ItemId || job.Store != installed.Store ||
+                (job.Platform != null && job.Platform != installed.Platform) ||
+                (job.StoreGameId != null && job.StoreGameId != installed.StoreGameId))
+                return;
+
+            Update(job with
+            {
+                StoreGameId = installed.StoreGameId,
+                Platform = installed.Platform,
+                PendingInstallation = installed.Receipt,
+                Reason = DownloadReason.SavePending
+            });
+        }
+    }
+
+    private static DownloadJob RecoverAppliedInstallation(DownloadJob job)
+    {
+        if (job is { Kind: DownloadKind.Update, State: DownloadState.Installing, Reason: DownloadReason.SavePending,
+                PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform })
+            return ReconcileInstallation(job, new(job.ItemId, job.Store, product, receipt.Revision, platform,
+                Receipt: receipt), librarySaved: false);
+
+        return Recover(job);
+    }
+
     internal void CompleteInstalledUpdate(InstalledGameVersion installed, bool librarySaved)
     {
         lock (_gate)
@@ -88,7 +165,7 @@ public sealed class DownloadManagerService
                     return job;
                 }
 
-                return ReconcileInstallation(job, installed, librarySaved);
+                return ConfirmPendingInstallation(ReconcileInstallation(job, installed, librarySaved));
             }).ToList();
 
             if (!_jobs.SequenceEqual(next) && Save(next))
@@ -123,6 +200,9 @@ public sealed class DownloadManagerService
         var updateRemains = !sameRevision && job.Revision.Length != 0;
         return job with
         {
+            StoreGameId = installed.Receipt != null ? installed.StoreGameId : job.StoreGameId,
+            Platform = installed.Receipt != null ? installed.Platform : job.Platform,
+            PendingInstallation = librarySaved ? null : installed.Receipt,
             State = updateRemains ? DownloadState.Paused : DownloadState.Completed,
             Revision = updateRemains ? job.Revision : installed.Revision,
             Reason = !librarySaved ? DownloadReason.SavePending
@@ -172,7 +252,7 @@ public sealed class DownloadManagerService
                 }
             }
 
-            var recovered = _jobs.Select(job => ApplyAutomaticUpdateExclusion(Recover(job))).ToList();
+            var recovered = _jobs.Select(job => ConfirmPendingInstallation(ApplyAutomaticUpdateExclusion(RecoverAppliedInstallation(job)))).ToList();
             if (!_jobs.SequenceEqual(recovered) && !Save(recovered))
                 return;
 
@@ -515,7 +595,14 @@ public sealed class DownloadManagerService
             _active = null;
             var finished = active.InterruptedJob ?? (job with { State = outcome.State, Reason = outcome.Reason });
             finished = ApplyAutomaticUpdateExclusion(ApplyDownloadPayload(finished, outcome));
-            if (active.InstalledVersion is { } installation && finished.State != DownloadState.Cancelled &&
+            if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
+                active.InterruptedJob == null && applied.ItemId == job.ItemId && applied.Store == job.Store &&
+                (job.StoreGameId == null || job.StoreGameId == applied.StoreGameId) &&
+                (job.Platform == null || job.Platform == applied.Platform))
+            {
+                finished = ReconcileInstallation(finished, applied, outcome.Reason != DownloadReason.SavePending);
+            }
+            else if (active.InstalledVersion is { } installation && finished.State != DownloadState.Cancelled &&
                 (!outcome.RedownloadRequired || installation.Version.ConfirmsRepair && job.RepairRequested) &&
                 CanReconcileInstallation(finished with { State = job.State }, installation.Version))
                 finished = ReconcileInstallation(finished, installation.Version, installation.LibrarySaved);
@@ -539,7 +626,7 @@ public sealed class DownloadManagerService
             else
                 _blockedUntil.Remove(job.Id);
 
-            Update(finished);
+            Update(ConfirmPendingInstallation(finished));
             Notify();
         }
     }

@@ -388,6 +388,8 @@ public partial class MainWindowViewModel
 
     private bool CanPlayMedia(MediaItem? item)
     {
+        if (_launcherService.IsShuttingDown)
+            return false;
         if (IsLaunchInProgress || IsMultiSelectModeActive || item == null ||
             ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item))
             return false;
@@ -897,6 +899,9 @@ public partial class MainWindowViewModel
                 usePlaylistForMultiDisc: emulator?.UsePlaylistForMultiDisc == true,
                 recordStatistics: recordStatistics);
             phase = "Completion";
+            if (_launcherService.IsShuttingDown)
+                return launchResult;
+
             ViewLastLaunchLogCommand.NotifyCanExecuteChanged();
 
             if (!launchResult.IsStarted)
@@ -952,12 +957,6 @@ public partial class MainWindowViewModel
                 await PlaySelectionMusicAsync(item, contextNode);
             }
 
-            if (recordStatistics)
-            {
-                _libraryTracker.MarkDirty();
-                await SaveData();
-            }
-
             if (recordStatistics &&
                 launchResult.Outcome == LaunchOutcome.Started &&
                 launchResult.WasSessionTracked)
@@ -989,7 +988,7 @@ public partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
-            ReportUnexpectedLaunchIssue(item, phase, ex, launchResult);
+            ReportUnexpectedLaunchIssue(item, phase, ex, launchResult, showNotice: !_launcherService.IsShuttingDown);
             return launchResult;
         }
         finally
@@ -998,7 +997,7 @@ public partial class MainWindowViewModel
             {
                 try
                 {
-                    if (interruptedTrack != null && launchResult?.IsStarted != true &&
+                    if (!_launcherService.IsShuttingDown && interruptedTrack != null && launchResult?.IsStarted != true &&
                         _currentSettings.EnableSelectionMusicPreview && FullScreenContent == null &&
                         ReferenceEquals(previewContent, SelectedNodeContent) &&
                         ReferenceEquals(previewItem, GetCurrentSelectedItem()))

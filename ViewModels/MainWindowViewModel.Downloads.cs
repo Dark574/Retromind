@@ -61,6 +61,13 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void OpenDownloads() => _downloads.ShowDownloads(GetCurrentSelectedItem());
 
+    internal void ResumeAfterCancelledClose()
+    {
+        _launcherService.ResumeAfterCancelledShutdown();
+        _persistence.ResumeAfterCancelledShutdown();
+        ResumeDownloadsAfterCancelledClose();
+    }
+
     internal void ResumeDownloadsAfterCancelledClose()
     {
         _bigModeSession.ResumeAfterCancelledShutdown();

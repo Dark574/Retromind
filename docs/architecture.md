@@ -178,15 +178,27 @@ Callers distinguish durable completion from applied in-memory or filesystem work
   while still acknowledging the completed physical uninstall. Epic uninstall retains its separate
   `StateSaved` result and existing deletion gate.
 
-Library save failures retain dirty state and version; later explicit/debounced saves can retry. Settings
-failures leave the live settings available for a later save. There is no automatic rollback of completed
-library, file or installation work. Process crashes before a successful retry can still lose in-memory
-metadata. The full metadata restore has a separate recovery journal.
+Library save failures retain dirty state and version. The library timer and settings debounce retry
+transient IO failures after 2, 5 and 15 seconds. A new edit takes ownership of that store's save
+schedule. Success cancels redundant work. A desktop notice shows which store could not be saved and
+offers an explicit metadata save. The full metadata restore has a separate recovery journal and blocks
+ordinary writes through the same persistence gates.
 
-Shutdown deliberately keeps its separate safe-close contract: protected stores are skipped rather than
-overwritten. A real final-write failure still cancels cleanup and returns control to the existing
-exit-without-saving decision; the stricter full-save result does not trap users with unreadable startup
-data in the application.
+Store installation completion depends on the library publication independently of settings. A new
+installation receipt identifies the applied revision and stored installation location for an item,
+provider product and platform. The queue checks the receipt against a snapshot that was actually
+published, including during startup recovery. An unconfirmed receipt keeps the save notice visible.
+An applied repair preserves an outstanding update to a different revision. The desktop DLC workflow
+retains pending saves beyond the lifetime of a dialog and releases only staging tied to the published
+DLC state and the original installation. A later workflow selecting the same staging path revokes
+earlier cleanup rights. Offline-archive and incomplete-installation staging stays available.
+
+Normal shutdown blocks new process starts and suspends the save debounces. Once session statistics
+publication is frozen, the final flush makes up to three passes to reach a stable library and settings
+version. The library sequencer and dispatcher confirm the last version and stop tracking before
+cleanup. Protected stores remain protected. A final save failure gives the user the existing choice
+to stay open or exit without saving. Staying open resumes retries and applies any session completions
+deferred during the close attempt.
 
 ### Secret storage and cache boundaries
 - `ISecretStore` is shared by store authentication and account integrations. On Linux the composite
@@ -1814,6 +1826,9 @@ reproducible Docker workflow, runtime integration, and achievement-presentation 
   `RETROMIND_STEAM_PROCESS_DIAGNOSTICS=1`
 - `LauncherService` retains launch orchestration and business decisions: working-directory selection, runtime
   classification, launch-result evaluation, logging, and session-statistics updates
+- Session statistics and their library change notification share a dispatcher action. Once shutdown
+  freezes this action, later completions are held for a cancelled close. Retromind's exit leaves
+  already-started games running.
 - explicit test launches use the same launch plan while suppressing play count, last-played, and playtime updates
 - supports multi-file launch decisions (including playlist mode)
 - supports merged environment overrides (node/emulator/item)

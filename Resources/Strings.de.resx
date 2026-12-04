@@ -1412,6 +1412,10 @@ zelda AND platform:switch</value></data>
     <data name="Common.LibraryGameCountSummary" xml:space="preserve">
         <value>{0} angezeigt | {1} gesamt</value>
     </data>
+    <data name="Persistence.LibraryAndSettingsPending" xml:space="preserve"><value>Änderungen an Bibliothek und Einstellungen sind noch nicht gespeichert.</value></data>
+    <data name="Persistence.LibraryPending" xml:space="preserve"><value>Bibliotheksänderungen sind noch nicht gespeichert.</value></data>
+    <data name="Persistence.SettingsPending" xml:space="preserve"><value>Einstellungsänderungen sind noch nicht gespeichert.</value></data>
+    <data name="Persistence.RetrySave" xml:space="preserve"><value>Speichern wiederholen</value></data>
     <data name="Persistence.SaveFailedFormat" xml:space="preserve">
         <value>Retromind konnte seine Daten nicht speichern.
 

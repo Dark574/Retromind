@@ -79,6 +79,7 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
         (job.Revision is "" || job.Revision is { Length: 64 } && job.Revision.All(Uri.IsHexDigit)) &&
         (job.PayloadRevision == null || job.Store == DownloadStore.Gog &&
             job.PayloadRevision.Length == 64 && job.PayloadRevision.All(Uri.IsHexDigit)) &&
+        (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
         (job.Platform is null or "windows" or "linux") &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&

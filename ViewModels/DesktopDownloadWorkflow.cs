@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,6 +27,27 @@ internal sealed partial class DesktopDownloadWorkflow(
     private bool _running;
     private AutomaticUpdateMode _automaticUpdateMode;
 
+    internal void OnLibraryPublished(int version, ObservableCollection<MediaNode> roots)
+    {
+        var items = EnumerateItems(roots);
+        var installations = items.GroupBy(item => item.Id, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1).Select(group => StoreInstallationReceipt.Read(group.Single()))
+            .OfType<InstalledGameVersion>().ToDictionary(item => item.ItemId, StringComparer.Ordinal);
+        manager.SetPublishedInstallations(installations.Values);
+        workspace.StorePersistence.Confirm(version, items, workspace.FindParentNode, installations);
+    }
+
+    private static IEnumerable<MediaItem> EnumerateItems(IEnumerable<MediaNode> roots)
+    {
+        foreach (var node in roots)
+        {
+            foreach (var item in node.Items)
+                yield return item;
+            foreach (var item in EnumerateItems(node.Children))
+                yield return item;
+        }
+    }
+
     internal void Start()
     {
         if (_running || !_stopTask.IsCompleted)
@@ -38,6 +60,8 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.UpdateFound += EnqueueKnownUpdate;
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
+        gog.InstallationApplied += manager.RecordAppliedInstallation;
+        epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
 
@@ -96,6 +120,8 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.UpdateFound -= EnqueueKnownUpdate;
         gog.InstallationCompleted -= manager.CompleteInstalledUpdate;
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
+        gog.InstallationApplied -= manager.RecordAppliedInstallation;
+        epic.InstallationApplied -= manager.RecordAppliedInstallation;
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();
         _checkCancellation?.Cancel();

@@ -466,6 +466,14 @@
                       TextWrapping="Wrap" />
        </Border>
 
+       <Border Padding="12" Background="#D98B0000" CornerRadius="8"
+               IsVisible="{Binding PendingMetadataSaveMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+           <StackPanel Orientation="Horizontal" Spacing="12">
+               <TextBlock Text="{Binding PendingMetadataSaveMessage}" Foreground="White" VerticalAlignment="Center" />
+               <Button Content="{Binding RetryMetadataSaveText}" Command="{Binding RetryMetadataSaveCommand}" />
+           </StackPanel>
+       </Border>
+
        <Border Padding="14"
                Background="#FF8B0000"
                BorderBrush="#FFFFB4AB"

@@ -12,6 +12,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
 using Retromind.Services;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Views;
@@ -500,10 +501,19 @@ internal sealed partial class DesktopGogWorkflow
                     SetGogDlcUpdateAvailability(item, true);
             }
 
-            Workspace.MarkLibraryDirty();
             NotifyPlayAvailabilityChanged();
+            Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
+                ? () =>
+                {
+                    try { launchDirectory.Verify(); }
+                    catch (IOException) { return; }
+                    catch (UnauthorizedAccessException) { return; }
+                    if (GogInstallDirectorySafety.HasOwnershipMarker(launchDirectory.Path, item))
+                        AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
+                }
+                : null;
             if (!await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
-                    confirmsRepair: operation == GogInstallOperation.Reinstall))
+                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release))
             {
                 librarySavePending?.Invoke();
                 AppendProcessLog(progressLogVm, OperationSavePendingMessage());
@@ -513,8 +523,8 @@ internal sealed partial class DesktopGogWorkflow
             installationConfirmed?.Invoke();
             if (!workflowResult.ArchivePending)
             {
-                AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                    GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(downloadedPackage.StagingDirectory)));
+                if (StoreInstallationReceipt.Read(item) == null)
+                    release?.Invoke();
                 if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(
                         await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));

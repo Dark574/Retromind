@@ -75,6 +75,9 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - check parental protection when a game is started, including when a search refresh is still pending
 - keep the library and settings together when creating metadata backups and recover interrupted full restores before opening either file
 - keep damaged libraries and settings protected across restarts, preserve valid fallback copies when disk space runs out, and use the recovered settings for portable HOME and XDG paths
+- keep confirmed play counts and playtime when closing Retromind, while allowing running games to continue
+- retry temporary library and settings save failures and show which changes still need to be saved
+- clear download-manager save notices and release matching GOG DLC staging after the installation state is saved, including after reopening the DLC manager
 - preserve current settings and runner registrations when runner changes and desktop saves overlap
 - require all installer parts and validate the destination of authenticated GOG downlink requests
 - download changed GOG installers through the queue and ask for installation approval again

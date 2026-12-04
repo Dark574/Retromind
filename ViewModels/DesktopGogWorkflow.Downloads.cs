@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -64,13 +65,15 @@ internal sealed partial class DesktopGogWorkflow
                     if (needsRedownload)
                         return RequireFreshPayload();
                     return success ? new(DownloadState.Completed,
-                            savePending ? DownloadReason.SavePending : DownloadReason.None, PayloadReady: true)
+                            savePending ? DownloadReason.SavePending : DownloadReason.None, PayloadReady: true,
+                            Installation: StoreInstallationReceipt.Read(item))
                         : started || job.RepairRequested ? new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, true)
                         : new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
                 }
                 catch (System.Exception) when (confirmed)
                 {
-                    return new(DownloadState.Completed, PayloadReady: true);
+                    return new(DownloadState.Completed, PayloadReady: true,
+                        Installation: StoreInstallationReceipt.Read(item));
                 }
                 finally
                 {
@@ -87,15 +90,20 @@ internal sealed partial class DesktopGogWorkflow
     private static DownloadOutcome RequireFreshPayload() =>
         new(DownloadState.Queued, DownloadReason.GogPayloadChanged, RedownloadRequired: true);
 
-    internal Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
-        GogInstallPlatform? previousPlatform, bool confirmsRepair = false)
+    internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
+        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
-        return providerVerified || confirmsRepair
-            ? SaveInstalledGameAsync(new InstalledGameVersion(item.Id, DownloadStore.Gog, package.GameId,
-                GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
+        if (providerVerified || confirmsRepair)
+            return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Gog,
+                package.GameId, GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
-                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified))
-            : SaveData();
+                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified), release);
+
+        StampInstallation(item);
+        var proof = StoreInstallationReceipt.Read(item);
+        if (proof != null && release != null)
+            Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
+        return await Workspace.SaveStoreMetadata();
     }
 }

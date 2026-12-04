@@ -37,6 +37,8 @@ public class LibraryChangeTracker
     
     // Debounced save
     private Timer? _saveTimer;
+    private int _retryAttempt;
+    private bool _autosaveSuspended;
     private DateTime _saveDueAtUtc;
     private readonly TimeSpan _saveDebounce = TimeSpan.FromMilliseconds(800);
     private readonly LibrarySaveSequencer _saveSequencer = new();
@@ -51,6 +53,8 @@ public class LibraryChangeTracker
     public event Action? SaveSucceeded;
 
     internal bool IsTracking => _trackedRoots != null;
+    internal bool IsTrackingItem(MediaItem item) => _trackedItems.Contains(item);
+    internal event Action<int, ObservableCollection<MediaNode>>? LibraryPublished;
 
     internal bool IsDirty
     {
@@ -129,6 +133,8 @@ public class LibraryChangeTracker
         {
             _isLibraryDirty = false;
             _libraryDirtyVersion = 0;
+            _retryAttempt = 0;
+            _autosaveSuspended = false;
         }
     }
     
@@ -145,7 +151,8 @@ public class LibraryChangeTracker
             return;
         }
 
-        MarkDirtyCore();
+        if (IsTracking)
+            MarkDirtyCore();
     }
 
     private int MarkDirtyCore()
@@ -156,19 +163,47 @@ public class LibraryChangeTracker
             _isLibraryDirty = true;
             version = ++_libraryDirtyVersion;
 
-            _saveDueAtUtc = DateTime.UtcNow + _saveDebounce;
-            _saveTimer ??= new Timer(
-                static state => ((LibraryChangeTracker)state!).OnSaveTimerElapsed(),
-                this,
-                Timeout.InfiniteTimeSpan,
-                Timeout.InfiniteTimeSpan);
-            _saveTimer.Change(_saveDebounce, Timeout.InfiniteTimeSpan);
+            _retryAttempt = 0;
+            ScheduleSave(_saveDebounce);
         }
 
         LibraryDirtyStateChanged?.Invoke();
         return version;
     }
     
+    // Called under _stateLock.
+    private void ScheduleSave(TimeSpan delay)
+    {
+        if (_autosaveSuspended)
+            return;
+        _saveDueAtUtc = DateTime.UtcNow + delay;
+        _saveTimer ??= new Timer(
+            static state => ((LibraryChangeTracker)state!).OnSaveTimerElapsed(),
+            this,
+            Timeout.InfiniteTimeSpan,
+            Timeout.InfiniteTimeSpan);
+        _saveTimer.Change(delay, Timeout.InfiniteTimeSpan);
+    }
+
+    internal void SuspendSaveRetry()
+    {
+        lock (_stateLock)
+        {
+            _autosaveSuspended = true;
+            _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    internal void ResumeSaveRetry()
+    {
+        lock (_stateLock)
+        {
+            _autosaveSuspended = false;
+            if (IsTracking && _isLibraryDirty)
+                ScheduleSave(MetadataSaveRetry.Delays[0]);
+        }
+    }
+
     public void MarkDirtyAndSaveSoon()
     {
         if (!UiThreadHelper.CheckAccess())
@@ -177,7 +212,12 @@ public class LibraryChangeTracker
             return;
         }
         
+        if (!IsTracking)
+            return;
         var version = MarkDirtyCore();
+        lock (_stateLock)
+            if (_autosaveSuspended)
+                return;
         _ = ObserveImmediateSaveAsync(version);
     }
 
@@ -199,7 +239,7 @@ public class LibraryChangeTracker
         int version;
         lock (_stateLock)
         {
-            if (_saveTimer == null || !_isLibraryDirty)
+            if (_autosaveSuspended || _saveTimer == null || !_isLibraryDirty)
                 return;
 
             var remaining = _saveDueAtUtc - DateTime.UtcNow;
@@ -219,7 +259,8 @@ public class LibraryChangeTracker
     {
         try
         {
-            await SaveIfDirtyAsync(force: false, expectedVersion: expectedVersion).ConfigureAwait(false);
+            await _saveSequencer.RunAsync(() => SaveIfDirtyCoreAsync(
+                force: false, expectedVersion: expectedVersion, respectDebounce: true)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -258,6 +299,19 @@ public class LibraryChangeTracker
         return confirmed;
     }
 
+    internal async Task<bool> TrySealAsync(Func<bool> canSeal)
+    {
+        var sealedLibrary = false;
+        await _saveSequencer.RunAsync(() => UiThreadHelper.InvokeAsync(() =>
+        {
+            if (!canSeal())
+                return;
+            StopTracking();
+            sealedLibrary = true;
+        })).ConfigureAwait(false);
+        return sealedLibrary;
+    }
+
     internal Task RunRestoreAsync(Func<Task> restore, bool flushCurrentChanges) =>
         _saveSequencer.RunAsync(async () =>
         {
@@ -266,14 +320,15 @@ public class LibraryChangeTracker
             await restore().ConfigureAwait(false);
         });
 
-    private async Task SaveIfDirtyCoreAsync(bool force, int? expectedVersion)
+    private async Task SaveIfDirtyCoreAsync(bool force, int? expectedVersion, bool respectDebounce = false)
     {
         // Re-check after waiting: a newer queued save may already have persisted
         // this version, or this expected version may have become obsolete.
         int saveVersion;
         lock (_stateLock)
         {
-            if (!force && !_isLibraryDirty) return;
+            if (!IsTracking || !force && !_isLibraryDirty) return;
+            if (respectDebounce && (_autosaveSuspended || _saveTimer == null || DateTime.UtcNow < _saveDueAtUtc)) return;
             if (expectedVersion.HasValue && expectedVersion.Value != _libraryDirtyVersion) return;
 
             saveVersion = expectedVersion ?? _libraryDirtyVersion;
@@ -282,18 +337,26 @@ public class LibraryChangeTracker
         try
         {
             if (_saveOperationOverride != null)
-            {
                 await _saveOperationOverride().ConfigureAwait(false);
-            }
-            else if (!await PersistLibraryAsync().ConfigureAwait(false))
+            else
             {
-                return;
+                var published = await PersistLibraryAsync().ConfigureAwait(false);
+                if (published.Roots == null)
+                    return;
+                saveVersion = published.Version;
+                // The observer receives the detached snapshot which was actually written.
+                // Keep it ordered with later publications and run UI follow-up on the dispatcher.
+                await UiThreadHelper.InvokeAsync(() => NotifyLibraryPublished(saveVersion, published.Roots))
+                    .ConfigureAwait(false);
             }
 
             lock (_stateLock)
             {
                 if (_libraryDirtyVersion == saveVersion)
+                {
                     _isLibraryDirty = false;
+                    _retryAttempt = 0;
+                }
             }
 
             SaveSucceeded?.Invoke();
@@ -302,36 +365,45 @@ public class LibraryChangeTracker
         {
             Debug.WriteLine($"[LibraryTracker] Save failed: {ex.Message}");
             lock (_stateLock)
+            {
                 _isLibraryDirty = true;
+                if (IsTracking && !_autosaveSuspended && saveVersion == _libraryDirtyVersion &&
+                    MetadataSaveRetry.IsRetryable(ex) && _retryAttempt < MetadataSaveRetry.Delays.Length)
+                    ScheduleSave(MetadataSaveRetry.Delays[_retryAttempt++]);
+                else if (saveVersion == _libraryDirtyVersion)
+                    _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            }
 
             SaveFailed?.Invoke(ex);
             throw;
         }
     }
 
-    private async Task<bool> PersistLibraryAsync()
+    private void NotifyLibraryPublished(int version, ObservableCollection<MediaNode> roots)
     {
-        // 1. Migration (e.g. portable paths)
-        if (_trackedRoots != null && _onBeforeSaveMigration != null)
-        {
-            var migrated = await UiThreadHelper.InvokeAsync(() => _onBeforeSaveMigration(_trackedRoots!));
-            if (migrated > 0)
-                Debug.WriteLine($"[LibraryTracker] Migrated {migrated} paths.");
-        }
+        try { LibraryPublished?.Invoke(version, roots); }
+        catch (Exception ex) { Debug.WriteLine($"[LibraryTracker] Save follow-up failed: {ex.Message}"); }
+    }
 
-        var snapshot = await UiThreadHelper.InvokeAsync(() =>
+    private async Task<(int Version, ObservableCollection<MediaNode>? Roots)> PersistLibraryAsync()
+    {
+        var snapshot = await UiThreadHelper.InvokeAsync<(int Version, ObservableCollection<MediaNode>? Roots)>(() =>
         {
-            return _trackedRoots != null ? _dataService.CreateSnapshot(_trackedRoots) : null;
+            if (_trackedRoots == null)
+                return (DirtyVersion, null);
+
+            _onBeforeSaveMigration?.Invoke(_trackedRoots);
+            return (DirtyVersion, _dataService.CreateSnapshot(_trackedRoots));
         }).ConfigureAwait(false);
 
-        if (snapshot == null)
-            return false;
+        if (snapshot.Roots == null)
+            return snapshot;
 
-        var json = await Task.Run(() => _dataService.Serialize(snapshot)).ConfigureAwait(false);
+        var json = await Task.Run(() => _dataService.Serialize(snapshot.Roots)).ConfigureAwait(false);
         await _dataService.SaveJsonAsync(json).ConfigureAwait(false);
-        return true;
+        return snapshot;
     }
-    
+
     // --- Recursive tracking ---
     
     private void TrackNodeRecursive(MediaNode node)

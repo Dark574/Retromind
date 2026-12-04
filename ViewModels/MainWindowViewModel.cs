@@ -489,6 +489,7 @@ public partial class MainWindowViewModel : ViewModelBase
             () => UiThreadHelper.InvokeAsync(() => _settingsService.Serialize(_currentSettings)),
             _errorService,
             TryShowPersistenceSaveFailureAsync);
+        _persistence.SaveStatusChanged += OnPersistenceSaveStatusChanged;
         _metadataBackups = new DesktopMetadataBackupCoordinator(
             _metadataBackupService,
             _dataService,
@@ -502,6 +503,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 (editor.IsRemovingRunnerVersion || editor.IsReplacingRunnerVersionAssignments ||
                  editor.IsGeReleaseDownloadActive));
         _fileService.LibraryChanged += _libraryTracker.MarkDirty;
+        _launcherService.StatisticsUpdated += OnLaunchStatisticsUpdated;
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(new DesktopStoreWorkspace(
             _currentSettings,
             GetWindow: () => CurrentWindow,
@@ -519,7 +521,9 @@ public partial class MainWindowViewModel : ViewModelBase
             RefreshItemAsync: RefreshItemPresentationAsync,
             PublishImportAsync: PublishStoreImportAsync,
             GetLibraryVersion: () => _libraryTracker.DirtyVersion,
-            GetSettingsVersion: () => _persistence.SettingsVersion));
+            GetSettingsVersion: () => _persistence.SettingsVersion,
+            SaveStoreMetadataAsync: _persistence.SaveLibraryAsync));
+        _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         
         // Seed layout values early so bindings are stable before LoadData completes.
@@ -600,6 +604,7 @@ public partial class MainWindowViewModel : ViewModelBase
             OnPropertyChanged(nameof(ShowGettingStarted));
         
             _libraryTracker.Initialize(RootItems);
+            _downloads.OnLibraryPublished(_libraryTracker.DirtyVersion, RootItems);
             InitializeParentalStateAfterLoad();
             
             OnPropertyChanged(nameof(IsDarkTheme));
@@ -895,6 +900,22 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void SaveSettingsOnly() => _ = _persistence.ScheduleSettingsSave();
 
+    public string? PendingMetadataSaveMessage => _persistence.PendingFailures switch
+    {
+        (true, true) => T("Persistence.LibraryAndSettingsPending", "Library and settings changes have not been saved."),
+        (true, false) => T("Persistence.LibraryPending", "Library changes have not been saved."),
+        (false, true) => T("Persistence.SettingsPending", "Settings changes have not been saved."),
+        _ => null
+    };
+
+    public string RetryMetadataSaveText => T("Persistence.RetrySave", "Retry save");
+
+    [RelayCommand]
+    private Task RetryMetadataSaveAsync() => SaveData();
+
+    private void OnPersistenceSaveStatusChanged() =>
+        UiThreadHelper.Post(() => OnPropertyChanged(nameof(PendingMetadataSaveMessage)));
+
     private async Task<bool> TryShowPersistenceSaveFailureAsync(string message)
     {
         if (CurrentWindow is not { } owner)
@@ -938,6 +959,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public async Task<bool> FlushAndCleanupAsync()
     {
+        _launcherService.BeginShutdown();
+        _persistence.BeginShutdown();
         _bigModeSession.PrepareForShutdown();
         _closingDownloads = true;
         if (_downloadsReady)
@@ -971,7 +994,6 @@ public partial class MainWindowViewModel : ViewModelBase
         catch (Exception ex)
         {
             Console.WriteLine($"[Shutdown] Final save failed: {ex.Message}");
-            _launcherService.ResumeAfterCancelledShutdown();
             return false;
         }
     }
@@ -999,6 +1021,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _audioService.MusicPlaybackEnded -= OnMusicPlaybackEnded;
         
         _fileService.LibraryChanged -= _libraryTracker.MarkDirty;
+        _launcherService.StatisticsUpdated -= OnLaunchStatisticsUpdated;
+        _persistence.SaveStatusChanged -= OnPersistenceSaveStatusChanged;
         _persistence.Dispose();
         _libraryTracker.StopTracking();
         
@@ -1017,12 +1041,19 @@ public partial class MainWindowViewModel : ViewModelBase
 
         RetroAchievementsProgress.Dispose();
 
+        _libraryTracker.LibraryPublished -= _downloads.OnLibraryPublished;
         _downloads.QueueChanged -= OnDownloadQueueChanged;
         _downloads.Release();
         
         _gamepadService.OnExitBigMode -= _onControllerExitRequested;
         _gamepadService.OnSessionExitRequested -= _onSessionExitRequested;
         _gamepadService.StopMonitoring();
+    }
+
+    private void OnLaunchStatisticsUpdated(MediaItem item)
+    {
+        if (_libraryTracker.IsTrackingItem(item))
+            _libraryTracker.MarkDirtyAndSaveSoon();
     }
 
     private void UpdateLibraryGameCounters()

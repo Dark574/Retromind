@@ -313,6 +313,69 @@ public sealed class DesktopPersistenceCoordinatorTests
         Assert.Empty(state.Errors.Reports);
     }
 
+    [Fact]
+    public async Task Flush_RewritesLibraryWhenItChangesDuringPublication()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var state = new PersistenceState();
+        state.Dirty();
+        state.DuringLibraryWrite = () =>
+        {
+            if (state.LibraryWrites == 1)
+                state.Dirty();
+        };
+        var closed = false;
+
+        await state.Coordinator.FlushAsync(() =>
+        {
+            closed = true;
+            Assert.False(state.Tracker.IsTracking);
+            return Task.CompletedTask;
+        });
+
+        Assert.True(closed);
+        Assert.Equal(2, state.LibraryWrites);
+    }
+
+    [Fact]
+    public async Task Flush_StopsAfterThreeMovingSnapshotsAndCanBeRetried()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var state = new PersistenceState();
+        state.Dirty();
+        state.DuringLibraryWrite = state.Dirty;
+        Task Cleanup() => throw new InvalidOperationException("The flush cannot close with newer unsaved edits.");
+        await Assert.ThrowsAsync<IOException>(() => state.Coordinator.FlushAsync(Cleanup));
+        Assert.Equal(3, state.LibraryWrites);
+        Assert.True(state.Tracker.IsTracking);
+        Assert.True(state.Tracker.IsDirty);
+
+        state.Coordinator.ResumeAfterCancelledShutdown();
+        state.DuringLibraryWrite = null;
+        await state.Coordinator.FlushAsync(() => Task.CompletedTask);
+        Assert.False(state.Tracker.IsTracking);
+    }
+
+    [Fact]
+    public async Task SettingsDebounce_RetriesAfterTempPathRecoversWithoutAnotherEdit()
+    {
+        using var state = new PersistenceState();
+        var blocked = state.Temp.CreateDirectory("app_settings.json.tmp");
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        state.Coordinator.SaveStatusChanged += () =>
+        {
+            if (File.Exists(state.Temp.GetPath("app_settings.json")) &&
+                state.Coordinator.PendingFailures == (false, false))
+                complete.TrySetResult();
+        };
+
+        await state.Coordinator.ScheduleSettingsSave();
+        Assert.Equal((false, true), state.Coordinator.PendingFailures);
+        Directory.Delete(blocked);
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(7));
+        Assert.Single(state.Notices);
+    }
+
     private sealed class PersistenceState : IDisposable
     {
         public TemporaryDirectory Temp { get; } = new();

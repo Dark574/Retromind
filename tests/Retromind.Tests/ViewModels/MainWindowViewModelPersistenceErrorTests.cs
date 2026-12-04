@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
@@ -73,6 +74,7 @@ public sealed class MainWindowViewModelPersistenceErrorTests
             Assert.Single(errors.Reports);
             Assert.Empty(errors.Notifications.OfType<Func<Task>>());
 
+            persistence.ResumeAfterCancelledShutdown();
             Assert.Equal((false, false), await persistence.SaveAsync());
             Assert.Single(errors.Notifications.OfType<Func<Task>>());
         }
@@ -85,6 +87,7 @@ public sealed class MainWindowViewModelPersistenceErrorTests
     [Fact]
     public async Task FlushAndCleanupAsync_FailedFinalLibrarySaveKeepsDirtyStateAndAllowsCancelledExit()
     {
+        AvaloniaTestDispatcher.EnsureStarted();
         using var temp = new TemporaryDirectory();
         var errors = new RecordingErrorService();
         var vm = (MainWindowViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainWindowViewModel));
@@ -113,14 +116,17 @@ public sealed class MainWindowViewModelPersistenceErrorTests
             Assert.False(await vm.FlushAndCleanupAsync());
             Assert.True(tracker.IsDirty);
             Assert.Equal(0, GetField<int>(vm, "_cleanupOnce"));
-            Assert.Equal(0, GetField<int>(launcher, "_shutdownRequested"));
+            Assert.True(launcher.IsShuttingDown);
             Assert.Single(errors.Reports);
             Assert.Empty(errors.Notifications.OfType<Func<Task>>());
 
             // Declining exit can be followed by another final-save attempt; cleanup never ran.
+            await UiThreadHelper.InvokeAsync(vm.ResumeAfterCancelledClose);
+            Assert.False(launcher.IsShuttingDown);
             Assert.False(await vm.FlushAndCleanupAsync());
             Assert.Equal(2, errors.Reports.Count);
             Assert.Empty(errors.Notifications.OfType<Func<Task>>());
+            await UiThreadHelper.InvokeAsync(vm.ResumeAfterCancelledClose);
             Assert.False(await vm.SaveData());
             Assert.Single(errors.Notifications.OfType<Func<Task>>());
         }
