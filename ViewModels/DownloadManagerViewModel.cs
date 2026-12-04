@@ -57,8 +57,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Later = Create(DownloadAction.Later, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
         Remove = new AsyncRelayCommand(() => RemoveAsync(confirmDiscardRepair),
-            () => !QueueUnavailable && Selected?.Job.State is
-                DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
+            () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Remove) &&
+                selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
         _manager.Changed += OnQueueChanged;
         Refresh();
     }
@@ -69,9 +69,15 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public string QueuePauseLabel => _manager.IsQueuePaused
         ? Retromind.Resources.DownloadStrings.ResumeQueue
         : Retromind.Resources.DownloadStrings.PauseQueue;
-    public string? PauseCompletionHint => Selected is { } selected && _manager.IsFinishingPause(selected.Job.Id)
-        ? T("Downloads.PauseCompletion", "Wait for the current transfer to finish pausing.")
-        : null;
+    public string? InterruptionCompletionHint => (Selected is { } selected
+        ? _manager.GetFinishingInterruption(selected.Job.Id) : null) switch
+    {
+        null => null,
+        DownloadState.Paused => T("Downloads.PauseCompletion", "Wait for the current transfer to finish pausing."),
+        _ => T("Downloads.InterruptionCompletion", "Wait for the current operation to stop.")
+    };
+    public string? InstallOrRepairHint => InterruptionCompletionHint ??
+        (_manager.IsQueuePaused ? Retromind.Resources.DownloadStrings.QueuePauseHint : null);
 
     public bool HasSelectedGame => _game != null && _selectedStore() != null;
     public string? SelectedGameTitle => _game?.Title;
@@ -133,11 +139,15 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         new RelayCommand(() => { if (Selected is { } selected) _manager.Change(selected.Job.Id, action); },
             () => !QueueUnavailable && (action != DownloadAction.Start || !_manager.IsQueuePaused) &&
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
-                  (action is not (DownloadAction.Start or DownloadAction.Resume) || !_manager.IsFinishingPause(selected.Job.Id)) &&
+                  MayChange(selected.Job, action) &&
                   (!_manager.IsQueuePaused || action != DownloadAction.Repair &&
                       (action != DownloadAction.Install || DownloadManagerService.HasPreparedGogInstaller(selected.Job))) &&
                   (allowed.Contains(selected.Job.State) ||
                    action == DownloadAction.Retry && DownloadManagerService.CanRetryCancelledInstaller(selected.Job)));
+
+    private bool MayChange(DownloadJob job, DownloadAction action) =>
+        _manager.GetFinishingInterruption(job.Id) is not { } interruption ||
+        interruption == DownloadState.Paused && action == DownloadAction.Cancel;
 
     private void Enqueue(DownloadKind kind, string? platform = null)
     {
@@ -200,7 +210,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     private void RefreshCommands()
     {
-        OnPropertyChanged(nameof(PauseCompletionHint));
+        OnPropertyChanged(nameof(InterruptionCompletionHint));
+        OnPropertyChanged(nameof(InstallOrRepairHint));
         foreach (var command in new[] { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove,
                      AddUpdate, AddWindowsInstaller, AddLinuxInstaller, ToggleQueuePause })
             command.NotifyCanExecuteChanged();

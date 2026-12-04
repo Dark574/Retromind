@@ -444,14 +444,21 @@ public sealed partial class DownloadManagerTests
 
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         var entered = Signal();
+        var letWorkerFinish = Signal();
+        var installAvailable = Signal();
         var canEnterInstallation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         manager.Start(new(), async (work, ct) =>
         {
             entered.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
-            catch (OperationCanceledException) { canEnterInstallation.TrySetResult(work.BeginInstallation()); }
+            catch (OperationCanceledException)
+            {
+                canEnterInstallation.TrySetResult(work.BeginInstallation());
+                await letWorkerFinish.Task;
+            }
             return new DownloadOutcome(DownloadState.WaitingForGame, DownloadReason.GameActive);
         });
+        DownloadManagerViewModel? view = null;
         try
         {
             Assert.True(manager.Change(job.Id, DownloadAction.Install));
@@ -459,9 +466,28 @@ public sealed partial class DownloadManagerTests
 
             Assert.True(manager.Change(job.Id, DownloadAction.Cancel));
             Assert.False(await canEnterInstallation.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(DownloadState.InstallationPending, manager.GetFinishingInterruption(job.Id));
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                view = new DownloadManagerViewModel(manager, id => id, null, () => null,
+                    _ => false, (_, _) => { }, _ => Task.FromResult(true));
+                Assert.False(view.Cancel.CanExecute(null));
+                Assert.False(view.Install.CanExecute(null));
+                var install = view.Install;
+                install.CanExecuteChanged += (_, _) =>
+                {
+                    if (install.CanExecute(null))
+                        installAvailable.TrySetResult();
+                };
+            });
+            letWorkerFinish.TrySetResult();
+            await installAvailable.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally
         {
+            letWorkerFinish.TrySetResult();
+            if (view != null)
+                await AvaloniaTestDispatcher.InvokeAsync(_ => view.Dispose());
             await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
             manager.Release();
         }

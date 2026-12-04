@@ -2233,6 +2233,7 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Die Legendary-Ausgabe wurde gekürzt.</value></data>
     <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Die Epic-Installationsdaten konnten nicht geprüft werden.</value></data>
     <data name="Downloads.PauseCompletion" xml:space="preserve"><value>Warte, bis der laufende Transfer vollständig pausiert ist.</value></data>
+    <data name="Downloads.InterruptionCompletion" xml:space="preserve"><value>Warte, bis der laufende Vorgang beendet ist.</value></data>
     <data name="Downloads.Reason.UpdatePendingAfterRepair" xml:space="preserve"><value>Die Reparatur ist abgeschlossen. Das angeforderte Update steht noch aus.</value></data>
     <data name="Gog.Archive.RetryOnlyConfirmation" xml:space="preserve"><value>Nur die ausstehende Offline-Archivierung wiederholen? Wähle Nein, um mit der neuen Installation fortzufahren.</value></data>
     <data name="Gog.Archive.RetryUnavailable" xml:space="preserve"><value>Die aufbewahrten Installer-Dateien konnten für die Archivierung nicht bestätigt werden.</value></data>

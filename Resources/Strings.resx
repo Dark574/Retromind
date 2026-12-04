@@ -2231,6 +2231,7 @@ This action cannot be undone.</value>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Legendary output was shortened.</value></data>
     <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Epic installation metadata could not be checked.</value></data>
     <data name="Downloads.PauseCompletion" xml:space="preserve"><value>Wait for the current transfer to finish pausing.</value></data>
+    <data name="Downloads.InterruptionCompletion" xml:space="preserve"><value>Wait for the current operation to stop.</value></data>
     <data name="Downloads.Reason.UpdatePendingAfterRepair" xml:space="preserve"><value>Repair completed. The requested update is still pending.</value></data>
     <data name="Gog.Archive.RetryOnlyConfirmation" xml:space="preserve"><value>Retry only the outstanding offline installer archive? Choose No to continue with the new installation.</value></data>
     <data name="Gog.Archive.RetryUnavailable" xml:space="preserve"><value>The retained installer files could not be verified for archiving.</value></data>

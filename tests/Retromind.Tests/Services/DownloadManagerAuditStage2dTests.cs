@@ -141,7 +141,7 @@ public sealed partial class DownloadManagerTests
         var expected = cancel ? DownloadState.RepairRequired : DownloadState.Paused;
         manager.Changed += () =>
         {
-            if (allowExit.Task.IsCompleted && !manager.IsFinishingPause(job.Id) &&
+            if (allowExit.Task.IsCompleted && manager.GetFinishingInterruption(job.Id) == null &&
                 manager.Snapshot().Single().Job.State == expected)
                 finished.TrySetResult();
         };
@@ -180,7 +180,7 @@ public sealed partial class DownloadManagerTests
                 view.Selected = Assert.Single(view.Entries);
                 Assert.False(view.Resume.CanExecute(null));
                 Assert.False(view.Start.CanExecute(null));
-                Assert.NotNull(view.PauseCompletionHint);
+                Assert.NotNull(view.InterruptionCompletionHint);
                 Assert.True(view.Cancel.CanExecute(null));
             });
 
@@ -191,7 +191,7 @@ public sealed partial class DownloadManagerTests
             Assert.Equal(expected, manager.Snapshot().Single().Job.State);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                Assert.Null(view!.PauseCompletionHint);
+                Assert.Null(view!.InterruptionCompletionHint);
                 Assert.Equal(!cancel, view.Resume.CanExecute(null));
                 if (!cancel)
                     view.Resume.Execute(null);

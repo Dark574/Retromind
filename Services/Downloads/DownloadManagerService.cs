@@ -215,10 +215,10 @@ public sealed class DownloadManagerService
         };
     }
 
-    internal bool IsFinishingPause(Guid id)
+    internal DownloadState? GetFinishingInterruption(Guid id)
     {
         lock (_gate)
-            return _active is { InterruptedJob.State: DownloadState.Paused } active && active.Id == id;
+            return _active is { } active && active.Id == id ? active.InterruptedJob?.State : null;
     }
 
     internal void Start(DownloadSettings? settings, ExecuteDownloadAsync execute,
@@ -381,6 +381,9 @@ public sealed class DownloadManagerService
             if (_active is { } active && active.Id == id)
             {
                 if (active.Installing || action is not (DownloadAction.Pause or DownloadAction.Cancel))
+                    return false;
+                if (active.InterruptedJob is { } pending &&
+                    (pending.State != DownloadState.Paused || action != DownloadAction.Cancel))
                     return false;
                 var interrupted = action == DownloadAction.Pause
                     ? job with { State = DownloadState.Paused,
@@ -572,7 +575,11 @@ public sealed class DownloadManagerService
                         state = DownloadState.WaitingForWindow;
                     if (state != null)
                     {
-                        active.InterruptedJob ??= job with { State = state.Value, Reason = DownloadReason.None };
+                        if (active.InterruptedJob == null)
+                        {
+                            active.InterruptedJob = job with { State = state.Value, Reason = DownloadReason.None };
+                            PublishChanged();
+                        }
                         interrupt = true;
                     }
                     else if (!job.OverrideWindow && !CanRunDuringQueuePause(job))

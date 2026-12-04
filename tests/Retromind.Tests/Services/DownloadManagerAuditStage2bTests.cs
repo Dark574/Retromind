@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Retromind.Models;
 using Retromind.Services.Downloads;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
 
 namespace Retromind.Tests.Services;
 
@@ -108,19 +109,25 @@ public sealed partial class DownloadManagerTests
     {
         using var root = new TemporaryDirectory();
         var path = root.GetPath("queue.json");
-        var job = Job("repair", DownloadState.RepairRequired);
+        var revision = new string('A', 64);
+        var job = Job("repair", DownloadState.RepairRequired) with
+        {
+            Revision = revision, PayloadReady = true, PayloadRevision = revision
+        };
         Seed(path, job);
         var firstAttempt = Signal();
         var left = Signal();
-        var releasePause = Signal();
-        var pauseSettled = Signal();
+        var releaseWorker = Signal();
+        var settled = Signal();
+        var repairAvailable = Signal();
         var attempts = 0;
+        var expected = interruption == "pause" ? DownloadState.Paused : DownloadState.RepairRequired;
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         manager.Changed += () =>
         {
-            if (!manager.IsFinishingPause(job.Id) && manager.Snapshot().Any(row =>
-                    row.Job.Id == job.Id && row.Job.State == DownloadState.Paused))
-                pauseSettled.TrySetResult();
+            if (releaseWorker.Task.IsCompleted && manager.GetFinishingInterruption(job.Id) == null &&
+                manager.Snapshot().Single().Job.State == expected)
+                settled.TrySetResult();
         };
         manager.Start(new(), async (work, ct) =>
         {
@@ -134,18 +141,19 @@ public sealed partial class DownloadManagerTests
             finally
             {
                 left.TrySetResult();
-                if (interruption == "pause")
-                    await releasePause.Task;
+                await releaseWorker.Task;
             }
             return new DownloadOutcome(DownloadState.Completed);
         });
 
+        DownloadManagerViewModel? view = null;
         try
         {
             Assert.True(manager.Change(job.Id, DownloadAction.Repair));
             await firstAttempt.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(manager.GetQueueStatus().NeedsRepair);
 
+            Task? stopping = null;
             switch (interruption)
             {
                 case "pause":
@@ -159,22 +167,46 @@ public sealed partial class DownloadManagerTests
                     Assert.True(manager.IsQueuePaused);
                     break;
                 case "shutdown":
-                    await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    stopping = manager.StopAsync();
                     break;
             }
 
             await left.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (interruption == "pause")
             {
-                Assert.True(manager.IsFinishingPause(job.Id));
+                Assert.Equal(DownloadState.Paused, manager.GetFinishingInterruption(job.Id));
                 Assert.False(manager.Change(job.Id, DownloadAction.Resume));
-                releasePause.TrySetResult();
-                await pauseSettled.Task.WaitAsync(TimeSpan.FromSeconds(5));
             }
-            var expected = interruption == "pause" ? DownloadState.Paused : DownloadState.RepairRequired;
+            if (interruption == "cancel")
+            {
+                Assert.Equal(DownloadState.RepairRequired, manager.Snapshot().Single().Job.State);
+                Assert.False(manager.Change(job.Id, DownloadAction.Repair));
+                Assert.False(manager.Change(job.Id, DownloadAction.DiscardRepair));
+                await AvaloniaTestDispatcher.InvokeAsync(_ =>
+                {
+                    view = new DownloadManagerViewModel(manager, id => id, null, () => null,
+                        _ => false, (_, _) => { }, _ => Task.FromResult(true));
+                    Assert.False(view.Repair.CanExecute(null));
+                    Assert.False(view.Remove.CanExecute(null));
+                    Assert.NotNull(view.InterruptionCompletionHint);
+                    var repair = view.Repair;
+                    repair.CanExecuteChanged += (_, _) =>
+                    {
+                        if (repair.CanExecute(null))
+                            repairAvailable.TrySetResult();
+                    };
+                });
+            }
+            Assert.Equal(1, attempts);
+            releaseWorker.TrySetResult();
+            await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (stopping != null)
+                await stopping.WaitAsync(TimeSpan.FromSeconds(5));
             var restored = await ObserveJobAsync(manager, job.Id, row => row.State == expected);
             Assert.True(manager.GetQueueStatus().NeedsRepair);
             Assert.Equal(DownloadReason.InstallInterrupted, restored.Reason);
+            Assert.True(restored.PayloadReady);
+            Assert.Equal(revision, restored.PayloadRevision);
             if (interruption == "shutdown")
                 return;
 
@@ -184,13 +216,27 @@ public sealed partial class DownloadManagerTests
                 Assert.False(manager.IsQueuePaused);
             }
             Assert.Equal(1, attempts);
-            Assert.True(manager.Change(job.Id, interruption == "pause" ? DownloadAction.Resume : DownloadAction.Repair));
+            if (view != null)
+            {
+                await repairAvailable.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await AvaloniaTestDispatcher.InvokeAsync(_ =>
+                {
+                    Assert.Null(view.InterruptionCompletionHint);
+                    Assert.True(view.Remove.CanExecute(null));
+                    view.Repair.Execute(null);
+                });
+            }
+            else
+                Assert.True(manager.Change(job.Id, interruption == "pause" ? DownloadAction.Resume : DownloadAction.Repair));
             await ObserveJobAsync(manager, job.Id, row => row.State == DownloadState.Completed);
             Assert.False(manager.GetQueueStatus().NeedsRepair);
+            Assert.Equal(2, attempts);
         }
         finally
         {
-            releasePause.TrySetResult();
+            releaseWorker.TrySetResult();
+            if (view != null)
+                await AvaloniaTestDispatcher.InvokeAsync(_ => view.Dispose());
             await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
             manager.Release();
         }
