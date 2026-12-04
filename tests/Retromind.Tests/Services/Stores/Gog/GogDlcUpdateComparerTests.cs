@@ -86,6 +86,28 @@ public sealed class GogDlcUpdateComparerTests
     }
 
     [Fact]
+    public void Recheck_DistinguishesLegacyCatalogEqualityFromMissingOrIncomparableIdentity()
+    {
+        var installed = new[] { CreateInstalled("1.0", "catalog-v1:same") };
+        var current = new GogDlcCatalogItem("123", "DLC", [GogInstallPlatform.Windows],
+            [CreateRemote("1.0", "catalog-v1:same") with { ProviderSignature = "gog-v2:provided" }]);
+        var incompleteCatalog = current with { InstallerMetadata = [CreateRemote("1.0", "opaque")] };
+
+        Assert.Equal(GogDlcUpdateState.UpToDate,
+            GogDlcUpdateComparer.EvaluateAvailability(installed, [current], GogInstallPlatform.Windows));
+        Assert.Equal(GogDlcUpdateState.Unknown,
+            GogDlcUpdateComparer.EvaluateAvailability(installed, [incompleteCatalog], GogInstallPlatform.Windows));
+        Assert.Equal(GogDlcUpdateState.Unknown,
+            GogDlcUpdateComparer.EvaluateAvailability(installed, [], GogInstallPlatform.Windows));
+        Assert.Null(installed[0].InstalledProviderSignature);
+
+        installed[0].InstalledProviderSignature = "gog-v2:verified";
+        var catalogOnly = current with { InstallerMetadata = [CreateRemote("1.0", "catalog-v1:same")] };
+        Assert.Equal(GogDlcUpdateState.Unknown,
+            GogDlcUpdateComparer.EvaluateAvailability(installed, [catalogOnly], GogInstallPlatform.Windows));
+    }
+
+    [Fact]
     public void CreateReapplyPlan_SelectsEveryInstalledDlcForCurrentPlatform()
     {
         var installed = new[]

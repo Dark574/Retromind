@@ -9,15 +9,25 @@ namespace Retromind.Services.Stores.Gog;
 
 internal static class GogInstallerFingerprint
 {
+    private const string ProviderPrefix = "gog-v2:";
+
     internal static string NormalizeVersion(string? version)
         => string.IsNullOrWhiteSpace(version) ? string.Empty : version.Trim();
+
+    internal static string NormalizeLanguage(string? language) => language?.Trim().ToLowerInvariant() ?? string.Empty;
+
+    internal static bool IsProviderSignature(string? signature) =>
+        signature?.StartsWith(ProviderPrefix, StringComparison.OrdinalIgnoreCase) == true &&
+        IsSha256(signature[ProviderPrefix.Length..]);
+
+    private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     internal static string BuildSignature(GogInstallerPackage package)
     {
         var files = package.Files.OrderBy(file => file.FileName, StringComparer.Ordinal)
             .Select(file => new { file.FileName, Size = file.ExpectedSize, Md5 = file.Checksum?.Md5 })
             .ToArray();
-        return "gog-v2:" + Hash(JsonSerializer.SerializeToUtf8Bytes(new
+        return ProviderPrefix + Hash(JsonSerializer.SerializeToUtf8Bytes(new
         {
             package.GameId,
             package.Platform,

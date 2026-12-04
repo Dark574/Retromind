@@ -44,7 +44,7 @@ public static class GogDlcUpdateComparer
         if (installed.InstalledProviderSignature != null && remote.ProviderSignature != null)
             return SignaturesEqual(installed.InstalledProviderSignature, remote.ProviderSignature)
                 ? GogDlcUpdateState.UpToDate : GogDlcUpdateState.UpdateAvailable;
-        if (IsCatalogSignature(installed.InstalledInstallerSignature) && !string.IsNullOrWhiteSpace(remote.Signature) &&
+        if (IsCatalogSignature(installed.InstalledInstallerSignature) && IsCatalogSignature(remote.Signature) &&
             !SignaturesEqual(installed.InstalledInstallerSignature!, remote.Signature))
             return GogDlcUpdateState.UpdateAvailable;
 
@@ -94,15 +94,39 @@ public static class GogDlcUpdateComparer
     public static bool HasUpdate(
         IEnumerable<GogDlcInstallationState>? installedDlcs,
         IEnumerable<GogDlcCatalogItem> catalog,
+        GogInstallPlatform platform) =>
+        EvaluateAvailability(installedDlcs, catalog, platform) == GogDlcUpdateState.UpdateAvailable;
+
+    internal static GogDlcUpdateState EvaluateAvailability(
+        IEnumerable<GogDlcInstallationState>? installedDlcs,
+        IEnumerable<GogDlcCatalogItem> catalog,
         GogInstallPlatform platform)
     {
         if (installedDlcs == null)
-            return false;
+            return GogDlcUpdateState.UpToDate;
 
         var catalogById = catalog.ToDictionary(static item => item.ProductId, StringComparer.Ordinal);
-        return installedDlcs.Any(installed =>
-            catalogById.TryGetValue(installed.ProductId, out var remote) &&
-            Evaluate(installed, remote.GetInstallerMetadata(platform)) == GogDlcUpdateState.UpdateAvailable);
+        var result = GogDlcUpdateState.UpToDate;
+        var platformName = GogInstallerArchive.GetPlatformName(platform);
+        foreach (var installed in installedDlcs)
+        {
+            if (!string.IsNullOrEmpty(installed.Platform) &&
+                !string.Equals(installed.Platform, platformName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var remote = catalogById.GetValueOrDefault(installed.ProductId)?.GetInstallerMetadata(platform);
+            var state = Evaluate(installed, remote);
+            if (state == GogDlcUpdateState.UpdateAvailable)
+                return state;
+
+            // Equal legacy catalog metadata is sufficient to clear a catalog flag, without promoting it to provider identity.
+            if (state == GogDlcUpdateState.Unknown &&
+                !(installed.InstalledProviderSignature == null &&
+                  IsCatalogSignature(installed.InstalledInstallerSignature) && remote != null &&
+                  SignaturesEqual(installed.InstalledInstallerSignature!, remote.Signature)))
+                result = GogDlcUpdateState.Unknown;
+        }
+        return result;
     }
 
     /// <summary>

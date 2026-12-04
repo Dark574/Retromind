@@ -31,10 +31,14 @@ internal sealed record GogInstalledSnapshot(
     DateTimeOffset? LastCheckedUtc,
     DateTimeOffset? RetryAfterUtc = null,
     string? LastStatus = null,
-    bool NeedsAvailableRevision = false);
+    bool NeedsAvailableRevision = false,
+    bool HasExistingUpdate = false,
+    string? VerifiedInstallerLanguage = null,
+    bool HasExistingDlcUpdate = false);
 
 internal sealed record GogUpdateMetadata(
-    string Status, bool? UpdateAvailable, DateTimeOffset? CheckedUtc, DateTimeOffset? RetryAfterUtc = null, string? AvailableRevision = null);
+    string Status, bool? UpdateAvailable, DateTimeOffset? CheckedUtc, DateTimeOffset? RetryAfterUtc = null,
+    string? AvailableRevision = null, string? VerifiedInstallerLanguage = null);
 
 internal sealed class GogUpdateCheckService
 {
@@ -266,28 +270,34 @@ internal sealed class GogUpdateCheckService
 
             var remoteVersion = GogInstallerFingerprint.NormalizeVersion(remotePackage.Version);
             var remoteSignature = GogInstallerFingerprint.BuildSignature(remotePackage);
-            var hasVersion = !string.IsNullOrWhiteSpace(snapshot.InstalledVersion);
+            var installedVersion = GogInstallerFingerprint.NormalizeVersion(snapshot.InstalledVersion);
+            var hasVersion = installedVersion.Length > 0;
             var hasSignature = !string.IsNullOrWhiteSpace(snapshot.InstalledSignature);
             if (!hasVersion && !hasSignature)
             {
-                await PublishAsync(new GogUpdateMetadata("no_baseline", false, _timeProvider.GetUtcNow()))
+                await PublishAsync(new GogUpdateMetadata("no_baseline", snapshot.HasExistingUpdate ? null : false,
+                    _timeProvider.GetUtcNow()))
                     .ConfigureAwait(false);
                 return GogUpdateResult.NoBaseline;
             }
 
-            var versionChanged = hasVersion && !string.Equals(
-                GogInstallerFingerprint.NormalizeVersion(snapshot.InstalledVersion), remoteVersion,
-                StringComparison.OrdinalIgnoreCase);
+            var language = GogInstallerFingerprint.NormalizeLanguage(remotePackage.Language);
+            var sameVariant = snapshot.VerifiedInstallerLanguage == null || snapshot.VerifiedInstallerLanguage == language;
+            var versionChanged = sameVariant && hasVersion && remoteVersion.Length > 0 &&
+                !string.Equals(installedVersion, remoteVersion, StringComparison.OrdinalIgnoreCase);
             var providerIdentity = GogInstallerFingerprint.HasProviderIdentity(remotePackage);
             var signatureMatches = string.Equals(snapshot.InstalledSignature, remoteSignature, StringComparison.OrdinalIgnoreCase);
-            var legacyMetadataMatches = !providerIdentity && string.Equals(snapshot.InstalledSignature,
-                GogInstallerFingerprint.BuildLegacySignature(remotePackage), StringComparison.OrdinalIgnoreCase);
-            var available = versionChanged || (hasSignature && !signatureMatches && !legacyMetadataMatches);
+            // Legacy hashes describe catalog metadata. Only a verified provider baseline for the same language proves a replacement.
+            var providerChanged = providerIdentity && snapshot.VerifiedInstallerLanguage == language &&
+                GogInstallerFingerprint.IsProviderSignature(snapshot.InstalledSignature) && !signatureMatches;
+            var available = versionChanged || providerChanged;
             var confirmed = providerIdentity && signatureMatches;
+            var updateFlag = available || confirmed || !snapshot.HasExistingUpdate ? (bool?)available : null;
+            var status = available ? "available" : confirmed ? "up_to_date" : "identity_unverified";
 
-            await PublishAsync(new GogUpdateMetadata(
-                available ? "available" : confirmed ? "up_to_date" : "identity_unverified", available, _timeProvider.GetUtcNow(),
-                AvailableRevision: available ? GogInstallerArchive.GetRevision(remotePackage) : null)).ConfigureAwait(false);
+            await PublishAsync(new GogUpdateMetadata(status, updateFlag, _timeProvider.GetUtcNow(),
+                AvailableRevision: available ? GogInstallerArchive.GetRevision(remoteVersion, remoteSignature) : null,
+                VerifiedInstallerLanguage: !available && confirmed ? language : null)).ConfigureAwait(false);
             return available ? GogUpdateResult.UpdateAvailable : confirmed ? GogUpdateResult.UpToDate : GogUpdateResult.Unverified;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -322,8 +332,9 @@ internal sealed class GogUpdateCheckService
             ct.ThrowIfCancellationRequested();
             catalog = await GogDlcUpdateComparer.ResolveInstalledIdentitiesAsync(catalog, snapshot.InstalledDlcs,
                 snapshot.Platform, _resolveInstallerPackage, ct).ConfigureAwait(false);
-            var available = GogDlcUpdateComparer.HasUpdate(snapshot.InstalledDlcs, catalog, snapshot.Platform);
-            await publishDlcAvailability(available).ConfigureAwait(false);
+            var availability = GogDlcUpdateComparer.EvaluateAvailability(snapshot.InstalledDlcs, catalog, snapshot.Platform);
+            if (availability != GogDlcUpdateState.Unknown || !snapshot.HasExistingDlcUpdate)
+                await publishDlcAvailability(availability == GogDlcUpdateState.UpdateAvailable).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

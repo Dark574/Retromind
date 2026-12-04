@@ -17,6 +17,7 @@ public static class CustomFieldKeyHelper
     public const string StoreAutomaticUpdatesExcluded = InternalStorePrefix + "AutomaticUpdatesExcluded";
     public const string StoreInstalledVersion = InternalStorePrefix + "InstalledVersion";
     public const string StoreInstalledInstallerSignature = InternalStorePrefix + "InstalledInstallerSignature";
+    internal const string StoreGogVerifiedInstallerLanguage = InternalStorePrefix + "GogVerifiedInstallerLanguage";
     public const string StoreUpdateAvailable = InternalStorePrefix + "UpdateAvailable";
     public const string StoreDlcUpdateAvailable = InternalStorePrefix + "DlcUpdateAvailable";
     public const string StoreUpdateLastCheckedUtc = InternalStorePrefix + "LastUpdateCheckUtc";

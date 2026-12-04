@@ -111,10 +111,17 @@ internal sealed partial class DesktopGogWorkflow
     {
         var snapshot = await UiThreadHelper.InvokeAsync(() => CreateInstalledGogSnapshot(item))
             .ConfigureAwait(false);
+        if (snapshot == null)
+            return GogUpdateResult.NotApplicable;
+
         return await _gogUpdateChecks.CheckAsync(
                 snapshot, force,
-                metadata => ApplyGogUpdateCheckMetadataAsync(item, metadata),
-                available => UiThreadHelper.InvokeAsync(() => SetGogDlcUpdateAvailability(item, available)),
+                metadata => ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata),
+                available => UiThreadHelper.InvokeAsync(() =>
+                {
+                    if (IsCurrentGogInstallation(item, snapshot))
+                        SetGogDlcUpdateAvailability(item, available);
+                }),
                 ct)
             .ConfigureAwait(false);
     }
@@ -137,10 +144,11 @@ internal sealed partial class DesktopGogWorkflow
         fields.TryGetValue(CustomFieldKeyHelper.StoreInstalledInstallerSignature, out var installedSignature);
         fields.TryGetValue(CustomFieldKeyHelper.StoreUpdateLastStatus, out var lastStatus);
         fields.TryGetValue(CustomFieldKeyHelper.StoreAvailableRevision, out var availableRevision);
+        var hasUpdate = GogMediaItemStateHelper.HasUpdateAvailable(item);
         var needsAvailableRevision =
             Workspace.Settings.Downloads?.AutomaticUpdates is (AutomaticUpdateMode.DownloadOnly or AutomaticUpdateMode.DownloadAndInstall) &&
             string.IsNullOrWhiteSpace(availableRevision) &&
-            GogMediaItemStateHelper.HasUpdateAvailable(item) &&
+            hasUpdate &&
             GogMediaItemStateHelper.IsRetromindManagedInstallation(item);
 
         return new GogInstalledSnapshot(
@@ -164,7 +172,11 @@ internal sealed partial class DesktopGogWorkflow
             ReadGogUpdateTimestamp(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc),
             ReadGogUpdateTimestamp(fields, CustomFieldKeyHelper.StoreUpdateRetryAfterUtc),
             lastStatus,
-            needsAvailableRevision);
+            needsAvailableRevision,
+            HasExistingUpdate: hasUpdate,
+            VerifiedInstallerLanguage: fields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage),
+            HasExistingDlcUpdate: GogMediaItemStateHelper.IsTruthyCustomField(
+                fields.GetValueOrDefault(CustomFieldKeyHelper.StoreDlcUpdateAvailable)));
     }
 
     private static DateTimeOffset? ReadGogUpdateTimestamp(IReadOnlyDictionary<string, string> fields, string key) =>
@@ -174,10 +186,20 @@ internal sealed partial class DesktopGogWorkflow
             ? timestamp
             : null;
 
-    private async Task ApplyGogUpdateCheckMetadataAsync(MediaItem item, GogUpdateMetadata metadata)
+    private bool IsCurrentGogInstallation(MediaItem item, GogInstalledSnapshot snapshot) =>
+        Workspace.FindParentNode(item) != null && item.Id == snapshot.ItemId &&
+        GogMediaItemStateHelper.TryGetGameId(item) == snapshot.StoreGameId &&
+        GetPreferredInstalledGogPlatform(item) == snapshot.Platform &&
+        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion) == snapshot.InstalledVersion &&
+        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature) == snapshot.InstalledSignature;
+
+    private async Task ApplyGogUpdateCheckMetadataAsync(MediaItem item, GogInstalledSnapshot snapshot, GogUpdateMetadata metadata)
     {
         var changed = await UiThreadHelper.InvokeAsync(() =>
         {
+            if (!IsCurrentGogInstallation(item, snapshot))
+                return false;
+
             var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
             var hasChanged = false;
 
@@ -186,6 +208,9 @@ internal sealed partial class DesktopGogWorkflow
                 hasChanged |= SetField(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc,
                     checkedUtc.ToString("O", CultureInfo.InvariantCulture));
 
+            if (metadata.VerifiedInstallerLanguage is { } language)
+                hasChanged |= SetField(fields, CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage, language);
+
             hasChanged |= metadata.RetryAfterUtc is { } retryAfter
                 ? SetField(fields, CustomFieldKeyHelper.StoreUpdateRetryAfterUtc, retryAfter.ToString("O", CultureInfo.InvariantCulture))
                 : fields.Remove(CustomFieldKeyHelper.StoreUpdateRetryAfterUtc);
@@ -193,21 +218,21 @@ internal sealed partial class DesktopGogWorkflow
             if (metadata.UpdateAvailable is { } available)
                 hasChanged |= SetField(fields, CustomFieldKeyHelper.StoreUpdateAvailable, available ? "true" : "false");
 
-            if (metadata.UpdateAvailable == true && metadata.AvailableRevision is { } revision)
-                hasChanged |= SetField(fields, CustomFieldKeyHelper.StoreAvailableRevision, revision);
+            var availableRevision = metadata.UpdateAvailable == true ? metadata.AvailableRevision : null;
+            if (availableRevision != null)
+                hasChanged |= SetField(fields, CustomFieldKeyHelper.StoreAvailableRevision, availableRevision);
             else if (metadata.UpdateAvailable == false)
                 hasChanged |= fields.Remove(CustomFieldKeyHelper.StoreAvailableRevision);
 
-            if (!hasChanged)
-                return false;
-
-            item.CustomFields = fields;
-            NotifyPlayAvailabilityChanged();
-            return true;
+            if (hasChanged)
+            {
+                item.CustomFields = fields;
+                NotifyPlayAvailabilityChanged();
+            }
+            if (availableRevision != null)
+                UpdateFound?.Invoke(item, availableRevision);
+            return hasChanged;
         }).ConfigureAwait(false);
-
-        if (metadata.UpdateAvailable == true && metadata.AvailableRevision is { } availableRevision)
-            await UiThreadHelper.InvokeAsync(() => UpdateFound?.Invoke(item, availableRevision)).ConfigureAwait(false);
 
         if (changed)
             Workspace.MarkLibraryDirtyAndSaveSoon();
@@ -243,12 +268,18 @@ internal sealed partial class DesktopGogWorkflow
     {
         var version = GogInstallerFingerprint.NormalizeVersion(package.Version);
         var signature = GogInstallerFingerprint.BuildSignature(package);
+        var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledVersion, version);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledInstallerSignature, signature);
         SetField(fields, CustomFieldKeyHelper.StoreUpdateAvailable, "false");
+        if (providerVerified)
+            SetField(fields, CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage,
+                GogInstallerFingerprint.NormalizeLanguage(package.Language));
+        else
+            fields.Remove(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage);
         SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus,
-            GogInstallerFingerprint.HasProviderIdentity(package) ? "up_to_date" : "identity_unverified");
+            providerVerified ? "up_to_date" : "identity_unverified");
         SetField(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         fields.Remove(CustomFieldKeyHelper.StoreUpdateRetryAfterUtc);
         fields.Remove(CustomFieldKeyHelper.StoreAvailableRevision);

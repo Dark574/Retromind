@@ -17,7 +17,7 @@ public sealed class GogUpdateCheckServiceTests
     [InlineData(" 1.0 ", null, "Unverified", "identity_unverified", false)]
     [InlineData("0.9", null, "UpdateAvailable", "available", true)]
     [InlineData(null, LegacySignature, "Unverified", "identity_unverified", false)]
-    [InlineData("1.0", "different-signature", "UpdateAvailable", "available", true)]
+    [InlineData("1.0", "different-signature", "Unverified", "identity_unverified", false)]
     [InlineData(null, null, "NoBaseline", "no_baseline", false)]
     public async Task CheckAsync_ComparesVersionAndPersistedInstallerSignature(
         string? version, string? signature, string expectedResult, string expectedStatus, bool expectedAvailable)
@@ -42,6 +42,108 @@ public sealed class GogUpdateCheckServiceTests
         Assert.Equal(new GogUpdateMetadata(expectedStatus, expectedAvailable, clock.GetUtcNow(),
             AvailableRevision: expectedAvailable ? GogInstallerArchive.GetRevision(Remote) : null), Assert.Single(updates));
         Assert.False(Assert.Single(dlcAvailability));
+    }
+
+    [Theory]
+    [InlineData("Linux", "en", true)]
+    [InlineData("Windows", "de", true)]
+    [InlineData("Linux", "de", false)]
+    [InlineData("Windows", "en", false)]
+    public async Task LegacyFingerprint_WithSameVersionDoesNotOfferAnUpdateOrEstablishProviderIdentity(
+        string platformName, string language, bool checksums)
+    {
+        var clock = new ManualClock();
+        var package = Remote with
+        {
+            Platform = Enum.Parse<GogInstallPlatform>(platformName), Language = language,
+            Files = Remote.Files.Select(file => checksums
+                ? file with { Checksum = new GogDownloadChecksum(file.Size + 1, new string('a', 32)) } : file).ToArray()
+        };
+        var snapshot = Snapshot() with
+        {
+            Platform = package.Platform, InstalledSignature = LegacySignature
+        };
+        Assert.Equal(LegacySignature, GogInstallerFingerprint.BuildLegacySignature(package));
+        var service = CreateService(getPackage: (_, _, _) => Task.FromResult<GogInstallerPackage?>(package), clock: clock);
+        var updates = new List<GogUpdateMetadata>();
+        Task<GogUpdateResult> Check(GogInstalledSnapshot state) => service.CheckAsync(state, false, metadata =>
+        {
+            updates.Add(metadata);
+            return Task.CompletedTask;
+        }, IgnoreDlc, CancellationToken.None);
+
+        Assert.Equal(GogUpdateResult.Unverified, await Check(snapshot));
+        Assert.Equal(new GogUpdateMetadata("identity_unverified", false, clock.GetUtcNow()), Assert.Single(updates));
+
+        updates.Clear();
+        Assert.Equal(GogUpdateResult.UpdateAvailable, await Check(snapshot with { InstalledVersion = "0.9" }));
+        Assert.Equal(new GogUpdateMetadata("available", true, clock.GetUtcNow(),
+            AvailableRevision: GogInstallerArchive.GetRevision(package)), Assert.Single(updates));
+    }
+
+    [Fact]
+    public async Task IncomparableLegacyMetadata_PreservesAnExistingUpdateFlag()
+    {
+        var changed = Remote with { Files = Remote.Files.Select(file => file with { Size = file.Size + 1 }).ToArray() };
+        var snapshot = Snapshot() with
+        {
+            InstalledSignature = LegacySignature, HasExistingUpdate = true
+        };
+        GogUpdateMetadata? published = null;
+        var service = CreateService(getPackage: (_, _, _) => Task.FromResult<GogInstallerPackage?>(changed));
+
+        Assert.Equal(GogUpdateResult.Unverified, await service.CheckAsync(snapshot, true, metadata =>
+        {
+            published = metadata;
+            return Task.CompletedTask;
+        }, IgnoreDlc, CancellationToken.None));
+        Assert.NotNull(published);
+        Assert.Null(published.UpdateAvailable);
+        Assert.Null(published.AvailableRevision);
+    }
+
+    [Fact]
+    public async Task V2Recheck_TracksIdenticalProviderIdentityAndDetectsComparableSameVersionReplacement()
+    {
+        var current = Remote with
+        {
+            Language = "en",
+            Files = Remote.Files.Select(file => file with
+            {
+                Checksum = new GogDownloadChecksum(file.Size, new string('a', 32))
+            }).ToArray()
+        };
+        var signature = GogInstallerFingerprint.BuildSignature(current);
+        var snapshot = Snapshot() with { InstalledSignature = signature };
+        GogUpdateMetadata? published = null;
+        var service = CreateService(getPackage: (_, _, _) => Task.FromResult<GogInstallerPackage?>(current));
+        async Task<GogUpdateResult> Check(GogInstalledSnapshot state) =>
+            await service.CheckAsync(state, true, metadata =>
+            {
+                published = metadata;
+                return Task.CompletedTask;
+            }, IgnoreDlc, CancellationToken.None);
+
+        Assert.Equal(GogUpdateResult.UpToDate, await Check(snapshot));
+        Assert.Equal("en", published!.VerifiedInstallerLanguage);
+        var verified = snapshot with { VerifiedInstallerLanguage = published.VerifiedInstallerLanguage };
+
+        current = current with
+        {
+            Files = current.Files.Select(file => file with
+            {
+                Checksum = new GogDownloadChecksum(file.Size, new string('b', 32))
+            }).ToArray()
+        };
+        Assert.Equal(GogUpdateResult.UpdateAvailable, await Check(verified));
+        Assert.Equal(GogInstallerArchive.GetRevision(current), published!.AvailableRevision);
+        Assert.Equal(GogUpdateResult.Unverified, await Check(snapshot));
+
+        current = current with { Language = "de" };
+        Assert.Equal(GogUpdateResult.Unverified, await Check(verified));
+        current = Remote with { Language = "en", Version = "" };
+        Assert.Equal(GogUpdateResult.Unverified, await Check(verified));
+        Assert.Null(published!.AvailableRevision);
     }
 
     [Fact]

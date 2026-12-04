@@ -439,6 +439,7 @@ public sealed class GogInstallService
             CustomFieldKeyHelper.StoreDlcUpdateAvailable,
             CustomFieldKeyHelper.StoreInstalledVersion,
             CustomFieldKeyHelper.StoreInstalledInstallerSignature,
+            CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage,
             CustomFieldKeyHelper.StoreUpdateLastStatus,
             CustomFieldKeyHelper.StoreUpdateLastCheckedUtc,
             CustomFieldKeyHelper.StoreUpdateRetryAfterUtc
