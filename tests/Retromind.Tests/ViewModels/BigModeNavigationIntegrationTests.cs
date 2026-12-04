@@ -124,7 +124,7 @@ public sealed class BigModeNavigationIntegrationTests(ITestOutputHelper output)
             fixture.Vm.SelectNextCommand.Execute(null);
             Assert.Equal("Replacement", fixture.Vm.SelectedItem!.Title);
             fixture.Vm.SetParentalFilterActive(false);
-            fixture.Vm.SaveState();
+            fixture.Vm.CaptureNavigationState();
             Assert.Equal(root.Id, fixture.Settings.LastSelectedNodeId);
         });
 

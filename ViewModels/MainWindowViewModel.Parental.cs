@@ -155,6 +155,9 @@ public partial class MainWindowViewModel
             return;
         }
 
+        if (Volatile.Read(ref _cleanupOnce) != 0)
+            return;
+
         _parentalRefreshCts?.Cancel();
         _parentalRefreshCts?.Dispose();
         _parentalRefreshCts = new CancellationTokenSource();
@@ -169,7 +172,7 @@ public partial class MainWindowViewModel
 
                 await UiThreadHelper.InvokeAsync(() =>
                 {
-                    if (_isApplyingProtectionChanges)
+                    if (token.IsCancellationRequested || Volatile.Read(ref _cleanupOnce) != 0 || _isApplyingProtectionChanges)
                         return;
 
                     ParentalControlHelper.RecalculateAutoProtectStates(RootItems);

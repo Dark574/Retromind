@@ -195,10 +195,13 @@ earlier cleanup rights. Offline-archive and incomplete-installation staging stay
 
 Normal shutdown blocks new process starts and suspends the save debounces. Once session statistics
 publication is frozen, the final flush makes up to three passes to reach a stable library and settings
-version. The library sequencer and dispatcher confirm the last version and stop tracking before
-cleanup. Protected stores remain protected. A final save failure gives the user the existing choice
-to stay open or exit without saving. Staying open resumes retries and applies any session completions
-deferred during the close attempt.
+version. The dispatcher captures BigMode navigation before each final settings write and checks it
+again at the seal. A new navigation state advances the settings version. The library sequencer and
+dispatcher confirm both versions before stopping tracking and committing to exit. If preparation or
+save fails before that point, the user can stay open with tracking intact, resume retries and apply
+any deferred session completions. A restart after metadata restore skips the flush. Irreversible
+cleanup starts after the exit decision, logs individual resource failures and continues releasing
+independent resources. BigMode shutdown does not change settings during that cleanup.
 
 ### Secret storage and cache boundaries
 - `ISecretStore` is shared by store authentication and account integrations. On Linux the composite

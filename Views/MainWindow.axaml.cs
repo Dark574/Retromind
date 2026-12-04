@@ -253,18 +253,17 @@ public partial class MainWindow : Window
         {
             try
             {
-                saveSucceeded = await vm.FlushAndCleanupAsync();
+                await vm.PrepareAndFlushForCloseAsync();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Console.Error.WriteLine($"[Shutdown] Final save failed unexpectedly: {ex}");
+                Console.Error.WriteLine($"[Shutdown] Could not prepare or save for close: {ex}");
                 saveSucceeded = false;
             }
 
-            if (!saveSucceeded)
+            if (!saveSucceeded && !vm.RequiresRestartAfterRestore)
             {
-                // The close was cancelled before the flush. Restore the window so
-                // the user can decide whether to retry later or exit without saving.
+                // The desktop is still intact. Let the user resume or confirm exit.
                 IsEnabled = true;
                 ShowInTaskbar = true;
                 WindowState = previousWindowState == WindowState.Minimized
@@ -296,8 +295,18 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                // The user explicitly accepted possible data loss.
+                IsEnabled = false;
+            }
+
+            // The final save was confirmed, the user chose to exit, or a restore requires restart.
+            // Cleanup errors at this point may be diagnosed, but cannot reopen a retired desktop.
+            try
+            {
                 await vm.CleanupAsync();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                vm.ReportCleanupFailure("window close", ex);
             }
         }
 
@@ -312,9 +321,9 @@ public partial class MainWindow : Window
             {
                 Close();
             }
-            catch
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Ignore: we are shutting down anyway.
+                Console.Error.WriteLine($"[Shutdown] Could not close the window: {ex}");
             }
         }, DispatcherPriority.Background);
     }

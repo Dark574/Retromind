@@ -19,6 +19,7 @@ internal sealed class DesktopBigModeSession
     private readonly Func<Task<bool>> _syncDesktopSelection;
     private readonly Action<BigModeHostView> _restoreGameFocus;
     private readonly DesktopHeapTrim _heapTrim;
+    private readonly Action<string, Exception>? _reportCleanupFailure;
     private Presentation? _presentation;
     private Task _closeTask = Task.CompletedTask;
     private bool _opening;
@@ -30,7 +31,8 @@ internal sealed class DesktopBigModeSession
         Func<MediaItem, Task<LaunchResult?>> playMedia,
         Func<Task<bool>> syncDesktopSelection,
         Action<BigModeHostView>? restoreGameFocus = null,
-        DesktopHeapTrim? heapTrim = null)
+        DesktopHeapTrim? heapTrim = null,
+        Action<string, Exception>? reportCleanupFailure = null)
     {
         _settings = settings;
         _getWindow = getWindow;
@@ -38,6 +40,7 @@ internal sealed class DesktopBigModeSession
         _syncDesktopSelection = syncDesktopSelection;
         _restoreGameFocus = restoreGameFocus ?? RestoreGameFocus;
         _heapTrim = heapTrim ?? new DesktopHeapTrim(GlibcHeapTrim.Operation);
+        _reportCleanupFailure = reportCleanupFailure;
     }
 
     internal BigModeHostView? Content => _presentation?.Host;
@@ -148,13 +151,16 @@ internal sealed class DesktopBigModeSession
         }
     }
 
-    internal void PrepareForShutdown()
+    internal Task PrepareForShutdown()
     {
         _shutdownRequested = true;
         _ = _heapTrim.CancelAndGetRunning();
+        return _closeTask;
     }
 
     internal void ResumeAfterCancelledShutdown() => _shutdownRequested = false;
+
+    internal bool CaptureShutdownNavigation() => ActiveViewModel?.CaptureNavigationState() == true;
 
     internal Task ShutdownAsync() => UiThreadHelper.InvokeAsync(async () =>
     {
@@ -178,6 +184,8 @@ internal sealed class DesktopBigModeSession
             return Task.CompletedTask;
         if (presentation.IsClosing)
             return presentation.CloseTask;
+        if (restoreDesktop && _shutdownRequested)
+            return Task.CompletedTask;
 
         presentation.IsClosing = true;
         return _closeTask = presentation.CloseTask = FinishCloseAsync(presentation, restoreDesktop);
@@ -186,47 +194,36 @@ internal sealed class DesktopBigModeSession
     private async Task FinishCloseAsync(Presentation presentation, bool restoreDesktop)
     {
         var viewModel = presentation.ViewModel;
-        presentation.ThemeSwitcher.Dispose();
-        var teardownSucceeded = false;
+        if (restoreDesktop)
+            RunCleanupStep("BigMode navigation capture", () => viewModel.CaptureNavigationState());
+        RunCleanupStep("BigMode theme switcher", presentation.ThemeSwitcher.Dispose);
 
+        var teardownSucceeded = false;
         try
         {
             // Keep the original host until VLC has stopped and released its
             // resources. The worker never needs the UI thread to finish.
-            try
-            {
-                viewModel.SaveState();
-            }
-            finally
-            {
-                await viewModel.DisposeAsync();
-            }
+            await viewModel.DisposeAsync();
             teardownSucceeded = viewModel.VideoTeardownSucceeded;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Debug.WriteLine($"[CoreApp] BigMode teardown failed: {ex}");
+            ReportCleanupFailure("BigMode view model", ex);
         }
 
         _presentation = null;
-        try
-        {
-            ContentChanged?.Invoke();
-        }
-        finally
-        {
-            presentation.Host.RetireThemeContent();
-        }
+        RunCleanupStep("BigMode content notification", () => ContentChanged?.Invoke());
+        RunCleanupStep("BigMode theme host", presentation.Host.RetireThemeContent);
         if (!restoreDesktop)
             return;
 
-        var window = _getWindow();
-        if (window is { WindowState: WindowState.FullScreen } &&
-            presentation.PreviousWindowState != WindowState.FullScreen)
-            window.WindowState = presentation.PreviousWindowState;
-
         try
         {
+            var window = _getWindow();
+            if (window is { WindowState: WindowState.FullScreen } &&
+                presentation.PreviousWindowState != WindowState.FullScreen)
+                window.WindowState = presentation.PreviousWindowState;
+
             var synchronized = await _syncDesktopSelection();
             if (synchronized && teardownSucceeded && !_shutdownRequested && _presentation == null)
                 _ = _heapTrim.Schedule(presentation.Generation);
@@ -235,6 +232,20 @@ internal sealed class DesktopBigModeSession
         {
             Debug.WriteLine($"[CoreApp] Could not restore desktop selection: {ex}");
         }
+    }
+
+    private void RunCleanupStep(string step, Action cleanup)
+    {
+        try { cleanup(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { ReportCleanupFailure(step, ex); }
+    }
+
+    private void ReportCleanupFailure(string step, Exception exception)
+    {
+        if (_reportCleanupFailure != null)
+            _reportCleanupFailure(step, exception);
+        else
+            Debug.WriteLine($"[CoreApp] {step} failed: {exception}");
     }
 
     private async Task PlayAsync(Presentation presentation, MediaItem item)

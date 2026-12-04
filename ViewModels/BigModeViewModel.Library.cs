@@ -268,12 +268,10 @@ public partial class BigModeViewModel
         OnPropertyChanged(nameof(WheelSelectedEntryIndex));
     }
 
-    public void SaveState()
+    internal bool CaptureNavigationState()
     {
-        if (_stateSaved) return;
-        _stateSaved = true;
         FlushNavigationChanges();
-        BigModeNavigationPersistence.Save(_navigation, _settings,
+        return BigModeNavigationPersistence.Save(_navigation, _settings,
             saveBookmark: _settings.RestoreBigModeNavigationOnStartup);
     }
 

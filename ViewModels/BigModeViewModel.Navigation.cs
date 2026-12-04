@@ -45,7 +45,6 @@ public partial class BigModeViewModel
 
         try
         {
-            SaveState();
             EndNavigationScroll(resumePreview: false);
             CloseSearch(resumePreview: false);
             CloseAlphabetNavigation(resumePreview: false);

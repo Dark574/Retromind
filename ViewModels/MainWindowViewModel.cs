@@ -145,6 +145,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // ensure Cleanup() is executed at most once (Exit + Closing can both fire)
     private int _cleanupOnce;
+    private bool _resumeStartupWarmupAfterClose;
 
     public bool ShouldIgnoreBackKeyTemporarily()
         => (DateTime.UtcNow - _lastControllerExitHandledUtc) < TimeSpan.FromMilliseconds(600);
@@ -540,7 +541,8 @@ public partial class MainWindowViewModel : ViewModelBase
         // Gamepad service (hot-plug + configurable action routing)
         _gamepadService = new GamepadService(_currentSettings, errorService: _errorService);
         _bigModeSession = new DesktopBigModeSession(
-            _currentSettings, () => CurrentWindow, item => PlayMediaAsync(item), SyncSelectionFromBigModeAsync);
+            _currentSettings, () => CurrentWindow, item => PlayMediaAsync(item), SyncSelectionFromBigModeAsync,
+            reportCleanupFailure: ReportCleanupFailure);
         _bigModeSession.ContentChanged += () => OnPropertyChanged(nameof(FullScreenContent));
         _gamepadService.StartMonitoring();
     
@@ -657,8 +659,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 _downloads.Start();
 
             // Start maintenance after the first content update. UI work yields to input and rendering.
-            _startupWarmupCts = new CancellationTokenSource();
-            _startupWarmupTask = RunDeferredStartupWarmupAsync(_startupWarmupCts.Token);
+            StartStartupWarmup();
         }
         catch (LibraryLoadException ex)
         {
@@ -683,6 +684,12 @@ public partial class MainWindowViewModel : ViewModelBase
             IsLibraryLoading = false;
             _loadDataTcs.TrySetResult(true);
         }
+    }
+
+    private void StartStartupWarmup()
+    {
+        _startupWarmupCts = new CancellationTokenSource();
+        _startupWarmupTask = RunDeferredStartupWarmupAsync(_startupWarmupCts.Token);
     }
 
     private async Task RunDeferredStartupWarmupAsync(CancellationToken cancellationToken)
@@ -711,6 +718,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var warmupTask = _startupWarmupTask;
         _startupWarmupCts = null;
         _startupWarmupTask = null;
+        _resumeStartupWarmupAfterClose = warmupTask is { IsCompleted: false };
 
         if (cancellation == null && warmupTask == null)
             return;
@@ -953,21 +961,18 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public bool TryClearActiveSelection() => _desktopContent.TryClearSelection();
 
-    /// <summary>
-    /// Flushes pending saves and performs cleanup only after a successful write.
-    /// Must be awaited from the UI during window closing to avoid deadlocks.
-    /// </summary>
-    public async Task<bool> FlushAndCleanupAsync()
+    internal bool RequiresRestartAfterRestore => _metadataBackups.RequiresRestart;
+
+    // Called from the UI. A failure before the final seal still permits resuming the desktop.
+    internal async Task PrepareAndFlushForCloseAsync()
     {
         _launcherService.BeginShutdown();
         _persistence.BeginShutdown();
-        _bigModeSession.PrepareForShutdown();
+        var bigModeClose = _bigModeSession.PrepareForShutdown();
         _closingDownloads = true;
+        await _loadDataTcs.Task;
         if (_downloadsReady)
             await _downloads.StopAsync();
-
-        // Stop playback immediately; saving can take a moment.
-        _audioService.StopMusic();
 
         // Startup maintenance mutates asset collections and item order. It must
         // finish or observe cancellation before the final library snapshot is taken.
@@ -975,80 +980,77 @@ public partial class MainWindowViewModel : ViewModelBase
         await _launcherService
             .PrepareForShutdownAsync(GogShutdownGracePeriod)
             .ConfigureAwait(false);
+        await bigModeClose.ConfigureAwait(false);
 
-        if (_metadataBackups.RequiresRestart)
-        {
-            await CleanupAsync().ConfigureAwait(false);
-            return true;
-        }
-
-        // Cancel pending debounces so we don't race with our final flush.
-        _persistence.CancelPendingSettingsSave();
-        _parentalRefreshCts?.Cancel();
-
-        try
-        {
-            await _persistence.FlushAsync(CleanupAsync).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Shutdown] Final save failed: {ex.Message}");
-            return false;
-        }
-    }
-    
-    public async Task CleanupAsync()
-    {
-        await _bigModeSession.ShutdownAsync().ConfigureAwait(false);
-        await UiThreadHelper.InvokeAsync(Cleanup).ConfigureAwait(false);
+        if (!RequiresRestartAfterRestore)
+            await _persistence.FlushAsync(_bigModeSession.CaptureShutdownNavigation).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Fast cleanup. No IO here (no saving).
-    /// Safe to call from Exit handlers too.
-    /// </summary>
-    public void Cleanup()
+    internal async Task CleanupAsync()
     {
-        // Guard against double-cleanup (can happen when Closing triggers Close(), then desktop.Exit runs)
-        if (Interlocked.Exchange(ref _cleanupOnce, 1) == 1)
+        if (Interlocked.Exchange(ref _cleanupOnce, 1) != 0)
             return;
 
-        // The application lifetime's Exit handler may bypass the awaited close.
-        _ = _bigModeSession.ShutdownAsync();
-        
-        _audioService.StopMusic();
+        try { await ShutdownBigModeAsync().ConfigureAwait(false); }
+        finally { await UiThreadHelper.InvokeAsync(ReleaseDesktopResources).ConfigureAwait(false); }
+    }
+
+    // Best-effort fallback for a lifetime exit that bypasses the awaited window close.
+    public void Cleanup()
+    {
+        if (Interlocked.Exchange(ref _cleanupOnce, 1) != 0)
+            return;
+
+        _ = ShutdownBigModeAsync();
+        ReleaseDesktopResources();
+    }
+
+    private async Task ShutdownBigModeAsync()
+    {
+        try { await _bigModeSession.ShutdownAsync().ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { ReportCleanupFailure("BigMode shutdown", ex); }
+    }
+
+    private void ReleaseDesktopResources()
+    {
         _audioService.MusicPlaybackEnded -= OnMusicPlaybackEnded;
-        
         _fileService.LibraryChanged -= _libraryTracker.MarkDirty;
         _launcherService.StatisticsUpdated -= OnLaunchStatisticsUpdated;
         _persistence.SaveStatusChanged -= OnPersistenceSaveStatusChanged;
-        _persistence.Dispose();
-        _libraryTracker.StopTracking();
-        
-        _desktopContent.Dispose();
-        
-        _parentalRefreshCts?.Cancel();
-        _parentalRefreshCts?.Dispose();
-        _parentalRefreshCts = null;
-
-        // Exit handlers can call Cleanup without going through the awaited flush.
-        // Signal cancellation here as a best-effort fallback; the normal closing
-        // path has already awaited this task in StopStartupWarmupAsync().
-        _startupWarmupCts?.Cancel();
-
-        _launcherService.CancelPendingGogCometCompletion();
-
-        RetroAchievementsProgress.Dispose();
-
         _libraryTracker.LibraryPublished -= _downloads.OnLibraryPublished;
         _downloads.QueueChanged -= OnDownloadQueueChanged;
-        _downloads.Release();
-        
         _gamepadService.OnExitBigMode -= _onControllerExitRequested;
         _gamepadService.OnSessionExitRequested -= _onSessionExitRequested;
-        _gamepadService.StopMonitoring();
+
+        RunCleanupStep("music playback", _audioService.StopMusic);
+        RunCleanupStep("save coordinator", _persistence.Dispose);
+        if (_libraryTracker.IsTracking)
+            RunCleanupStep("library tracking", _libraryTracker.StopTracking);
+        RunCleanupStep("desktop content", _desktopContent.Dispose);
+        RunCleanupStep("parental refresh", () =>
+        {
+            var refresh = _parentalRefreshCts;
+            _parentalRefreshCts = null;
+            try { refresh?.Cancel(); }
+            finally { refresh?.Dispose(); }
+        });
+        RunCleanupStep("startup maintenance", () => _startupWarmupCts?.Cancel());
+        RunCleanupStep("GOG launch completion", _launcherService.CancelPendingGogCometCompletion);
+        RunCleanupStep("achievement progress", RetroAchievementsProgress.Dispose);
+        RunCleanupStep("download queue", _downloads.Release);
+        RunCleanupStep("controller monitoring", _gamepadService.StopMonitoring);
     }
+
+    private void RunCleanupStep(string step, Action cleanup)
+    {
+        try { cleanup(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { ReportCleanupFailure(step, ex); }
+    }
+
+    internal void ReportCleanupFailure(string step, Exception exception) =>
+        _errorService.Report(new ErrorReport("Desktop.CleanupFailed", ErrorSeverity.Warning,
+            nameof(MainWindowViewModel), $"Cleanup failed during {step}.", exception,
+            Context: new Dictionary<string, string> { ["Step"] = step }));
 
     private void OnLaunchStatisticsUpdated(MediaItem item)
     {

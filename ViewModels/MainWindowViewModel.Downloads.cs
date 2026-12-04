@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
 using Retromind.Resources;
@@ -63,9 +64,16 @@ public partial class MainWindowViewModel
 
     internal void ResumeAfterCancelledClose()
     {
+        if (Volatile.Read(ref _cleanupOnce) != 0 || RequiresRestartAfterRestore)
+            return;
         _launcherService.ResumeAfterCancelledShutdown();
         _persistence.ResumeAfterCancelledShutdown();
         ResumeDownloadsAfterCancelledClose();
+        if (_resumeStartupWarmupAfterClose)
+        {
+            _resumeStartupWarmupAfterClose = false;
+            StartStartupWarmup();
+        }
     }
 
     internal void ResumeDownloadsAfterCancelledClose()

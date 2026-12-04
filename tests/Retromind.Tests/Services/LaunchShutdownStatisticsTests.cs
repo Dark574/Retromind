@@ -131,7 +131,7 @@ public sealed class LaunchShutdownStatisticsTests
             }
 
             await launcher.PrepareForShutdownAsync(TimeSpan.Zero);
-            await persistence.FlushAsync(() => Task.CompletedTask);
+            await persistence.FlushAsync();
             var persisted = (await library.LoadAsync()).Single().Items.Single();
             Assert.Equal(1, persisted.PlayCount);
             Assert.Equal(item.LastPlayed, persisted.LastPlayed);

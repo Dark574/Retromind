@@ -210,9 +210,16 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
         }
     }
 
-    internal async Task FlushAsync(Func<Task> onSaved)
+    internal async Task FlushAsync(Func<bool>? captureFinalSettings = null)
     {
         BeginShutdown();
+
+        int CaptureSettingsVersion()
+        {
+            if (captureFinalSettings?.Invoke() == true)
+                _ = ScheduleSettingsSave();
+            return SettingsVersion;
+        }
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -222,16 +229,18 @@ internal sealed class DesktopPersistenceCoordinator : IDisposable
 
             var settingsVersion = SettingsVersion;
             if (!_settingsService.HasLoadFailure)
+            {
+                settingsVersion = await UiThreadHelper.InvokeAsync(CaptureSettingsVersion).ConfigureAwait(false);
                 await SaveSettingsSnapshotAsync(settingsVersion).ConfigureAwait(false);
+            }
 
+            // Recheck the live settings and library on the dispatcher before committing to exit.
+            // Capture may record a newer BigMode selection made while the previous write was in flight.
             if (await _libraryTracker.TrySealAsync(() =>
                 (!saveLibrary || !_libraryTracker.IsDirty) &&
-                (_settingsService.HasLoadFailure || SettingsVersion == settingsVersion))
+                (_settingsService.HasLoadFailure || CaptureSettingsVersion() == settingsVersion))
                 .ConfigureAwait(false))
-            {
-                await onSaved().ConfigureAwait(false);
                 return;
-            }
         }
 
         throw new IOException("Retromind metadata kept changing during the final save.");

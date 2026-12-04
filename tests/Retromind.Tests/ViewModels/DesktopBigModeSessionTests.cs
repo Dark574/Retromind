@@ -71,8 +71,7 @@ public sealed class DesktopBigModeSessionTests
             await freeStarted.Task.WaitAsync(TestTimeout);
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
-                Assert.True(first!.Get<bool>("_stateSaved"));
-                Assert.NotNull(first.Settings.BigModeNavigation);
+                Assert.NotNull(first!.Settings.BigModeNavigation);
                 Assert.Null(first.Settings.BigModeNavigation.SelectedMediaId);
                 Assert.False(first.Vm.VideoTeardown.IsCompleted);
                 Assert.NotNull(session!.Content);
@@ -106,6 +105,45 @@ public sealed class DesktopBigModeSessionTests
                 if (fixture != null)
                     await AvaloniaTestDispatcher.InvokeAsync(_ => DisposeFixtureIfNeeded(fixture));
         }
+    }
+
+    [Fact]
+    public async Task Shutdown_ContinuesAfterCleanupFailuresWithoutWritingNavigationAgain()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        var failures = new List<string>();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            var fixture = CreateNavigation();
+            var session = new DesktopBigModeSession(fixture.Settings, () => null,
+                _ => throw new InvalidOperationException("Unexpected launch"),
+                () => throw new InvalidOperationException("Unexpected desktop return"),
+                reportCleanupFailure: (step, _) => failures.Add(step));
+            await session.OpenAsync(_ => fixture.Vm);
+            await session.PrepareForShutdown();
+            Assert.True(session.CaptureShutdownNavigation());
+            Assert.False(session.CaptureShutdownNavigation());
+            var saved = fixture.Settings.BigModeNavigation;
+            fixture.Session.ActivateSelected();
+
+            var theme = (Control)session.Content!.FindControl<ContentPresenter>("ThemePresenter")!.Content!;
+            theme.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == Avalonia.StyledElement.DataContextProperty && theme.DataContext == null)
+                    throw new InvalidOperationException("Theme detach failed.");
+            };
+            session.ContentChanged += () => throw new InvalidOperationException("Content notification failed.");
+
+            await session.ShutdownAsync();
+            await session.ShutdownAsync();
+
+            Assert.Null(session.Content);
+            Assert.Null(theme.DataContext);
+            Assert.Same(saved, fixture.Settings.BigModeNavigation);
+            Assert.Equal(["BigMode content notification", "BigMode theme host"], failures);
+        }).WaitAsync(TestTimeout);
     }
 
     [Fact]

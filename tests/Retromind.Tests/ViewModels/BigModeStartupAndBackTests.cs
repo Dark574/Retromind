@@ -82,7 +82,7 @@ public sealed class BigModeStartupAndBackTests
                 Assert.Null(fixture.Vm.CurrentNode);
                 fixture.Vm.PlayCurrentCommand.Execute(null);
                 Assert.Same(first, fixture.Vm.CurrentNode);
-                fixture.Vm.SaveState();
+                fixture.Vm.CaptureNavigationState();
             }
             Assert.Same(bookmark, settings.BigModeNavigation);
             Assert.Equal([previous.Id], settings.LastBigModeNavigationPath);

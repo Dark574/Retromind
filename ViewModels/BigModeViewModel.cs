@@ -40,7 +40,6 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
 
     // --- Lifecycle / safety ---
     private int _disposed;
-    private bool _stateSaved;
 
     // --- Navigation state ---
     private readonly ObservableCollection<MediaNode> _rootNodes;

@@ -33,6 +33,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - keep GOG main-game and DLC offline installers together in a readable game folder for both queued downloads and manual installations, while continuing to recognize existing archives
 
 ### Fixed
+- keep library edits and autosave working after choosing to stay open when saving on exit fails
+- remember the current category and game when closing Retromind directly from BigMode with navigation restore enabled
 - protect shared Wine and Proton prefixes and their saved games when uninstalling GOG or Epic games, including prefixes set through launch environment variables
 - keep BigMode achievement and system-menu shortcuts clear of theme content and show the configured controls in the overlays
 - keep BigMode open when pressing Back at the top of the library or on Home

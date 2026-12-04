@@ -68,8 +68,7 @@ public sealed class MainWindowViewModelPersistenceErrorTests
             errors, _ => Task.FromResult(false));
         try
         {
-            var exception = await Assert.ThrowsAsync<IOException>(() => persistence.FlushAsync(
-                () => throw new InvalidOperationException("Failed flush must not run cleanup.")));
+            var exception = await Assert.ThrowsAsync<IOException>(() => persistence.FlushAsync());
             Assert.Same(failure, exception);
             Assert.Single(errors.Reports);
             Assert.Empty(errors.Notifications.OfType<Func<Task>>());
@@ -85,7 +84,7 @@ public sealed class MainWindowViewModelPersistenceErrorTests
     }
 
     [Fact]
-    public async Task FlushAndCleanupAsync_FailedFinalLibrarySaveKeepsDirtyStateAndAllowsCancelledExit()
+    public async Task PrepareAndFlushForCloseAsync_FailedFinalLibrarySaveKeepsDirtyStateAndAllowsCancelledExit()
     {
         AvaloniaTestDispatcher.EnsureStarted();
         using var temp = new TemporaryDirectory();
@@ -110,10 +109,13 @@ public sealed class MainWindowViewModelPersistenceErrorTests
         SetField(vm, "_metadataBackups", metadataBackups);
         SetField(vm, "_bigModeSession", new DesktopBigModeSession(settings, () => null,
             _ => Task.FromResult<LaunchResult?>(null), () => Task.FromResult(true)));
+        var loaded = new TaskCompletionSource<bool>();
+        loaded.SetResult(true);
+        SetField(vm, "_loadDataTcs", loaded);
 
         try
         {
-            Assert.False(await vm.FlushAndCleanupAsync());
+            Assert.Same(failure, await Assert.ThrowsAsync<IOException>(vm.PrepareAndFlushForCloseAsync));
             Assert.True(tracker.IsDirty);
             Assert.Equal(0, GetField<int>(vm, "_cleanupOnce"));
             Assert.True(launcher.IsShuttingDown);
@@ -123,7 +125,7 @@ public sealed class MainWindowViewModelPersistenceErrorTests
             // Declining exit can be followed by another final-save attempt; cleanup never ran.
             await UiThreadHelper.InvokeAsync(vm.ResumeAfterCancelledClose);
             Assert.False(launcher.IsShuttingDown);
-            Assert.False(await vm.FlushAndCleanupAsync());
+            Assert.Same(failure, await Assert.ThrowsAsync<IOException>(vm.PrepareAndFlushForCloseAsync));
             Assert.Equal(2, errors.Reports.Count);
             Assert.Empty(errors.Notifications.OfType<Func<Task>>());
             await UiThreadHelper.InvokeAsync(vm.ResumeAfterCancelledClose);

@@ -299,16 +299,11 @@ public sealed class DesktopPersistenceCoordinatorTests
         var path = state.Temp.CreateDirectory("app_settings.json");
         await Assert.ThrowsAsync<SettingsLoadException>(() => state.Settings.LoadAsync());
         state.CaptureSettings = () => throw new InvalidOperationException("Protected settings must not be captured.");
-        var completed = false;
+        await state.Coordinator.FlushAsync(
+            () => throw new InvalidOperationException("Protected settings must not be changed."));
 
-        await state.Coordinator.FlushAsync(() =>
-        {
-            Assert.Equal(1, state.LibraryWrites);
-            completed = true;
-            return Task.CompletedTask;
-        });
-
-        Assert.True(completed);
+        Assert.Equal(1, state.LibraryWrites);
+        Assert.False(state.Tracker.IsTracking);
         Assert.True(Directory.Exists(path));
         Assert.Empty(state.Errors.Reports);
     }
@@ -324,16 +319,9 @@ public sealed class DesktopPersistenceCoordinatorTests
             if (state.LibraryWrites == 1)
                 state.Dirty();
         };
-        var closed = false;
+        await state.Coordinator.FlushAsync();
 
-        await state.Coordinator.FlushAsync(() =>
-        {
-            closed = true;
-            Assert.False(state.Tracker.IsTracking);
-            return Task.CompletedTask;
-        });
-
-        Assert.True(closed);
+        Assert.False(state.Tracker.IsTracking);
         Assert.Equal(2, state.LibraryWrites);
     }
 
@@ -344,16 +332,66 @@ public sealed class DesktopPersistenceCoordinatorTests
         using var state = new PersistenceState();
         state.Dirty();
         state.DuringLibraryWrite = state.Dirty;
-        Task Cleanup() => throw new InvalidOperationException("The flush cannot close with newer unsaved edits.");
-        await Assert.ThrowsAsync<IOException>(() => state.Coordinator.FlushAsync(Cleanup));
+        await Assert.ThrowsAsync<IOException>(() => state.Coordinator.FlushAsync());
         Assert.Equal(3, state.LibraryWrites);
         Assert.True(state.Tracker.IsTracking);
         Assert.True(state.Tracker.IsDirty);
 
         state.Coordinator.ResumeAfterCancelledShutdown();
         state.DuringLibraryWrite = null;
-        await state.Coordinator.FlushAsync(() => Task.CompletedTask);
+        await state.Coordinator.FlushAsync();
         Assert.False(state.Tracker.IsTracking);
+    }
+
+    [Fact]
+    public async Task Flush_RecapturesLateSettingsBeforeSealing()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var state = new PersistenceState();
+        var settings = new AppSettings();
+        var navigatedTo = "first";
+        var writes = 0;
+        state.CaptureSettings = () =>
+        {
+            var snapshot = state.Settings.Serialize(settings);
+            if (++writes == 1)
+                navigatedTo = "last";
+            return Task.FromResult(snapshot);
+        };
+
+        await state.Coordinator.FlushAsync(() =>
+        {
+            Assert.True(Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
+            if (settings.LastSelectedNodeId == navigatedTo)
+                return false;
+            settings.LastSelectedNodeId = navigatedTo;
+            return true;
+        });
+
+        Assert.Equal(2, writes);
+        Assert.False(state.Tracker.IsTracking);
+        Assert.Equal("last", (await new SettingsService().LoadAsync()).LastSelectedNodeId);
+    }
+
+    [Fact]
+    public async Task Flush_FailedFinalCaptureLeavesTrackingAndAllowsAnotherSave()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var state = new PersistenceState();
+        var captures = 0;
+        var error = new IOException("Final settings capture failed");
+
+        Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => state.Coordinator.FlushAsync(() =>
+        {
+            if (++captures == 2)
+                throw error;
+            return false;
+        })));
+        Assert.True(state.Tracker.IsTracking);
+        state.Coordinator.ResumeAfterCancelledShutdown();
+        state.Dirty();
+        Assert.True((await state.Save()).AllSaved);
+        Assert.Equal(2, state.LibraryWrites);
     }
 
     [Fact]
