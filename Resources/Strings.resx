@@ -1138,6 +1138,9 @@ This action cannot be undone.</value></data>
     <data name="ScrapeDialog.DocumentImportFailed" xml:space="preserve"><value>{0}
 Other changes are retained. See the diagnostic log for details.</value></data>
     <data name="ScrapeDialog.ApplyFailedFormat" xml:space="preserve"><value>Import failed: {0}</value></data>
+    <data name="ScrapeDialog.ReviewAdditionalChoices" xml:space="preserve"><value>Additional values or media are available. Review your selection and apply again.</value></data>
+    <data name="ScrapeDialog.TargetChanged" xml:space="preserve"><value>The game or its category has changed. Open the scraper again.</value></data>
+    <data name="FolderImport.TargetChanged" xml:space="preserve"><value>The target category changed while the import was running. Select the destination and import again.</value></data>
     <data name="ScrapeDialog.DocumentNotPdf" xml:space="preserve"><value>The provider returned no valid PDF file.</value></data>
     <data name="ScrapeDialog.DocumentTooLarge" xml:space="preserve"><value>The document exceeds the 100 MiB limit.</value></data>
     <data name="ScrapeDialog.DocumentIncomplete" xml:space="preserve"><value>The document download is incomplete.</value></data>

@@ -9,6 +9,53 @@ public sealed class ImportServiceTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
     private readonly ImportService _service = new();
 
+    [Fact]
+    public async Task RecursiveImport_GroupsOnlyUnambiguousMarkedFilesInTheSameSourceFolder()
+    {
+        foreach (var directory in new[] { "Games", "Other", "DiscSets" })
+            Directory.CreateDirectory(Path.Combine(_root, directory));
+        WriteFile("Games/Twin.rom");
+        WriteFile("Games/Twin.chd");
+        WriteFile("Other/Twin.rom");
+        WriteFile("Games/Quest (Disc 1).rom");
+        WriteFile("Games/Quest (Disc 2).rom");
+        WriteFile("Other/Quest (Disc 1).rom");
+        WriteFile("Other/Quest (Disc 2).rom");
+        WriteFile("DiscSets/Story (Disc 1).chd");
+        WriteFile("DiscSets/Story (Disc 2).chd");
+        WriteFile("DiscSets/Story (Disc 1).rom");
+        WriteFile("DiscSets/Story (Disc 2).rom");
+        WriteFile("DiscSets/Scenario (Side A).rom");
+        WriteFile("DiscSets/Scenario_Scen.rom");
+        WriteFile("DiscSets/Invalid (Disc 0).rom");
+        WriteFile("DiscSets/Invalid (Disc 1).rom");
+
+        var results = await _service.ImportFromFolderAsync(_root, [".rom", ".chd"]);
+
+        var twins = results.Where(x => x.Title == "Twin").ToList();
+        Assert.Equal(3, twins.Count);
+        Assert.All(twins, x => Assert.Single(x.Files));
+        var quests = results.Where(x => x.Title == "Quest").ToList();
+        Assert.Equal(2, quests.Count);
+        Assert.All(quests, x =>
+        {
+            Assert.Equal(new int?[] { 1, 2 }, x.Files.Select(file => file.Index));
+            Assert.Single(x.Files.Select(file => Path.GetDirectoryName(file.Path)).Distinct());
+        });
+        var story = results.Where(x => x.Title == "Story").ToList();
+        Assert.Equal(2, story.Count);
+        Assert.All(story, x =>
+        {
+            Assert.Equal(2, x.Files.Count);
+            Assert.Single(x.Files.Select(file => Path.GetExtension(file.Path)).Distinct());
+        });
+        var scenario = Assert.Single(results, x => x.Title == "Scenario");
+        Assert.Equal(new[] { "Side A", "Scen" }, scenario.Files.Select(file => file.Label));
+        var invalid = results.Where(x => x.Title is "Invalid" or "Invalid (Disc 0)").ToList();
+        Assert.Equal(2, invalid.Count);
+        Assert.All(invalid, x => Assert.Single(x.Files));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

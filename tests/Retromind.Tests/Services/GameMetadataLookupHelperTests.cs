@@ -6,6 +6,40 @@ namespace Retromind.Tests.Services;
 public sealed class GameMetadataLookupHelperTests
 {
     [Theory]
+    [InlineData(new[] { 4 }, true)]
+    [InlineData(new[] { 1 }, false)]
+    [InlineData(new int[0], true)]
+    [InlineData(new[] { 1, 4 }, true)]
+    public async Task ManualFileLookup_OnlyContradictoryPlatformsFallBack(int[] platforms, bool exact)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var fileMatch = new ScraperSearchResult { Id = "file", ProviderPlatformIds = platforms };
+            var titleMatch = new ScraperSearchResult { Id = "title", ProviderPlatformIds = [4] };
+            var provider = new StubGameProvider
+            {
+                BulkPlatformIds = [4],
+                IdentifiedResult = fileMatch,
+                SystemResults = [titleMatch],
+                GenericResults = [titleMatch]
+            };
+
+            var filtered = await GameMetadataLookupHelper.SearchAsync(provider, "Fixture", "nintendo.snes", path);
+            Assert.Equal(exact, filtered.IsExactMatch);
+            Assert.Same(exact ? fileMatch : titleMatch, Assert.Single(filtered.Results));
+            Assert.Equal(exact ? 0 : 1, provider.SystemSearchCalls);
+
+            var allSystems = await GameMetadataLookupHelper.SearchAsync(provider, "Fixture", null, path);
+            Assert.False(allSystems.IsExactMatch);
+            Assert.Single(allSystems.Results);
+            Assert.Equal(1, provider.IdentifyCalls);
+            Assert.Equal(1, provider.GenericSearchCalls);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SearchAsync_ExactFileMatch_SkipsTitleSearch(bool useBulkSearch)

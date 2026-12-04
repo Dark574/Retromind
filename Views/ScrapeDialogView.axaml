@@ -245,7 +245,7 @@
 
         <!-- Footer buttons -->
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,20,0,0">
-            <Button Content="{x:Static p:Strings.Button_Cancel}" Click="CloseWindow"/>
+            <Button Content="{x:Static p:Strings.Button_Cancel}" Click="CloseWindow" IsEnabled="{Binding !IsCommitting}"/>
             <Button Content="{x:Static p:Strings.Button_TakeOver}"
                     Command="{Binding ApplyCommand}"
                     IsEnabled="{Binding !IsPreviewBusy}"

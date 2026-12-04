@@ -47,9 +47,18 @@ internal static class GameMetadataLookupHelper
                 .ConfigureAwait(false);
             if (identified != null)
             {
-                return MatchesPlatform(identified, expectedPlatforms)
-                    ? new([identified], true, query)
-                    : new([], false, query, GameMetadataLookupStatus.NoCompatiblePlatform);
+                if (useBulkSearch)
+                    return MatchesPlatform(identified, expectedPlatforms)
+                        ? new([identified], true, query)
+                        : new([], false, query, GameMetadataLookupStatus.NoCompatiblePlatform);
+
+                var manualPlatforms = (provider as IGameSystemPlatformMatcher)?.GetFileLookupPlatformIds(filter);
+                if (identified.ProviderPlatformIds.Count == 0 || manualPlatforms is not { Count: > 0 } ||
+                    MatchesPlatform(identified, manualPlatforms))
+                    return new([identified], true, query);
+
+                // A contradictory response is not proof of a file match. Continue with the
+                // ordinary system-filtered title search so the user can still select a result.
             }
         }
 

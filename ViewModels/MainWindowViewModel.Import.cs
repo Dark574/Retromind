@@ -55,6 +55,8 @@ public partial class MainWindowViewModel
         if (SelectedNode != null && targetNode.Id == SelectedNode.Id && targetNode != SelectedNode) 
             targetNode = SelectedNode;
 
+        var target = CaptureImportTarget(targetNode);
+        if (target == null) return;
         var storageProvider = StorageProvider ?? owner.StorageProvider;
         var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
@@ -69,14 +71,13 @@ public partial class MainWindowViewModel
         var optionsDialog = new FolderImportOptionsView { DataContext = options };
         if (!await optionsDialog.ShowDialog<bool>(owner)) return;
 
-        // Snapshot node path once (stable, avoids repeated computation)
-        var nodePath = PathHelper.GetNodePath(targetNode, RootItems);
         var effectiveDefaultEmulatorId = ResolveEffectiveDefaultEmulatorId(targetNode);
         var defaultMediaType = string.IsNullOrWhiteSpace(effectiveDefaultEmulatorId)
             ? MediaType.Native
             : MediaType.Emulator;
 
         List<MediaItem> itemsToAdd = [];
+        List<MediaItem> importedItems = [];
         List<(MediaItem Item, List<MediaAsset> Assets)> scanned = [];
         using (var progressViewModel = new FolderImportProgressViewModel())
         {
@@ -89,7 +90,7 @@ public partial class MainWindowViewModel
 
             try
             {
-                var importedItems = await _importService.ImportFromFolderAsync(
+                importedItems = await _importService.ImportFromFolderAsync(
                     sourcePath,
                     options.Extensions,
                     progress,
@@ -99,11 +100,8 @@ public partial class MainWindowViewModel
                 if (importedItems.Count == 0)
                     return;
 
-                // Decide what to add without changing bound collections.
-                itemsToAdd = GetNewFolderImportItems(importedItems, targetNode.Items);
-
-                if (itemsToAdd.Count == 0)
-                    return;
+                var plan = FolderImportPlan.Create(importedItems, targetNode.Items);
+                itemsToAdd = plan.NewItems;
 
                 if (defaultMediaType == MediaType.Emulator)
                 {
@@ -111,15 +109,10 @@ public partial class MainWindowViewModel
                         item.MediaType = MediaType.Emulator;
                 }
 
-                ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
-
-                scanned = await Task.Run(
-                    () => _fileService.ScanItemsAssets(
-                        itemsToAdd,
-                        nodePath,
-                        progress,
-                        progressViewModel.Token),
-                    progressViewModel.Token);
+                if (itemsToAdd.Count > 0)
+                    scanned = await Task.Run(
+                        () => _fileService.ScanItemsAssets(itemsToAdd, target.Path, progress, progressViewModel.Token),
+                        progressViewModel.Token);
                 progressViewModel.Token.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException) when (progressViewModel.Token.IsCancellationRequested)
@@ -137,36 +130,70 @@ public partial class MainWindowViewModel
         // A configured game system makes imported ROMs immediately eligible for
         // RetroAchievements identification. Cancellation only stops identification;
         // the selected files are still imported normally.
-        await IdentifyImportedRomsWithRetroAchievementsAsync(owner, targetNode, itemsToAdd);
+        if (itemsToAdd.Count > 0 && IsImportTargetCurrent(target))
+            await IdentifyImportedRomsWithRetroAchievementsAsync(owner, targetNode, itemsToAdd);
 
-        // Apply everything on the UI thread only after scanning completed.
-        await UiThreadHelper.InvokeAsync(() =>
+        var targetChanged = false;
+        var published = await UiThreadHelper.InvokeAsync(() =>
         {
-            var newItems = scanned.Select(entry => entry.Item).ToList();
-            InsertMediaItemsOptimized(targetNode.Items, newItems);
-
-            foreach (var (item, assets) in scanned)
+            if (!IsImportTargetCurrent(target))
             {
-                item.Assets.Clear();
-                foreach (var asset in assets)
-                    item.Assets.Add(asset);
+                targetChanged = true;
+                return false;
             }
 
+            // Recheck the latest category contents before adding anything. A scan or
+            // optional identification may have outlasted another edit to this category.
+            var plan = FolderImportPlan.Create(importedItems, targetNode.Items);
+            var newCandidates = plan.NewItems.ToHashSet();
+            var newItems = new List<MediaItem>();
+            foreach (var (item, assets) in scanned)
+            {
+                if (!newCandidates.Contains(item))
+                    continue;
+                foreach (var asset in assets)
+                    item.Assets.Add(asset);
+                newItems.Add(item);
+            }
+            if (newItems.Count == 0 && plan.DiscAdditions.Count == 0)
+                return false;
+
+            ApplyEffectiveParentalProtection(targetNode, newItems);
+            InsertMediaItemsOptimized(targetNode.Items, newItems);
+            foreach (var addition in plan.DiscAdditions)
+                addition.Item.Files = [.. addition.Item.Files, .. addition.Files];
+            _libraryTracker.MarkDirty();
             if (IsNodeInCurrentView(targetNode))
                 UpdateContent();
+            return true;
         });
 
-        // 4) Persist (IO; ok to await from here)
-        await SaveData();
+        if (targetChanged)
+            await ShowImportTargetChangedAsync(owner);
+        else if (published)
+            await SaveData();
     }
 
-    internal static List<MediaItem> GetNewFolderImportItems(IEnumerable<MediaItem> importedItems, IEnumerable<MediaItem> existingItems) =>
-        importedItems.Where(item =>
-        {
-            var incoming = item.GetPrimaryLaunchPath();
-            return !string.IsNullOrWhiteSpace(incoming) && !existingItems.Any(existing =>
-                FileSystemPathIdentity.Equals(existing.GetPrimaryLaunchPath(), incoming));
-        }).ToList();
+    private sealed record ImportTarget(List<MediaNode> Chain, List<string> Path);
+
+    private ImportTarget? CaptureImportTarget(MediaNode node)
+    {
+        var chain = PathHelper.GetNodeChain(node, RootItems);
+        return chain.Count == 0 ? null : new ImportTarget(chain, chain.Select(ancestor => ancestor.Name).ToList());
+    }
+
+    private bool IsImportTargetCurrent(ImportTarget target)
+    {
+        if (_libraryLoadFailed || !_libraryTracker.IsTracking || _metadataBackups.RequiresRestart)
+            return false;
+        var chain = PathHelper.GetNodeChain(target.Chain[^1], RootItems);
+        return chain.SequenceEqual(target.Chain) && chain.Select(node => node.Name).SequenceEqual(target.Path);
+    }
+
+    private static Task ShowImportTargetChangedAsync(Window owner) => owner.IsVisible
+        ? ShowInfoDialog(owner, T("FolderImport.TargetChanged",
+            "The target category changed while the import was running. Select the destination and import again."))
+        : Task.CompletedTask;
     
     private async Task ImportSteamAsync(MediaNode? targetNode)
     {
@@ -276,6 +303,8 @@ public partial class MainWindowViewModel
 
         if (targetNode == null || CurrentWindow is not { } owner) return;
 
+        var target = CaptureImportTarget(targetNode);
+        if (target == null) return;
         var storageProvider = StorageProvider ?? owner.StorageProvider;
         var result = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -285,7 +314,6 @@ public partial class MainWindowViewModel
 
         if (result == null || result.Count == 0) return;
 
-        var nodePath = PathHelper.GetNodePath(targetNode, RootItems);
         var effectiveDefaultEmulatorId = ResolveEffectiveDefaultEmulatorId(targetNode);
         var defaultMediaType = string.IsNullOrWhiteSpace(effectiveDefaultEmulatorId)
             ? MediaType.Native
@@ -439,8 +467,6 @@ public partial class MainWindowViewModel
 
         if (itemsToAdd.Count == 0) return;
 
-        ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
-
         // 2) Scan assets off-thread (filesystem only)
         var scanned = await Task.Run(() =>
         {
@@ -448,39 +474,38 @@ public partial class MainWindowViewModel
 
             foreach (var item in itemsToAdd)
             {
-                var assets = _fileService.ScanItemAssets(item, nodePath);
+                var assets = _fileService.ScanItemAssets(item, target.Path);
                 list.Add((item, assets));
             }
 
             return list;
         });
 
-        // Keep the list of actually inserted items outside the UI callback
-        var newlyAddedItems = new List<MediaItem>(scanned.Count);
-                
-        // 3) Apply on UI thread: add items + assets
-        await UiThreadHelper.InvokeAsync(() =>
+        var published = await UiThreadHelper.InvokeAsync(() =>
         {
-            var newItems = scanned.Select(entry => entry.Item).ToList();
-            InsertMediaItemsOptimized(targetNode.Items, newItems);
-
+            if (!IsImportTargetCurrent(target))
+                return false;
             foreach (var (item, assets) in scanned)
             {
-                newlyAddedItems.Add(item);
-
-                item.Assets.Clear();
                 foreach (var asset in assets)
                     item.Assets.Add(asset);
             }
-
+            ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
+            InsertMediaItemsOptimized(targetNode.Items, itemsToAdd);
+            return true;
         });
-
-        // 4) Remember the last created item as the "selectable" ID
-        if (newlyAddedItems.Count > 0)
+        if (!published)
         {
-            var lastItem = newlyAddedItems[^1];
+            await ShowImportTargetChangedAsync(owner);
+            return;
+        }
+
+        // Remember the original category without overwriting a different current selection.
+        var lastItem = itemsToAdd[^1];
+        _desktopContent.RememberNodeSelection(targetNode.Id, lastItem.Id);
+        if (ReferenceEquals(SelectedNode, targetNode))
+        {
             _currentSettings.LastSelectedMediaId = lastItem.Id;
-            _desktopContent.RememberNodeSelection(targetNode.Id, lastItem.Id);
             SaveSettingsOnly();
         }
         
@@ -636,10 +661,12 @@ public partial class MainWindowViewModel
     {
         if (item == null || CurrentWindow is not { } owner) return;
 
-        var parentNode = FindParentNode(RootItems, item) ?? SelectedNode;
+        var parentNode = FindParentNode(RootItems, item);
         if (parentNode == null) return;
 
-        var nodePath = PathHelper.GetNodePath(parentNode, RootItems);
+        var itemId = item.Id;
+        var gameSystemId = GameSystemResolver.ResolveForItem(item, parentNode, RootItems);
+        var launchPath = item.GetPrimaryLaunchPath();
         var manualImportSettings = new ScraperImportSettings
         {
             ExistingDataMode = ScraperExistingDataMode.OverwriteAlways,
@@ -652,44 +679,45 @@ public partial class MainWindowViewModel
             item,
             _currentSettings,
             _metadataService,
-            GameSystemResolver.ResolveForItem(item, parentNode, RootItems),
-            item.GetPrimaryLaunchPath());
-        
-        vm.OnResultSelectedAsync += async (result) => 
+            gameSystemId,
+            launchPath);
+        using (vm)
         {
-            var changed = false;
-
-            // The manual dialog already contains an explicit per-field selection.
-            // Selected metadata may therefore replace an existing value without
-            // showing a second series of conflict prompts.
-            if (ScrapedMetadataApplier.Apply(item, result, manualImportSettings))
-                changed = true;
-
-            var assets = await _scrapedAssetImporter.ImportAsync(
-                    item,
-                    result,
-                    nodePath,
-                    manualImportSettings,
-                    appendAssetsWhenTypeExists: true);
-            if (assets.Changed)
-                changed = true;
-
-            if (changed)
+            vm.OnResultSelectedAsync += async result =>
             {
-                _libraryTracker.MarkDirty();
-                await SaveData();
-            }
+                if (_metadataBackups.RequiresRestart || item.Id != itemId ||
+                    !ReferenceEquals(FindParentNode(RootItems, item), parentNode) ||
+                    GameSystemResolver.ResolveForItem(item, parentNode, RootItems) != gameSystemId ||
+                    !FileSystemPathIdentity.Equals(item.GetPrimaryLaunchPath(), launchPath))
+                    throw new InvalidOperationException(T("ScrapeDialog.TargetChanged",
+                        "The game or its category has changed. Open the scraper again."));
 
-            if (assets.DocumentImportError is { } documentError)
-                throw new InvalidOperationException(string.Format(T("ScrapeDialog.DocumentImportFailed",
-                    "{0}\nOther changes are retained. See the diagnostic log for details."), documentError));
-            
-            // Close dialog manually if needed (finding window by DataContext)
-            if (owner.OwnedWindows.FirstOrDefault(w => w.DataContext == vm) is Window dlg) dlg.Close();
-        };
+                var nodePath = PathHelper.GetNodePath(parentNode, RootItems);
+                var previousAssetCount = item.Assets.Count;
+                var changed = ScrapedMetadataApplier.Apply(item, result, manualImportSettings);
+                try
+                {
+                    var assets = await _scrapedAssetImporter.ImportAsync(
+                        item, result, nodePath, manualImportSettings, appendAssetsWhenTypeExists: true);
+                    changed |= assets.Changed;
+                    if (assets.DocumentImportError is { } documentError)
+                        throw new InvalidOperationException(string.Format(T("ScrapeDialog.DocumentImportFailed",
+                            "{0}\nOther changes are retained. See the diagnostic log for details."), documentError));
+                }
+                finally
+                {
+                    if (changed || item.Assets.Count != previousAssetCount)
+                    {
+                        _libraryTracker.MarkDirty();
+                        await SaveData();
+                    }
+                }
+            };
 
-        var dialog = new ScrapeDialogView { DataContext = vm };
-        await dialog.ShowDialog(owner);
+            var dialog = new ScrapeDialogView { DataContext = vm };
+            vm.RequestClose += dialog.Close;
+            await dialog.ShowDialog(owner);
+        }
     }
 
     private async Task ScrapeNodeAsync(MediaNode? node)

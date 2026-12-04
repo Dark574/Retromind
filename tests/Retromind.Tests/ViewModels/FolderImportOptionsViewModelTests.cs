@@ -66,8 +66,8 @@ public sealed class FolderImportOptionsViewModelTests
         var secondPath = temp.CreateFile("SecondGame", "second");
         var secondImport = await service.ImportFromFolderAsync(temp.RootPath, [], includeFilesWithoutExtension: true);
 
-        var added = Assert.Single(MainWindowViewModel.GetNewFolderImportItems(secondImport, firstImport));
+        var added = Assert.Single(FolderImportPlan.Create(secondImport, firstImport).NewItems);
         Assert.Equal(secondPath, added.GetPrimaryLaunchPath());
-        Assert.Empty(MainWindowViewModel.GetNewFolderImportItems(secondImport, secondImport));
+        Assert.Empty(FolderImportPlan.Create(secondImport, secondImport).NewItems);
     }
 }

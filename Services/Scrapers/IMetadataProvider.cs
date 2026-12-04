@@ -97,6 +97,8 @@ public interface IGameSystemMetadataProvider
 internal interface IGameSystemPlatformMatcher
 {
     IReadOnlyList<int> GetBulkPlatformIds(string gameSystemId);
+
+    IReadOnlyList<int> GetFileLookupPlatformIds(string gameSystemId) => GetBulkPlatformIds(gameSystemId);
 }
 
 /// <summary>

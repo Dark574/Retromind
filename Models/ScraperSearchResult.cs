@@ -131,6 +131,14 @@ public class ScraperSearchResult
 
     public bool HasCustomFields => CustomFields.Count > 0;
 
+    internal ScraperSearchResult CopyForEnrichment()
+    {
+        var copy = (ScraperSearchResult)MemberwiseClone();
+        copy.CustomFields = new Dictionary<string, string>(CustomFields, CustomFields.Comparer);
+        copy.Documents = new List<ScraperDocument>(Documents);
+        return copy;
+    }
+
     public IEnumerable<KeyValuePair<string, string>> VisibleCustomFields =>
         CustomFields
             .Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))

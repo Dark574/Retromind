@@ -95,9 +95,9 @@ public class ImportService
                     progress,
                     cancellationToken);
 
-                // Step 1: collect launchable candidates and compute grouping keys + disc metadata.
+                // Collect launchable candidates and their explicit disc markers.
                 // A CUE file is the launch descriptor; referenced BIN/IMG track files are payload only.
-                var candidates = new List<(string GroupingKey, string CleanTitle, string FullPath, int? Index, string? Label)>(
+                var candidates = new List<FolderImportFile>(
                     capacity: Math.Min(selectedFiles.Count, 4096));
 
                 for (var fileIndex = 0; fileIndex < selectedFiles.Count; fileIndex++)
@@ -110,9 +110,14 @@ public class ImportService
                     var originalTitle = Path.GetFileNameWithoutExtension(file);
                     var (cleanTitle, discIndex, discLabel) =
                         MultiDiscFileNameHelper.Parse(originalTitle);
+                    if (discIndex == null && !string.Equals(discLabel, "Scen", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cleanTitle = originalTitle;
+                        discLabel = null;
+                    }
                     var groupingKey = MultiDiscFileNameHelper.GetGroupingKey(cleanTitle);
 
-                    candidates.Add((groupingKey, cleanTitle, file, discIndex, discLabel));
+                    candidates.Add(new FolderImportFile(groupingKey, cleanTitle, file, discIndex, discLabel));
 
                     if (fileIndex == 0 || (fileIndex + 1) % 256 == 0)
                     {
@@ -133,23 +138,20 @@ public class ImportService
                     selectedFiles.Count));
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Step 2: group by clean title -> one MediaItem per game
-                var groups = candidates
-                    .GroupBy(c => c.GroupingKey, StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
-
-                foreach (var g in groups)
+                foreach (var group in GroupFolderDiscs(candidates)
+                    .OrderBy(group => group.First().GroupingKey, StringComparer.OrdinalIgnoreCase))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var orderedFiles = g
+                    var orderedFiles = group
                         .OrderBy(c => c.Index ?? int.MaxValue)
                         .ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(c => c.FullPath, StringComparer.OrdinalIgnoreCase)
                         .ToList();
-                    var displayTitle = g
+                    var groupingKey = orderedFiles[0].GroupingKey;
+                    var displayTitle = orderedFiles
                         .Select(c => c.CleanTitle)
                         .FirstOrDefault(title =>
-                            string.Equals(title, g.Key, StringComparison.OrdinalIgnoreCase))
+                            string.Equals(title, groupingKey, StringComparison.OrdinalIgnoreCase))
                         ?? orderedFiles[0].CleanTitle;
 
                     var item = new MediaItem
@@ -186,6 +188,47 @@ public class ImportService
 
             return results;
         }, cancellationToken);
+    }
+
+    private sealed record FolderImportFile(string GroupingKey, string CleanTitle, string FullPath, int? Index, string? Label);
+
+    private static IEnumerable<IEnumerable<FolderImportFile>> GroupFolderDiscs(IEnumerable<FolderImportFile> files)
+    {
+        foreach (var directory in files.GroupBy(file => Path.GetDirectoryName(file.FullPath), FileSystemPathIdentity.Comparer))
+        {
+            foreach (var title in directory.GroupBy(file => file.GroupingKey, StringComparer.OrdinalIgnoreCase))
+            {
+                foreach (var single in title.Where(file => file.Label == null))
+                    yield return new[] { single };
+
+                var marked = title.Where(file => file.Label != null).ToList();
+                if (marked.Count == 0)
+                    continue;
+
+                if (HaveDistinctDiscSlots(marked))
+                {
+                    yield return marked;
+                    continue;
+                }
+
+                // Different formats can each hold their own full edition. When the
+                // numbers still collide within one format, leave those files separate.
+                foreach (var format in marked.GroupBy(file => Path.GetExtension(file.FullPath), StringComparer.OrdinalIgnoreCase))
+                {
+                    if (HaveDistinctDiscSlots(format))
+                        yield return format;
+                    else
+                        foreach (var file in format)
+                            yield return new[] { file };
+                }
+            }
+        }
+
+        static bool HaveDistinctDiscSlots(IEnumerable<FolderImportFile> candidates)
+        {
+            var slots = new HashSet<int?>();
+            return candidates.All(candidate => slots.Add(candidate.Index));
+        }
     }
 
     private static HashSet<string> FindReferencedCuePayloads(

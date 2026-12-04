@@ -230,6 +230,9 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         gameSystemId is not ("apple.ii" or "commodore.16" or "commodore.plus-4") &&
         ScreenScraperSystemCatalog.TryGetSystemIds(gameSystemId, out var ids) ? ids : Array.Empty<int>();
 
+    IReadOnlyList<int> IGameSystemPlatformMatcher.GetFileLookupPlatformIds(string gameSystemId) =>
+        ScreenScraperSystemCatalog.TryGetSystemIds(gameSystemId, out var ids) ? ids : Array.Empty<int>();
+
     public async Task<ScraperSearchResult?> IdentifyGameFileAsync(
         string gameSystemId,
         string filePath,

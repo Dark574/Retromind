@@ -47,6 +47,16 @@ public partial class ScrapeMetadataChoice : ObservableObject
 
     [ObservableProperty]
     private bool _isSelected;
+
+    internal bool IsExplicit { get; private set; }
+
+    partial void OnIsSelectedChanged(bool value) => IsExplicit = true;
+
+    internal void SetSelection(bool selected, bool explicitly)
+    {
+        IsSelected = selected;
+        IsExplicit = explicitly;
+    }
 }
 
 public partial class ScrapeArtworkChoice : ObservableObject
@@ -77,4 +87,14 @@ public partial class ScrapeArtworkChoice : ObservableObject
 
     [ObservableProperty]
     private bool _isSelected;
+
+    internal bool IsExplicit { get; private set; }
+
+    partial void OnIsSelectedChanged(bool value) => IsExplicit = true;
+
+    internal void SetSelection(bool selected, bool explicitly)
+    {
+        IsSelected = selected;
+        IsExplicit = explicitly;
+    }
 }

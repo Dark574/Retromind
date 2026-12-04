@@ -32,8 +32,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _previewEnrichmentCts;
-    private Task _previewEnrichmentTask = Task.CompletedTask;
-    private readonly HashSet<ScraperSearchResult> _enrichedResults = new();
+    private CancellationTokenSource? _applyCts;
+    private readonly Dictionary<ScraperSearchResult, ScraperSearchResult> _enrichedResults = new();
     private bool _disposed;
 
     [ObservableProperty]
@@ -49,7 +49,12 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     private bool _isGameSystemFilterAvailable;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ApplyCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SearchCommand))]
     private bool _isBusy;
+
+    [ObservableProperty]
+    private bool _isCommitting;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ApplyCommand))]
@@ -98,6 +103,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     public IRelayCommand ClearArtworkSelectionCommand { get; }
 
     public event Func<ScraperSearchResult, Task>? OnResultSelectedAsync;
+    public event Action? RequestClose;
 
     public ScrapeDialogViewModel(
         MediaItem item,
@@ -113,8 +119,9 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         _gameFilePath = gameFilePath;
         _initialSearchQuery = (_targetItem.Title ?? string.Empty).Trim();
 
-        SearchCommand = new AsyncRelayCommand(SearchAsync);
-        ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => SelectedResult != null && !IsPreviewBusy);
+        SearchCommand = new AsyncRelayCommand(SearchAsync, () => !_disposed && !IsBusy);
+        ApplyCommand = new AsyncRelayCommand(ApplyAsync,
+            () => !_disposed && !IsBusy && !IsPreviewBusy && SelectedResult != null);
         SelectAllMetadataCommand = new RelayCommand(
             () => SetMetadataSelection(true),
             () => MetadataChoices.Count > 0);
@@ -179,7 +186,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
     private async Task SearchAsync()
     {
-        if (_disposed)
+        if (_disposed || IsBusy)
             return;
 
         var selectedScraper = SelectedScraper;
@@ -199,9 +206,9 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
         // Cancel previous search (avoid out-of-order results + unnecessary traffic).
         _searchCts?.Cancel();
-        _searchCts?.Dispose();
-        _searchCts = new CancellationTokenSource();
-        var token = _searchCts.Token;
+        using var search = new CancellationTokenSource();
+        _searchCts = search;
+        var token = search.Token;
 
         IsBusy = true;
         ClearSearchResultState();
@@ -209,6 +216,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         try
         {
             var provider = await _metadataService.GetProviderAsync(selectedScraper.Id, token);
+            token.ThrowIfCancellationRequested();
             if (provider == null)
             {
                 StatusMessage = Strings.Metadata_Error_ProviderNotAvailable;
@@ -237,7 +245,12 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 await previewEnricher.EnrichPreviewsAsync(limited, token);
 
             token.ThrowIfCancellationRequested();
-            await UiThreadHelper.InvokeAsync(() => SearchResults.ReplaceAll(limited));
+            await UiThreadHelper.InvokeAsync(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                SearchResults.ReplaceAll(limited);
+            });
+            token.ThrowIfCancellationRequested();
             if (!lookup.IsExactMatch && !string.Equals(query.Trim(), lookup.SearchTitle, StringComparison.Ordinal))
             {
                 StatusMessage = string.Format(T("ScrapeDialog.QueryUsed", "Results for “{0}”."), lookup.SearchTitle);
@@ -255,15 +268,15 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = string.Format(Strings.Metadata_Search_FailedFormat, ex.Message);
+            if (!token.IsCancellationRequested)
+                StatusMessage = string.Format(Strings.Metadata_Search_FailedFormat, ex.Message);
         }
         finally
         {
-            IsBusy = false;
-            if (_disposed)
+            if (ReferenceEquals(_searchCts, search))
             {
-                _searchCts?.Dispose();
                 _searchCts = null;
+                IsBusy = false;
             }
         }
     }
@@ -301,14 +314,16 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedResultChanged(ScraperSearchResult? value)
     {
+        _applyCts?.Cancel();
         CancelPreviewEnrichment();
         IsPreviewBusy = false;
-        RebuildImportChoices(value);
+        var details = value == null ? null : _enrichedResults.GetValueOrDefault(value);
+        RebuildImportChoices(details ?? value);
 
         if (_disposed ||
             value == null ||
             SelectedScraper == null ||
-            _enrichedResults.Contains(value))
+            details != null)
         {
             return;
         }
@@ -320,7 +335,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         var cts = new CancellationTokenSource();
         _previewEnrichmentCts = cts;
         IsPreviewBusy = true;
-        _previewEnrichmentTask = EnrichSelectedPreviewAsync(value, SelectedScraper.Id, cts);
+        _ = EnrichSelectedPreviewAsync(value, SelectedScraper.Id, cts);
     }
 
     private async Task EnrichSelectedPreviewAsync(
@@ -334,7 +349,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             if (provider is not IMetadataResultEnricher enricher)
                 return;
 
-            await enricher.EnrichAsync(result, cts.Token);
+            var details = result.CopyForEnrichment();
+            await enricher.EnrichAsync(details, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
 
             if (!_disposed &&
@@ -342,12 +358,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 ReferenceEquals(SelectedResult, result) &&
                 string.Equals(SelectedScraper?.Id, scraperId, StringComparison.Ordinal))
             {
-                _enrichedResults.Add(result);
-
-                // ScraperSearchResult is a lightweight DTO rather than an observable
-                // model. Notify the parent binding so nested image URLs are reevaluated.
-                OnPropertyChanged(nameof(SelectedResult));
-                RebuildImportChoices(result);
+                _enrichedResults[result] = details;
+                RebuildImportChoices(details, CaptureSelection());
             }
         }
         catch (OperationCanceledException)
@@ -378,77 +390,93 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         cts?.Cancel();
     }
 
-    private async Task StopPreviewEnrichmentAsync()
-    {
-        var pendingTask = _previewEnrichmentTask;
-        CancelPreviewEnrichment();
-
-        try
-        {
-            await pendingTask;
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected while switching from preview loading to apply.
-        }
-        finally
-        {
-            _previewEnrichmentTask = Task.CompletedTask;
-            IsPreviewBusy = false;
-        }
-    }
-
     private async Task ApplyAsync()
     {
-        if (_disposed || SelectedResult == null)
+        if (_disposed || IsBusy || IsPreviewBusy || _applyCts != null || SelectedResult is not { } result ||
+            OnResultSelectedAsync is not { } handler)
             return;
 
-        var handler = OnResultSelectedAsync;
-        if (handler == null)
-            return;
+        var scraper = SelectedScraper;
+        var selection = CaptureSelection();
+        using var apply = new CancellationTokenSource();
+        _applyCts = apply;
+        var token = apply.Token;
+        bool IsCurrent() => !_disposed && !token.IsCancellationRequested &&
+            ReferenceEquals(SelectedResult, result) && ReferenceEquals(SelectedScraper, scraper);
+        var committingStarted = false;
 
         IsBusy = true;
         StatusMessage = string.Empty;
 
         try
         {
-            var selectedResult = SelectedResult;
-            await StopPreviewEnrichmentAsync();
-
-            if (SelectedScraper != null)
+            var details = _enrichedResults.GetValueOrDefault(result);
+            if (details == null && scraper != null && _metadataService.GetProvider(scraper.Id) is IMetadataResultEnricher)
             {
-                var provider = await _metadataService.GetProviderAsync(SelectedScraper.Id);
-                if (provider is IMetadataResultEnricher enricher &&
-                    !_enrichedResults.Contains(selectedResult))
+                var provider = await _metadataService.GetProviderAsync(scraper.Id, token);
+                if (!IsCurrent())
+                    return;
+                if (provider is not IMetadataResultEnricher enricher)
                 {
-                    await enricher.EnrichAsync(selectedResult);
-                    _enrichedResults.Add(selectedResult);
-                    RebuildImportChoices(selectedResult);
+                    StatusMessage = Strings.Metadata_Error_ProviderNotAvailable;
+                    return;
+                }
+
+                details = result.CopyForEnrichment();
+                await enricher.EnrichAsync(details, token);
+                if (!IsCurrent())
+                    return;
+                _enrichedResults[result] = details;
+                if (RebuildImportChoices(details, selection, applying: true))
+                {
+                    StatusMessage = T("ScrapeDialog.ReviewAdditionalChoices",
+                        "Additional values or media are available. Review your selection and apply again.");
+                    return;
                 }
             }
 
-            var filteredResult = BuildSelectedResult(selectedResult);
-            foreach (var subscriber in handler.GetInvocationList())
+            if (!IsCurrent())
+                return;
+            var filteredResult = BuildSelectedResult(details ?? result);
+            // From here the callback owns the model change and its save. It is not cancelled mid-write.
+            committingStarted = true;
+            IsCommitting = true;
+            try
             {
-                if (subscriber is Func<ScraperSearchResult, Task> callback)
+                foreach (Func<ScraperSearchResult, Task> callback in handler.GetInvocationList())
                     await callback(filteredResult);
             }
+            finally { IsCommitting = false; }
+
+            if (!_disposed)
+                RequestClose?.Invoke();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!committingStarted && !IsCurrent())
         {
             // The dialog is closing or a provider operation was cancelled.
         }
         catch (Exception ex)
         {
-            StatusMessage = string.Format(T("ScrapeDialog.ApplyFailedFormat", "Import failed: {0}"), ex.Message);
+            if (committingStarted ? !_disposed : IsCurrent())
+                StatusMessage = string.Format(T("ScrapeDialog.ApplyFailedFormat", "Import failed: {0}"), ex.Message);
         }
         finally
         {
+            _applyCts = null;
             IsBusy = false;
         }
     }
 
-    private void RebuildImportChoices(ScraperSearchResult? result)
+    private sealed record ImportSelection(
+        ILookup<(ScrapeMetadataField Field, string? Key), (bool Selected, bool Explicit)> Metadata,
+        ILookup<(AssetType Type, string Url), (bool Selected, bool Explicit)> Artwork);
+
+    private ImportSelection CaptureSelection() => new(
+        MetadataChoices.ToLookup(choice => (choice.Field, choice.CustomFieldKey),
+            choice => (choice.IsSelected, choice.IsExplicit)),
+        ArtworkChoices.ToLookup(choice => (choice.Type, choice.Url), choice => (choice.IsSelected, choice.IsExplicit)));
+
+    private bool RebuildImportChoices(ScraperSearchResult? result, ImportSelection? selection = null, bool applying = false)
     {
         MetadataChoices.Clear();
         ArtworkChoices.Clear();
@@ -456,7 +484,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         if (result == null)
         {
             RefreshChoiceCommandStates();
-            return;
+            return false;
         }
 
         var settings = ImportSettings;
@@ -505,7 +533,32 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 settings.ImportManuals,
                 document));
         }
+        var hasNewChoices = false;
+        if (selection != null)
+        {
+            foreach (var choice in MetadataChoices)
+                RestoreSelection(selection.Metadata[(choice.Field, choice.CustomFieldKey)], choice.SetSelection);
+            foreach (var choice in ArtworkChoices)
+                RestoreSelection(selection.Artwork[(choice.Type, choice.Url)], choice.SetSelection);
+        }
         RefreshChoiceCommandStates();
+        return hasNewChoices;
+
+        void RestoreSelection(IEnumerable<(bool Selected, bool Explicit)> previous, Action<bool, bool> set)
+        {
+            using var choices = previous.GetEnumerator();
+            if (choices.MoveNext())
+            {
+                var (selected, explicitly) = choices.Current;
+                if (applying || explicitly)
+                    set(selected, explicitly);
+            }
+            else if (applying)
+            {
+                set(false, false);
+                hasNewChoices = true;
+            }
+        }
     }
 
     private void AddStringChoice(
@@ -620,13 +673,13 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     private void SetMetadataSelection(bool selected)
     {
         foreach (var choice in MetadataChoices)
-            choice.IsSelected = selected;
+            choice.SetSelection(selected, explicitly: true);
     }
 
     private void SetArtworkSelection(bool selected)
     {
         foreach (var choice in ArtworkChoices)
-            choice.IsSelected = selected;
+            choice.SetSelection(selected, explicitly: true);
     }
 
     private void RefreshChoiceCommandStates()
@@ -699,16 +752,11 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             return;
 
         _disposed = true;
+        _applyCts?.Cancel();
         CancelPreviewEnrichment();
-
-        if (_searchCts != null)
-        {
-            _searchCts.Cancel();
-            if (!IsBusy)
-            {
-                _searchCts.Dispose();
-                _searchCts = null;
-            }
-        }
+        _searchCts?.Cancel();
+        RefreshChoiceCommandStates();
+        ApplyCommand.NotifyCanExecuteChanged();
+        SearchCommand.NotifyCanExecuteChanged();
     }
 }

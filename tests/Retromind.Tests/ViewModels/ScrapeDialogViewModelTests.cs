@@ -1,8 +1,12 @@
 using System.Net;
 using System.Text;
+using System.Collections.Concurrent;
+using System.Reflection;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
+using Retromind.Services.Scrapers;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 
@@ -10,6 +14,158 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class ScrapeDialogViewModelTests
 {
+    [Fact]
+    public async Task Apply_RetryKeepsExplicitChoicesAndRequiresReviewOfNewFields()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            var item = new MediaItem("Game") { Description = "Manual", CustomFields = { ["Edition"] = "Manual" } };
+            var config = new ScraperConfig { Type = ScraperType.TheGamesDB };
+            var settings = new AppSettings
+            {
+                Scrapers = [config],
+                ScraperImport = new ScraperImportSettings { ExistingDataMode = ScraperExistingDataMode.OverwriteAlways }
+            };
+            using var client = new HttpClient();
+            var service = new MetadataService(settings, client);
+            var calls = 0;
+            SetProvider(service, config, new Enricher((result, _) =>
+            {
+                if (result.Id != "first")
+                    return Task.CompletedTask;
+                if (++calls == 1)
+                    throw new HttpRequestException("Preview unavailable");
+                result.Description = "Updated description";
+                result.CustomFields["Edition"] = "Updated edition";
+                result.CustomFields["Language"] = "Updated language";
+                result.Publisher = "New publisher";
+                result.WallpaperUrl = "https://example.test/new.png";
+                return Task.CompletedTask;
+            }));
+            using var dialog = new ScrapeDialogViewModel(item, settings, service);
+            dialog.SelectedResult = new ScraperSearchResult
+            {
+                Id = "first", Description = "Description", CoverUrl = "https://example.test/cover.png",
+                LogoUrl = "https://example.test/logo.png", CustomFields = { ["Edition"] = "Old", ["Language"] = "Old" }
+            };
+            Assert.False(dialog.IsPreviewBusy);
+            dialog.MetadataChoices.Single(x => x.Field == ScrapeMetadataField.Description).IsSelected = false;
+            dialog.MetadataChoices.Single(x => x.CustomFieldKey == "Edition").IsSelected = false;
+            dialog.MetadataChoices.Single(x => x.CustomFieldKey == "Language").IsSelected = true;
+            dialog.ArtworkChoices.Single(x => x.Type == AssetType.Cover).IsSelected = false;
+            dialog.ArtworkChoices.Single(x => x.Type == AssetType.Logo).IsSelected = true;
+
+            var applied = new List<ScraperSearchResult>();
+            dialog.OnResultSelectedAsync += result => { applied.Add(result); return Task.CompletedTask; };
+            await dialog.ApplyCommand.ExecuteAsync(null);
+            Assert.Empty(applied);
+            Assert.False(dialog.MetadataChoices.Single(x => x.Field == ScrapeMetadataField.Publisher).IsSelected);
+            Assert.False(dialog.ArtworkChoices.Single(x => x.Type == AssetType.Wallpaper).IsSelected);
+            await dialog.ApplyCommand.ExecuteAsync(null);
+            var selected = Assert.Single(applied);
+            Assert.Empty(selected.Description);
+            Assert.False(selected.CustomFields.ContainsKey("Edition"));
+            Assert.Equal("Updated language", selected.CustomFields["Language"]);
+            Assert.Equal("https://example.test/logo.png", selected.LogoUrl);
+            Assert.Null(selected.CoverUrl);
+            Assert.Null(selected.WallpaperUrl);
+
+            dialog.SelectedResult = new ScraperSearchResult { Id = "other", Description = "Different result" };
+            Assert.True(dialog.MetadataChoices.Single(x => x.Field == ScrapeMetadataField.Description).IsSelected);
+        });
+    }
+
+    [Theory]
+    [InlineData("close")]
+    [InlineData("result")]
+    [InlineData("provider")]
+    public async Task Apply_RejectsLateDetailsWhenTheOperationLosesItsSelection(string interruption)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            var config = new ScraperConfig { Type = ScraperType.TheGamesDB };
+            var otherProvider = new ScraperConfig { Type = ScraperType.TMDB };
+            var settings = new AppSettings { Scrapers = [config, otherProvider] };
+            using var client = new HttpClient();
+            var service = new MetadataService(settings, client);
+            var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            SetProvider(service, config, new Enricher(async (result, token) =>
+            {
+                if (result.Id != "first") return;
+                if (++calls == 1) throw new HttpRequestException("Preview unavailable");
+                entered.SetResult(token);
+                await release.Task; // Simulates a provider returning even after cancellation.
+                result.Description = "Late provider text";
+            }));
+            using var dialog = new ScrapeDialogViewModel(new MediaItem("Game"), settings, service);
+            var original = new ScraperSearchResult { Id = "first", Description = "Original response" };
+            dialog.SelectedResult = original;
+            var commits = 0;
+            dialog.OnResultSelectedAsync += _ => { commits++; return Task.CompletedTask; };
+            var apply = dialog.ApplyCommand.ExecuteAsync(null);
+            var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await dialog.ApplyCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+
+            switch (interruption)
+            {
+                case "close": dialog.Dispose(); break;
+                case "result": dialog.SelectedResult = new ScraperSearchResult { Id = "second" }; break;
+                case "provider": dialog.SelectedScraper = otherProvider; break;
+            }
+            Assert.True(token.IsCancellationRequested);
+            release.TrySetResult();
+            await apply.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, calls);
+            Assert.Equal(0, commits);
+            Assert.Equal("Original response", original.Description);
+        });
+    }
+
+    [Fact]
+    public async Task Apply_AlreadyCommittedCallbackRunsToCompletion()
+    {
+        using var client = new HttpClient();
+        var settings = new AppSettings();
+        using var dialog = new ScrapeDialogViewModel(new MediaItem("Game"), settings, new MetadataService(settings, client));
+        dialog.SelectedResult = new ScraperSearchResult { Description = "Selected" };
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = false;
+        dialog.OnResultSelectedAsync += async _ =>
+        {
+            Assert.True(dialog.IsCommitting);
+            await release.Task;
+            completed = true;
+        };
+        var apply = dialog.ApplyCommand.ExecuteAsync(null);
+        Assert.True(dialog.IsCommitting);
+        dialog.Dispose();
+        release.SetResult();
+        await apply.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(completed);
+        Assert.False(dialog.IsCommitting);
+    }
+
+    private static void SetProvider(MetadataService service, ScraperConfig config, IMetadataProvider provider)
+    {
+        var cache = (ConcurrentDictionary<string, IMetadataProvider>)typeof(MetadataService)
+            .GetField("_providerCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+        cache[config.Id] = provider;
+    }
+
+    private sealed class Enricher(Func<ScraperSearchResult, CancellationToken, Task> enrich) :
+        IMetadataProvider, IMetadataResultEnricher
+    {
+        public Task<bool> ConnectAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<List<ScraperSearchResult>> SearchAsync(string query, CancellationToken cancellationToken = default) =>
+            Task.FromResult<List<ScraperSearchResult>>([]);
+        public Task EnrichAsync(ScraperSearchResult result, CancellationToken cancellationToken = default) =>
+            enrich(result, cancellationToken);
+    }
+
     [Fact]
     public async Task ApplyCommand_FailureUsesImportStatusAndRetainsSelectionForRetry()
     {
