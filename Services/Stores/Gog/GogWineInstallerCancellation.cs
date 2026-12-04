@@ -9,11 +9,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed partial class GogWineInstallerCancellation(string installerPath)
+internal sealed partial class GogWineInstallerCancellation(string installerPath, string? originalPath = null)
 {
     internal const string OperationVariable = "RETROMIND_GOG_INSTALLER_RUN";
     private readonly string _operation = Guid.NewGuid().ToString("N");
     private readonly string _windowsInstallerPath = GogInstallerExecutionService.ToWineWindowsAbsolutePath(installerPath);
+    private readonly string? _originalWindowsPath = originalPath == null
+        ? null : GogInstallerExecutionService.ToWineWindowsAbsolutePath(originalPath);
 
     internal void Mark(ProcessStartInfo info) => info.Environment[OperationVariable] = _operation;
 
@@ -88,7 +90,9 @@ internal sealed partial class GogWineInstallerCancellation(string installerPath)
 
     private bool HasInstallerArgument(string directory) =>
         ReadProcFile(directory, "cmdline")?.Split('\0').Any(argument =>
-            argument == installerPath || string.Equals(argument, _windowsInstallerPath, StringComparison.OrdinalIgnoreCase)) == true;
+            argument == installerPath || argument == originalPath ||
+            string.Equals(argument, _windowsInstallerPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(argument, _originalWindowsPath, StringComparison.OrdinalIgnoreCase)) == true;
 
     private static bool IsWineInfrastructure(string directory)
     {

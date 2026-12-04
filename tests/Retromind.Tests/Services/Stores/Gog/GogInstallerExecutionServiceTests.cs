@@ -324,6 +324,39 @@ public sealed class GogInstallerExecutionServiceTests
         Assert.Contains("/DIR=Z:\\", string.Join('\n', output), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RunWindowsAsync_LongInstallerPathUsesShortAliasForExeAndBin()
+    {
+        using var temp = new TemporaryDirectory();
+        var installPath = temp.CreateDirectory("windows-game");
+        var staging = temp.CreateDirectory("windows-staging", new string('a', 100), new string('b', 100));
+        var installerPath = Path.Combine(staging, "setup_long_gog_game_(12345).exe");
+        var companionPath = Path.ChangeExtension(installerPath, ".bin");
+        File.WriteAllText(installerPath, "installer");
+        File.WriteAllText(companionPath, "companion");
+        Assert.True(GogInstallerExecutionService.ToWineWindowsAbsolutePath(installerPath).Length >= 260);
+        var wine = CreateExecutableScript(temp.RootPath, "fake-wine.sh", $"""
+            #!/bin/sh
+            [ -f "$1" ] && [ -f "$(dirname "$1")/setup_long_gog_game_(12345).bin" ] || exit 10
+            [ -f './setup_long_gog_game_(12345).bin' ] || exit 11
+            printf 'Installer argument: %s\n' "$1"
+            printf 'installed' > '{Path.Combine(installPath, "game.exe")}'
+            """);
+        var package = new GogDownloadedInstallerPackage(staging, installerPath, [installerPath, companionPath]);
+        var output = new ConcurrentQueue<string>();
+
+        var result = await CreateService(temp.RootPath).RunWindowsAsync(new("123", "Game", null,
+            installPath, wine, package, GogWindowsInstallerPreference.AutoPrefer64, false, false), output.Enqueue);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        const string prefix = "Installer argument: ";
+        var launchPath = Assert.Single(output, line => line.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+        Assert.True(GogInstallerExecutionService.ToWineWindowsAbsolutePath(launchPath).Length < 260);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(Path.GetDirectoryName(launchPath))));
+        Assert.True(File.Exists(installerPath));
+        Assert.True(File.Exists(companionPath));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

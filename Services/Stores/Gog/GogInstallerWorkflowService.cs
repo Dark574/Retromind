@@ -559,11 +559,9 @@ public sealed class GogInstallerWorkflowService
             VerifyStaging(downloadedPackage.StagingDirectory, cancellationToken);
             var staging = StoreDirectoryDeletionHelper.CaptureDirectory(downloadedPackage.StagingDirectory);
 
-            if (request.CleanInstall)
+            void PrepareCleanTarget()
             {
                 AppendInstallerLog("Clean install requested: removing existing target files.");
-                cancellationToken.ThrowIfCancellationRequested();
-                await VerifyInstallMutationAsync().ConfigureAwait(false);
                 if (!TryPrepareCleanInstallDirectory(
                         request.Item,
                         install.Value,
@@ -572,15 +570,15 @@ public sealed class GogInstallerWorkflowService
                         cancellationToken,
                         () => cleaningStarted = true,
                         out var cleanError))
-                {
-                    return Fail(cleanError ?? "Clean install preparation failed.");
-                }
+                    throw new IOException(cleanError ?? "Clean install preparation failed.");
             }
 
             GogInstallerExecutionResult result;
             if (request.Platform == GogInstallPlatform.Linux)
             {
                 await VerifyInstallMutationAsync().ConfigureAwait(false);
+                if (request.CleanInstall)
+                    PrepareCleanTarget();
                 MarkBaseGameIncomplete();
                 result = await _executionService.RunLinuxAsync(
                         new GogLinuxInstallerExecutionRequest(
@@ -656,7 +654,8 @@ public sealed class GogInstallerWorkflowService
                                 if (!installerMayHaveChangedPayload)
                                     MarkBaseGameIncomplete();
                                 installerMayHaveChangedPayload = true;
-                            }),
+                            },
+                            PrepareTarget: request.CleanInstall ? PrepareCleanTarget : null),
                         AppendInstallerLog,
                         cancellationToken), cancellationToken)
                     .ConfigureAwait(false);

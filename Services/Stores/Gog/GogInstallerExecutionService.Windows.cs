@@ -32,10 +32,13 @@ internal sealed record GogWindowsInstallerExecutionRequest(
     string? PrefixDeletionOwnerId = null,
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
     Func<Task>? VerifyInstallMutation = null,
-    Action? InstallerStarting = null);
+    Action? InstallerStarting = null,
+    Action? PrepareTarget = null);
 
 public sealed partial class GogInstallerExecutionService
 {
+    private const int WineShellExecutePathLimit = 260;
+
     internal async Task<GogInstallerExecutionResult> RunWindowsAsync(
         GogWindowsInstallerExecutionRequest request,
         Action<string> appendLog,
@@ -96,8 +99,18 @@ public sealed partial class GogInstallerExecutionService
         if (string.IsNullOrWhiteSpace(installerPath))
             return Fail("Windows installer entry file was not found.");
 
-        var installerCancellation = new GogWineInstallerCancellation(installerPath);
+        var staging = StoreDirectoryDeletionHelper.CaptureDirectory(request.DownloadedPackage.StagingDirectory);
+        var installerEntry = VerifyInstallerEntry(staging, installerPath);
+        using var stagingAlias = ToWineWindowsAbsolutePath(installerPath).Length >= WineShellExecutePathLimit
+            ? CreateSafeDestinationAlias(staging) : null;
+        var launchPath = stagingAlias == null ? installerPath : Path.Combine(stagingAlias.Path, Path.GetFileName(installerPath));
+        if (ToWineWindowsAbsolutePath(launchPath).Length >= WineShellExecutePathLimit)
+            return Fail("The Windows installer path is too long even in temporary storage. Select a shorter TMPDIR and retry.");
+
+        var installerCancellation = new GogWineInstallerCancellation(launchPath, stagingAlias == null ? null : installerPath);
         appendLog($"[Windows installer] Using: {installerPath}");
+        if (stagingAlias != null)
+            appendLog($"[Windows installer] Launching through a short staging path: {launchPath}");
         var metadata = request.ValidatePackageFiles
             ? await GogPackageHashDbReader.TryReadAsync(request.DownloadedPackage, installerPath,
                 request.StoreGameId, appendLog, cancellationToken).ConfigureAwait(false)
@@ -110,6 +123,12 @@ public sealed partial class GogInstallerExecutionService
             appendLog($"[Package files] Inno-Dateiliste: Loaded {innoFiles.Count} candidate game files.");
         else if (request.ValidatePackageFiles)
             appendLog("[Package files] nicht verifiziert: No usable GOG-HashDB or Inno file list.");
+
+        if (request.PrepareTarget != null)
+        {
+            await VerifyBeforeInstallerAsync().ConfigureAwait(false);
+            request.PrepareTarget();
+        }
 
         var verifyAllHashes = Environment.GetEnvironmentVariable("RETROMIND_GOG_VERIFY_MD5") == "1";
         var prefixPayloadBaseline = GogInstallPayloadTracker.Capture(prefixDrivePath);
@@ -129,12 +148,12 @@ public sealed partial class GogInstallerExecutionService
             var startInfo = EmulatorResolverHelper.BuildWineInstallStartInfo(request.WinePath, prefixRoot);
             if (prefix.PortableProfile)
                 startInfo.Environment["USER"] = WinePrefixService.PortableProfileUser;
-            startInfo.WorkingDirectory = request.DownloadedPackage.StagingDirectory;
+            startInfo.WorkingDirectory = stagingAlias?.Path ?? staging.Path;
             GogWindowsShortcutPolicy.ApplyInstallerEnvironment(
                 startInfo,
                 request.CreateDesktopShortcut,
                 request.CreateStartMenuShortcuts);
-            startInfo.ArgumentList.Add(installerPath);
+            startInfo.ArgumentList.Add(launchPath);
 
             if (profile.AdditionalArguments is { Count: > 0 })
             {
@@ -164,16 +183,7 @@ public sealed partial class GogInstallerExecutionService
             installerCancellation.Mark(startInfo);
 
             // Metadata extraction and a previous installer attempt can both take substantial time.
-            if (request.VerifyInstallMutation != null)
-                await request.VerifyInstallMutation().ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            target.Verify();
-            StoreDirectoryDeletionHelper.RequireNoMountedEntries(target.Path, includeRoot: false);
-            confirmedPrefix.Verify();
-            if (!WinePrefixService.StillSelectsSameTree(prefix) ||
-                WinePrefixService.ResolvePrefixReferencePath(Path.Combine(dosdevicesPath, "z:")) != "/")
-                throw new IOException("The Wine prefix or its Z: mapping no longer selects the confirmed installation path.");
-            cancellationToken.ThrowIfCancellationRequested();
+            await VerifyBeforeInstallerAsync().ConfigureAwait(false);
             request.InstallerStarting?.Invoke();
 
             GogInstallerProcessResult execution;
@@ -288,6 +298,23 @@ public sealed partial class GogInstallerExecutionService
             lastError += " The target directory was modified and may contain an incomplete installation.";
 
         return Fail(lastError);
+
+        async Task VerifyBeforeInstallerAsync()
+        {
+            if (request.VerifyInstallMutation != null)
+                await request.VerifyInstallMutation().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            target.Verify();
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(target.Path, includeRoot: false);
+            confirmedPrefix.Verify();
+            if (!WinePrefixService.StillSelectsSameTree(prefix) ||
+                WinePrefixService.ResolvePrefixReferencePath(Path.Combine(dosdevicesPath, "z:")) != "/")
+                throw new IOException("The Wine prefix or its Z: mapping no longer selects the confirmed installation path.");
+            stagingAlias?.Verify();
+            if (VerifyInstallerEntry(staging, installerPath) != installerEntry)
+                throw new IOException($"The GOG installer changed: '{installerPath}'.");
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
     private static string? GetWindowsInstallerFailure(GogInstallerProcessResult execution, string innoLogPath)

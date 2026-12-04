@@ -380,9 +380,11 @@ public sealed partial class GogInstallerExecutionService
     }
 
     private sealed record LinuxDestinationAlias(StoreDirectoryDeletionHelper.DirectoryIdentity Root,
-        StoreDirectoryDeletionHelper.DirectoryIdentity Target, LinuxFileSystemHelper.EntryIdentity Entry)
+        StoreDirectoryDeletionHelper.DirectoryIdentity Target, LinuxFileSystemHelper.EntryIdentity Entry) : IDisposable
     {
         internal string Path => System.IO.Path.Combine(Root.Path, "target");
+
+        public void Dispose() => TryDeleteDestinationAlias(this);
 
         internal void Verify()
         {
@@ -432,7 +434,7 @@ public sealed partial class GogInstallerExecutionService
         if (!PathsEqual(Path.GetDirectoryName(Path.GetFullPath(installer))!, staging.Path) ||
             LinuxFileSystemHelper.ReadEntryIdentity(installer, out var links) is not { IsRegularFile: true } file ||
             file.MountId != staging.Entry.MountId || links != 1)
-            throw new IOException($"The Linux GOG installer is missing or unsafe: '{installer}'.");
+            throw new IOException($"The GOG installer is missing or unsafe: '{installer}'.");
         return file;
     }
 

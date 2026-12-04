@@ -729,6 +729,54 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.True(File.Exists(oldGame));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_CleanWindowsInstallWaitsForInstallerPreflight(bool invalidWineMapping)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var temp = new TemporaryDirectory();
+        var install = temp.CreateDirectory("Library", "Games", "Game");
+        var windowsPrefix = temp.CreateDirectory("Library", "Prefixes", "fixture");
+        var oldGame = temp.CreateFile("Library/Games/Game/old.exe");
+        var staging = temp.CreateDirectory("Library", "Games", "Game", ".retromind-gog-installers", "123", "windows");
+        var installer = temp.CreateFile("Library/Games/Game/.retromind-gog-installers/123/windows/setup.exe", "installer");
+        var wine = temp.CreateFile("fake-path/wine", $"""
+            #!/bin/sh
+            [ ! -e '{oldGame}' ] || exit 12
+            printf 'installed' > '{Path.Combine(install, "new.exe")}'
+            """);
+        File.SetUnixFileMode(wine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var environment = new EnvironmentVariableScope(("PATH", Path.GetDirectoryName(wine)));
+        if (invalidWineMapping)
+            temp.CreateFile("Library/Prefixes/fixture/dosdevices/z:", "existing invalid mapping");
+        var selected = WinePrefixService.ResolveExplicitOverride(WinePrefixRuntime.Wine,
+            new Dictionary<string, string> { ["WINEPREFIX"] = windowsPrefix }, out _);
+        var item = new MediaItem("Game") { Id = "game-item" };
+        item.CustomFields["Store.ProviderId"] = "gog";
+        item.CustomFields["Store.GameId"] = "123";
+        GogInstallDirectorySafety.WriteMarker(install, item);
+        var package = new GogInstallerPackage("123", GogInstallPlatform.Windows, "Game", "1",
+            [VerifiedInstallerFile("https://invalid.example/setup.exe", installer)]);
+
+        var result = await CreateService(temp.RootPath).RunAsync(new GogInstallerWorkflowRequest(item, "123",
+            install, GogInstallPlatform.Windows, package, staging, GogWindowsInstallerPreference.AutoPrefer64,
+            false, false, CleanInstall: true, UseTemporaryLinuxDestination: false,
+            RequireLinuxPayloadChange: false, ResolvedPrefix: selected), _ => { });
+
+        Assert.Equal(!invalidWineMapping, result.Success);
+        Assert.Equal(invalidWineMapping, File.Exists(oldGame));
+        Assert.Equal(!invalidWineMapping, File.Exists(Path.Combine(install, "new.exe")));
+        Assert.True(File.Exists(installer));
+        if (invalidWineMapping)
+        {
+            Assert.False(result.PayloadMayBeIncomplete);
+            Assert.False(GogInstallDirectorySafety.IsIncomplete(install, item));
+        }
+    }
+
     [Fact]
     public async Task RunAsync_CancelledDownloadReturnsCancelledStage()
     {
