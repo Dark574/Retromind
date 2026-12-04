@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -20,6 +21,19 @@ internal static partial class GogLinuxInstallRelocationRepair
 
     [GeneratedRegex("\\broot\\s*=\\s*\"((?:[^\"\\\\]|\\\\[\"\\\\])*)\"")]
     private static partial Regex LuaRootRegex();
+
+    // Skip comments, CDATA and processing instructions when locating quoted start-tag attributes.
+    [GeneratedRegex("""
+        <!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|
+        <(?<element>[^\s<>=!?/"'&]+)
+        (?:[\x20\t\r\n]+(?<attribute>[^\s<>=!?/"'&]+)[\x20\t\r\n]*=[\x20\t\r\n]*
+           (?:"(?<value>[^"<]*)"|'(?<value>[^'<]*)'))*
+        [\x20\t\r\n]*/?>
+        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.Singleline)]
+    private static partial Regex XmlMarkupRegex();
+
+    [GeneratedRegex(@"&(?!#|[^\s&<>;]+;)")]
+    private static partial Regex LiteralAmpersandRegex();
 
     internal static int RepairFromManifest(string installRoot) =>
         RepairFromManifest(StoreMutationSafety.CaptureInstallDirectory(installRoot, removeRoot: false), CancellationToken.None);
@@ -76,13 +90,13 @@ internal static partial class GogLinuxInstallRelocationRepair
             var extension = Path.GetExtension(name).ToLowerInvariant();
             var candidates = extension switch
             {
-                ".xml" => new[] { WebUtility.HtmlEncode(old), old },
+                ".xml" => XmlPathSpellings(text, old),
                 ".lua" => new[] { EscapeLua(old), old },
                 _ => new[] { old }
             };
             var replacement = extension switch
             {
-                ".xml" => WebUtility.HtmlEncode(destination),
+                ".xml" => SecurityElement.Escape(destination)!,
                 ".lua" => EscapeLua(destination),
                 _ => destination
             };
@@ -113,7 +127,7 @@ internal static partial class GogLinuxInstallRelocationRepair
         {
             if (extension == ".xml")
             {
-                var roots = XDocument.Parse(text).Descendants("product").Select(product => (string?)product.Attribute("root"))
+                var roots = ParseXmlManifest(text).Descendants("product").Select(product => (string?)product.Attribute("root"))
                     .Distinct(StringComparer.Ordinal).ToArray();
                 if (roots is [string root])
                     return NormalizeRoot(root);
@@ -131,6 +145,71 @@ internal static partial class GogLinuxInstallRelocationRepair
             throw new IOException($"Invalid MojoSetup product manifest '{path}'.", ex);
         }
         throw new IOException($"Could not determine the MojoSetup product root in '{path}'.");
+    }
+
+    private static XDocument ParseXmlManifest(string text)
+    {
+        try
+        {
+            return LoadXmlManifest(text);
+        }
+        catch (XmlException) when (text.Contains('&'))
+        {
+            // Some MojoSetup installers emit literal ampersands in quoted attributes.
+            // Leave reference-like text to the XML reader and normalize only the copy used to read the root.
+            var escaped = XmlMarkupRegex().Replace(text, EscapeLiteralAttributeAmpersands);
+            if (escaped == text)
+                throw;
+            return LoadXmlManifest(escaped);
+        }
+    }
+
+    private static XDocument LoadXmlManifest(string text)
+    {
+        using var source = new StringReader(text);
+        using var reader = XmlReader.Create(source, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null
+        });
+        return XDocument.Load(reader);
+    }
+
+    private static string EscapeLiteralAttributeAmpersands(Match tag)
+    {
+        var values = tag.Groups["value"].Captures;
+        StringBuilder? edited = null;
+        for (var index = values.Count - 1; index >= 0; index--)
+        {
+            var value = values[index];
+            var escaped = LiteralAmpersandRegex().Replace(value.Value, "&amp;");
+            if (escaped == value.Value)
+                continue;
+            edited ??= new StringBuilder(tag.Value);
+            edited.Remove(value.Index - tag.Index, value.Length).Insert(value.Index - tag.Index, escaped);
+        }
+        return edited?.ToString() ?? tag.Value;
+    }
+
+    private static IEnumerable<string> XmlPathSpellings(string text, string path)
+    {
+        yield return SecurityElement.Escape(path)!;
+        yield return WebUtility.HtmlEncode(path);
+        yield return path;
+
+        // A manifest can spell its root with numeric references or a mix of escaped and literal characters.
+        foreach (Match tag in XmlMarkupRegex().Matches(text))
+        {
+            if (!tag.Groups["element"].ValueSpan.SequenceEqual("product"))
+                continue;
+            var attributes = tag.Groups["attribute"].Captures;
+            var values = tag.Groups["value"].Captures;
+            for (var index = 0; index < attributes.Count; index++)
+            {
+                if (attributes[index].ValueSpan.SequenceEqual("root") && WebUtility.HtmlDecode(values[index].Value) == path)
+                    yield return values[index].Value;
+            }
+        }
     }
 
     private static string NormalizeRoot(string path)
