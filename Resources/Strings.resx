@@ -1932,6 +1932,9 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
   <data name="Downloads.Reason.UnsafeDirectory" xml:space="preserve">
     <value>The game directory could not be matched to a safe Retromind-managed installation.</value>
   </data>
+  <data name="Downloads.Reason.SharedInstallDirectory" xml:space="preserve">
+    <value>Another library item may also use this game folder. Use Retry to prepare a manual update, then review and confirm the installation.</value>
+  </data>
   <data name="Downloads.Reason.InstallerUnavailable" xml:space="preserve">
     <value>The store did not provide a usable installer or update.</value>
   </data>
@@ -2219,6 +2222,18 @@ This action cannot be undone.</value>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>GOG installer checksum information is temporarily unavailable.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG returned invalid installer checksum information.</value></data>
     <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG did not provide enough information to verify the installed revision.</value></data>
+    <data name="Gog.Update.SharedDirectoryConfirm" xml:space="preserve"><value>Other library items use the install folder for {0}:
+{1}
+
+{2}
+
+Updating can change shared files and affect the other games. Install the update?</value></data>
+    <data name="Gog.Install.SharedDirectoryReinstallConfirm" xml:space="preserve"><value>Other library items use the install folder for {0}:
+{1}
+
+{2}
+
+Reinstalling can change shared files and affect the other games. Reinstall in this folder?</value></data>
     <data name="Downloads.ArchiveConfirm" xml:space="preserve"><value>Confirm archive target</value></data>
     <data name="Downloads.ArchiveConfirmed" xml:space="preserve"><value>Archive target confirmed.</value></data>
     <data name="Downloads.ArchiveNeedsConfirmation" xml:space="preserve"><value>Confirm the chosen archive target before use.</value></data>

@@ -33,13 +33,18 @@ internal sealed partial class DesktopGogWorkflow
             if (!item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var stored) ||
                 !StoreInstallPathHelper.TryResolveStoredPath(stored, out installPath) ||
                 GogInstallDirectorySafety.Assess(installPath, item, rejectSymbolicLinks: false).Status !=
-                    GogInstallDirectoryStatus.OwnedDirectory || await IsInstallDirectoryUsedByAnotherItemAsync(installPath, item))
+                    GogInstallDirectoryStatus.OwnedDirectory)
                 return new(DownloadState.Failed, DownloadReason.UnsafeDirectory);
+            var sharedGames = await FindSharedInstallGamesAsync(installPath, item);
+            if (sharedGames == null)
+                return new(DownloadState.Failed, DownloadReason.UnsafeDirectory);
+            if (job.Automatic && sharedGames.Count > 0)
+                return new(DownloadState.Failed, DownloadReason.SharedInstallDirectory);
 
             revision = GogInstallerArchive.GetRevision(
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature));
-            if (job.InstallRequested && (job.PayloadReady || job.RepairRequested))
+            if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
             {
                 if (!job.RepairRequested && job.PayloadRevision == null)
                     return RequireFreshPayload();

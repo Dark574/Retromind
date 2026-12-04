@@ -31,6 +31,9 @@ internal sealed partial class DesktopGogWorkflow
     internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
         Action NeedsRedownload);
 
+    private sealed record GogInstallDestination(StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
+        Func<string, Task<bool>> IsReferenced);
+
     private async Task<string?> OfferGogArchiveRetryAsync(Window owner, GogInstallerPackage package,
         string staging, string installPath, string baseGameId, string gameTitle, DownloadSettings settings, CancellationToken ct)
     {
@@ -295,8 +298,8 @@ internal sealed partial class DesktopGogWorkflow
             return false;
         }
 
-        var confirmedDirectory = await PrepareGogInstallDirectoryAsync(owner, item, installRequest);
-        if (confirmedDirectory == null)
+        var destination = await PrepareGogInstallDirectoryAsync(owner, item, installRequest, operation);
+        if (destination == null)
             return false;
 
         var progressTitle = string.Format(
@@ -331,8 +334,8 @@ internal sealed partial class DesktopGogWorkflow
                     ResolvedPrefix: windowsPrefix,
                     TrackBaseGameInstallation: true,
                     ValidatePackageFiles: operation != GogInstallOperation.Update,
-                    IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item),
-                    ConfirmedDirectory: confirmedDirectory,
+                    IsInstallDirectoryReferenced: destination.IsReferenced,
+                    ConfirmedDirectory: destination.Directory,
                     PreparedPayloadRevision: queuedPayload?.PayloadRevision),
                 line => AppendProcessLog(progressLogVm, line),
                 progressLogVm.Token,
@@ -418,7 +421,7 @@ internal sealed partial class DesktopGogWorkflow
             {
                 installedDirectory = workflowResult.InstallDirectory!.Value;
                 if (!StoreMutationSafety.Contains(installedDirectory.Path, launchInfo.InstallRoot) ||
-                    await IsInstallDirectoryUsedByAnotherItemAsync(installedDirectory.Path, item))
+                    await destination.IsReferenced(installedDirectory.Path))
                     throw new IOException($"The GOG installation folder is outside the confirmed directory or is shared: '{launchInfo.InstallRoot}'.");
                 installedDirectory.Verify();
                 StoreDirectoryDeletionHelper.RequireNoMountedEntries(installedDirectory.Path, includeRoot: false);
@@ -544,7 +547,8 @@ internal sealed partial class DesktopGogWorkflow
                     owner,
                     progressLogVm,
                     downloadSettings,
-                    windowsPrefix);
+                    windowsPrefix,
+                    destination.IsReferenced);
             }
         }
         finally
@@ -604,10 +608,11 @@ internal sealed partial class DesktopGogWorkflow
         return (confirmed, confirmed ? prefix : null);
     }
 
-    private async Task<StoreDirectoryDeletionHelper.DirectoryIdentity?> PrepareGogInstallDirectoryAsync(
+    private async Task<GogInstallDestination?> PrepareGogInstallDirectoryAsync(
         Window owner,
         MediaItem item,
-        GogInstallDialogViewModel.GogInstallDialogResult request)
+        GogInstallDialogViewModel.GogInstallDialogResult request,
+        GogInstallOperation operation)
     {
         var assessment = await Task.Run(() => GogInstallDirectorySafety.Assess(
             request.InstallPath,
@@ -649,17 +654,13 @@ internal sealed partial class DesktopGogWorkflow
             return null;
         }
 
-        if (await IsInstallDirectoryUsedByAnotherItemAsync(assessment.FullPath, item))
-        {
-            await ShowInfoDialog(
+        Task ShowSharedDirectoryBlockedAsync() => ShowInfoDialog(
                 owner,
                 string.Format(
                     T(
                         "Gog.Install.DirectorySharedFormat",
                         "The selected install directory is also used by another library item and cannot be managed safely:\n{0}"),
                     assessment.FullPath));
-            return null;
-        }
 
         try
         {
@@ -667,6 +668,22 @@ internal sealed partial class DesktopGogWorkflow
                 assessment.Status == GogInstallDirectoryStatus.NewDirectory
                     ? (StoreDirectoryDeletionHelper.DirectoryIdentity?)null
                     : StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false));
+            Func<string, Task<bool>> isReferenced = path => IsInstallDirectoryUsedByAnotherItemAsync(path, item);
+            if (await isReferenced(assessment.FullPath))
+            {
+                if (assessment.Status != GogInstallDirectoryStatus.OwnedDirectory || existing is not { } owned)
+                {
+                    await ShowSharedDirectoryBlockedAsync();
+                    return null;
+                }
+
+                var confirmedUse = await ConfirmSharedGogInstallAsync(item, owned, operation, request,
+                    message => ShowConfirmDialog(owner, message), ShowSharedDirectoryBlockedAsync);
+                if (confirmedUse == null)
+                    return null;
+                isReferenced = confirmedUse;
+            }
+
             if (request.CleanInstall && assessment.Status == GogInstallDirectoryStatus.OwnedDirectory)
             {
                 var confirmed = await ShowConfirmDialog(
@@ -680,7 +697,7 @@ internal sealed partial class DesktopGogWorkflow
                     return null;
             }
 
-            if (await IsInstallDirectoryUsedByAnotherItemAsync(assessment.FullPath, item))
+            if (await isReferenced(assessment.FullPath))
                 throw new IOException($"The game folder is also used by another library item: '{assessment.FullPath}'.");
 
             return await Task.Run(() =>
@@ -692,7 +709,8 @@ internal sealed partial class DesktopGogWorkflow
 
                 if (current.Status != GogInstallDirectoryStatus.OwnedDirectory)
                     GogInstallDirectorySafety.WriteMarker(assessment.FullPath, item, incomplete: true, expected: existing);
-                return StoreMutationSafety.CaptureInstallDirectory(assessment.FullPath, removeRoot: false);
+                return new GogInstallDestination(existing ?? StoreMutationSafety.CaptureInstallDirectory(
+                    assessment.FullPath, removeRoot: false), isReferenced);
             });
         }
         catch (Exception ex)
@@ -707,6 +725,47 @@ internal sealed partial class DesktopGogWorkflow
                     BuildShortErrorDetail(ex)));
             return null;
         }
+    }
+
+    internal async Task<Func<string, Task<bool>>?> ConfirmSharedGogInstallAsync(MediaItem item,
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory, GogInstallOperation operation,
+        GogInstallDialogViewModel.GogInstallDialogResult request,
+        Func<string, Task<bool>> confirm, Func<Task> showBlocked)
+    {
+        if (operation is not (GogInstallOperation.Update or GogInstallOperation.Reinstall) || request.CleanInstall ||
+            !await UiThreadHelper.InvokeAsync(IsRegisteredInstallation) ||
+            await FindSharedInstallGamesAsync(directory.Path, item) is not { Count: > 0 } games)
+        {
+            await showBlocked();
+            return null;
+        }
+
+        var titles = string.Join("\n", games.Select(game => "• " + BuildShortErrorDetail(game.Title)));
+        var prompt = operation == GogInstallOperation.Update
+            ? T("Gog.Update.SharedDirectoryConfirm",
+                "Other library items use the install folder for {0}:\n{1}\n\n{2}\n\nUpdating can change shared files and affect the other games. Install the update?")
+            : T("Gog.Install.SharedDirectoryReinstallConfirm",
+                "Other library items use the install folder for {0}:\n{1}\n\n{2}\n\nReinstalling can change shared files and affect the other games. Reinstall in this folder?");
+        if (!await confirm(string.Format(CultureInfo.CurrentCulture, prompt, item.Title, titles, directory.Path)))
+            return null;
+
+        var approvedGames = games.ToHashSet();
+        return async path =>
+        {
+            if (!FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(path), directory.Path) ||
+                !await UiThreadHelper.InvokeAsync(IsRegisteredInstallation))
+                return true;
+
+            await Task.Run(directory.Verify);
+            var current = await FindSharedInstallGamesAsync(directory.Path, item);
+            return current == null || current.Any(game => !approvedGames.Contains(game));
+        };
+
+        bool IsRegisteredInstallation() => Workspace.FindParentNode(item) != null &&
+            GetPreferredInstalledGogPlatform(item) == request.Platform &&
+            StoreInstallPathHelper.TryResolveStoredPath(item.CustomFields.GetValueOrDefault(
+                CustomFieldKeyHelper.StoreInstallPath), out var registered) &&
+            FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(registered), directory.Path);
     }
 
     private async Task<bool> EnsureGogSignInForInstallAsync(Window owner, bool forceInteractiveSignIn = false)

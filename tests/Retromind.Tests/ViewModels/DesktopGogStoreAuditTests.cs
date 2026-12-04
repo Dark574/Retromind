@@ -6,6 +6,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Services.Stores.Security;
@@ -16,6 +17,142 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopGogStoreAuditTests
 {
+    [Fact]
+    public async Task QueuedUpdate_ReportsAnotherItemsLaunchFileInAnOwnedInstallDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        var (item, installPath) = CreateInstalledItem(temp);
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "windows";
+        fixture.Category.Items.Add(item);
+        AddSharedLaunchItem(temp, fixture.Category, "Bonus game");
+        var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog, DownloadKind.Update, new string('A', 64),
+            Automatic: true, OverrideWindow: false, InstallRequested: false, State: DownloadState.Queued,
+            StoreGameId: "123");
+        var execution = new DownloadExecution(job, new DownloadSettings(), false, _ => { },
+            () => throw new InvalidOperationException("A shared folder must block the update before installation."));
+
+        Assert.True(GogInstallDirectorySafety.HasOwnershipMarker(installPath, item));
+        var service = new GogQueuedDownloadService(fixture.Installer);
+        var outcome = await fixture.Desktop.RunQueuedDownloadAsync(service, item, execution, CancellationToken.None);
+
+        Assert.Equal(DownloadState.Failed, outcome.State);
+        Assert.Equal(DownloadReason.SharedInstallDirectory, outcome.Reason);
+
+        // The metadata fixture deliberately offers no base-game installer. A manual retry can reach that lookup.
+        var manual = await fixture.Desktop.RunQueuedDownloadAsync(service, item,
+            execution with { Job = job with { Automatic = false } }, CancellationToken.None);
+        Assert.Equal(DownloadReason.InstallerUnavailable, manual.Reason);
+
+        var repair = await fixture.Desktop.RunQueuedDownloadAsync(service, item,
+            execution with { Job = job with { Automatic = false, InstallRequested = true, RepairRequested = true } },
+            CancellationToken.None);
+        Assert.Equal(DownloadState.InstallationPending, repair.State);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task SharedInstallConfirmation_AppliesOnlyToTheApprovedFolderAndGames(bool reinstall, bool accepted)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        var (item, installPath) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
+        var bonus = AddSharedLaunchItem(temp, fixture.Category, "Bonus game");
+        bonus.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "bonus version";
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
+        var request = new GogInstallDialogViewModel.GogInstallDialogResult(installPath, GogInstallPlatform.Linux,
+            null, GogWindowsInstallerPreference.AutoPrefer64, false, false, CleanInstall: false, KeepOfflineInstallers: false);
+        var operation = reinstall ? DesktopGogWorkflow.GogInstallOperation.Reinstall : DesktopGogWorkflow.GogInstallOperation.Update;
+        var prompts = 0;
+
+        var check = await fixture.Desktop.ConfirmSharedGogInstallAsync(item, directory, operation, request,
+            Confirm, () => throw new InvalidOperationException("A shared folder can be confirmed for this operation."));
+
+        Assert.Equal(1, prompts);
+        if (!accepted)
+        {
+            Assert.Null(check);
+            return;
+        }
+
+        Assert.NotNull(check);
+        Assert.False(await check(installPath));
+        Assert.True(await check(temp.GetPath("different-install")));
+
+        var newGame = AddSharedLaunchItem(temp, fixture.Category, "Added after confirmation");
+        Assert.True(await check(installPath));
+        fixture.Category.Items.Remove(newGame);
+
+        bonus.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = Path.GetDirectoryName(
+            temp.GetPath(bonus.Files[0].Path))!;
+        Assert.True(await check(installPath));
+
+        var confirmedAgain = await fixture.Desktop.ConfirmSharedGogInstallAsync(item, directory, operation, request,
+            Confirm, () => throw new InvalidOperationException("An overlapping game may be confirmed."));
+        Assert.NotNull(confirmedAgain);
+        Assert.False(await confirmedAgain(installPath));
+        Assert.Equal(2, prompts);
+        Assert.Equal("bonus version", bonus.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+
+        var usage = new StorePrefixUsage(installPath, separatePrefix: false, fixture.Workspace.Settings);
+        Assert.True(usage.IsUsedByAnotherItem(fixture.Workspace.GetRootItems(), item));
+
+        Directory.Move(installPath, temp.GetPath("moved-installation"));
+        Directory.CreateDirectory(installPath);
+        await Assert.ThrowsAsync<IOException>(() => confirmedAgain(installPath));
+
+        Task<bool> Confirm(string message)
+        {
+            Assert.Contains(bonus.Title, message);
+            Assert.Contains(installPath, message);
+            prompts++;
+            return Task.FromResult(accepted);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedInstallConfirmation_CannotAuthorizeNewOrCleanInstall(bool cleanReinstall)
+    {
+        using var temp = new TemporaryDirectory();
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        var (item, installPath) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
+        AddSharedLaunchItem(temp, fixture.Category, "Bonus game");
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
+        var request = new GogInstallDialogViewModel.GogInstallDialogResult(installPath, GogInstallPlatform.Linux,
+            null, GogWindowsInstallerPreference.AutoPrefer64, false, false, cleanReinstall, false);
+        var operation = cleanReinstall ? DesktopGogWorkflow.GogInstallOperation.Reinstall : DesktopGogWorkflow.GogInstallOperation.Install;
+        var blocked = false;
+
+        Assert.Null(await fixture.Desktop.ConfirmSharedGogInstallAsync(item, directory, operation, request,
+            _ => throw new InvalidOperationException("The operation must not offer a shared folder prompt."),
+            () => { blocked = true; return Task.CompletedTask; }));
+        Assert.True(blocked);
+    }
+
+    private static MediaItem AddSharedLaunchItem(TemporaryDirectory temp, MediaNode category, string title)
+    {
+        const string extraGamePath = "Library/Games/fixture/Bonus/game.exe";
+        temp.CreateFile(extraGamePath);
+        var extra = new MediaItem(title)
+        {
+            Files = [new MediaFileRef { Kind = MediaFileKind.LibraryRelative, Path = extraGamePath }]
+        };
+        category.Items.Add(extra);
+        return extra;
+    }
+
     [Theory]
     [InlineData(GogInstallPlatform.Linux, "fixture.sh", "foreign.sh")]
     [InlineData(GogInstallPlatform.Windows, "fixture.exe", "foreign.exe")]

@@ -1934,6 +1934,9 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
   <data name="Downloads.Reason.UnsafeDirectory" xml:space="preserve">
     <value>Das Spielverzeichnis konnte keiner sicheren, von Retromind verwalteten Installation zugeordnet werden.</value>
   </data>
+  <data name="Downloads.Reason.SharedInstallDirectory" xml:space="preserve">
+    <value>Möglicherweise verwendet ein weiterer Bibliothekseintrag diesen Spielordner. Wähle „Erneut versuchen“, um ein manuelles Update vorzubereiten. Die Installation erfordert deine Bestätigung.</value>
+  </data>
   <data name="Downloads.Reason.InstallerUnavailable" xml:space="preserve">
     <value>Der Store lieferte keinen verwendbaren Installer oder kein verwendbares Update.</value>
   </data>
@@ -2221,6 +2224,18 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>Die Prüfsummeninformationen für den GOG-Installer sind vorübergehend nicht verfügbar.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Prüfsummeninformationen für den Installer geliefert.</value></data>
     <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG hat zu wenige Informationen bereitgestellt, um die installierte Revision zu bestätigen.</value></data>
+    <data name="Gog.Update.SharedDirectoryConfirm" xml:space="preserve"><value>Der Installationsordner von „{0}“ wird auch von diesen Einträgen verwendet:
+{1}
+
+{2}
+
+Das Update kann gemeinsam verwendete Dateien ändern und die Funktion anderer Spiele beeinträchtigen. Update durchführen?</value></data>
+    <data name="Gog.Install.SharedDirectoryReinstallConfirm" xml:space="preserve"><value>Der Installationsordner von „{0}“ wird auch von diesen Einträgen verwendet:
+{1}
+
+{2}
+
+Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion anderer Spiele beeinträchtigen. Im bestehenden Ordner neu installieren?</value></data>
     <data name="Downloads.ArchiveConfirm" xml:space="preserve"><value>Archivziel bestätigen</value></data>
     <data name="Downloads.ArchiveConfirmed" xml:space="preserve"><value>Archivziel bestätigt.</value></data>
     <data name="Downloads.ArchiveNeedsConfirmation" xml:space="preserve"><value>Bestätige das gewählte Archivziel vor der Verwendung.</value></data>

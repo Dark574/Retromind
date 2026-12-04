@@ -76,11 +76,13 @@ internal sealed partial class DesktopGogWorkflow
         DownloadSettings downloadSettings,
         ProcessLogViewModel? existingProgressLog = null,
         PrefixResolution? windowsPrefix = null,
-        bool reapplyInstalled = false)
+        bool reapplyInstalled = false,
+        Func<string, Task<bool>>? isInstallDirectoryReferenced = null)
     {
         if (entries.Count == 0)
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
+        isInstallDirectoryReferenced ??= path => IsInstallDirectoryUsedByAnotherItemAsync(path, item);
         var baseGameId = GogMediaItemStateHelper.TryGetGameId(item);
         var platform = GetPreferredInstalledGogPlatform(item);
         if (string.IsNullOrWhiteSpace(baseGameId) ||
@@ -148,7 +150,7 @@ internal sealed partial class DesktopGogWorkflow
             {
                 target = await Task.Run(() => GogInstallDirectorySafety.CaptureDlcInstallDirectory(item,
                     baseGameId, installPath, ct), ct);
-                if (await IsInstallDirectoryUsedByAnotherItemAsync(target.Path, item))
+                if (await isInstallDirectoryReferenced(target.Path))
                     throw new IOException($"The game folder is also used by another library item: '{target.Path}'.");
                 target.Verify();
             }
@@ -267,7 +269,7 @@ internal sealed partial class DesktopGogWorkflow
                         RequireLinuxPayloadChange: platform == GogInstallPlatform.Linux,
                         DownloadSettings: downloadSettings,
                         ResolvedPrefix: windowsPrefix,
-                        IsInstallDirectoryReferenced: path => IsInstallDirectoryUsedByAnotherItemAsync(path, item),
+                        IsInstallDirectoryReferenced: isInstallDirectoryReferenced,
                         ConfirmedDirectory: target),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
@@ -417,7 +419,8 @@ internal sealed partial class DesktopGogWorkflow
         Window owner,
         ProcessLogViewModel progressLogVm,
         DownloadSettings downloadSettings,
-        PrefixResolution? windowsPrefix)
+        PrefixResolution? windowsPrefix,
+        Func<string, Task<bool>> isInstallDirectoryReferenced)
     {
         var gameId = GogMediaItemStateHelper.TryGetGameId(item);
         var platform = GetPreferredInstalledGogPlatform(item);
@@ -514,7 +517,8 @@ internal sealed partial class DesktopGogWorkflow
                 downloadSettings,
                 existingProgressLog: progressLogVm,
                 windowsPrefix: windowsPrefix,
-                reapplyInstalled: true)
+                reapplyInstalled: true,
+                isInstallDirectoryReferenced: isInstallDirectoryReferenced)
             : new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
         var updatedCount = plan.Targets.Count(target =>

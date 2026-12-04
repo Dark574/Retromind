@@ -8,6 +8,41 @@ namespace Retromind.Tests.Services;
 
 public sealed partial class DownloadManagerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retry_AutomaticGogUpdateBlockedByFolderCheckBecomesManual(bool legacyReason)
+    {
+        using var temp = new TemporaryDirectory();
+        var path = temp.GetPath("downloads.json");
+        var failed = Job("game", DownloadState.Failed) with
+        {
+            Automatic = true,
+            Reason = legacyReason ? DownloadReason.UnsafeDirectory : DownloadReason.SharedInstallDirectory
+        };
+        using (var store = new DownloadQueueStore(path))
+        {
+            store.Load();
+            store.Save([failed], isPaused: true);
+        }
+
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Start(new(), (_, _) => throw new InvalidOperationException("The queue is paused."));
+        try
+        {
+            Assert.True(manager.Change(failed.Id, DownloadAction.Retry));
+            var pending = Assert.Single(manager.Snapshot()).Job;
+            Assert.Equal(DownloadState.Queued, pending.State);
+            Assert.False(pending.Automatic);
+            Assert.False(pending.InstallRequested);
+        }
+        finally
+        {
+            await manager.StopAsync();
+            manager.Release();
+        }
+    }
+
     [Fact]
     public async Task Restart_RequeuesDownloadAndFlagsInterruptedInstallation()
     {

@@ -431,6 +431,10 @@ public sealed class DownloadManagerService
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
                         Automatic = false, OverrideWindow = true };
                     break;
+                case DownloadAction.Retry when job is { Store: DownloadStore.Gog, Kind: DownloadKind.Update,
+                    State: DownloadState.Failed, Reason: DownloadReason.SharedInstallDirectory or DownloadReason.UnsafeDirectory }:
+                    next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None, Automatic = false };
+                    break;
                 case DownloadAction.Resume when job.State == DownloadState.Paused && job.Reason != DownloadReason.Excluded:
                 case DownloadAction.Retry when job.State == DownloadState.Failed || IsWaiting(job.State) ||
                     CanRetryCancelledInstaller(job):

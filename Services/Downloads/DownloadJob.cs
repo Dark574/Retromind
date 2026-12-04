@@ -21,7 +21,7 @@ internal enum DownloadReason
     InstallInterrupted, OperationFailed, SavePending, ArchiveUnavailable, GogPayloadChanged,
     GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid,
     NetworkFailure, ArchiveVolumeMissing, ArchiveVolumeDifferent, ArchiveVolumeUnverified, ArchiveTransferFailed, ArchiveSpace, ProviderCheckFailed,
-    UpdatePendingAfterRepair
+    UpdatePendingAfterRepair, SharedInstallDirectory
 }
 
 internal sealed record DownloadJob(

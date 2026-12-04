@@ -199,10 +199,27 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
 
         // A library which continues changing cannot authorize a destructive operation.
         return true;
-
-        (int? Library, int? Settings) CurrentVersion() =>
-            (Workspace.GetLibraryVersion?.Invoke(), Workspace.GetSettingsVersion?.Invoke());
     }
+
+    protected async Task<IReadOnlyList<StorePrefixUsage.SharedGame>?> FindSharedInstallGamesAsync(
+        string path, MediaItem item)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var (snapshot, version) = await UiThreadHelper.InvokeAsync(() =>
+                (StorePrefixUsage.Capture(RootItems, item, Workspace.Settings), CurrentVersion()));
+            var games = await Task.Run(() => new StorePrefixUsage(path, separatePrefix: false,
+                new AppSettings { PreferPortableLaunchPaths = snapshot.PreferPortableLaunchPaths })
+                .FindSharedInstallGames(snapshot));
+            if (games == null || version == await UiThreadHelper.InvokeAsync(CurrentVersion))
+                return games;
+        }
+
+        return null;
+    }
+
+    private (int? Library, int? Settings) CurrentVersion() =>
+        (Workspace.GetLibraryVersion?.Invoke(), Workspace.GetSettingsVersion?.Invoke());
 
     protected IDisposable? TryBeginStoreOperation()
     {

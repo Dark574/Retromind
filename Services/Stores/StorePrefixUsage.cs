@@ -16,7 +16,9 @@ internal sealed partial class StorePrefixUsage(string deletionPath, bool separat
 
     internal sealed record Reference(MediaItem Item, EmulatorConfig? Emulator,
         Dictionary<string, string> Overrides, List<LaunchWrapper>? Wrappers, string? InstallPath,
-        string[] Assets, bool IsSelected);
+        string[] Assets, MediaItem Source, bool IsSelected);
+
+    internal sealed record SharedGame(MediaItem Item, string Title, string? InstallPath);
 
     private readonly string _deletionPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(deletionPath));
     private readonly Dictionary<string, string?> _physicalPaths = new(FileSystemPathIdentity.Comparer);
@@ -78,7 +80,7 @@ internal sealed partial class StorePrefixUsage(string deletionPath, bool separat
                 };
                 items.Add(new Reference(launchItem, CopyEmulator(emulator), overrides, activeWrappers,
                     item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath),
-                    item.Assets.Select(asset => asset.RelativePath).ToArray(), ReferenceEquals(item, excludedItem)));
+                    item.Assets.Select(asset => asset.RelativePath).ToArray(), item, ReferenceEquals(item, excludedItem)));
             }
 
             foreach (var child in node.Children)
@@ -117,23 +119,44 @@ internal sealed partial class StorePrefixUsage(string deletionPath, bool separat
         return false;
     }
 
-    private bool UsesFiles(Reference reference)
+    // Per-operation consent covers game entries. Category assets and prefixes remain protected.
+    internal IReadOnlyList<SharedGame>? FindSharedInstallGames(Snapshot snapshot)
     {
-        if (StoreInstallPathHelper.TryResolveStoredPath(reference.InstallPath, out var install) &&
-            ReferencesDeletionPath(install, overlaps: true))
-            return true;
-        if (reference.Assets.Any(UsesAssetPath))
-            return true;
-        return reference.Item.Files.Any(file => ReferencesDeletionPath(file.Kind == MediaFileKind.LibraryRelative
+        if (snapshot.CategoryAssets.Any(UsesAssetPath))
+            return null;
+
+        var games = new List<SharedGame>();
+        foreach (var reference in snapshot.Items)
+        {
+            if (UsesPrefix(reference))
+                return null;
+            if (reference.IsSelected)
+                continue;
+
+            var installPath = GetOverlappingInstallPath(reference);
+            if (installPath != null || UsesFilesOrAssets(reference))
+                games.Add(new SharedGame(reference.Source, reference.Item.Title, installPath));
+        }
+
+        return games;
+    }
+
+    private bool UsesFiles(Reference reference) => GetOverlappingInstallPath(reference) != null || UsesFilesOrAssets(reference);
+
+    private string? GetOverlappingInstallPath(Reference reference) =>
+        StoreInstallPathHelper.TryResolveStoredPath(reference.InstallPath, out var install) &&
+        ReferencesDeletionPath(install, overlaps: true) ? Path.TrimEndingDirectorySeparator(install) : null;
+
+    private bool UsesFilesOrAssets(Reference reference) => reference.Assets.Any(UsesAssetPath) ||
+        reference.Item.Files.Any(file => ReferencesDeletionPath(file.Kind == MediaFileKind.LibraryRelative
             ? AppPaths.ResolveDataPathInsideRootOrEmpty(file.Path)
             : file.Path));
-    }
 
     private bool UsesAssetPath(string path) => ReferencesDeletionPath(AppPaths.ResolveDataPathInsideRootOrEmpty(path));
 
     private bool UsesPrefix(Reference reference)
     {
-        var (item, emulator, overrides, wrappers, _, _, isSelected) = reference;
+        var (item, emulator, overrides, wrappers, _, _, _, isSelected) = reference;
         // A selected game's prefix root can contain its install directory. Only block deleting the prefix itself.
         var overlaps = !isSelected;
         try

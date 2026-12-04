@@ -36,6 +36,15 @@ Excluding a game from automatic updates pauses its queued or active automatic do
 Removing the exclusion resumes jobs paused for this reason and queues any known update that
 was skipped. Manually queued downloads and installations already in progress are unaffected.
 
+If other library entries use a GOG game's folder, Retromind blocks its automatic update.
+Choose **Retry** to prepare the update manually, then choose **Install**. Retromind lists the other
+entries and asks for confirmation before modifying the folder. The same confirmation is available
+when starting the update from the game entry or reinstalling into the existing folder with
+**Clean install** turned off. Approval applies to that operation and any installed DLCs reapplied
+with it. Confirmation can cover games from different packages. Clean installation and uninstall
+remain blocked in shared folders. Category assets and Wine/Proton prefixes in the target folder
+remain protected.
+
 The **Download manager** tab in Settings offers three automatic update modes. **Disabled** is the
 default. Switching to an active mode immediately queues known GOG and Epic base-game updates and
 requests a check for missing revisions. The daily window uses local time and may cross midnight.
