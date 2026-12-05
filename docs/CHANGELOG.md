@@ -682,6 +682,7 @@ also a lot of small fixes and changes
 ---
 
 [Unreleased]: https://github.com/Dark574/Retromind/compare/v0.2.5-alpha...HEAD
+[0.2.5-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha
 [0.2.4-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.4-alpha
 [0.2.3-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.3-alpha
 [0.2.2-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.2-alpha
