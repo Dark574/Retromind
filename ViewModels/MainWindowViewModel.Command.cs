@@ -783,7 +783,7 @@ public partial class MainWindowViewModel
             requireAvailableUpdate: false);
     }
 
-    private Task<bool> InstallStoreItemAsync(MediaItem item)
+    private Task InstallStoreItemAsync(MediaItem item)
     {
         return EpicMediaItemStateHelper.TryGetGameId(item) != null
             ? _epicWorkflow.InstallEpicItemAsync(item)

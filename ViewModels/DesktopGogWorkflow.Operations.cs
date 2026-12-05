@@ -103,10 +103,8 @@ internal sealed partial class DesktopGogWorkflow
                 : GogMediaItemStateHelper.IsInstalled(item)
                     ? GogInstallOperation.Reinstall
                     : GogInstallOperation.Install;
-            return await InstallGogItemAsync(
-                item,
-                owner,
-                operation);
+            var result = await InstallGogItemAsync(item, owner, operation);
+            return result.IsPhysicallyApplied;
         }
         catch (Exception ex)
         {

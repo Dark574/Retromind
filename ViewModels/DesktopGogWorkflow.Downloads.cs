@@ -66,10 +66,6 @@ internal sealed partial class DesktopGogWorkflow
             return new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
 
         IsLaunchInProgress = true;
-        var started = false;
-        var needsRedownload = false;
-        var savePending = false;
-        var confirmed = false;
         try
         {
             var operation = job switch
@@ -81,22 +77,21 @@ internal sealed partial class DesktopGogWorkflow
             };
             var queuedPayload = job.RepairRequested
                 ? null
-                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, () => needsRedownload = true);
-            var success = await InstallGogItemAsync(item, operation: operation,
-                installationStarted: () => started = true, queuedPayload: queuedPayload,
-                librarySavePending: () => savePending = true, installationConfirmed: () => confirmed = true);
-            if (needsRedownload)
-                return RequireFreshPayload();
-            return success ? new(DownloadState.Completed,
-                    savePending ? DownloadReason.SavePending : DownloadReason.None, PayloadReady: true,
-                    Installation: StoreInstallationReceipt.Read(item))
-                : started || job.RepairRequested ? new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, true)
-                : new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
-        }
-        catch (Exception) when (confirmed)
-        {
-            return new(DownloadState.Completed, PayloadReady: true,
-                Installation: StoreInstallationReceipt.Read(item));
+                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!);
+            var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true, queuedPayload: queuedPayload);
+            return result.Phase switch
+            {
+                GogInstallationPhase.StoppedBeforeExecution when !job.RepairRequested =>
+                    new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, PayloadReady: true),
+                GogInstallationPhase.StoppedBeforeExecution or GogInstallationPhase.MayBeIncomplete =>
+                    new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, PayloadReady: true),
+                GogInstallationPhase.PayloadRequiresDownload => RequireFreshPayload(),
+                GogInstallationPhase.SavePending =>
+                    new(DownloadState.Completed, DownloadReason.SavePending, PayloadReady: true, Installation: result.Installation),
+                GogInstallationPhase.Confirmed =>
+                    new(DownloadState.Completed, PayloadReady: true, Installation: result.Installation),
+                _ => throw new ArgumentOutOfRangeException(nameof(result))
+            };
         }
         finally
         {

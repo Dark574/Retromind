@@ -28,8 +28,22 @@ internal sealed partial class DesktopGogWorkflow
         Update
     }
 
-    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
-        Action NeedsRedownload);
+    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision);
+
+    internal enum GogInstallationPhase
+    {
+        StoppedBeforeExecution,
+        PayloadRequiresDownload,
+        MayBeIncomplete,
+        SavePending,
+        Confirmed
+    }
+
+    internal readonly record struct GogInstallationResult(
+        GogInstallationPhase Phase, InstalledGameVersion? Installation = null)
+    {
+        internal bool IsPhysicallyApplied => Phase is GogInstallationPhase.SavePending or GogInstallationPhase.Confirmed;
+    }
 
     private sealed record GogInstallDestination(StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
         Func<string, Task<bool>> IsReferenced);
@@ -68,18 +82,17 @@ internal sealed partial class DesktopGogWorkflow
         return message;
     }
 
-    internal async Task<bool> InstallGogItemAsync(
+    internal async Task<GogInstallationResult> InstallGogItemAsync(
         MediaItem item,
         Window? ownerOverride = null,
         GogInstallOperation operation = GogInstallOperation.Install,
-        Action? installationStarted = null,
-        QueuedGogPayload? queuedPayload = null,
-        Action? librarySavePending = null,
-        Action? installationConfirmed = null)
+        bool fromQueue = false,
+        QueuedGogPayload? queuedPayload = null)
     {
+        var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
         if (owner == null)
-            return false;
+            return stopped;
 
         using var foregroundOperation = TrackForegroundOperation();
         var installedDlcsToReapply = operation != GogInstallOperation.Install
@@ -90,11 +103,11 @@ internal sealed partial class DesktopGogWorkflow
 
         var storeGameId = GogMediaItemStateHelper.TryGetGameId(item);
         if (string.IsNullOrWhiteSpace(storeGameId))
-            return false;
+            return stopped;
 
         var signedIn = await EnsureGogSignInForInstallAsync(owner);
         if (!signedIn)
-            return false;
+            return stopped;
 
         IReadOnlyList<GogInstallPlatform> availablePlatforms;
         try
@@ -110,7 +123,7 @@ internal sealed partial class DesktopGogWorkflow
             Debug.WriteLine($"[GOG] Installer platform query auth issue: {ex.Message}");
             var reloginSucceeded = await EnsureGogSignInForInstallAsync(owner, forceInteractiveSignIn: true);
             if (!reloginSucceeded)
-                return false;
+                return stopped;
 
             try
             {
@@ -128,7 +141,7 @@ internal sealed partial class DesktopGogWorkflow
                     string.Format(
                         T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
                         BuildShortErrorDetail(retryEx)));
-                return false;
+                return stopped;
             }
         }
         catch (Exception ex)
@@ -139,7 +152,7 @@ internal sealed partial class DesktopGogWorkflow
                 string.Format(
                     T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
                     BuildShortErrorDetail(ex)));
-            return false;
+            return stopped;
         }
 
         if (queuedPayload != null)
@@ -150,7 +163,7 @@ internal sealed partial class DesktopGogWorkflow
             await ShowInfoDialog(
                 owner,
                 T("Gog.Install.NoInstallerAvailable", "No installable package is available for this GOG title."));
-            return false;
+            return stopped;
         }
 
         var defaultInstallPath = ResolveDefaultGogInstallPath(item, storeGameId);
@@ -178,7 +191,7 @@ internal sealed partial class DesktopGogWorkflow
         var dialog = new GogInstallDialogView { DataContext = dialogVm };
         var accepted = await dialog.ShowDialog<bool>(owner);
         if (!accepted || dialogVm.Result == null)
-            return false;
+            return stopped;
 
         var installRequest = dialogVm.Result;
         var downloadSettings = Workspace.Settings.Downloads with { KeepGogInstallers = installRequest.KeepOfflineInstallers };
@@ -194,7 +207,7 @@ internal sealed partial class DesktopGogWorkflow
         }
 
         if (!await ValidateGogInstallRuntimeRequirementsAsync(owner, installRequest))
-            return false;
+            return stopped;
 
         PrefixResolution? windowsPrefix = null;
         if (installRequest.Platform == GogInstallPlatform.Windows)
@@ -202,7 +215,7 @@ internal sealed partial class DesktopGogWorkflow
             var (confirmed, prefix) = await ConfirmGogPrefixOverrideAsync(owner, item,
                 installRequest.Runner?.Kind == RunnerVersionKind.Proton ? WinePrefixRuntime.Umu : WinePrefixRuntime.Wine);
             if (!confirmed)
-                return false;
+                return stopped;
             windowsPrefix = prefix;
         }
 
@@ -222,7 +235,7 @@ internal sealed partial class DesktopGogWorkflow
             Debug.WriteLine($"[GOG] Installer resolve auth issue: {ex.Message}");
             var reloginSucceeded = await EnsureGogSignInForInstallAsync(owner, forceInteractiveSignIn: true);
             if (!reloginSucceeded)
-                return false;
+                return stopped;
 
             try
             {
@@ -242,7 +255,7 @@ internal sealed partial class DesktopGogWorkflow
                     string.Format(
                         T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
                         BuildShortErrorDetail(retryEx)));
-                return false;
+                return stopped;
             }
         }
         catch (Exception ex)
@@ -253,7 +266,7 @@ internal sealed partial class DesktopGogWorkflow
                 string.Format(
                     T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
                     BuildShortErrorDetail(ex)));
-            return false;
+            return stopped;
         }
 
         if (installerPackage == null)
@@ -266,15 +279,12 @@ internal sealed partial class DesktopGogWorkflow
                 string.Format(
                     T("Gog.Install.NoInstallerForPlatformFormat", "No installer found for platform: {0}."),
                     platformName));
-            return false;
+            return stopped;
         }
 
         var revision = GogInstallerArchive.GetRevision(installerPackage);
         if (queuedPayload != null && revision != queuedPayload.Revision)
-        {
-            queuedPayload.NeedsRedownload();
-            return false;
-        }
+            return new(GogInstallationPhase.PayloadRequiresDownload);
 
         var selectedInstallerPackage = installerPackage;
         var platformFolder = installRequest.Platform == GogInstallPlatform.Windows ? "windows" : "linux";
@@ -285,10 +295,10 @@ internal sealed partial class DesktopGogWorkflow
             platformFolder,
             revision);
 
-        if (installationStarted == null && queuedPayload == null &&
+        if (!fromQueue &&
             await OfferGogArchiveRetryAsync(owner, selectedInstallerPackage, stagingRoot, installRequest.InstallPath,
                 storeGameId, item.Title, downloadSettings, CancellationToken.None) != null)
-            return false;
+            return stopped;
 
         if (!await ConfirmGogInstallSpaceAsync(
                 owner,
@@ -297,12 +307,12 @@ internal sealed partial class DesktopGogWorkflow
                 installRequest.InstallPath,
                 useTemporaryLinuxDestination: installRequest.Platform == GogInstallPlatform.Linux))
         {
-            return false;
+            return stopped;
         }
 
         var destination = await PrepareGogInstallDirectoryAsync(owner, item, installRequest, operation);
         if (destination == null)
-            return false;
+            return stopped;
 
         var progressTitle = string.Format(
             T("Gog.Install.ProgressLogTitleFormat", "GOG install - {0}"),
@@ -312,261 +322,273 @@ internal sealed partial class DesktopGogWorkflow
         await UiThreadHelper.InvokeAsync(() => progressLogView.Show(owner));
 
         // Enable cancel button for the download and install phases
-        if (installationStarted == null)
+        if (!fromQueue)
             progressLogVm.EnableCancel();
 
+        var failurePhase = GogInstallationPhase.StoppedBeforeExecution;
+        var confirmedResult = stopped;
         try
         {
-            var workflowResult = await _gogInstallerWorkflowService.RunAsync(
-                new GogInstallerWorkflowRequest(
+            try
+            {
+                var workflowResult = await _gogInstallerWorkflowService.RunAsync(
+                    new GogInstallerWorkflowRequest(
+                        item,
+                        storeGameId,
+                        installRequest.InstallPath,
+                        installRequest.Platform,
+                        selectedInstallerPackage,
+                        stagingRoot,
+                        installRequest.WindowsInstallerPreference,
+                        installRequest.CreateDesktopShortcut,
+                        installRequest.CreateStartMenuShortcuts,
+                        installRequest.CleanInstall,
+                        UseTemporaryLinuxDestination: true,
+                        RequireLinuxPayloadChange: false,
+                        DownloadSettings: downloadSettings,
+                        RequireCachedPayload: queuedPayload != null,
+                        ResolvedPrefix: windowsPrefix,
+                        TrackBaseGameInstallation: true,
+                        ValidatePackageFiles: operation != GogInstallOperation.Update,
+                        IsInstallDirectoryReferenced: destination.IsReferenced,
+                        ConfirmedDirectory: destination.Directory,
+                        PreparedPayloadRevision: queuedPayload?.PayloadRevision),
+                    line => AppendProcessLog(progressLogVm, line),
+                    progressLogVm.Token,
+                    () => failurePhase = GogInstallationPhase.MayBeIncomplete);
+                if (!workflowResult.Success)
+                {
+                    NotifyPlayAvailabilityChanged();
+                    if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.PayloadUnavailable && queuedPayload != null)
+                    {
+                        AppendProcessLog(progressLogVm,
+                            T("Downloads.Reason.GogPayloadChanged", "The prepared installer changed or is unavailable. It will be downloaded again."));
+                        return new(GogInstallationPhase.PayloadRequiresDownload);
+                    }
+
+                    if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Cancelled)
+                    {
+                        progressLogVm.MarkCancelled(T("Gog.Install.Cancelled", "Installation cancelled by user."));
+                        AppendProcessLog(
+                            progressLogVm,
+                            T(
+                                "Gog.Install.StagingPreserved",
+                                "Staging files preserved for resume on next attempt."));
+                    }
+                    else if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Storage)
+                    {
+                        AppendProcessLog(
+                            progressLogVm,
+                            string.Format(
+                                T("Gog.Install.SpaceCheckStoppedFormat", "Installation stopped because there is not enough free space: {0}"),
+                                BuildShortErrorDetail(workflowResult.ErrorMessage)));
+                    }
+                    else if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Download)
+                    {
+                        AppendProcessLog(
+                            progressLogVm,
+                            string.Format(
+                                T("Gog.Install.DownloadFailedFormat", "GOG installer download failed: {0}"),
+                                BuildShortErrorDetail(workflowResult.ErrorMessage)));
+                    }
+                    else
+                    {
+                        var message = string.IsNullOrWhiteSpace(workflowResult.ErrorMessage)
+                            ? T("Gog.Install.RunFailed", "Installer execution failed.")
+                            : string.Format(
+                                T("Gog.Install.RunFailedFormat", "Installer execution failed: {0}"),
+                                workflowResult.ErrorMessage);
+                        AppendProcessLog(progressLogVm, message);
+                    }
+
+                    return new(failurePhase);
+                }
+
+                var downloadedPackage = workflowResult.DownloadedPackage!;
+
+                AppendProcessLog(progressLogVm, "[Detect] Resolving launch executable...");
+                var launchInfo = await DetectGogLaunchInfoAsync(
+                    item,
+                    installRequest.InstallPath,
+                    storeGameId,
+                    installRequest.Platform);
+
+                if (launchInfo == null)
+                {
+                    AppendProcessLog(progressLogVm, "[Detect] Automatic detection failed, waiting for manual executable selection...");
+                    launchInfo = await PromptForManualExecutableFallbackAsync(owner, installRequest);
+                    if (launchInfo == null)
+                    {
+                        AppendProcessLog(
+                            progressLogVm,
+                            T(
+                                "Gog.Install.DetectExecutableFailed",
+                                "Installation finished, but Retromind could not detect a launch executable automatically. Configure launch settings manually."));
+                        return new(GogInstallationPhase.MayBeIncomplete);
+                    }
+                }
+
+                var preserveRunnerInheritance = GogLaunchConfigurationHelper.ShouldPreserveRunnerInheritance(
+                    item,
+                    inheritedEmulator,
+                    installRequest.Runner?.Id);
+                StoreDirectoryDeletionHelper.DirectoryIdentity installedDirectory;
+                StoreDirectoryDeletionHelper.DirectoryIdentity launchDirectory;
+                try
+                {
+                    installedDirectory = workflowResult.InstallDirectory!.Value;
+                    if (!StoreMutationSafety.Contains(installedDirectory.Path, launchInfo.InstallRoot) ||
+                        await destination.IsReferenced(installedDirectory.Path))
+                        throw new IOException($"The GOG installation folder is outside the confirmed directory or is shared: '{launchInfo.InstallRoot}'.");
+                    installedDirectory.Verify();
+                    StoreDirectoryDeletionHelper.RequireNoMountedEntries(installedDirectory.Path, includeRoot: false);
+                    launchDirectory = StoreDirectoryDeletionHelper.CaptureDirectory(launchInfo.InstallRoot);
+                    if (launchDirectory.Entry.MountId != installedDirectory.Entry.MountId ||
+                        !GogInstallDirectorySafety.HasOwnershipMarker(installedDirectory.Path, item))
+                        throw new IOException($"The GOG installation or its ownership marker changed: '{installedDirectory.Path}'.");
+                    if (installRequest.Platform == GogInstallPlatform.Linux)
+                        GogInstallerExecutionService.EnsureSelectedExecutableBestEffort(launchDirectory, launchInfo.ExecutablePath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    AppendProcessLog(progressLogVm, ex.Message);
+                    return new(GogInstallationPhase.MayBeIncomplete);
+                }
+                var applied = ApplyDetectedGogLaunchConfiguration(
                     item,
                     storeGameId,
-                    installRequest.InstallPath,
-                    installRequest.Platform,
-                    selectedInstallerPackage,
-                    stagingRoot,
-                    installRequest.WindowsInstallerPreference,
-                    installRequest.CreateDesktopShortcut,
-                    installRequest.CreateStartMenuShortcuts,
-                    installRequest.CleanInstall,
-                    UseTemporaryLinuxDestination: true,
-                    RequireLinuxPayloadChange: false,
-                    DownloadSettings: downloadSettings,
-                    RequireCachedPayload: queuedPayload != null,
-                    ResolvedPrefix: windowsPrefix,
-                    TrackBaseGameInstallation: true,
-                    ValidatePackageFiles: operation != GogInstallOperation.Update,
-                    IsInstallDirectoryReferenced: destination.IsReferenced,
-                    ConfirmedDirectory: destination.Directory,
-                    PreparedPayloadRevision: queuedPayload?.PayloadRevision),
-                line => AppendProcessLog(progressLogVm, line),
-                progressLogVm.Token,
-                installationStarted);
-            if (!workflowResult.Success)
-            {
-                NotifyPlayAvailabilityChanged();
-                if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.PayloadUnavailable && queuedPayload != null)
+                    installRequest,
+                    launchInfo,
+                    preserveRunnerInheritance);
+                if (!applied)
                 {
-                    queuedPayload.NeedsRedownload();
-                    AppendProcessLog(progressLogVm,
-                        T("Downloads.Reason.GogPayloadChanged", "The prepared installer changed or is unavailable. It will be downloaded again."));
-                }
-                else if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Cancelled)
-                {
-                    progressLogVm.MarkCancelled(T("Gog.Install.Cancelled", "Installation cancelled by user."));
                     AppendProcessLog(
                         progressLogVm,
                         T(
-                            "Gog.Install.StagingPreserved",
-                            "Staging files preserved for resume on next attempt."));
+                            "Gog.Install.ApplyLaunchFailed",
+                            "Installation finished, but launch configuration could not be applied."));
+                    return new(GogInstallationPhase.MayBeIncomplete);
                 }
-                else if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Storage)
+
+                item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = GogInstallPathHelper.ToStoredPath(
+                    launchInfo.InstallRoot,
+                    Workspace.Settings.PreferPortableLaunchPaths);
+                item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = installRequest.Platform == GogInstallPlatform.Windows ? "windows" : "linux";
+                if (installRequest.Platform == GogInstallPlatform.Windows && installRequest.Runner != null)
                 {
-                    AppendProcessLog(
-                        progressLogVm,
-                        string.Format(
-                            T("Gog.Install.SpaceCheckStoppedFormat", "Installation stopped because there is not enough free space: {0}"),
-                            BuildShortErrorDetail(workflowResult.ErrorMessage)));
-                }
-                else if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Download)
-                {
-                    AppendProcessLog(
-                        progressLogVm,
-                        string.Format(
-                            T("Gog.Install.DownloadFailedFormat", "GOG installer download failed: {0}"),
-                            BuildShortErrorDetail(workflowResult.ErrorMessage)));
+                    item.CustomFields[CustomFieldKeyHelper.StoreInstallRunnerVersionId] = installRequest.Runner.Id;
+                    item.CustomFields[CustomFieldKeyHelper.StoreInstallWindowsInstallerPreference] = ToInstallerPreferenceStorageValue(installRequest.WindowsInstallerPreference);
                 }
                 else
                 {
-                    var message = string.IsNullOrWhiteSpace(workflowResult.ErrorMessage)
-                        ? T("Gog.Install.RunFailed", "Installer execution failed.")
-                        : string.Format(
-                            T("Gog.Install.RunFailedFormat", "Installer execution failed: {0}"),
-                            workflowResult.ErrorMessage);
-                    AppendProcessLog(progressLogVm, message);
+                    item.CustomFields.Remove(CustomFieldKeyHelper.StoreInstallRunnerVersionId);
+                    item.CustomFields.Remove(CustomFieldKeyHelper.StoreInstallWindowsInstallerPreference);
                 }
 
-                return false;
-            }
-
-            var downloadedPackage = workflowResult.DownloadedPackage!;
-
-            AppendProcessLog(progressLogVm, "[Detect] Resolving launch executable...");
-            var launchInfo = await DetectGogLaunchInfoAsync(
-                item,
-                installRequest.InstallPath,
-                storeGameId,
-                installRequest.Platform);
-
-            if (launchInfo == null)
-            {
-                AppendProcessLog(progressLogVm, "[Detect] Automatic detection failed, waiting for manual executable selection...");
-                launchInfo = await PromptForManualExecutableFallbackAsync(owner, installRequest);
-                if (launchInfo == null)
+                try
                 {
+                    installedDirectory.Verify();
+                    GogInstallDirectorySafety.WriteMarker(launchDirectory.Path, item, expected: launchDirectory);
+                    if (launchDirectory != installedDirectory)
+                        GogInstallDirectorySafety.WriteMarker(installedDirectory.Path, item, expected: installedDirectory);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[Warning] Failed to write final install marker to '{launchInfo.InstallRoot}': {ex.Message}");
                     AppendProcessLog(
                         progressLogVm,
-                        T(
-                            "Gog.Install.DetectExecutableFailed",
-                            "Installation finished, but Retromind could not detect a launch executable automatically. Configure launch settings manually."));
-                    return false;
+                        string.Format(
+                            T(
+                                "Gog.Install.MarkerWriteWarningFormat",
+                                "Installation succeeded, but Retromind could not mark the install directory as managed: {0}"),
+                            BuildShortErrorDetail(ex)));
                 }
-            }
 
-            var preserveRunnerInheritance = GogLaunchConfigurationHelper.ShouldPreserveRunnerInheritance(
-                item,
-                inheritedEmulator,
-                installRequest.Runner?.Id);
-            StoreDirectoryDeletionHelper.DirectoryIdentity installedDirectory;
-            StoreDirectoryDeletionHelper.DirectoryIdentity launchDirectory;
-            try
-            {
-                installedDirectory = workflowResult.InstallDirectory!.Value;
-                if (!StoreMutationSafety.Contains(installedDirectory.Path, launchInfo.InstallRoot) ||
-                    await destination.IsReferenced(installedDirectory.Path))
-                    throw new IOException($"The GOG installation folder is outside the confirmed directory or is shared: '{launchInfo.InstallRoot}'.");
-                installedDirectory.Verify();
-                StoreDirectoryDeletionHelper.RequireNoMountedEntries(installedDirectory.Path, includeRoot: false);
-                launchDirectory = StoreDirectoryDeletionHelper.CaptureDirectory(launchInfo.InstallRoot);
-                if (launchDirectory.Entry.MountId != installedDirectory.Entry.MountId ||
-                    !GogInstallDirectorySafety.HasOwnershipMarker(installedDirectory.Path, item))
-                    throw new IOException($"The GOG installation or its ownership marker changed: '{installedDirectory.Path}'.");
-                if (installRequest.Platform == GogInstallPlatform.Linux)
-                    GogInstallerExecutionService.EnsureSelectedExecutableBestEffort(launchDirectory, launchInfo.ExecutablePath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                AppendProcessLog(progressLogVm, ex.Message);
-                return false;
-            }
-            var applied = ApplyDetectedGogLaunchConfiguration(
-                item,
-                storeGameId,
-                installRequest,
-                launchInfo,
-                preserveRunnerInheritance);
-            if (!applied)
-            {
-                AppendProcessLog(
-                    progressLogVm,
-                    T(
-                        "Gog.Install.ApplyLaunchFailed",
-                        "Installation finished, but launch configuration could not be applied."));
-                return false;
-            }
-
-            item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = GogInstallPathHelper.ToStoredPath(
-                launchInfo.InstallRoot,
-                Workspace.Settings.PreferPortableLaunchPaths);
-            item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = installRequest.Platform == GogInstallPlatform.Windows ? "windows" : "linux";
-            if (installRequest.Platform == GogInstallPlatform.Windows && installRequest.Runner != null)
-            {
-                item.CustomFields[CustomFieldKeyHelper.StoreInstallRunnerVersionId] = installRequest.Runner.Id;
-                item.CustomFields[CustomFieldKeyHelper.StoreInstallWindowsInstallerPreference] = ToInstallerPreferenceStorageValue(installRequest.WindowsInstallerPreference);
-            }
-            else
-            {
-                item.CustomFields.Remove(CustomFieldKeyHelper.StoreInstallRunnerVersionId);
-                item.CustomFields.Remove(CustomFieldKeyHelper.StoreInstallWindowsInstallerPreference);
-            }
-
-            try
-            {
-                installedDirectory.Verify();
-                GogInstallDirectorySafety.WriteMarker(launchDirectory.Path, item, expected: launchDirectory);
-                if (launchDirectory != installedDirectory)
-                    GogInstallDirectorySafety.WriteMarker(installedDirectory.Path, item, expected: installedDirectory);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[Warning] Failed to write final install marker to '{launchInfo.InstallRoot}': {ex.Message}");
-                AppendProcessLog(
-                    progressLogVm,
-                    string.Format(
-                        T(
-                            "Gog.Install.MarkerWriteWarningFormat",
-                            "Installation succeeded, but Retromind could not mark the install directory as managed: {0}"),
-                        BuildShortErrorDetail(ex)));
-            }
-
-            UpdateInstalledGogFingerprint(item, selectedInstallerPackage);
-            if (installRequest.CleanInstall)
-            {
-                item.GogDlcInstallations = installedDlcsToReapply.Length == 0 ? null : installedDlcsToReapply
-                    .Select(state => new GogDlcInstallationState
-                    {
-                        ProductId = state.ProductId, Title = state.Title,
-                        Platform = installRequest.Platform == GogInstallPlatform.Linux ? "linux" : "windows",
-                        Incomplete = true
-                    }).ToList();
-                item.CustomFields = item.CustomFields
-                    .Where(static field => field.Key != CustomFieldKeyHelper.StoreDlcUpdateAvailable)
-                    .ToDictionary(static field => field.Key, static field => field.Value, StringComparer.Ordinal);
-                if (item.GogDlcInstallations != null)
-                    SetGogDlcUpdateAvailability(item, true);
-            }
-
-            NotifyPlayAvailabilityChanged();
-            Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
-                ? () =>
+                UpdateInstalledGogFingerprint(item, selectedInstallerPackage);
+                if (installRequest.CleanInstall)
                 {
-                    try { launchDirectory.Verify(); }
-                    catch (IOException) { return; }
-                    catch (UnauthorizedAccessException) { return; }
-                    if (GogInstallDirectorySafety.HasOwnershipMarker(launchDirectory.Path, item))
-                        AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
+                    item.GogDlcInstallations = installedDlcsToReapply.Length == 0 ? null : installedDlcsToReapply
+                        .Select(state => new GogDlcInstallationState
+                        {
+                            ProductId = state.ProductId, Title = state.Title,
+                            Platform = installRequest.Platform == GogInstallPlatform.Linux ? "linux" : "windows",
+                            Incomplete = true
+                        }).ToList();
+                    item.CustomFields = item.CustomFields
+                        .Where(static field => field.Key != CustomFieldKeyHelper.StoreDlcUpdateAvailable)
+                        .ToDictionary(static field => field.Key, static field => field.Value, StringComparer.Ordinal);
+                    if (item.GogDlcInstallations != null)
+                        SetGogDlcUpdateAvailability(item, true);
                 }
-                : null;
-            if (!await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
-                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release))
-            {
-                librarySavePending?.Invoke();
-                AppendProcessLog(progressLogVm, OperationSavePendingMessage());
-                return true; // Physical success; preserve staging while metadata is unsaved.
-            }
 
-            installationConfirmed?.Invoke();
-            if (!workflowResult.ArchivePending)
-            {
-                if (StoreInstallationReceipt.Read(item) == null)
-                    release?.Invoke();
-                if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
-                    AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                        await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
-            }
-            else
-                AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
-
-            AppendProcessLog(progressLogVm, workflowResult.PackageFilesVerified == false
-                ? T("Gog.Install.SuccessUnverified", "Installation completed. File integrity was not verified.")
-                : T("Gog.Install.Success", "Installation completed."));
-
-            if (installedDlcsToReapply.Length > 0)
-            {
-                await ReapplyInstalledGogDlcsAsync(
-                    item,
-                    installedDlcsToReapply,
-                    owner,
-                    progressLogVm,
-                    downloadSettings,
-                    windowsPrefix,
-                    destination.IsReferenced);
-            }
-        }
-        finally
-        {
-            progressLogVm.MarkFinished();
-            UiThreadHelper.Post(() =>
-            {
-                progressLogVm.IsRunning = false;
-                // A cancelled clean install may have removed the executable while leaving
-                // the stored paths intact. Refresh file-dependent actions in either case.
-                item.NotifyStorePresentationChanged();
                 NotifyPlayAvailabilityChanged();
-            });
+                Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
+                    ? () =>
+                    {
+                        try { launchDirectory.Verify(); }
+                        catch (IOException) { return; }
+                        catch (UnauthorizedAccessException) { return; }
+                        if (GogInstallDirectorySafety.HasOwnershipMarker(launchDirectory.Path, item))
+                            AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
+                    }
+                    : null;
+                var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
+                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release);
+                var installation = StoreInstallationReceipt.Read(item);
+                if (!saved)
+                {
+                    AppendProcessLog(progressLogVm, OperationSavePendingMessage());
+                    return new(GogInstallationPhase.SavePending, installation);
+                }
+
+                confirmedResult = new(GogInstallationPhase.Confirmed, installation);
+                if (!workflowResult.ArchivePending)
+                {
+                    if (installation == null)
+                        release?.Invoke();
+                    if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
+                        AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                            await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
+                }
+                else
+                    AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
+
+                AppendProcessLog(progressLogVm, workflowResult.PackageFilesVerified == false
+                    ? T("Gog.Install.SuccessUnverified", "Installation completed. File integrity was not verified.")
+                    : T("Gog.Install.Success", "Installation completed."));
+
+                if (installedDlcsToReapply.Length > 0)
+                {
+                    await ReapplyInstalledGogDlcsAsync(
+                        item,
+                        installedDlcsToReapply,
+                        owner,
+                        progressLogVm,
+                        downloadSettings,
+                        windowsPrefix,
+                        destination.IsReferenced);
+                }
+            }
+            finally
+            {
+                progressLogVm.MarkFinished();
+                UiThreadHelper.Post(() =>
+                {
+                    progressLogVm.IsRunning = false;
+                    // A cancelled clean install may have removed the executable while leaving
+                    // the stored paths intact. Refresh file-dependent actions in either case.
+                    item.NotifyStorePresentationChanged();
+                    NotifyPlayAvailabilityChanged();
+                });
+            }
+        }
+        catch (Exception) when (fromQueue && confirmedResult.Phase == GogInstallationPhase.Confirmed)
+        {
+            // Follow-up work can fail after the queue's base installation has been confirmed.
+            return confirmedResult;
         }
 
-        return true;
+        return confirmedResult;
     }
 
     internal static string FormatStagingCleanup(GogStagingCleanup cleanup) => string.Format(CultureInfo.CurrentCulture,

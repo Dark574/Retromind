@@ -1,0 +1,455 @@
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Controls;
+using Microsoft.Extensions.DependencyInjection;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Gog.Auth;
+using Retromind.Services.Stores.Security;
+using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
+
+namespace Retromind.Tests.ViewModels;
+
+public sealed class DesktopGogQueuedInstallationTests
+{
+    private const string GameId = "123";
+    private const string GameTitle = "GOG queue fixture";
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+    [Theory]
+    [InlineData("declined", "InstallationPending", "ManualGogInstallation", true)]
+    [InlineData("missing", "Queued", "GogPayloadChanged", false)]
+    [InlineData("changed", "Queued", "GogPayloadChanged", false)]
+    [InlineData("installer-failed", "RepairRequired", "InstallInterrupted", true)]
+    [InlineData("repair-declined", "RepairRequired", "InstallInterrupted", true)]
+    [InlineData("repair-other-revision", "Paused", "UpdatePendingAfterRepair", true)]
+    [InlineData("post-save-fault", "Completed", "None", true)]
+    [InlineData("archive-with-local-proof", "Completed", "None", true)]
+    public async Task ExplicitQueueInstallationPreservesItsOutcome(
+        string scenario, string state, string reason, bool payloadReady)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(
+            ("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new GogResponses(temp.GetPath("starts"), scenario);
+        using var http = new HttpClient(transport, disposeHandler: false);
+        var repair = scenario.StartsWith("repair-", StringComparison.Ordinal);
+        var archive = scenario == "archive-with-local-proof";
+        var declined = scenario.EndsWith("declined", StringComparison.Ordinal);
+        var (settings, job, revision) = await SeedAsync(temp, http, scenario, repair, archive);
+        var downloaded = transport.Downloads;
+
+        await using (var desktop = await DesktopSession.StartAsync(temp, settings, http, accept: !declined,
+                         failAfterSave: scenario == "post-save-fault"))
+        {
+            var result = await desktop.RequestAsync(job, repair);
+            Assert.Equal((Enum.Parse<DownloadState>(state), Enum.Parse<DownloadReason>(reason), payloadReady),
+                (result.State, result.Reason, result.PayloadReady));
+            Assert.Equal(job.Id, result.Id);
+            Assert.Null(result.PendingInstallation);
+            Assert.False(result.RepairRequested);
+            Assert.Equal(scenario == "installer-failed", result.InstallRequested);
+            Assert.Equal(job.Revision, result.Revision);
+            Assert.Equal(payloadReady ? job.PayloadRevision : null, result.PayloadRevision);
+            Assert.Equal([DownloadState.Installing], desktop.StatesAtDialog);
+            Assert.Empty(desktop.UnexpectedWindows);
+            Assert.Empty(desktop.Errors.Reports);
+
+            var success = scenario is "repair-other-revision" or "post-save-fault" or "archive-with-local-proof";
+            var saved = StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items));
+            Assert.Equal(success ? 1 : 0, desktop.Publications);
+            if (success)
+            {
+                Assert.Equal(revision, saved?.Revision);
+                Assert.Equal(GameId, saved?.StoreGameId);
+                Assert.Equal("linux", saved?.Platform);
+                Assert.Equal(archive ? ["published"] : ["applied", "published", "confirmed"], desktop.PersistenceEvents);
+                Assert.Equal(1, transport.Starts);
+                Assert.Equal(scenario == "post-save-fault", desktop.PostSaveFaultReached);
+                Assert.Equal([false], desktop.CancelAvailability);
+                Assert.False(Directory.Exists(SaveStagingPath(temp, revision)));
+            }
+            else
+            {
+                Assert.Null(saved);
+                if (scenario == "installer-failed")
+                    Assert.True(transport.Starts > 0);
+                else
+                    Assert.Equal(0, transport.Starts);
+            }
+
+            // Only a repair has to fetch bytes during the installation request.
+            Assert.Equal(repair && !declined ? 1 : 0, transport.Downloads - downloaded);
+        }
+
+        Assert.Empty(transport.UnexpectedRequests);
+        using var persisted = new DownloadQueueStore(QueuePath(temp));
+        var stored = Assert.Single(persisted.Load().Jobs);
+        Assert.Equal((job.Id, Enum.Parse<DownloadState>(state), Enum.Parse<DownloadReason>(reason)),
+            (stored.Id, stored.State, stored.Reason));
+    }
+
+    [Fact]
+    public async Task SavePendingKeepsTheAppliedProofAndStagingUntilALaterLibraryPublication()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(
+            ("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new GogResponses(temp.GetPath("starts"), "save-pending");
+        using var http = new HttpClient(transport, disposeHandler: false);
+        var (settings, job, revision) = await SeedAsync(temp, http, "save-pending", repair: false, archive: false);
+        var saveBlocker = temp.CreateDirectory("retromind_tree.tmp");
+        var staging = SaveStagingPath(temp, revision);
+        InstalledGameVersion? proof;
+        await using (var desktop = await DesktopSession.StartAsync(temp, settings, http, accept: true))
+        {
+            var result = await desktop.RequestAsync(job, repair: false);
+            proof = StoreInstallationReceipt.Read(desktop.Item);
+            Assert.NotNull(proof?.Receipt);
+            Assert.Equal(revision, proof.Revision);
+            Assert.Equal((DownloadState.Completed, DownloadReason.SavePending), (result.State, result.Reason));
+            Assert.Equal(proof.Receipt, result.PendingInstallation);
+            Assert.Equal(result, ReadStoredJob(temp));
+            Assert.Null(StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items)));
+            Assert.Equal(0, desktop.Publications);
+            Assert.Equal("Persistence.SaveFailed", Assert.Single(desktop.Errors.Reports).Code);
+            Assert.Equal(["applied", "save failed", "save pending"], desktop.PersistenceEvents);
+            Assert.Equal(proof.Receipt, desktop.ReceiptWhenSaveFailed);
+            Assert.True(Directory.Exists(staging));
+            Assert.Equal(1, transport.Starts);
+
+            Directory.Delete(saveBlocker);
+            await UiThreadHelper.InvokeAsync(() => desktop.Tracker.SaveIfDirtyAsync(force: false)).WaitAsync(Timeout);
+            Assert.Equal(1, desktop.Publications);
+            Assert.Equal(["applied", "save failed", "save pending", "published"], desktop.PersistenceEvents);
+            Assert.Equal(proof, StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items)));
+            Assert.False(Directory.Exists(staging));
+            Assert.Equal(DownloadReason.None, desktop.CurrentJob.Reason);
+            Assert.Null(desktop.CurrentJob.PendingInstallation);
+            Assert.Equal(desktop.CurrentJob, ReadStoredJob(temp));
+            Assert.Equal(1, transport.Starts);
+        }
+
+        await using (var reopened = await DesktopSession.StartAsync(temp, settings, http, accept: false))
+        {
+            Assert.Equal(proof, StoreInstallationReceipt.Read(reopened.Item));
+            Assert.Equal((job.Id, DownloadState.Completed, DownloadReason.None),
+                (reopened.CurrentJob.Id, reopened.CurrentJob.State, reopened.CurrentJob.Reason));
+            Assert.Empty(reopened.StatesAtDialog);
+            Assert.Equal(1, transport.Starts);
+            Assert.Equal(1, transport.Downloads);
+        }
+        Assert.Empty(transport.UnexpectedRequests);
+    }
+
+    private static string QueuePath(TemporaryDirectory temp) => temp.GetPath("State", "downloads.json");
+
+    private static DownloadJob ReadStoredJob(TemporaryDirectory temp) =>
+        Assert.Single(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(temp)))!.Jobs);
+
+    private static string SaveStagingPath(TemporaryDirectory temp, string revision) =>
+        temp.GetPath("Library", "Games", "GOG", GameTitle, ".retromind-gog-installers", GameId, "linux", revision);
+
+    private static async Task<(AppSettings Settings, DownloadJob Job, string InstalledRevision)> SeedAsync(
+        TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive)
+    {
+        var settings = new AppSettings
+        {
+            Downloads = new DownloadSettings { LimitToTimeWindow = true, KeepGogInstallers = archive }
+        };
+        var item = new MediaItem(GameTitle)
+        {
+            Id = "fixture",
+            CustomFields =
+            {
+                [CustomFieldKeyHelper.StoreProviderId] = "gog",
+                [CustomFieldKeyHelper.StoreGameId] = GameId
+            }
+        };
+        if (!archive)
+        {
+            var path = temp.CreateDirectory("Library", "Games", "GOG", GameTitle);
+            item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = path;
+            item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "linux";
+            item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "1.0";
+            item.Files.Add(new MediaFileRef { Kind = MediaFileKind.Absolute, Path = Path.Combine(path, "start.sh") });
+            File.WriteAllText(item.Files[0].Path, "old launch file");
+            GogInstallDirectorySafety.WriteMarker(path, item);
+        }
+        var library = new MediaDataService();
+        await library.SaveJsonAsync(library.Serialize([new MediaNode("GOG") { Items = [item] }]));
+
+        using var provider = await CreateServicesAsync(temp, settings, http, new RecordingErrorService());
+        var installer = provider.GetRequiredService<GogInstallService>();
+        var package = await installer.ResolveInstallerPackageAsync(GameId, GogInstallPlatform.Linux);
+        Assert.NotNull(package);
+        Assert.Equal(!archive, GogInstallerFingerprint.HasProviderIdentity(package));
+        var revision = GogInstallerArchive.GetRevision(package);
+        var target = scenario is "changed" or "repair-other-revision" ? new string('A', 64) : revision;
+        var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog,
+            archive ? DownloadKind.OfflineInstaller : DownloadKind.Update, target, false, false, false,
+            repair ? DownloadState.RepairRequired : archive ? DownloadState.Completed : DownloadState.InstallationPending,
+            repair ? DownloadReason.InstallInterrupted : archive ? DownloadReason.None : DownloadReason.ManualGogInstallation,
+            PayloadReady: !repair, Platform: "linux", StoreGameId: GameId);
+        if (!repair && archive)
+        {
+            var service = provider.GetRequiredService<GogQueuedDownloadService>();
+            var execution = new DownloadExecution(job, settings.Downloads, false, _ => { }, () => false);
+            var outcome = await service.DownloadAsync(execution, GameId, GogInstallPlatform.Linux, null, null,
+                CancellationToken.None, GameTitle);
+            Assert.Equal(DownloadState.Completed, outcome.State);
+            Assert.NotNull(outcome.PayloadRevision);
+            Assert.NotEqual(revision, outcome.PayloadRevision);
+            job = job with { PayloadRevision = outcome.PayloadRevision };
+            Assert.False(Directory.Exists(GogInstallerArchive.GetStagingDirectory(package)));
+        }
+        else if (!repair)
+        {
+            job = job with { PayloadRevision = target };
+            if (scenario is not ("changed" or "missing"))
+                await installer.DownloadInstallerPackageAsync(package, GogInstallerArchive.GetStagingDirectory(package));
+        }
+
+        using var queue = new DownloadQueueStore(QueuePath(temp));
+        queue.Load();
+        queue.Save([job], isPaused: !repair);
+        return (settings, job, revision);
+    }
+
+    private static async Task<ServiceProvider> CreateServicesAsync(
+        TemporaryDirectory temp, AppSettings settings, HttpClient http, RecordingErrorService errors)
+    {
+        var secrets = new InMemorySecretStore();
+        await secrets.SetAsync(new SecretKey("retromind:gog", "default"), "fixture");
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        App.ConfigureServices(services);
+        services.AddSingleton(http);
+        services.AddSingleton<ISecretStore>(secrets);
+        services.AddSingleton<IErrorService>(errors);
+        services.AddSingleton(new DownloadManagerService(QueuePath(temp), errors, new OutsideWindowClock()));
+        services.AddSingleton(sp => new GogInstallService(sp.GetRequiredService<GogAuthService>(), http, http));
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class DesktopSession(TemporaryDirectory temp, ServiceProvider provider, LibraryChangeTracker tracker,
+        MediaItem item, RecordingErrorService errors) : IAsyncDisposable
+    {
+        private DesktopDownloadWorkflow _downloads = null!;
+        private ManagedTestWindows _windows = null!;
+        private readonly DesktopPersistenceCoordinator _persistence = new(tracker, new SettingsService(), () => false,
+            () => Task.FromResult("{}"), errors, _ => Task.FromResult(false));
+        private readonly DownloadManagerService _manager = provider.GetRequiredService<DownloadManagerService>();
+        internal LibraryChangeTracker Tracker => tracker;
+        internal MediaItem Item => item;
+        internal RecordingErrorService Errors => errors;
+        internal int Publications { get; private set; }
+        internal StoreInstallationReceipt? ReceiptWhenSaveFailed { get; private set; }
+        internal List<string> PersistenceEvents { get; } = [];
+        internal bool PostSaveFaultReached { get; private set; }
+        internal List<DownloadState> StatesAtDialog { get; } = [];
+        internal List<bool> CancelAvailability { get; } = [];
+        internal List<string> UnexpectedWindows { get; } = [];
+        internal DownloadJob CurrentJob => Assert.Single(_manager.Snapshot()).Job;
+
+        internal static async Task<DesktopSession> StartAsync(TemporaryDirectory temp, AppSettings settings, HttpClient http,
+            bool accept, bool failAfterSave = false)
+        {
+            var errors = new RecordingErrorService();
+            var provider = await CreateServicesAsync(temp, settings, http, errors);
+            var library = provider.GetRequiredService<MediaDataService>();
+            var roots = await library.LoadAsync();
+            var root = Assert.Single(roots);
+            var tracker = new LibraryChangeTracker(library, (_, _) => { });
+            var desktop = new DesktopSession(temp, provider, tracker, Assert.Single(root.Items), errors);
+            await UiThreadHelper.InvokeAsync(() => desktop.Start(settings, roots, accept, failAfterSave));
+            return desktop;
+        }
+
+        private void Start(AppSettings settings, ObservableCollection<MediaNode> roots, bool accept, bool failAfterSave)
+        {
+            _windows = new ManagedTestWindows(window =>
+            {
+                switch (window.DataContext)
+                {
+                    case GogInstallDialogViewModel install:
+                        StatesAtDialog.Add(ReadStoredJob(temp).State);
+                        if (!accept)
+                        {
+                            window.Close(false);
+                            break;
+                        }
+                        install.CleanInstall = false;
+                        install.ConfirmCommand.Execute(window);
+                        break;
+                    case ProcessLogViewModel progress:
+                        CancelAvailability.Add(progress.CanCancel);
+                        progress.PropertyChanged += (_, args) =>
+                        {
+                            if (args.PropertyName == nameof(progress.CanCancel))
+                                CancelAvailability.Add(progress.CanCancel);
+                            if (args.PropertyName == nameof(progress.IsRunning) && failAfterSave && Publications == 1)
+                            {
+                                PostSaveFaultReached = true;
+                                throw new IOException("Synthetic post-save progress failure");
+                            }
+                        };
+                        break;
+                    default:
+                        if (!ReferenceEquals(window, _windows.Owner))
+                        {
+                            UnexpectedWindows.Add(window.GetType().Name);
+                            window.Close();
+                        }
+                        break;
+                }
+            });
+            var inProgress = false;
+            var workspace = new DesktopStoreWorkspace(settings, () => _windows.Owner, () => null, () => roots,
+                () => false, () => inProgress, value => inProgress = value, _ => roots[0], _ => null,
+                _persistence.SaveLibraryAsync, tracker.MarkDirty, tracker.MarkDirtyAndSaveSoon, () => { },
+                _ => Task.CompletedTask, (_, _) => Task.CompletedTask, GetLibraryVersion: () => tracker.DirtyVersion);
+            var (gog, _, downloads) = provider.GetRequiredService<DesktopStoreWorkflowFactory>().Create(workspace);
+            _downloads = downloads;
+            tracker.Initialize(roots);
+            tracker.SuspendSaveRetry();
+            tracker.LibraryPublished += (_, _) =>
+            {
+                Publications++;
+                PersistenceEvents.Add("published");
+            };
+            tracker.LibraryPublished += _downloads.OnLibraryPublished;
+            tracker.SaveFailed += _ =>
+            {
+                ReceiptWhenSaveFailed = ReadStoredJob(temp).PendingInstallation;
+                PersistenceEvents.Add("save failed");
+            };
+            gog.InstallationApplied += _ => PersistenceEvents.Add("applied");
+            gog.InstallationCompleted += (_, saved) => PersistenceEvents.Add(saved ? "confirmed" : "save pending");
+            _downloads.OnLibraryPublished(tracker.DirtyVersion, roots);
+            _downloads.Start();
+        }
+
+        internal async Task<DownloadJob> RequestAsync(DownloadJob job, bool repair)
+        {
+            var settled = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reserved = false;
+            void Observe()
+            {
+                var current = CurrentJob;
+                if (current.State == DownloadState.Installing)
+                    reserved = true;
+                else if (reserved)
+                    settled.TrySetResult(current);
+            }
+
+            // A reserve may fail before the dialog has opened. Surface the queue state on timeout.
+
+            _manager.Changed += Observe;
+            try
+            {
+                await UiThreadHelper.InvokeAsync(() =>
+                {
+                    Assert.True(_manager.Change(job.Id, repair ? DownloadAction.Repair : DownloadAction.Install));
+                });
+                return await settled.Task.WaitAsync(Timeout);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException($"Queue stayed in {CurrentJob.State}/{CurrentJob.Reason}. Dialogs: " +
+                    $"{StatesAtDialog.Count}. Unexpected windows: {string.Join(", ", UnexpectedWindows)}.", ex);
+            }
+            finally
+            {
+                _manager.Changed -= Observe;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await UiThreadHelper.InvokeAsync(_downloads.StopAsync).WaitAsync(Timeout);
+            _downloads.Release();
+            await UiThreadHelper.InvokeAsync(() =>
+            {
+                _persistence.Dispose();
+                tracker.StopTracking();
+                _windows.Dispose();
+            });
+            provider.Dispose();
+        }
+    }
+
+    private sealed class OutsideWindowClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    private sealed class GogResponses(string starts, string scenario) : HttpMessageHandler
+    {
+        private readonly byte[] _installer = Encoding.UTF8.GetBytes($$"""
+            #!/bin/sh
+            printf 'start\n' >> '{{starts}}'
+            {{(scenario == "installer-failed" ? "exit 17" : "")}}
+            destination=
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = "--destination" ]; then
+                    shift
+                    destination="$1"
+                fi
+                shift
+            done
+            [ -d "$destination" ] || exit 9
+            printf '#!/bin/sh\nexit 0\n' > "$destination/start.sh"
+            chmod +x "$destination/start.sh"
+            """);
+        private int _downloads;
+        internal int Downloads => Volatile.Read(ref _downloads);
+        internal int Starts => File.Exists(starts) ? File.ReadAllLines(starts).Length : 0;
+        internal System.Collections.Concurrent.ConcurrentQueue<Uri> UnexpectedRequests { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var uri = request.RequestUri!;
+            switch (uri.Host, uri.AbsolutePath)
+            {
+                case ("auth.gog.com", "/token"):
+                    return Respond("""{"access_token":"fixture","refresh_token":"fixture","user_id":"fixture","expires_in":3600}""");
+                case ("api.gog.com", "/products/123"):
+                    return Respond($$"""
+                        {"downloads":{"installers":[{"os":"linux","version":"2.0","language":"en","files":[
+                          {"size":{{_installer.Length}},"downlink":"https://api.gog.com/installer/123"}]}]} }
+                        """);
+                case ("api.gog.com", "/installer/123"):
+                    return Respond(scenario == "archive-with-local-proof"
+                        ? """{"downlink":"https://cdn.invalid/setup.sh"}"""
+                        : """{"downlink":"https://cdn.invalid/setup.sh","checksum":"https://cdn.invalid/checksum.xml"}""");
+                case ("cdn.invalid", "/checksum.xml"):
+                    return Respond($"""<file total_size="{_installer.Length}" md5="{Convert.ToHexString(MD5.HashData(_installer))}" />""",
+                        "application/xml");
+                case ("cdn.invalid", "/setup.sh"):
+                    Interlocked.Increment(ref _downloads);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_installer) });
+                case ("embed.gog.com", "/account/gameDetails/123.json"):
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                default:
+                    UnexpectedRequests.Enqueue(uri);
+                    throw new InvalidOperationException($"Unexpected GOG fixture request: {uri}.");
+            }
+        }
+
+        private static Task<HttpResponseMessage> Respond(string body, string mediaType = "application/json") =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, mediaType)
+            });
+    }
+}
