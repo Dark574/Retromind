@@ -1,6 +1,6 @@
 # GOG Provider Implementation (Native, no gogdl)
 
-Last updated: 2026-10-05
+Last updated: 2026-12-05
 
 This document tracks the current state and target architecture of Retromind's native GOG integration.
 It must be updated whenever implementation details, contracts, or security behavior change.
@@ -89,7 +89,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
     - partial downloads are persisted as `.part` files and resumed with HTTP Range when supported
     - fallback to full redownload if Range is not honored by the server
     - GOG checksum XML metadata is resolved alongside each installer downlink
-    - completed and resumed files are validated against GOG's exact `total_size` and whole-file MD5 before promotion
+    - before promotion, completed and resumed files are checked against GOG's `total_size` and whole-file MD5 where supplied
     - invalid cached files are redownloaded once; downloads without checksum metadata use the completed HTTP response length
   - installer execution now opens a process log window (stdout/stderr + exit code)
   - Windows installer robustness hardening:
@@ -124,13 +124,14 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
     - closing the log window during an operation triggers cancellation
     - staging data (including partial `.part` downloads) is preserved after cancellation for seamless resume
 - Update check/install wiring:
-  - automatic non-interactive checks on selection and a five-minute sweep for due installed GOG titles
+  - non-interactive checks on eligible selection and a five-minute sweep for due installed GOG titles
+    while automatic updates are enabled
   - completed checks have a 24-hour interval. The next attempt is due after 15 minutes for a failed installer
     request, 30 minutes without a usable session, or one hour if the installer could not be found
   - Secret Service authentication checks are serialized and executable availability probing never opens the wallet
-  - `Store.UpdateAvailable` retains the last known result. `Store.LastUpdateCheckUtc` records the last
-    completed check, while `Store.LastUpdateCheckStatus` and `Store.UpdateRetryAfterUtc` track the latest
-    outcome and any pending retry
+  - `Store.UpdateAvailable` retains a previous update when the check cannot establish a comparison.
+    `Store.LastUpdateCheckUtc` records the last completed check. `Store.LastUpdateCheckStatus` and
+    `Store.UpdateRetryAfterUtc` track the latest outcome and any pending retry
   - a cover indicator is shown in the media grid and global search when an update is available
   - update actions in the item context menu and media editor run the existing installer flow
   - after a successful main-game update, every DLC previously installed through Retromind is reapplied with
@@ -296,39 +297,54 @@ Required behavior for native GOG auth:
 
 ## Update function design (implemented baseline)
 
-Goal: for installed GOG-linked items, show `Update available` only when we can confidently detect a newer installer package.
+### 1) Installer identity and local file integrity
 
-### 1) Persist install fingerprint after successful install
+A successful base-game install records the trimmed installer version in `Store.InstalledVersion` and the
+package fingerprint in `Store.InstalledInstallerSignature`. It records the normalized installer language in
+`Store.GogVerifiedInstallerLanguage` if every installer file has a provider MD5. Update checks resolve the
+package for the installed platform from the GOG product, downlink and checksum responses.
 
-Install metadata is now persisted on the media item (custom fields):
+| Fingerprint | Inputs and use |
+| --- | --- |
+| Legacy base-game hash, including 0.2.4-alpha | SHA-256 of case-insensitively sorted filenames and their catalog sizes. Each line contains the trimmed filename, a pipe, the catalog size when present, and a newline. Existing library values remain readable. The same calculation also finds older archives. |
+| `gog-v2:<SHA-256>` | Uppercase hexadecimal SHA-256 of UTF-8 JSON with the product ID, platform, normalized language, and file entries sorted by filename using ordinal comparison. Each entry contains the filename, expected size, and MD5 when present. Language is trimmed and lowercased. The checksum document's `total_size` takes precedence over a catalog size. The version is stored separately. Provider identity requires an MD5 for every file of a nonempty package. |
+| DLC `catalog-v1:<SHA-256>` | Hash of sorted pairs of catalog downlinks and sizes. DLC comparisons can also use a separate verified provider signature. The catalog hash describes the catalog response. |
 
-- `Store.InstalledVersion` (installer `version` from `downloads.installers[]`)
-- `Store.InstalledInstallerSignature` (stable hash of installer file identities: filename + size + downlink path token)
-- `Store.LastUpdateCheckUtc` / `Store.LastUpdateCheckStatus`
+These fingerprints describe installer metadata. Before publishing a download, the transfer checks the received
+length and whole-file MD5 against the available values. In the absence of
+complete provider checksums, a prepared payload can carry a local SHA-256 receipt. That receipt identifies the
+previously captured local files and supports later reuse after verification. [Fingerprint calculation](../Services/Stores/Gog/GogInstallerFingerprint.cs) · [Expected size and byte checks](../Services/Stores/Gog/GogInstallService.cs#L37) · [Local payload receipt](../Services/Stores/Gog/GogInstallerPayload.cs)
 
-This avoids relying on local executable file versions (often unreliable for Wine/Linux wrappers).
+### 2) Base-game update decisions
 
-### 2) Build a remote installer fingerprint per title/platform
+| Result | Evidence and published state |
+| --- | --- |
+| `available` | Both versions are nonempty and differ after trimming and case-insensitive comparison, and the selected installer language agrees with the stored verified language or no verified language is stored. A changed package can also qualify at the same or unknown version when current provider MD5s are complete, the stored signature has valid `gog-v2:` form, and its verified language matches the selected installer. These checks detect differences in comparable versions or packages. |
+| `up_to_date` | The resolved package has complete provider MD5s and its fingerprint matches the installed one. The check clears the base-game update flag and target revision and records the normalized language. |
+| `identity_unverified` | Some installed version or signature exists, but comparison establishes neither a change nor a matching verified package. Examples include an unchanged version paired with a legacy name-and-size hash, incomplete provider checksums with no comparable version change, and a different installer language without comparable evidence. |
+| `no_baseline` | The installed version and signature are both missing or blank. |
 
-For each installed GOG item:
+The last two results preserve a previously true `Store.UpdateAvailable` and its saved target revision, if any.
+Without a prior update they publish a false flag and clear the target. An unavailable session, missing installer,
+or failed request records a retry without changing the prior flag or target. A check leaves the installed version
+and signature intact. Installed DLCs are evaluated separately. An unsuccessful catalog check or an ambiguous
+DLC comparison preserves a previous DLC flag. [Base-game rules](../Services/Stores/Gog/GogUpdateCheckService.cs#L217) · [Desktop publication](../ViewModels/DesktopGogWorkflow.Updates.cs#L196) · [DLC comparison](../Services/Stores/Gog/GogDlcUpdateComparer.cs)
 
-1. fetch `GET https://api.gog.com/products/{id}?expand=downloads`
-2. select installer candidate with the same platform policy currently used for install (Linux/Windows)
-3. compute remote fingerprint:
-   - installer `version`
-   - optional build id / generation fields if present
-   - normalized file signature from `files[]`
+### 3) Target revisions, queue and older archives
 
-### 3) Update detection rule
+An `available` result supplies a target revision, the SHA-256 of the normalized version, a newline, and the
+current package fingerprint. The desktop workflow checks that the same library item and installation are still
+current before publishing `Store.AvailableRevision`, notifying the Download Manager and scheduling a library save.
+Automatic queueing requires an enabled automatic-update mode, an eligible managed installation and a known target
+revision. Startup also offers already marked items with saved target revisions to the queue. A known update lacking
+a revision can be checked early to resolve one. The persisted queue suppresses duplicate active requests and
+repeated automatic requests for the same revision. A retained flag alone cannot supply a missing target. The
+worker resolves the package again when it handles a job. [Desktop queue wiring](../ViewModels/DesktopDownloadWorkflow.cs#L89) · [Queue deduplication](../Services/Downloads/DownloadManagerService.cs#L339) · [GOG job processing](../Services/Stores/Gog/GogQueuedDownloadService.cs#L11)
 
-Current implementation marks `UpdateAvailable = true` when:
-
-- installed fingerprint exists, and remote fingerprint exists, and
-- either changed:
-  - `InstalledVersion != RemoteVersion`
-  - `InstalledInstallerSignature != RemoteInstallerSignature`
-
-If we cannot build a trustworthy comparison (missing local baseline), status is stored as `unknown`.
+Archive lookup can still locate older product/platform/revision directories and revision-specific conflict folders.
+The legacy revision uses the same version-and-newline calculation with the legacy filename-and-catalog-size
+hash. The located files must still pass the applicable byte checks or match a verified prepared-payload receipt.
+The old archive key serves as a lookup candidate. [Archive key](../Services/Stores/Gog/GogInstallerArchive.cs#L122) · [Archive verification](../Services/Stores/Gog/GogInstallService.cs#L1395)
 
 ### 4) Update execution flow
 
@@ -338,7 +354,7 @@ Update execution reuses the existing install pipeline:
 2. download into existing staging root (`.retromind-gog-installers/...`) with resume support
 3. execute installer with same silent flags / runner policy
 4. rerun launch mapping detection
-5. persist new install fingerprint
+5. persist the installed package's version, fingerprint and verified language when available
 6. resolve the current owned-DLC catalog and reapply every DLC that was installed before the main-game update
    using the current platform package
 7. persist each successful DLC fingerprint independently; unavailable, failed, or cancelled DLC updates keep
@@ -358,19 +374,13 @@ because skipping its installer would not remove the existing payload.
 
 ### 5) UX/API shape
 
-- Provider capability flags for updates are not added yet.
+- `GogProvider` advertises the `Update` capability.
 - Main action button states:
   - `Install` (not installed)
   - `Play` (installed, regardless of update state)
 - A detected update enables the dedicated update actions and the cover indicator.
-- Automatic checks run on item selection and through a background sweep that checks which items are due every five minutes.
-
-### 6) Edge cases to handle
-
-- Delisted title / no installers for selected platform anymore.
-- Language-priority change selects different installer without true version bump.
-- Installer metadata changes without visible version string change (signature fallback catches this).
-- User switched platform preference (Windows <-> Linux): treat as platform migration, not normal patch update.
+- Eligible selections trigger a non-interactive check when due. With automatic updates enabled, a background
+  sweep also checks due installed titles every five minutes.
 
 ## Update policy for this file
 
