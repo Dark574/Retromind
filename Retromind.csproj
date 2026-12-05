@@ -11,10 +11,10 @@
         <DefaultItemExcludes>$(DefaultItemExcludes);benchmarks/**;tests/**;.build-work/**;.build-cache/**;dist/**;docs/*-analysis-*.md;docs/*-performance-phase*.md;docs/COMPONENTS.md;AGENTS.md</DefaultItemExcludes>
 
         <!-- App / NuGet / Assembly version -->
-        <Version>0.2.5</Version>
-        <AssemblyVersion>0.2.0.5</AssemblyVersion>
-        <FileVersion>0.2.0.5</FileVersion>
-        <InformationalVersion>0.2.5-alpha</InformationalVersion>
+        <Version>0.2.6</Version>
+        <AssemblyVersion>0.2.0.6</AssemblyVersion>
+        <FileVersion>0.2.0.6</FileVersion>
+        <InformationalVersion>0.2.6-alpha</InformationalVersion>
 
         <RcheevosNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/native/libretromind-rhash.so</RcheevosNativeLibrary>
     </PropertyGroup>

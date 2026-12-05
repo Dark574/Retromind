@@ -7,6 +7,19 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ---
 
+## [0.2.6-alpha] - unreleased
+
+### Added
+
+
+### Changed
+
+
+### Fixed
+
+
+---
+
 ## [0.2.5-alpha] - 2026-12-05
 
 ### Added
