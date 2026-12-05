@@ -7,7 +7,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ---
 
-## [0.2.5-alpha] - unreleased
+## [0.2.5-alpha] - 2026-12-05
 
 ### Added
 - search the library directly in BigMode with a shared German/English on-screen keyboard, category scope, scrollable results, and actions to show or start a match; open it from the system menu or an optional custom binding
@@ -15,7 +15,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - browse large BigMode libraries faster by holding a direction or page button, with progressive steps and predictable stops at list edges
 - keep Windows user folders and game saves inside newly managed Wine and Proton prefixes, with the same profile for GOG setup, Winetricks and game launches
 - show the planned Wine or Proton prefix, detected layout and external Windows profile folders in the launch log
-- mark GOG games that are ready to install with a download icon in the library and search results
+- show a download icon in the library and search results when a GOG update is ready to install
 - queue GOG and Epic updates in the desktop download manager, set daily download hours and a GOG speed limit, and archive GOG offline installers for later use
 - pause and resume the entire download queue, with the pause remembered across restarts
 - choose System Showcase in BigMode for a horizontal system shelf and a cinematic hardware presentation
@@ -60,7 +60,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - keep Windows templates and default profile folders inside newly created portable prefixes
 - use the effective Wine or Proton prefix consistently for launch, setup and Winetricks, and prevent known starts from creating a second Windows tree or replacing custom UMU prefix links
 - reuse GOG offline installers only for the matching revision and archive new versions alongside existing files if installer names collide
-- allow manually starting downloaded GOG installations with DLC reinstallation while other queued downloads stay paused
+- allow manually starting downloaded GOG updates and reinstalling their DLCs while other queued downloads stay paused
 - complete matching download-manager updates after manual GOG or Epic installation, update or repair, and clear stale installation notices
 - show pending library saves after queued GOG installations and free reused download space after successful manual GOG installations
 - save completed Epic installations without waiting for background update checks
@@ -99,6 +99,11 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - skip invalid scraped ratings that could prevent the library from saving
 - show a retry option when a category's media view fails to load
 - retry GOG update checks sooner after temporary failures
+- recognize older GOG installer fingerprints when checking games and DLCs for updates, avoiding false update notices for unchanged packages
+- allow confirmed manual GOG updates in shared installation folders from the game menu or download manager and allow confirmed in-place reinstalls, with automatic updates, clean reinstalls and uninstalling blocked in shared folders
+- launch Windows GOG installers through a shorter path when a long staging path would prevent Wine from starting them
+- check the installer path and Wine prefix before removing existing game files for a clean Windows GOG reinstall
+- handle unescaped ampersands in quoted values in Linux GOG MojoSetup manifests and repair moved installation paths that contain Unicode or XML-escaped characters
 
 ---
 
