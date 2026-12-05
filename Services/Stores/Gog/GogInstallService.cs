@@ -982,23 +982,14 @@ public sealed class GogInstallService
             }
 
             response.EnsureSuccessStatusCode();
-            var append = response.StatusCode == HttpStatusCode.PartialContent && offset > 0;
-            var responseLength = response.Content.Headers.ContentLength;
-            var range = response.Content.Headers.ContentRange;
-            var total = append ? range?.Length : responseLength;
             var responseKey = GetResourceKey(response.RequestMessage?.RequestUri ?? requestUri);
             var validator = response.Headers.ETag;
-            var validEncoding = response.Content.Headers.ContentEncoding.All(encoding =>
-                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase));
-            var validResponse = append
-                ? IsCompleteRange(range, offset, expectedSize, responseLength) &&
-                  (expectedMd5 != null || (savedIdentity!.ResponseKey == responseKey &&
-                      validator is { IsWeak: false } && validator.Tag == savedIdentity.ETag &&
-                      (savedIdentity.TotalSize == null || total == savedIdentity.TotalSize)))
-                : response.StatusCode == HttpStatusCode.OK && range == null &&
-                  (!expectedSize.HasValue || !responseLength.HasValue || responseLength == expectedSize);
+            var decision = ClassifyInstallerResponse(
+                response.StatusCode, response.Content.Headers, offset, expectedSize, expectedMd5 != null,
+                (responseKey, validator),
+                savedIdentity is { } saved ? (saved.ResponseKey, saved.ETag, saved.TotalSize) : null);
 
-            if (!validResponse || !validEncoding)
+            if (decision.Kind == InstallerResponseKind.Rejected)
             {
                 if (attempt != 0)
                     throw new InvalidDataException("GOG returned an inconsistent installer response.");
@@ -1006,10 +997,12 @@ public sealed class GogInstallService
                 continue;
             }
 
+            var append = decision.Kind == InstallerResponseKind.Append;
             if (!append)
                 ResetResume();
             var start = offset;
-            var requiredLength = total ?? expectedSize;
+            var responseLength = decision.ResponseLength;
+            var requiredLength = decision.RequiredLength;
             var maximum = requiredLength ?? _maxInstallerFileDownloadBytes;
             EnsureInstallerFileSizeAllowed(maximum, file.FileName);
             EnsureResponseFitsDownloadLimit(start, responseLength, maximum, file.FileName);
@@ -1137,6 +1130,44 @@ public sealed class GogInstallService
             File.Move(partPath, targetPath, overwrite: true);
             GogInstallerArchive.DeleteRegularFile(identityPath);
         }
+    }
+
+    private enum InstallerResponseKind { Rejected, Full, Append }
+
+    private readonly record struct InstallerResponseDecision(
+        InstallerResponseKind Kind, long? ResponseLength, long? RequiredLength);
+
+    private static InstallerResponseDecision ClassifyInstallerResponse(
+        HttpStatusCode status,
+        HttpContentHeaders headers,
+        long offset,
+        long? expectedSize,
+        bool hasProviderMd5,
+        (string Key, EntityTagHeaderValue? Validator) responseIdentity,
+        (string Key, string ETag, long? TotalSize)? savedResponse)
+    {
+        if (!headers.ContentEncoding.All(encoding =>
+                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+            return default;
+
+        var responseLength = headers.ContentLength;
+        var range = headers.ContentRange;
+        if (status == HttpStatusCode.OK && range == null &&
+            (!expectedSize.HasValue || !responseLength.HasValue || responseLength == expectedSize))
+            return new(InstallerResponseKind.Full, responseLength, responseLength ?? expectedSize);
+
+        if (status != HttpStatusCode.PartialContent || offset <= 0 ||
+            !IsCompleteRange(range, offset, expectedSize, responseLength))
+            return default;
+
+        var total = range?.Length;
+        if (!hasProviderMd5 &&
+            (savedResponse is not { } saved || saved.Key != responseIdentity.Key ||
+             responseIdentity.Validator is not { IsWeak: false } validator || validator.Tag != saved.ETag ||
+             (saved.TotalSize.HasValue && total != saved.TotalSize)))
+            return default;
+
+        return new(InstallerResponseKind.Append, responseLength, total);
     }
 
     private static bool IsCompleteRange(ContentRangeHeaderValue? range, long offset, long? expected, long? length) =>

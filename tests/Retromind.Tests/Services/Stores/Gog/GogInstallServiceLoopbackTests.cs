@@ -112,6 +112,102 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             server.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Loopback_EncodedResumeRequiresAValidFullReplacement(bool providerMd5, bool rejectReplacement)
+    {
+        const string previousBytes = "OLD!body";
+        const string replacementBytes = "NEW!body";
+        const string validator = "\"release-B\"";
+        const int offset = 4;
+        await using var server = new LoopbackServer(async (request, stream, ct) =>
+        {
+            if (request.Number == 1)
+            {
+                await SendAsync(stream, 200, replacementBytes[..offset], replacementBytes.Length, ct, validator);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return;
+            }
+
+            if (request.IsRange)
+            {
+                // Only the encoding makes this otherwise matching resume response unacceptable.
+                await SendAsync(stream, 206, replacementBytes[offset..], replacementBytes.Length - offset, ct,
+                    validator, $"bytes {offset}-{replacementBytes.Length - 1}/{replacementBytes.Length}",
+                    contentEncoding: "gzip");
+                return;
+            }
+
+            await SendAsync(stream, 200, replacementBytes, replacementBytes.Length, ct, validator,
+                contentEncoding: rejectReplacement ? "gzip" : "identity");
+        });
+
+        using var temp = new TemporaryDirectory();
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        var target = temp.CreateFile("setup.sh", previousBytes);
+        var package = LoopbackPackage(server.Uri("/setup"), replacementBytes.Length);
+        if (providerMd5)
+        {
+            package = package with { Files = [package.Files.Single() with
+            {
+                Checksum = new GogDownloadChecksum(replacementBytes.Length,
+                    Convert.ToHexString(MD5.HashData(Encoding.ASCII.GetBytes(replacementBytes))))
+            }] };
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        var cancelAfterPartial = new ProgressSink(progress =>
+        {
+            if (progress.BytesDownloadedCurrentFile == offset)
+                cancellation.Cancel();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService(client)
+            .DownloadInstallerPackageAsync(package, temp.RootPath, cancelAfterPartial, cancellation.Token));
+        Assert.Equal(previousBytes, await File.ReadAllTextAsync(target));
+        Assert.Equal(replacementBytes[..offset], await File.ReadAllTextAsync(target + ".part"));
+        Assert.Equal(!providerMd5, File.Exists(target + ".part.identity"));
+
+        var progress = new List<GogInstallerDownloadProgress>();
+        var resumed = CreateService(client).DownloadInstallerPackageAsync(package, temp.RootPath,
+            new ProgressSink(progress.Add));
+        if (rejectReplacement)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => resumed);
+            Assert.Empty(progress);
+            Assert.Equal(previousBytes, await File.ReadAllTextAsync(target));
+        }
+        else
+        {
+            var downloaded = await resumed;
+            Assert.Equal(target, downloaded.EntryFilePath);
+            Assert.Equal(replacementBytes, await File.ReadAllTextAsync(target));
+            Assert.Equal(0L, progress.First().BytesDownloadedCurrentFile);
+            Assert.Equal((long)replacementBytes.Length, progress.Last().NetworkBytesOverall);
+        }
+
+        Assert.Collection(server.Requests,
+            request =>
+            {
+                Assert.Null(request.Range);
+                Assert.Null(request.IfRange);
+            },
+            request =>
+            {
+                Assert.Equal($"bytes={offset}-", request.Range);
+                Assert.Equal(providerMd5 ? null : validator, request.IfRange);
+            },
+            request =>
+            {
+                Assert.Null(request.Range);
+                Assert.Null(request.IfRange);
+            });
+        Assert.False(File.Exists(target + ".part"));
+        Assert.False(File.Exists(target + ".part.identity"));
+    }
+
     [Fact]
     public async Task Loopback_RejectsPartialResponseToFullRequest()
     {
@@ -377,7 +473,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         new("123", GogInstallPlatform.Linux, "Fixture", "1.0", [new(url, "setup.sh", size, checksum)]);
 
     private static async Task SendAsync(NetworkStream stream, int status, string body, int length, CancellationToken ct,
-        string? etag = null, string? range = null, string? location = null)
+        string? etag = null, string? range = null, string? location = null, string? contentEncoding = null)
     {
         var headers = $"HTTP/1.1 {status} Fixture\r\nConnection: close\r\nContent-Length: {length}\r\n";
         if (etag != null)
@@ -386,6 +482,8 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             headers += $"Content-Range: {range}\r\n";
         if (location != null)
             headers += $"Location: {location}\r\n";
+        if (contentEncoding != null)
+            headers += $"Content-Encoding: {contentEncoding}\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(headers + "\r\n" + body), ct);
     }
 
