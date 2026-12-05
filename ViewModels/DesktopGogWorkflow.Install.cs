@@ -171,6 +171,8 @@ internal sealed partial class DesktopGogWorkflow
             isUpdate: operation == GogInstallOperation.Update,
             installedDlcsToReinstall: installedDlcsToReapply,
             keepOfflineInstallers: Workspace.Settings.Downloads.KeepGogInstallers);
+        if (queuedPayload != null)
+            dialogVm.CleanInstall = false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
 
         var dialog = new GogInstallDialogView { DataContext = dialogVm };

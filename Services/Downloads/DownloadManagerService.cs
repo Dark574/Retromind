@@ -90,9 +90,10 @@ public sealed class DownloadManagerService
     {
         if (job is not
             {
-                Kind: DownloadKind.Update, Reason: DownloadReason.SavePending,
+                Reason: DownloadReason.SavePending,
                 State: DownloadState.Completed or DownloadState.Paused, PendingInstallation: { } receipt
             } ||
+            job is { Kind: DownloadKind.OfflineInstaller, State: DownloadState.Paused } ||
             !_publishedInstallations.TryGetValue(job.ItemId, out var published) ||
             published.Store != job.Store || published.StoreGameId != job.StoreGameId ||
             published.Platform != job.Platform || published.Receipt != receipt ||
@@ -197,7 +198,9 @@ public sealed class DownloadManagerService
     private static DownloadJob ReconcileInstallation(DownloadJob job, InstalledGameVersion installed, bool librarySaved)
     {
         var sameRevision = MatchesInstalledRevision(job, installed);
-        var updateRemains = !sameRevision && job.Revision.Length != 0;
+        var updateRemains = job.Kind == DownloadKind.Update && !sameRevision && job.Revision.Length != 0;
+        var keepPayload = sameRevision || updateRemains ||
+            job.Kind == DownloadKind.OfflineInstaller && job.Revision == installed.Revision;
         return job with
         {
             StoreGameId = installed.Receipt != null ? installed.StoreGameId : job.StoreGameId,
@@ -207,8 +210,8 @@ public sealed class DownloadManagerService
             Revision = updateRemains ? job.Revision : installed.Revision,
             Reason = !librarySaved ? DownloadReason.SavePending
                 : updateRemains ? DownloadReason.UpdatePendingAfterRepair : DownloadReason.None,
-            PayloadReady = (sameRevision || updateRemains) && job.PayloadReady,
-            PayloadRevision = sameRevision || updateRemains ? job.PayloadRevision : null,
+            PayloadReady = keepPayload && job.PayloadReady,
+            PayloadRevision = keepPayload ? job.PayloadRevision : null,
             InstallRequested = false,
             RepairRequested = false,
             OverrideWindow = false
@@ -418,8 +421,7 @@ public sealed class DownloadManagerService
                     job.State is DownloadState.Paused or DownloadState.InstallationPending or DownloadState.Failed:
                     next[index] = CancelJob(job);
                     break;
-                case DownloadAction.Install when job.State == DownloadState.InstallationPending &&
-                    (!_queuePaused || HasPreparedGogInstaller(job)):
+                case DownloadAction.Install when CanRequestInstallation(job, _queuePaused):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
                         Automatic = false, OverrideWindow = true, InstallRequested = true };
                     break;
@@ -852,9 +854,19 @@ public sealed class DownloadManagerService
 
     internal static bool HasPreparedGogInstaller(DownloadJob job) => job is
     {
-        Store: DownloadStore.Gog, Kind: DownloadKind.Update, PayloadReady: true,
+        Store: DownloadStore.Gog, PayloadReady: true,
         PayloadRevision: not null, RepairRequested: false
-    };
+    } && (job.Kind == DownloadKind.Update || job is
+    {
+        Kind: DownloadKind.OfflineInstaller, Platform: "windows" or "linux",
+        StoreGameId: not null, Revision.Length: > 0
+    });
+
+    internal static bool CanRequestInstallation(DownloadJob job, bool queuePaused) =>
+        job.Kind == DownloadKind.OfflineInstaller
+            ? HasPreparedGogInstaller(job) && (job.State == DownloadState.InstallationPending ||
+                job is { State: DownloadState.Completed, Reason: DownloadReason.None })
+            : job.State == DownloadState.InstallationPending && (!queuePaused || HasPreparedGogInstaller(job));
 
     // Repairs can fetch installers again; only explicit version-bound cached installs bypass the pause.
     internal static bool CanRetryCancelledInstaller(DownloadJob job) => job is

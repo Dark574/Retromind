@@ -18,6 +18,30 @@ namespace Retromind.Tests.ViewModels;
 public sealed class DesktopGogStoreAuditTests
 {
     [Fact]
+    public async Task ArchivedInstaller_RequestsInstallationWithoutManagedInstallOrActiveWindow()
+    {
+        using var temp = new TemporaryDirectory();
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        var item = new MediaItem("Cryptark");
+        item.CustomFields[CustomFieldKeyHelper.StoreProviderId] = "gog";
+        item.CustomFields[CustomFieldKeyHelper.StoreGameId] = "123";
+        fixture.Category.Items.Add(item);
+        var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog, DownloadKind.OfflineInstaller,
+            new string('A', 64), Automatic: false, OverrideWindow: true, InstallRequested: true, State: DownloadState.Queued,
+            PayloadReady: true, Platform: "linux", StoreGameId: "123", PayloadRevision: new string('B', 64));
+        var execution = new DownloadExecution(job, new DownloadSettings(), true, _ => { },
+            () => throw new InvalidOperationException("The installation dialog needs an owner window."));
+        var service = new GogQueuedDownloadService(fixture.Installer);
+
+        var outcome = await fixture.Desktop.RunQueuedDownloadAsync(service, item, execution, CancellationToken.None);
+
+        Assert.Equal(DownloadState.InstallationPending, outcome.State);
+        Assert.Equal(DownloadReason.ManualGogInstallation, outcome.Reason);
+        Assert.True(outcome.PayloadReady);
+    }
+
+    [Fact]
     public async Task QueuedUpdate_ReportsAnotherItemsLaunchFileInAnOwnedInstallDirectory()
     {
         using var temp = new TemporaryDirectory();

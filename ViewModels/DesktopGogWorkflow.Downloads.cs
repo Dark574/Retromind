@@ -44,52 +44,64 @@ internal sealed partial class DesktopGogWorkflow
             revision = GogInstallerArchive.GetRevision(
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature));
-            if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
-            {
-                if (!job.RepairRequested && job.PayloadRevision == null)
-                    return RequireFreshPayload();
-                if (IsLaunchInProgress)
-                    return new(DownloadState.WaitingForGame, DownloadReason.GameActive, true);
-                if (CurrentWindow == null || !execution.BeginInstallation())
-                    return new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
-
-                IsLaunchInProgress = true;
-                var started = false;
-                var needsRedownload = false;
-                var savePending = false;
-                var confirmed = false;
-                try
-                {
-                    var operation = job.RepairRequested ? GogInstallOperation.Reinstall : GogInstallOperation.Update;
-                    var queuedPayload = job.RepairRequested
-                        ? null
-                        : new QueuedGogPayload(platform.Value, job.Revision, job.PayloadRevision!, () => needsRedownload = true);
-                    var success = await InstallGogItemAsync(item, operation: operation,
-                        installationStarted: () => started = true, queuedPayload: queuedPayload,
-                        librarySavePending: () => savePending = true, installationConfirmed: () => confirmed = true);
-                    if (needsRedownload)
-                        return RequireFreshPayload();
-                    return success ? new(DownloadState.Completed,
-                            savePending ? DownloadReason.SavePending : DownloadReason.None, PayloadReady: true,
-                            Installation: StoreInstallationReceipt.Read(item))
-                        : started || job.RepairRequested ? new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, true)
-                        : new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
-                }
-                catch (System.Exception) when (confirmed)
-                {
-                    return new(DownloadState.Completed, PayloadReady: true,
-                        Installation: StoreInstallationReceipt.Read(item));
-                }
-                finally
-                {
-                    IsLaunchInProgress = false;
-                }
-            }
         }
+
+        if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
+            return await RunQueuedInstallationAsync(item, platform.Value, execution);
 
         // Work on the provider's download service, with only a snapshot of the UI metadata.
         return await service.DownloadAsync(execution, gameId, platform.Value, installPath, revision, ct, item.Title)
             .ConfigureAwait(false);
+    }
+
+    private async Task<DownloadOutcome> RunQueuedInstallationAsync(MediaItem item, GogInstallPlatform platform,
+        DownloadExecution execution)
+    {
+        var job = execution.Job;
+        if (!job.RepairRequested && !DownloadManagerService.HasPreparedGogInstaller(job))
+            return RequireFreshPayload();
+        if (IsLaunchInProgress)
+            return new(DownloadState.WaitingForGame, DownloadReason.GameActive, true);
+        if (CurrentWindow == null || !execution.BeginInstallation())
+            return new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
+
+        IsLaunchInProgress = true;
+        var started = false;
+        var needsRedownload = false;
+        var savePending = false;
+        var confirmed = false;
+        try
+        {
+            var operation = job switch
+            {
+                { RepairRequested: true } => GogInstallOperation.Reinstall,
+                { Kind: DownloadKind.Update } => GogInstallOperation.Update,
+                _ when GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item) => GogInstallOperation.Reinstall,
+                _ => GogInstallOperation.Install
+            };
+            var queuedPayload = job.RepairRequested
+                ? null
+                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, () => needsRedownload = true);
+            var success = await InstallGogItemAsync(item, operation: operation,
+                installationStarted: () => started = true, queuedPayload: queuedPayload,
+                librarySavePending: () => savePending = true, installationConfirmed: () => confirmed = true);
+            if (needsRedownload)
+                return RequireFreshPayload();
+            return success ? new(DownloadState.Completed,
+                    savePending ? DownloadReason.SavePending : DownloadReason.None, PayloadReady: true,
+                    Installation: StoreInstallationReceipt.Read(item))
+                : started || job.RepairRequested ? new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, true)
+                : new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
+        }
+        catch (Exception) when (confirmed)
+        {
+            return new(DownloadState.Completed, PayloadReady: true,
+                Installation: StoreInstallationReceipt.Read(item));
+        }
+        finally
+        {
+            IsLaunchInProgress = false;
+        }
     }
 
     private static DownloadOutcome RequireFreshPayload() =>

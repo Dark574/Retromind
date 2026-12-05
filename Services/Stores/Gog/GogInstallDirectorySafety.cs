@@ -310,26 +310,62 @@ internal static class GogInstallDirectorySafety
             return false;
         }
 
-        if (metadataPath == null)
-            return false;
-
-        try
+        if (metadataPath != null)
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(metadataPath));
-            if (!document.RootElement.TryGetProperty("gameId", out var gameIdElement) ||
-                gameIdElement.ValueKind != JsonValueKind.String ||
-                !string.Equals(gameIdElement.GetString(), storeGameId.Trim(), StringComparison.Ordinal))
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(metadataPath));
+                if (!document.RootElement.TryGetProperty("gameId", out var gameIdElement) ||
+                    gameIdElement.ValueKind != JsonValueKind.String ||
+                    !string.Equals(gameIdElement.GetString(), storeGameId.Trim(), StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            catch
             {
                 return false;
             }
         }
-        catch
+        else if (!MatchesLegacyLinuxGameInfo(fullInstallPath, storeGameId.Trim()))
         {
             return false;
         }
 
         var assessment = Assess(fullInstallPath, item, rejectSymbolicLinks: true);
         return assessment.Status == GogInstallDirectoryStatus.UnownedDirectory;
+    }
+
+    private static bool MatchesLegacyLinuxGameInfo(string installPath, string storeGameId)
+    {
+        if (!storeGameId.All(char.IsAsciiDigit) ||
+            !File.Exists(Path.Combine(installPath, "start.sh")) ||
+            !File.Exists(Path.Combine(installPath, "support", "gog_com.shlib")) ||
+            !Directory.Exists(Path.Combine(installPath, "game")))
+            return false;
+
+        try
+        {
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
+            var path = Path.Combine(installPath, "gameinfo");
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) is not { } entry)
+                return false;
+            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+            if (stream.Length > 4096)
+                return false;
+            using var reader = new StreamReader(stream);
+            // Legacy native GOG packages record two IDs after title, versions and language.
+            for (var line = 0; line < 4; line++)
+                reader.ReadLine();
+            var firstId = reader.ReadLine();
+            var secondId = reader.ReadLine();
+            return string.Equals(firstId, storeGameId, StringComparison.Ordinal) &&
+                   string.Equals(secondId, storeGameId, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public static bool IsDangerousPath(string fullPath) =>

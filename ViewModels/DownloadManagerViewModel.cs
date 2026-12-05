@@ -50,7 +50,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             DownloadState.WaitingForSpace, DownloadState.WaitingForGame, DownloadState.Downloading,
             DownloadState.Paused, DownloadState.InstallationPending, DownloadState.Failed);
         Retry = Create(DownloadAction.Retry, DownloadState.Failed, DownloadState.WaitingForSpace, DownloadState.WaitingForGame);
-        Install = Create(DownloadAction.Install, DownloadState.InstallationPending);
+        Install = Create(DownloadAction.Install);
         Repair = Create(DownloadAction.Repair, DownloadState.RepairRequired);
         Earlier = Create(DownloadAction.Earlier, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
@@ -140,10 +140,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             () => !QueueUnavailable && (action != DownloadAction.Start || !_manager.IsQueuePaused) &&
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
                   MayChange(selected.Job, action) &&
-                  (!_manager.IsQueuePaused || action != DownloadAction.Repair &&
-                      (action != DownloadAction.Install || DownloadManagerService.HasPreparedGogInstaller(selected.Job))) &&
-                  (allowed.Contains(selected.Job.State) ||
-                   action == DownloadAction.Retry && DownloadManagerService.CanRetryCancelledInstaller(selected.Job)));
+                  (action != DownloadAction.Repair || !_manager.IsQueuePaused) &&
+                  (action == DownloadAction.Install
+                      ? DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused)
+                      : allowed.Contains(selected.Job.State) ||
+                        action == DownloadAction.Retry && DownloadManagerService.CanRetryCancelledInstaller(selected.Job)));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
         _manager.GetFinishingInterruption(job.Id) is not { } interruption ||

@@ -278,6 +278,28 @@ public sealed class GogInstallDirectorySafetyTests
         Assert.True(result);
     }
 
+    [Theory]
+    [InlineData(true, "1938069609", "1938069609", true)]
+    [InlineData(false, "1938069609", "1938069609", false)]
+    [InlineData(true, "1938069609", "9999999999", false)]
+    [InlineData(true, "9999999999", "1938069609", false)]
+    public void CanAdoptLegacyInstall_RecognizesMatchingNativeGogGameInfo(
+        bool hasGogSupport, string firstId, string secondId, bool expected)
+    {
+        using var temp = new TemporaryDirectory();
+        const string product = "1938069609";
+        var installPath = temp.CreateDirectory("Cryptark");
+        var launchPath = temp.CreateFile("Cryptark/start.sh", "#!/bin/sh");
+        temp.CreateDirectory("Cryptark/game");
+        if (hasGogSupport)
+            temp.CreateFile("Cryptark/support/gog_com.shlib");
+        temp.CreateFile("Cryptark/gameinfo", $"Cryptark\n1.23\n22933\nen-US\n{firstId}\n{secondId}\n664329664\n");
+        var item = CreateGogItemWithLaunchFile(launchPath, product);
+
+        Assert.Equal(expected, GogInstallDirectorySafety.CanAdoptLegacyInstall(installPath, item, product));
+        Assert.False(File.Exists(Path.Combine(installPath, GogInstallDirectorySafety.MarkerFileName)));
+    }
+
     [Fact]
     public void CanAdoptLegacyInstall_NestedMetadataWithoutLinuxLauncher_ReturnsFalse()
     {

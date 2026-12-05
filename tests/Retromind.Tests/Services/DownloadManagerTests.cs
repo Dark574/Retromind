@@ -11,6 +11,73 @@ public sealed partial class DownloadManagerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ArchivedGogInstaller_CanBeInstalledManuallyWithThePreparedRevision(bool paused)
+    {
+        using var temp = new TemporaryDirectory();
+        var path = temp.GetPath("downloads.json");
+        var revision = new string('A', 64);
+        var archived = Job("cryptark", DownloadState.Completed) with
+        {
+            Kind = DownloadKind.OfflineInstaller, Platform = "linux", StoreGameId = "1938069609",
+            Revision = revision, PayloadReady = true, PayloadRevision = new string('B', 64)
+        };
+        var unverified = archived with { Id = Guid.NewGuid(), ItemId = "unverified", PayloadRevision = null };
+        using (var store = new DownloadQueueStore(path))
+        {
+            store.Load();
+            store.Save([archived, unverified], isPaused: paused);
+        }
+
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        var completed = Signal();
+        manager.Changed += () =>
+        {
+            if (manager.Snapshot().Any(row => row.Job.Id == archived.Id && row.Job.Reason == DownloadReason.SavePending))
+                completed.TrySetResult();
+        };
+        var applied = new InstalledGameVersion(archived.ItemId, DownloadStore.Gog, archived.StoreGameId!, revision, "linux",
+            CanMatchUpdateRevision: false, Receipt: new(Guid.NewGuid().ToString("N"), revision, new string('C', 64)));
+        manager.Start(new() { AutomaticUpdates = AutomaticUpdateMode.DownloadAndInstall }, (work, _) =>
+        {
+            Assert.Equal(archived.Id, work.Job.Id);
+            Assert.True(work.Job.InstallRequested && work.MayInstall);
+            Assert.False(work.Job.Automatic);
+            Assert.Equal(archived.PayloadRevision, work.Job.PayloadRevision);
+            Assert.True(work.BeginInstallation());
+            return Task.FromResult(new DownloadOutcome(DownloadState.Completed, DownloadReason.SavePending,
+                PayloadReady: true, Installation: applied));
+        });
+        try
+        {
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                using var vm = new DownloadManagerViewModel(manager, id => id, null, () => null,
+                    _ => false, (_, _) => { }, _ => Task.FromResult(false));
+                vm.Selected = vm.Entries.Single(row => row.Job.Id == unverified.Id);
+                Assert.False(vm.Install.CanExecute(null));
+                Assert.False(manager.Change(unverified.Id, DownloadAction.Install));
+                vm.Selected = vm.Entries.Single(row => row.Job.Id == archived.Id);
+                Assert.True(vm.Install.CanExecute(null));
+                vm.Install.Execute(null);
+            });
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var saved = manager.Snapshot().Single(row => row.Job.Id == archived.Id).Job;
+            Assert.Equal(DownloadState.Completed, saved.State);
+            Assert.False(saved.InstallRequested);
+            Assert.Equal(applied.Receipt, saved.PendingInstallation);
+            Assert.Equal(archived.PayloadRevision, saved.PayloadRevision);
+            Assert.False(manager.Change(archived.Id, DownloadAction.Install));
+            manager.SetPublishedInstallations([applied]);
+            Assert.Equal(DownloadReason.None, manager.Snapshot().Single(row => row.Job.Id == archived.Id).Job.Reason);
+            Assert.Equal(paused, manager.IsQueuePaused);
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Retry_AutomaticGogUpdateBlockedByFolderCheckBecomesManual(bool legacyReason)
     {
         using var temp = new TemporaryDirectory();

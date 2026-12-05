@@ -4,8 +4,9 @@ Open the download manager from the button in the desktop title bar. An animated 
 shows when a job is active. Select a GOG or
 Epic game before opening the window to add an update. GOG titles can also queue a Windows or
 Linux offline installer for the archive. Use **Start now** to override the current download
-window for one job. Use **Install** to approve an update that is pending. The existing store
-dialogs handle first-time installations and separate DLC maintenance.
+window for one job. Select a pending update or a completed GOG offline installer and choose
+**Install** to open the store installation flow. The archive download completes on its own and
+installation always requires your approval. The existing store dialogs also handle separate DLC maintenance.
 
 GOG and Epic installation, update and maintenance actions from the game context menu or editor also
 complete matching update jobs after success. GOG reuses verified installer files from queue staging or
@@ -23,7 +24,7 @@ it finishes. Failed transfers or archive writes keep their files for retry.
 remembers the pause after a restart. **Resume download queue** restores normal scheduling and
 keeps individually paused jobs paused. An installation
 already in progress, including a combined Epic download and update, runs to completion.
-You can also explicitly start a fully downloaded GOG update with **Install** while downloads stay
+You can also explicitly start a fully downloaded GOG installer with **Install** while downloads stay
 paused. It waits for an interrupted transfer to finish unwinding and leaves other downloads held.
 The installer files are verified again; a changed or missing package returns to the queue without
 downloading until you resume it and approve the new package. New automatic installations do not bypass
