@@ -47,6 +47,9 @@ __pycache__/
 
 # Local benchmarks, analysis, and measurement workspaces
 /benchmarks/
+/.release-audit/
 /docs/*-analysis-*.md
 /docs/*-performance-phase*.md
+/docs/release-audit-summary-0.2.5.md
+/docs/performance-baseline-0.2.5.md
 /docs/COMPONENTS.md

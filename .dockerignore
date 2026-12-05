@@ -6,9 +6,12 @@
 .build-work
 dist
 benchmarks
+.release-audit
 tests
 docs/*-analysis-*.md
 docs/*-performance-phase*.md
+docs/release-audit-summary-0.2.5.md
+docs/performance-baseline-0.2.5.md
 docs/COMPONENTS.md
 AGENTS.md
 **/[Bb]in
