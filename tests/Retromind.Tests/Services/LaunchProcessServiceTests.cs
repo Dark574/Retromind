@@ -148,6 +148,7 @@ public sealed class LaunchProcessServiceTests
         using var unrelatedProcess = Process.Start(executablePath, "30");
         Assert.NotNull(process);
         Assert.NotNull(unrelatedProcess);
+        ownership.AttachRoot(process);
 
         var registration = service.BeginOwnedWatchedSession(processName, ownership);
         try

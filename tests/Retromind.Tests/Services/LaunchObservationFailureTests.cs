@@ -127,72 +127,172 @@ public sealed class LaunchObservationFailureTests
         }
     }
 
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(23, false, false)]
+    [InlineData(0, true, false)]
+    [InlineData(0, false, true)]
+    public async Task LaunchLogFailurePreservesTheOutcomeOfTheActualObservation(int exitCode, bool cancel, bool repeatFault)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var fixture = new GameFixture(exitCode: exitCode);
+        using var deadline = new CancellationTokenSource(Deadline);
+        using var observationCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var errors = new RecordingErrorService();
+        var comet = new RecordingComet();
+        var playtime = new RecordingPlaytime();
+        var launcher = fixture.CreateLauncher(new LaunchProcessService(), errors, playtime, comet);
+        var statistics = 0;
+        launcher.StatisticsUpdated += _ => statistics++;
+        var formattingFault = new LaunchLogFormattingFailure(repeatFault);
+        var launch = LaunchWithLogFormattingFailure(launcher, fixture.Item, formattingFault, observationCancellation.Token);
+
+        try
+        {
+            using var runningGame = await fixture.GetLiveGameAsync(deadline.Token);
+            Assert.Equal(1, formattingFault.Injections);
+            Assert.False(runningGame.HasExited);
+            Assert.False(launch.IsCompleted);
+            Assert.False(fixture.Logs.HasLog(fixture.Item.Id));
+            Assert.Equal(0, statistics);
+            Assert.Empty(playtime.Durations);
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed, await launcher.RequestActiveSessionStopAsync());
+
+            if (cancel)
+                await observationCancellation.CancelAsync();
+            else
+                fixture.ReleaseGame();
+
+            var result = await launch.WaitAsync(deadline.Token);
+            Assert.True(result.IsStarted);
+            Assert.Equal(exitCode == 0 ? LaunchOutcome.Started : LaunchOutcome.ExitedEarly, result.Outcome);
+            Assert.Equal(exitCode == 0 ? null : exitCode, result.ExitCode);
+            Assert.Equal(!cancel, result.WasSessionTracked);
+            Assert.False(result.WasStoppedByUser);
+            Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+
+            if (cancel)
+            {
+                Assert.False(runningGame.HasExited);
+                Assert.Equal(0, fixture.Item.PlayCount);
+                Assert.Null(fixture.Item.LastPlayed);
+                Assert.Equal(TimeSpan.Zero, fixture.Item.TotalPlayTime);
+                Assert.Equal(0, statistics);
+                Assert.Empty(playtime.Durations);
+                Assert.Equal(0, playtime.SyncRequests);
+                Assert.Equal(1, comet.ImmediateDisposals);
+                Assert.False(comet.Completed.Task.IsCompleted);
+            }
+            else
+            {
+                await comet.Completed.Task.WaitAsync(deadline.Token);
+                Assert.Equal(0, comet.ImmediateDisposals);
+                Assert.Equal(1, fixture.Item.PlayCount);
+                Assert.Equal(1, statistics);
+                Assert.True(Assert.Single(playtime.Durations) > TimeSpan.Zero);
+                Assert.Equal(1, playtime.SyncRequests);
+            }
+
+            var phases = repeatFault ? new[] { "InitialLog", "FinalLog" } : ["InitialLog"];
+            Assert.Equal(phases.Length, formattingFault.Injections);
+            Assert.Equal(phases, errors.Reports.Select(report => report.Context!["Phase"]));
+            Assert.All(errors.Reports, report =>
+            {
+                Assert.Equal("Launcher.LaunchLogFailed", report.Code);
+                Assert.Equal(ErrorSeverity.Warning, report.Severity);
+                Assert.Equal(fixture.Item.Id, report.Context!["ItemId"]);
+                Assert.Equal(nameof(InvalidOperationException), report.Context["ExceptionType"]);
+                Assert.Null(report.Exception);
+            });
+            var log = await fixture.Logs.TryReadAsync(fixture.Item.Id);
+            if (repeatFault)
+                Assert.Null(log);
+            else
+            {
+                Assert.NotNull(log);
+                Assert.DoesNotContain("Outcome: StartFailed", log);
+                if (exitCode != 0)
+                {
+                    Assert.Contains("Outcome: Process started and exited early with an error", log);
+                    Assert.Contains($"Exit code: {exitCode}", log);
+                    Assert.Contains("fixture exit error", log);
+                    Assert.Contains("fixture exit error", result.ConsoleOutput);
+                }
+                else if (!cancel)
+                    Assert.Contains("Outcome: Tracked session completed", log);
+            }
+        }
+        finally
+        {
+            fixture.ReleaseGame();
+            await launch.WaitAsync(Deadline);
+            await fixture.WaitForGameFileAsync("done", CancellationToken.None);
+        }
+    }
+
     [Fact]
-    public async Task InitialLogFailureAfterSuccessfulProcessStartStillReportsAStartFailure()
+    public async Task FailureToLogAnActualStartFailurePreservesTheOriginalStartError()
     {
         if (!OperatingSystem.IsLinux())
             return;
 
         using var fixture = new GameFixture();
-        using var deadline = new CancellationTokenSource(Deadline);
-        var processes = new LaunchProcessService();
+        var missingExecutable = Path.Combine(fixture.Item.WorkingDirectory!, "missing-program");
+        fixture.Item.Files[0].Path = missingExecutable;
         var errors = new RecordingErrorService();
         var comet = new RecordingComet();
         var playtime = new RecordingPlaytime();
-        var launcher = fixture.CreateLauncher(processes, errors, playtime, comet);
+        var launcher = fixture.CreateLauncher(new LaunchProcessService(), errors, playtime, comet);
+        var formattingFault = new LaunchLogFormattingFailure();
+
+        var result = await LaunchWithLogFormattingFailure(launcher, fixture.Item, formattingFault, CancellationToken.None)
+            .WaitAsync(Deadline);
+
+        Assert.Equal(LaunchOutcome.StartFailed, result.Outcome);
+        Assert.False(result.IsStarted);
+        Assert.False(result.WasSessionTracked);
+        Assert.Contains(missingExecutable, result.ErrorMessage);
+        Assert.DoesNotContain(LaunchLogFormattingFailure.Message, result.ErrorMessage);
+        Assert.Equal(1, formattingFault.Injections);
+        Assert.Equal(1, comet.ImmediateDisposals);
+        Assert.False(comet.Completed.Task.IsCompleted);
+        Assert.Empty(playtime.Durations);
+        Assert.Equal(0, fixture.Item.PlayCount);
+        Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+
+        var diagnostic = Assert.Single(errors.Reports);
+        Assert.Equal("Launcher.LaunchLogFailed", diagnostic.Code);
+        Assert.Equal("StartFailureLog", diagnostic.Context!["Phase"]);
+    }
+
+    private static Task<LaunchResult> LaunchWithLogFormattingFailure(LauncherService launcher, MediaItem item,
+        LaunchLogFormattingFailure formattingFault, CancellationToken ct)
+    {
         var originalCulture = CultureInfo.CurrentCulture;
-        var formattingFault = new FirstLogFormattingFailure();
-        Task<LaunchResult> launch;
         try
         {
             CultureInfo.CurrentCulture = formattingFault;
-            launch = launcher.LaunchAsync(fixture.Item, cancellationToken: deadline.Token);
+            return launcher.LaunchAsync(item, cancellationToken: ct);
         }
         finally
         {
             CultureInfo.CurrentCulture = originalCulture;
         }
-
-        try
-        {
-            var result = await launch.WaitAsync(deadline.Token);
-            using var runningGame = await fixture.GetLiveGameAsync(deadline.Token);
-            Assert.True(formattingFault.WasInjected);
-            Assert.False(runningGame.HasExited);
-            Assert.Equal(LaunchOutcome.StartFailed, result.Outcome);
-            Assert.False(result.IsStarted);
-            Assert.False(result.WasSessionTracked);
-            Assert.Equal(FirstLogFormattingFailure.Message, result.ErrorMessage);
-            Assert.Equal(0, fixture.Item.PlayCount);
-            Assert.Empty(playtime.Durations);
-            Assert.Equal(0, playtime.SyncRequests);
-            Assert.Equal(1, comet.ImmediateDisposals);
-            Assert.False(comet.Completed.Task.IsCompleted);
-            Assert.Empty(errors.Reports);
-            Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
-
-            var log = await fixture.Logs.TryReadAsync(fixture.Item.Id);
-            Assert.Contains("Outcome: StartFailed", log);
-            Assert.Contains(FirstLogFormattingFailure.Message, log);
-        }
-        finally
-        {
-            fixture.ReleaseGame();
-            await fixture.WaitForGameFileAsync("done", CancellationToken.None);
-        }
     }
 
-    // Fail while formatting the first log, then allow the existing start-failure path to log the error.
-    private sealed class FirstLogFormattingFailure() : CultureInfo("en-US")
+    // LaunchLogBuilder formats the date independently for the initial and final records.
+    private sealed class LaunchLogFormattingFailure(bool repeatFault = false) : CultureInfo("en-US")
     {
-        internal const string Message = "synthetic initial launch log formatting failure";
-        internal bool WasInjected { get; private set; }
+        internal const string Message = "synthetic launch log formatting failure";
+        internal int Injections { get; private set; }
 
         public override object? GetFormat(Type? formatType)
         {
-            if (formatType == typeof(DateTimeFormatInfo) && !WasInjected)
+            if (formatType == typeof(DateTimeFormatInfo) && (repeatFault || Injections == 0))
             {
-                WasInjected = true;
+                Injections++;
                 throw new InvalidOperationException(Message);
             }
             return base.GetFormat(formatType);
@@ -203,12 +303,12 @@ public sealed class LaunchObservationFailureTests
     {
         private readonly TemporaryDirectory _temp = new();
 
-        internal GameFixture(bool launchSuccessor = false)
+        internal GameFixture(bool launchSuccessor = false, int exitCode = 0)
         {
             var script = _temp.CreateFile("game.sh", """
                 #!/bin/sh
                 if [ "$1" = "bootstrap" ]; then
-                    "$0" game </dev/null >/dev/null 2>&1 &
+                    "$0" game 0 </dev/null >/dev/null 2>&1 &
                     printf 'fixture root error\n' >&2
                     exit 23
                 fi
@@ -216,8 +316,11 @@ public sealed class LaunchObservationFailureTests
                 mv starting ready
                 for attempt in $(seq 1 800); do
                     if [ -f release ]; then
+                        if [ "$2" != "0" ]; then
+                            printf 'fixture exit error\n' >&2
+                        fi
                         touch done
-                        exit 0
+                        exit "$2"
                     fi
                     sleep 0.05
                 done
@@ -228,7 +331,7 @@ public sealed class LaunchObservationFailureTests
             {
                 MediaType = MediaType.Native,
                 Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = script }],
-                LauncherArgs = launchSuccessor ? "bootstrap" : "game",
+                LauncherArgs = launchSuccessor ? "bootstrap" : $"game {exitCode.ToString(CultureInfo.InvariantCulture)}",
                 WorkingDirectory = _temp.RootPath,
                 CustomFields =
                 {

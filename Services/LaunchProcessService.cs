@@ -85,10 +85,7 @@ public sealed class LaunchProcessService
         try
         {
             ownership?.Mark(startInfo);
-            var process = Process.Start(startInfo);
-            if (process != null)
-                ownership?.AttachRoot(process);
-            return process;
+            return Process.Start(startInfo);
         }
         catch (Exception ex)
         {

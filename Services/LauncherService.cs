@@ -184,7 +184,6 @@ public sealed class LauncherService
         IGogCometGameSession? gogCometSession = null;
         ActiveLaunchSessionRegistration? activeSession = null;
         LaunchProcessOutputCapture? outputCapture = null;
-        Task initialLogWriteTask = Task.CompletedTask;
         var stopwatch = Stopwatch.StartNew();
         var watchedProcessName = string.IsNullOrWhiteSpace(item.OverrideWatchProcess)
             ? null
@@ -198,8 +197,6 @@ public sealed class LauncherService
             ? _steamProcessTrackingService.Prepare(steamAppId, item.Title)
             : null;
         string? consoleOutput = null;
-        TimeSpan? processStartedAt = null;
-        DateTimeOffset? sessionStartedAtUtc = null;
         var elapsed = TimeSpan.Zero;
         var wasStoppedByUser = false;
 
@@ -263,45 +260,47 @@ public sealed class LauncherService
                     environmentOverrides,
                     additionalLaunchArguments,
                     launchLog, ownership);
-            processStartedAt = stopwatch.Elapsed;
-            sessionStartedAtUtc = DateTimeOffset.UtcNow;
-
-            if (watchedProcessName == null &&
-                !isDelegatedCommand &&
-                process != null && (ownership is { IsMarked: true } || !process.HasExited))
-            {
-                activeSession = _launchProcessService.BeginDirectSession(process,
-                    ownership is { IsMarked: true } ? ownership : null);
-            }
-
-            outputCapture = _launchProcessService.StartOutputCapture(process);
-            initialLogWriteTask = _launchLogService.TryWriteAsync(
-                item.Id,
-                launchLog.Build("Process started; session still running", stopwatch.Elapsed));
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            if (activeSession is { } registration)
-                _launchProcessService.EndActiveSession(registration);
             await FinishGogCometSessionAsync(gogCometSession, allowGracefulCompletion: false)
                 .ConfigureAwait(false);
-            process?.Dispose();
             Debug.WriteLine($"[Launcher] Failed to launch: {ex.Message}");
-            var failedResult = LaunchResult.Failed(ex.Message);
-            await _launchLogService.TryWriteAsync(
-                    item.Id,
-                    launchLog.Build(
-                        failedResult.Outcome.ToString(),
-                        stopwatch.Elapsed,
-                        errorMessage: ex.Message))
+            await WriteLaunchLogAsync("StartFailureLog", nameof(LaunchOutcome.StartFailed), stopwatch.Elapsed,
+                    errorMessage: ex.Message)
                 .ConfigureAwait(false);
-            return failedResult;
+            return LaunchResult.Failed(ex.Message);
         }
 
+        // The OS call has returned. A shell handoff can succeed without returning a process handle.
+        var processStartedAt = stopwatch.Elapsed;
+        var sessionStartedAtUtc = DateTimeOffset.UtcNow;
+        var ownershipPrepared = true;
+        Task initialLogWriteTask;
         ProcessObservationResult observation = default;
         try
         {
+            if (process != null && ownership is { IsMarked: true })
+            {
+                ownershipPrepared = TryAfterStart("AttachRoot", () =>
+                {
+                    ownership.AttachRoot(process);
+                    return true;
+                }, fallback: false);
+            }
+
+            if (ownershipPrepared && watchedProcessName == null && !isDelegatedCommand && process != null)
+            {
+                activeSession = TryAfterStart<ActiveLaunchSessionRegistration?>("RegisterStopSession", () =>
+                    ownership is { IsMarked: true } || !process.HasExited
+                        ? _launchProcessService.BeginDirectSession(process, ownership is { IsMarked: true } ? ownership : null)
+                        : null, fallback: null);
+            }
+
+            outputCapture = TryAfterStart("StartOutputCapture",
+                () => _launchProcessService.StartOutputCapture(process), fallback: null);
+            initialLogWriteTask = WriteLaunchLogAsync("InitialLog", "Process started; session still running", stopwatch.Elapsed);
             observation = await ObserveProcessAsync().ConfigureAwait(false);
         }
         finally
@@ -383,20 +382,13 @@ public sealed class LauncherService
             }
         }
 
-        if (sessionStartedAtUtc is { } startedAtUtc)
-        {
-            var measuredDuration = observation.Duration ??
-                                   (processStartedAt is { } startedAt
-                                       ? elapsed - startedAt
-                                       : elapsed);
-            await TryReportGogPlaytimeSessionAsync(
-                    item,
-                    recordStatistics,
-                    wasSessionTracked,
-                    startedAtUtc,
-                    measuredDuration)
-                .ConfigureAwait(false);
-        }
+        await TryReportGogPlaytimeSessionAsync(
+                item,
+                recordStatistics,
+                wasSessionTracked,
+                sessionStartedAtUtc,
+                observation.Duration ?? elapsed - processStartedAt)
+            .ConfigureAwait(false);
 
         LaunchResult result;
         if (observation.MissingWatchedProcessName is { } missingWatchedProcessName)
@@ -408,8 +400,7 @@ public sealed class LauncherService
             result = LaunchResult.TrackedSessionStoppedByUser;
         }
         else if (observation.Exit is { Code: not 0 } exit &&
-                 processStartedAt is { } startedAt &&
-                 (observation.Duration ?? elapsed - startedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
+                 (observation.Duration ?? elapsed - processStartedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
         {
             result = LaunchResult.ExitedEarly(
                 exit.Code,
@@ -424,20 +415,43 @@ public sealed class LauncherService
         }
 
         var logOutcome = observation.Outcome == ProcessObservationOutcome.Failed &&
-                         watchedProcessName == null && !isDelegatedCommand &&
+                         (watchedProcessName == null || !ownershipPrepared) && !isDelegatedCommand &&
                          result.Outcome == LaunchOutcome.Started
             ? "Process started; session observation failed"
             : DescribeLaunchOutcome(result);
         await initialLogWriteTask.ConfigureAwait(false);
-        await _launchLogService.TryWriteAsync(
-                item.Id,
-                launchLog.Build(
-                    logOutcome,
-                    elapsed,
-                    observation.Exit?.Code,
-                    consoleOutput: consoleOutput))
+        await WriteLaunchLogAsync("FinalLog", logOutcome, elapsed, observation.Exit?.Code, consoleOutput: consoleOutput)
             .ConfigureAwait(false);
         return result;
+
+        async Task WriteLaunchLogAsync(string phase, string outcome, TimeSpan runtime, int? exitCode = null,
+            string? errorMessage = null, string? consoleOutput = null)
+        {
+            try
+            {
+                await _launchLogService.TryWriteAsync(item.Id,
+                        launchLog.Build(outcome, runtime, exitCode, errorMessage, consoleOutput))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                ReportSessionWarning("Launcher.LaunchLogFailed", "The launch log could not be written.", item.Id, phase, ex);
+            }
+        }
+
+        T TryAfterStart<T>(string phase, Func<T> prepare, T fallback)
+        {
+            try
+            {
+                return prepare();
+            }
+            catch (Exception ex)
+            {
+                ReportSessionWarning("Launcher.PostStartPreparationFailed",
+                    "A follow-up step failed after the process started.", item.Id, phase, ex);
+                return fallback;
+            }
+        }
 
         async Task<ProcessObservationResult> ObserveProcessAsync()
         {
@@ -446,7 +460,7 @@ public sealed class LauncherService
             ObservedProcessExit? observedExit = null;
             try
             {
-                if (watchedProcessName != null)
+                if (ownershipPrepared && watchedProcessName != null)
                 {
                     trackingMode = "ProcessName";
                     trackingPhase = "WatchProcessByName";
@@ -506,6 +520,12 @@ public sealed class LauncherService
                 trackingPhase = "WaitForExit";
                 await _launchProcessService.WaitForProcessExitAsync(startedProcess, cancellationToken).ConfigureAwait(false);
                 observedExit = new(startedProcess.ExitCode, ObservedExitSource.DirectRoot);
+                if (!ownershipPrepared)
+                {
+                    // The root handle is still usable, but attribution, stop targets and a game end are unproven.
+                    return new(ProcessObservationOutcome.Failed, Exit: observedExit);
+                }
+
                 var end = stopwatch.Elapsed;
                 if (ownership != null)
                 {
@@ -519,7 +539,7 @@ public sealed class LauncherService
                     }
                 }
 
-                return new(ProcessObservationOutcome.ObservedEnd, end - (processStartedAt ?? TimeSpan.Zero), observedExit);
+                return new(ProcessObservationOutcome.ObservedEnd, end - processStartedAt, observedExit);
             }
             catch (OperationCanceledException)
             {

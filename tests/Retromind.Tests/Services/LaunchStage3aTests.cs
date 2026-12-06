@@ -181,6 +181,7 @@ public sealed class LaunchStage3aTests
         var processes = new LaunchProcessService();
         var ownership = new LaunchProcessOwnership();
         using var game = processes.Start(new ProcessStartInfo("/bin/sleep", "20") { UseShellExecute = false }, ownership)!;
+        ownership.AttachRoot(game);
         try
         {
             var actual = Assert.IsType<LaunchProcessOwnership.ProcessIdentity>(LaunchProcessOwnership.ReadIdentity(game.Id));
@@ -232,6 +233,7 @@ public sealed class LaunchStage3aTests
         var processes = new LaunchProcessService();
         var ownership = new LaunchProcessOwnership();
         using var game = processes.Start(new ProcessStartInfo(executable, "20") { UseShellExecute = false }, ownership)!;
+        ownership.AttachRoot(game);
         var active = new TaskCompletionSource<ActiveLaunchSessionRegistration>(TaskCreationOptions.RunContinuationsAsynchronously);
         var watch = processes.WatchProcessByNameAsync(Path.GetFileName(executable), alreadyRunning,
             TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(20), deadline.Token,

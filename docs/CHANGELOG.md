@@ -16,6 +16,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- report a game as started when launch logging or other follow-up preparation fails after the game launches
 
 
 ---
