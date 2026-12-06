@@ -186,27 +186,22 @@ public sealed class LauncherService
         LaunchProcessOutputCapture? outputCapture = null;
         Task initialLogWriteTask = Task.CompletedTask;
         var stopwatch = Stopwatch.StartNew();
-        var shouldRecordSession = false;
         var watchedProcessName = string.IsNullOrWhiteSpace(item.OverrideWatchProcess)
             ? null
             : item.OverrideWatchProcess;
         var isDelegatedCommand = watchedProcessName == null && IsDelegatedCommand(item);
         var ownership = !isDelegatedCommand && OperatingSystem.IsLinux() ? new LaunchProcessOwnership() : null;
-        string? missingWatchedProcessName = null;
         var watchedProcessWasAlreadyRunning = false;
         var steamProcessTrackingSession = watchedProcessName == null &&
                                           isDelegatedCommand &&
                                           SteamAppIdResolver.TryGetAppId(item, out var steamAppId)
             ? _steamProcessTrackingService.Prepare(steamAppId, item.Title)
             : null;
-        int? exitCode = null;
         string? consoleOutput = null;
         TimeSpan? processStartedAt = null;
         DateTimeOffset? sessionStartedAtUtc = null;
-        TimeSpan? trackedSessionDuration = null;
         var elapsed = TimeSpan.Zero;
         var wasStoppedByUser = false;
-        var trackingWasCancelled = false;
 
         if (watchedProcessName != null)
         {
@@ -304,123 +299,10 @@ public sealed class LauncherService
             return failedResult;
         }
 
-        var trackingMode = "Unknown";
-        var trackingPhase = "Unknown";
-
+        ProcessObservationResult observation = default;
         try
         {
-            // Tracking strategy:
-            // A) If OverrideWatchProcess is set, we track by process name (for launchers like Steam).
-            // B) Imported Steam commands are tracked by their exact AppID on Linux.
-            // C) Other store/URI commands without a watched process are only handoffs.
-            // D) Otherwise, if we have a process handle, wait for it.
-            if (watchedProcessName != null)
-            {
-                trackingMode = "ProcessName";
-                trackingPhase = "WatchProcessByName";
-
-                var watchOutcome = await _launchProcessService.WatchProcessByNameAsync(
-                        watchedProcessName,
-                        watchedProcessWasAlreadyRunning,
-                        cancellationToken,
-                        onProcessesDetected: _ =>
-                        {
-                            if (ownership != null)
-                                activeSession ??= _launchProcessService.BeginOwnedWatchedSession(watchedProcessName, ownership);
-                        },
-                        ownership: ownership is { IsMarked: true } ? ownership : null)
-                    .ConfigureAwait(false);
-                shouldRecordSession = watchOutcome == ProcessWatchOutcome.Tracked;
-                if (watchOutcome == ProcessWatchOutcome.NotFound)
-                    missingWatchedProcessName = watchedProcessName;
-            }
-            else if (steamProcessTrackingSession != null && process != null)
-            {
-                trackingMode = "SteamAppId";
-                trackingPhase = "ObserveHandoff";
-
-                // First inspect the Steam handoff itself for an immediate failure.
-                // A successful handoff is then tracked by its exact Steam AppID.
-                if (await _launchProcessService.WaitForDelegatedCommandAsync(process, cancellationToken)
-                        .ConfigureAwait(false))
-                {
-                    exitCode = process.ExitCode;
-                }
-
-                if (exitCode is null or 0)
-                {
-                    trackingPhase = "TrackSteamAppId";
-
-                    var trackingResult = await _steamProcessTrackingService.TrackAsync(
-                            steamProcessTrackingSession,
-                            onGameProcessesDetected: processIds =>
-                            {
-                                if (activeSession is { } registration)
-                                {
-                                    _launchProcessService.UpdateWatchedSession(registration, processIds);
-                                }
-                                else
-                                {
-                                    activeSession = _launchProcessService.BeginObservedSession(processIds);
-                                }
-                            },
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                    shouldRecordSession = trackingResult.WasTracked;
-                    if (trackingResult.WasTracked)
-                        trackedSessionDuration = trackingResult.Duration;
-                }
-            }
-            else if (isDelegatedCommand && process != null)
-            {
-                trackingMode = "DelegatedCommand";
-                trackingPhase = "ObserveHandoff";
-
-                // The Steam/Heroic/xdg-open process is not the game. Observe it
-                // briefly for an immediate error, but never use its lifetime as
-                // game playtime or as a game-exit boundary.
-                if (await _launchProcessService.WaitForDelegatedCommandAsync(process, cancellationToken)
-                        .ConfigureAwait(false))
-                    exitCode = process.ExitCode;
-            }
-            else if (process != null)
-            {
-                trackingMode = "DirectProcess";
-                trackingPhase = "WaitForExit";
-
-                shouldRecordSession = true;
-                await LaunchProcessService.WaitForProcessExitAsync(process, cancellationToken).ConfigureAwait(false);
-                exitCode = process.ExitCode;
-                var end = stopwatch.Elapsed;
-                if (ownership != null)
-                {
-                    trackingPhase = "ObserveSuccessor";
-                    var successor = await ownership.WaitForSuccessorsAsync(stopwatch, cancellationToken).ConfigureAwait(false);
-                    if (successor is { } finalObservation)
-                    {
-                        end = finalObservation;
-                        exitCode = null;
-                    }
-                }
-                trackedSessionDuration = end - (processStartedAt ?? TimeSpan.Zero);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // App shutdown or caller cancellation: treat as "no/partial session".
-            shouldRecordSession = false;
-            trackingWasCancelled = true;
-        }
-        catch (Exception ex)
-        {
-            // The process was already started. A tracking failure must not be reported as a launch failure.
-            ReportSessionWarning(
-                "Launcher.SessionTrackingFailed",
-                "The game started, but its session could not be tracked reliably.",
-                item.Id,
-                trackingPhase,
-                ex,
-                trackingMode);
+            observation = await ObserveProcessAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -429,7 +311,7 @@ public sealed class LauncherService
 
             if (gogCometSession != null)
             {
-                if (trackingWasCancelled)
+                if (observation.Outcome == ProcessObservationOutcome.Cancelled)
                 {
                     await FinishGogCometSessionAsync(
                             gogCometSession,
@@ -477,15 +359,16 @@ public sealed class LauncherService
             process?.Dispose();
         }
 
-        var delegatedCommandSucceeded = !trackingWasCancelled &&
+        var wasSessionTracked = observation.Outcome == ProcessObservationOutcome.ObservedEnd;
+        var delegatedCommandSucceeded = observation.Outcome != ProcessObservationOutcome.Cancelled &&
                                         isDelegatedCommand &&
-                                        exitCode is null or 0;
-        if (recordStatistics && (shouldRecordSession || delegatedCommandSucceeded))
+                                        observation.Exit is null or { Source: ObservedExitSource.Handoff, Code: 0 };
+        if (recordStatistics && (wasSessionTracked || delegatedCommandSucceeded))
         {
             try
             {
-                if (shouldRecordSession)
-                    await EvaluateSessionAsync(item, trackedSessionDuration ?? elapsed).ConfigureAwait(false);
+                if (wasSessionTracked)
+                    await EvaluateSessionAsync(item, observation.Duration ?? elapsed).ConfigureAwait(false);
                 else
                     await RecordLaunchAsync(item).ConfigureAwait(false);
             }
@@ -495,62 +378,186 @@ public sealed class LauncherService
                     "Launcher.StatisticsUpdateFailed",
                     "The game started, but its launch statistics could not be updated.",
                     item.Id,
-                    shouldRecordSession ? "UpdateTrackedSession" : "RecordLaunch",
+                    wasSessionTracked ? "UpdateTrackedSession" : "RecordLaunch",
                     ex);
             }
         }
 
         if (sessionStartedAtUtc is { } startedAtUtc)
         {
-            var measuredDuration = trackedSessionDuration ??
+            var measuredDuration = observation.Duration ??
                                    (processStartedAt is { } startedAt
                                        ? elapsed - startedAt
                                        : elapsed);
             await TryReportGogPlaytimeSessionAsync(
                     item,
                     recordStatistics,
-                    shouldRecordSession,
+                    wasSessionTracked,
                     startedAtUtc,
                     measuredDuration)
                 .ConfigureAwait(false);
         }
 
         LaunchResult result;
-        if (!string.IsNullOrWhiteSpace(missingWatchedProcessName))
+        if (observation.MissingWatchedProcessName is { } missingWatchedProcessName)
         {
             result = LaunchResult.WatchedProcessNotFound(missingWatchedProcessName, consoleOutput);
         }
-        else if (shouldRecordSession && wasStoppedByUser)
+        else if (wasSessionTracked && wasStoppedByUser)
         {
             result = LaunchResult.TrackedSessionStoppedByUser;
         }
-        else if (exitCode is not null and not 0 &&
+        else if (observation.Exit is { Code: not 0 } exit &&
                  processStartedAt is { } startedAt &&
-                 (trackedSessionDuration ?? elapsed - startedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
+                 (observation.Duration ?? elapsed - startedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
         {
             result = LaunchResult.ExitedEarly(
-                exitCode.Value,
+                exit.Code,
                 consoleOutput,
-                wasSessionTracked: shouldRecordSession);
+                wasSessionTracked: wasSessionTracked);
         }
         else
         {
-            result = shouldRecordSession
+            result = wasSessionTracked
                 ? LaunchResult.TrackedSessionCompleted
                 : LaunchResult.Started;
         }
 
+        var logOutcome = observation.Outcome == ProcessObservationOutcome.Failed &&
+                         watchedProcessName == null && !isDelegatedCommand &&
+                         result.Outcome == LaunchOutcome.Started
+            ? "Process started; session observation failed"
+            : DescribeLaunchOutcome(result);
         await initialLogWriteTask.ConfigureAwait(false);
         await _launchLogService.TryWriteAsync(
                 item.Id,
                 launchLog.Build(
-                    DescribeLaunchOutcome(result),
+                    logOutcome,
                     elapsed,
-                    exitCode,
+                    observation.Exit?.Code,
                     consoleOutput: consoleOutput))
             .ConfigureAwait(false);
         return result;
+
+        async Task<ProcessObservationResult> ObserveProcessAsync()
+        {
+            var trackingMode = "Unknown";
+            var trackingPhase = "Unknown";
+            ObservedProcessExit? observedExit = null;
+            try
+            {
+                if (watchedProcessName != null)
+                {
+                    trackingMode = "ProcessName";
+                    trackingPhase = "WatchProcessByName";
+                    var watchOutcome = await _launchProcessService.WatchProcessByNameAsync(
+                            watchedProcessName,
+                            watchedProcessWasAlreadyRunning,
+                            cancellationToken,
+                            onProcessesDetected: _ =>
+                            {
+                                if (ownership != null)
+                                    activeSession ??= _launchProcessService.BeginOwnedWatchedSession(watchedProcessName, ownership);
+                            },
+                            ownership: ownership is { IsMarked: true } ? ownership : null)
+                        .ConfigureAwait(false);
+                    return watchOutcome switch
+                    {
+                        ProcessWatchOutcome.Tracked => new(ProcessObservationOutcome.ObservedEnd),
+                        ProcessWatchOutcome.NotFound => new(ProcessObservationOutcome.ExpectedProcessNotFound,
+                            MissingWatchedProcessName: watchedProcessName),
+                        _ => new(ProcessObservationOutcome.Unattributed)
+                    };
+                }
+
+                if (process is not { } startedProcess)
+                    return new(isDelegatedCommand ? ProcessObservationOutcome.Handoff : ProcessObservationOutcome.Unattributed);
+
+                if (isDelegatedCommand)
+                {
+                    trackingMode = steamProcessTrackingSession != null ? "SteamAppId" : "DelegatedCommand";
+                    trackingPhase = "ObserveHandoff";
+                    // A handoff's exit code is diagnostic. Only Steam's game tracking can establish a game end here.
+                    if (await _launchProcessService.WaitForDelegatedCommandAsync(startedProcess, cancellationToken)
+                            .ConfigureAwait(false))
+                        observedExit = new(startedProcess.ExitCode, ObservedExitSource.Handoff);
+
+                    if (steamProcessTrackingSession == null || observedExit is { Code: not 0 })
+                        return new(ProcessObservationOutcome.Handoff, Exit: observedExit);
+
+                    trackingPhase = "TrackSteamAppId";
+                    var trackingResult = await _steamProcessTrackingService.TrackAsync(
+                            steamProcessTrackingSession,
+                            onGameProcessesDetected: processIds =>
+                            {
+                                if (activeSession is { } registration)
+                                    _launchProcessService.UpdateWatchedSession(registration, processIds);
+                                else
+                                    activeSession = _launchProcessService.BeginObservedSession(processIds);
+                            },
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    return trackingResult.WasTracked
+                        ? new(ProcessObservationOutcome.ObservedEnd, trackingResult.Duration, observedExit)
+                        : new(ProcessObservationOutcome.Unattributed, Exit: observedExit);
+                }
+
+                trackingMode = "DirectProcess";
+                trackingPhase = "WaitForExit";
+                await _launchProcessService.WaitForProcessExitAsync(startedProcess, cancellationToken).ConfigureAwait(false);
+                observedExit = new(startedProcess.ExitCode, ObservedExitSource.DirectRoot);
+                var end = stopwatch.Elapsed;
+                if (ownership != null)
+                {
+                    trackingPhase = "ObserveSuccessor";
+                    var successor = await _launchProcessService.WaitForSuccessorsAsync(ownership, stopwatch, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (successor is { } finalObservation)
+                    {
+                        end = finalObservation;
+                        observedExit = null;
+                    }
+                }
+
+                return new(ProcessObservationOutcome.ObservedEnd, end - (processStartedAt ?? TimeSpan.Zero), observedExit);
+            }
+            catch (OperationCanceledException)
+            {
+                return new(ProcessObservationOutcome.Cancelled, Exit: observedExit);
+            }
+            catch (Exception ex)
+            {
+                ReportSessionWarning(
+                    "Launcher.SessionTrackingFailed",
+                    "The game started, but its session could not be tracked reliably.",
+                    item.Id,
+                    trackingPhase,
+                    ex,
+                    trackingMode);
+                return new(ProcessObservationOutcome.Failed, Exit: observedExit);
+            }
+        }
     }
+
+    private enum ProcessObservationOutcome
+    {
+        Unattributed,
+        ObservedEnd,
+        Handoff,
+        ExpectedProcessNotFound,
+        Cancelled,
+        Failed
+    }
+
+    private enum ObservedExitSource { DirectRoot, Handoff }
+
+    private readonly record struct ObservedProcessExit(int Code, ObservedExitSource Source);
+
+    private readonly record struct ProcessObservationResult(
+        ProcessObservationOutcome Outcome,
+        TimeSpan? Duration = null,
+        ObservedProcessExit? Exit = null,
+        string? MissingWatchedProcessName = null);
 
     private static LaunchResult ParentalBlockResult() => LaunchResult.Failed(
         Strings.ResourceManager.GetString("Launch.ParentalBlocked", Strings.Culture) ??

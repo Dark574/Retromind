@@ -66,6 +66,43 @@ public sealed class DesktopLaunchWorkflowTests
         Assert.False(state.ViewModel.IsLaunchInProgress);
     }
 
+    [Fact]
+    public async Task TrackingFailureReturnsAStartedGameAndReleasesTheDesktopLaunchGuard()
+    {
+        var processes = new LaunchProcessService(
+            waitForProcessExit: (_, _) => Task.FromException(new IOException("Test observation failure")),
+            waitForSuccessors: null);
+        using var state = new LaunchState(processes);
+        await state.Audio.PlayMusicAsync(state.Track);
+
+        var result = await state.LaunchAsync();
+
+        Assert.NotNull(result);
+        Assert.Equal(LaunchOutcome.Started, result.Outcome);
+        Assert.False(result.WasSessionTracked);
+        Assert.False(state.ViewModel.IsLaunchInProgress);
+        Assert.Equal([state.Track], state.StartedTracks);
+        Assert.Equal(1, state.FirstPlayer.KillCalls);
+        Assert.Equal("Launcher.SessionTrackingFailed", Assert.Single(state.Errors.Reports).Code);
+    }
+
+    [Fact]
+    public async Task TestLaunchCommandObservesTheGameWithoutPublishingStatistics()
+    {
+        using var state = new LaunchState();
+
+        await UiThreadHelper.InvokeAsync(() => state.ViewModel.TestPlayMediaCommand.ExecuteAsync(state.Item));
+
+        Assert.Equal(0, state.Item.PlayCount);
+        Assert.Equal(TimeSpan.Zero, state.Item.TotalPlayTime);
+        Assert.Null(state.Item.LastPlayed);
+        Assert.False(state.ViewModel.IsLaunchInProgress);
+        var log = await state.Logs.TryReadAsync(state.Item.Id);
+        Assert.Contains("Statistics: disabled (test launch)", log);
+        Assert.Contains("Outcome: Tracked session completed", log);
+        Assert.Empty(state.Errors.Reports);
+    }
+
     private sealed class LaunchState : IDisposable
     {
         private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -80,7 +117,7 @@ public sealed class DesktopLaunchWorkflowTests
         public MainWindowViewModel ViewModel { get; }
         public MediaItem Item { get; }
 
-        public LaunchState()
+        public LaunchState(LaunchProcessService? processes = null)
         {
             AvaloniaTestDispatcher.EnsureStarted();
             Track = Temp.CreateFile("original.mp3");
@@ -104,7 +141,8 @@ public sealed class DesktopLaunchWorkflowTests
             SetField("_audioService", Audio);
             SetField("_errorService", Errors);
             SetField("_launchLogService", Logs);
-            SetField("_launcherService", new LauncherService(Temp.RootPath, settings, Logs));
+            SetField("_launcherService", new LauncherService(Temp.RootPath, settings, Logs,
+                launchProcessService: processes, errorService: Errors));
             SetField("_gogWorkflow", RuntimeHelpers.GetUninitializedObject(typeof(DesktopGogWorkflow)));
             SetField("_epicWorkflow", RuntimeHelpers.GetUninitializedObject(typeof(DesktopEpicWorkflow)));
             typeof(MainWindowViewModel).GetMethod("InitializeCommands", PrivateInstance)!.Invoke(ViewModel, null);

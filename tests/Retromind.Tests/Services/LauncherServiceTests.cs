@@ -503,7 +503,7 @@ public sealed class LauncherServiceTests
     }
 
     [Fact]
-    public async Task LaunchAsync_DoesNotTreatNonSteamStoreCommandAsTrackedGameSession()
+    public async Task LaunchAsync_RecordsNonSteamHandoffAsAStartWithoutPlayTime()
     {
         using var temp = new TemporaryDirectory();
         var heroicPath = temp.CreateFile("heroic", "#!/bin/sh\nexit 0\n");
@@ -528,10 +528,13 @@ public sealed class LauncherServiceTests
             new AppSettings(),
             new LaunchLogService(temp.GetPath("launch-logs")));
 
-        var result = await service.LaunchAsync(item, recordStatistics: false);
+        var result = await service.LaunchAsync(item);
 
         Assert.Equal(LaunchOutcome.Started, result.Outcome);
         Assert.False(result.WasSessionTracked);
+        Assert.Equal(1, item.PlayCount);
+        Assert.NotNull(item.LastPlayed);
+        Assert.Equal(TimeSpan.Zero, item.TotalPlayTime);
     }
 
     [Theory]

@@ -52,8 +52,23 @@ public sealed class LaunchProcessService
 
     private readonly object _activeSessionGate = new();
     private readonly SemaphoreSlim _activeSessionStopGate = new(1, 1);
+    private readonly Func<Process, CancellationToken, Task> _waitForProcessExit;
+    private readonly Func<LaunchProcessOwnership, Stopwatch, CancellationToken, Task<TimeSpan?>> _waitForSuccessors;
     private ActiveLaunchSession? _activeSession;
     private long _nextActiveSessionId;
+
+    public LaunchProcessService() : this(null, null)
+    {
+    }
+
+    internal LaunchProcessService(
+        Func<Process, CancellationToken, Task>? waitForProcessExit,
+        Func<LaunchProcessOwnership, Stopwatch, CancellationToken, Task<TimeSpan?>>? waitForSuccessors)
+    {
+        _waitForProcessExit = waitForProcessExit ?? WaitForExitAsync;
+        _waitForSuccessors = waitForSuccessors ??
+            ((ownership, clock, ct) => ownership.WaitForSuccessorsAsync(clock, ct));
+    }
 
     public Process? Start(ProcessStartInfo startInfo) => Start(startInfo, null);
 
@@ -368,7 +383,13 @@ public sealed class LaunchProcessService
         session.Ownership!.GetOwnedProcesses().Where(identity => session.WatchedProcessName == null ||
             string.Equals(identity.Name, session.WatchedProcessName, StringComparison.OrdinalIgnoreCase));
 
-    internal static async Task WaitForProcessExitAsync(Process process, CancellationToken ct)
+    internal Task WaitForProcessExitAsync(Process process, CancellationToken ct) =>
+        _waitForProcessExit(process, ct);
+
+    internal Task<TimeSpan?> WaitForSuccessorsAsync(LaunchProcessOwnership ownership, Stopwatch clock, CancellationToken ct) =>
+        _waitForSuccessors(ownership, clock, ct);
+
+    private static async Task WaitForExitAsync(Process process, CancellationToken ct)
     {
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void SetExited(object? _, EventArgs __) => exited.TrySetResult();
