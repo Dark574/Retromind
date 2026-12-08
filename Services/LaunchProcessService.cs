@@ -46,6 +46,7 @@ public sealed class LaunchProcessService
         public LaunchProcessOwnership? Ownership { get; init; }
         public string? WatchedProcessName { get; init; }
         public Dictionary<int, long>? WatchedProcessStartTicks { get; init; }
+        public Dictionary<int, SteamProcessIdentity>? ObservedSteamProcesses { get; init; }
         public DateTime? FirstStopRequestUtc { get; set; }
         public bool WasStopRequested { get; set; }
     }
@@ -139,30 +140,23 @@ public sealed class LaunchProcessService
     internal ActiveLaunchSessionRegistration BeginOwnedWatchedSession(string processName, LaunchProcessOwnership ownership) =>
         SetActiveSession(GetWatchProcessName(processName), [], ownership);
 
-    internal ActiveLaunchSessionRegistration BeginObservedSession(IEnumerable<int> processIds)
-    {
-        ArgumentNullException.ThrowIfNull(processIds);
-        return SetActiveSession(
-            watchedProcessName: null,
-            watchedProcessIds: processIds);
-    }
+    internal ActiveLaunchSessionRegistration BeginObservedSession(IEnumerable<SteamProcessIdentity> identities) =>
+        SetActiveSession(watchedProcessName: null, watchedProcessIds: null,
+            observedSteamProcesses: VerifyObservedSteamProcesses(identities));
 
-    internal void UpdateWatchedSession(
+    internal void UpdateObservedSession(
         ActiveLaunchSessionRegistration registration,
-        IEnumerable<int> processIds)
+        IEnumerable<SteamProcessIdentity> identities)
     {
-        ArgumentNullException.ThrowIfNull(processIds);
-        var processStartTicks = CaptureProcessStartTicks(processIds);
+        var verified = VerifyObservedSteamProcesses(identities);
         lock (_activeSessionGate)
         {
-            if (_activeSession is not { } session || session.Id != registration.Id)
+            if (_activeSession is not { ObservedSteamProcesses: { } registered } session ||
+                session.Id != registration.Id)
                 return;
 
-            if (session.WatchedProcessStartTicks == null)
-                return;
-
-            foreach (var processIdentity in processStartTicks)
-                session.WatchedProcessStartTicks[processIdentity.Key] = processIdentity.Value;
+            foreach (var (pid, identity) in verified)
+                registered[pid] = identity;
         }
     }
 
@@ -211,6 +205,13 @@ public sealed class LaunchProcessService
                     now - firstRequest > confirmationWindow)
                 {
                     session.FirstStopRequestUtc = now;
+                    if (session.ObservedSteamProcesses is { } observed)
+                    {
+                        // CloseMainWindow has no Linux implementation. The first request only arms the stop.
+                        return observed.Values.Any(IsCurrentObservedSteamProcess)
+                            ? LaunchSessionStopRequestResult.ForceStopArmed
+                            : LaunchSessionStopRequestResult.AlreadyExited;
+                    }
                 }
                 else
                 {
@@ -261,6 +262,16 @@ public sealed class LaunchProcessService
             {
                 if (_activeSession?.Id != session.Id)
                     return LaunchSessionStopRequestResult.AlreadyExited;
+
+                if (session.ObservedSteamProcesses is { } observed)
+                {
+                    // Keep the session current through signalling and try each independently confirmed target.
+                    var signaled = false;
+                    foreach (var identity in observed.Values)
+                        signaled |= TryStopObservedSteamProcess(identity);
+                    return signaled ? LaunchSessionStopRequestResult.ForceStopRequested
+                        : LaunchSessionStopRequestResult.AlreadyExited;
+                }
             }
 
             if (session.Ownership is { } ownership)
@@ -299,11 +310,12 @@ public sealed class LaunchProcessService
 
     private ActiveLaunchSessionRegistration SetActiveSession(
         string? watchedProcessName,
-        IEnumerable<int> watchedProcessIds,
-        LaunchProcessOwnership? ownership = null)
+        IEnumerable<int>? watchedProcessIds,
+        LaunchProcessOwnership? ownership = null,
+        Dictionary<int, SteamProcessIdentity>? observedSteamProcesses = null)
     {
         var id = Interlocked.Increment(ref _nextActiveSessionId);
-        var watchedProcessStartTicks = CaptureProcessStartTicks(watchedProcessIds);
+        var watchedProcessStartTicks = watchedProcessIds == null ? null : CaptureProcessStartTicks(watchedProcessIds);
         lock (_activeSessionGate)
         {
             _activeSession = new ActiveLaunchSession
@@ -311,11 +323,46 @@ public sealed class LaunchProcessService
                 Id = id,
                 Ownership = ownership,
                 WatchedProcessName = watchedProcessName,
-                WatchedProcessStartTicks = watchedProcessStartTicks
+                WatchedProcessStartTicks = watchedProcessStartTicks,
+                ObservedSteamProcesses = observedSteamProcesses
             };
         }
 
         return new ActiveLaunchSessionRegistration(id);
+    }
+
+    private static Dictionary<int, SteamProcessIdentity> VerifyObservedSteamProcesses(
+        IEnumerable<SteamProcessIdentity> identities)
+    {
+        ArgumentNullException.ThrowIfNull(identities);
+        var verified = new Dictionary<int, SteamProcessIdentity>();
+        foreach (var identity in identities)
+        {
+            if (IsCurrentObservedSteamProcess(identity))
+                verified[identity.ProcessId] = identity;
+        }
+        return verified;
+    }
+
+    private static bool IsCurrentObservedSteamProcess(SteamProcessIdentity identity) =>
+        OperatingSystem.IsLinux() && identity is { ProcessId: > 0, StartTime: > 0 } &&
+        LaunchProcessOwnership.ReadIdentity(identity.ProcessId)?.StartTime == identity.StartTime;
+
+    internal static bool TryStopObservedSteamProcess(SteamProcessIdentity identity)
+    {
+        if (!OperatingSystem.IsLinux() || identity is not { ProcessId: > 0, StartTime: > 0 })
+            return false;
+
+        try
+        {
+            // Open first and then validate the live identity. A later PID reuse cannot redirect the signal.
+            using var handle = LinuxProcessSignal.Open(identity.ProcessId);
+            return !handle.IsInvalid && IsCurrentObservedSteamProcess(identity) && LinuxProcessSignal.Kill(handle);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
     }
 
     private ProcessCollection ResolveActiveSessionProcesses(ActiveLaunchSession session)

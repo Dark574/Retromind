@@ -150,7 +150,7 @@ public class SteamProcessTrackingService
 
     internal virtual async Task<SteamProcessTrackingResult> TrackAsync(
         SteamProcessTrackingSession? session,
-        Action<IReadOnlyCollection<int>>? onGameProcessesDetected = null,
+        Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected = null,
         CancellationToken cancellationToken = default)
     {
         if (session == null)
@@ -196,7 +196,7 @@ public class SteamProcessTrackingService
         SteamProcessTrackingSession session,
         CancellationToken cancellationToken,
         Func<bool>? tryConfirm,
-        Action<IReadOnlyCollection<int>>? onGameProcessesDetected)
+        Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected)
     {
         ArgumentNullException.ThrowIfNull(session);
 
@@ -505,7 +505,7 @@ public class SteamProcessTrackingService
 
     private async Task<SteamProcessTrackingResult> ObserveRegisteredAsync(
         ActiveSteamProcessObservation observation,
-        Action<IReadOnlyCollection<int>>? onGameProcessesDetected)
+        Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected)
     {
         try
         {
@@ -703,17 +703,17 @@ public class SteamProcessTrackingService
 
     private static void NotifyGameProcessesDetected(
         IReadOnlyDictionary<int, SteamProcessMatch> activeProcesses,
-        Action<IReadOnlyCollection<int>>? onGameProcessesDetected)
+        Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected)
     {
         if (onGameProcessesDetected == null)
             return;
 
-        var processIds = activeProcesses.Values
+        var identities = activeProcesses.Values
             .Where(IsLikelyGameProcess)
-            .Select(match => match.ProcessId)
+            .Select(match => match.Identity)
             .ToArray();
-        if (processIds.Length > 0)
-            onGameProcessesDetected(processIds);
+        if (identities.Length > 0)
+            onGameProcessesDetected(identities);
     }
 
     private static string GetDiagnosticRole(SteamProcessMatch match)

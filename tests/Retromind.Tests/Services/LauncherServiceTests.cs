@@ -1325,7 +1325,7 @@ public sealed class LauncherServiceTests
 
         internal override Task<SteamProcessTrackingResult> TrackAsync(
             SteamProcessTrackingSession? session,
-            Action<IReadOnlyCollection<int>>? onGameProcessesDetected = null,
+            Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected = null,
             CancellationToken cancellationToken = default)
         {
             TrackCalls++;
@@ -1351,7 +1351,7 @@ public sealed class LauncherServiceTests
 
         internal override async Task<SteamProcessTrackingResult> TrackAsync(
             SteamProcessTrackingSession? session,
-            Action<IReadOnlyCollection<int>>? onGameProcessesDetected = null,
+            Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected = null,
             CancellationToken cancellationToken = default)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);

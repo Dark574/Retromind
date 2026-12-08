@@ -178,13 +178,22 @@ public sealed class LaunchProcessServiceTests
     [Fact]
     public async Task SessionStop_ForceKillsOnlyRegisteredObservedProcessIdentities()
     {
+        if (!OperatingSystem.IsLinux())
+            return;
+
         using var process = Process.Start("/bin/sleep", "30");
         using var unrelatedProcess = Process.Start("/bin/sleep", "30");
         Assert.NotNull(process);
         Assert.NotNull(unrelatedProcess);
 
         var service = new LaunchProcessService();
-        var registration = service.BeginObservedSession([process.Id]);
+        var stale = SteamIdentity(unrelatedProcess);
+        var registration = service.BeginObservedSession([
+            SteamIdentity(process),
+            stale with { StartTime = stale.StartTime - 1 },
+            new SteamProcessIdentity(int.MaxValue, 1),
+            stale with { StartTime = 0 }
+        ]);
         try
         {
             Assert.Equal(
@@ -207,5 +216,152 @@ public sealed class LaunchProcessServiceTests
             if (!unrelatedProcess.HasExited)
                 unrelatedProcess.Kill(entireProcessTree: true);
         }
+    }
+
+    [Fact]
+    public async Task ObservedSessionStopDoesNotTargetAReplacementRegistrationDuringTheGracePeriod()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var first = Process.Start("/bin/sleep", "30");
+        using var replacement = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(first);
+        Assert.NotNull(replacement);
+        var service = new LaunchProcessService();
+        var grace = TimeSpan.FromSeconds(2);
+        var window = TimeSpan.FromSeconds(30);
+        var registration = service.BeginObservedSession([SteamIdentity(first)]);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(grace, window));
+            var pending = service.RequestActiveSessionStopAsync(grace, window);
+            Assert.False(pending.IsCompleted);
+            var oldRegistration = registration;
+            registration = service.BeginObservedSession([SteamIdentity(replacement)]);
+            service.UpdateObservedSession(oldRegistration, [SteamIdentity(first)]);
+
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited,
+                await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(first.HasExited);
+            Assert.False(replacement.HasExited);
+            Assert.False(service.WasStopRequested(registration));
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopRequested,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            await replacement.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(first.HasExited);
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            if (!first.HasExited)
+                first.Kill();
+            if (!replacement.HasExited)
+                replacement.Kill();
+        }
+    }
+
+    [Fact]
+    public async Task ObservedSessionUpdateKeepsValidTargetsAlongsideAnInvalidCandidate()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var first = Process.Start("/bin/sleep", "30");
+        using var later = Process.Start("/bin/sleep", "30");
+        using var unrelated = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(first);
+        Assert.NotNull(later);
+        Assert.NotNull(unrelated);
+        var firstIdentity = SteamIdentity(first);
+        var unrelatedIdentity = SteamIdentity(unrelated);
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession([firstIdentity]);
+        try
+        {
+            service.UpdateObservedSession(registration, [
+                firstIdentity with { StartTime = firstIdentity.StartTime - 1 },
+                unrelatedIdentity with { StartTime = unrelatedIdentity.StartTime - 1 },
+                SteamIdentity(later)
+            ]);
+            var window = TimeSpan.FromSeconds(30);
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.False(first.HasExited);
+            Assert.False(later.HasExited);
+            Assert.False(unrelated.HasExited);
+
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopRequested,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            await Task.WhenAll(first.WaitForExitAsync(), later.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(unrelated.HasExited);
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            foreach (var process in new[] { first, later, unrelated })
+                if (!process.HasExited)
+                    process.Kill();
+        }
+    }
+
+    [Fact]
+    public void SteamStopSignalRejectsAnExpiredIdentityForAPidThatIsStillLive()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var process = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(process);
+        try
+        {
+            var live = SteamIdentity(process);
+            Assert.False(LaunchProcessService.TryStopObservedSteamProcess(live with { StartTime = live.StartTime - 1 }));
+            Assert.False(LaunchProcessService.TryStopObservedSteamProcess(live with { StartTime = 0 }));
+            Assert.False(LaunchProcessService.TryStopObservedSteamProcess(new(int.MaxValue, live.StartTime)));
+            Assert.False(process.HasExited);
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill();
+        }
+    }
+
+    [Fact]
+    public async Task ObservedSessionStopSkipsAProcessThatExitsBeforeConfirmation()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var process = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(process);
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession([SteamIdentity(process)]);
+        var window = TimeSpan.FromSeconds(30);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            process.Kill();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            if (!process.HasExited)
+                process.Kill();
+        }
+    }
+
+    private static SteamProcessIdentity SteamIdentity(Process process)
+    {
+        var identity = Assert.IsType<LaunchProcessOwnership.ProcessIdentity>(LaunchProcessOwnership.ReadIdentity(process.Id));
+        return new(identity.Pid, identity.StartTime);
     }
 }

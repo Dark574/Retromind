@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text;
+using Retromind.Models;
 using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
 
@@ -382,6 +384,107 @@ public sealed class SteamProcessTrackingServiceTests
             message.Contains("launcher closed", StringComparison.Ordinal));
         Assert.DoesNotContain(messages, message =>
             message.Contains("startup observation finished", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LaunchAsync_SteamStopRegistrationUsesOnlyTheConfirmedProcessInstance(
+        bool updateRegistration, bool sameProcessInstance)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var game = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(game);
+        var actual = Assert.IsType<LaunchProcessOwnership.ProcessIdentity>(LaunchProcessOwnership.ReadIdentity(game.Id));
+        var confirmedStartTime = sameProcessInstance ? actual.StartTime : actual.StartTime - 1;
+        const uint appId = 457140;
+        const int vanishedPid = int.MaxValue;
+        var executable = temp.CreateFile("steam", "#!/bin/sh\nexit 0\n");
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var item = new MediaItem("Steam identity fixture")
+        {
+            MediaType = MediaType.Command,
+            LauncherArgs = $"steam://rungameid/{appId}",
+            Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = executable }]
+        };
+        var tracker = new RegistrationTrackingService(temp.RootPath, game.Id, vanishedPid);
+        var processes = new LaunchProcessService();
+        var launcher = new LauncherService(temp.RootPath, new AppSettings(), new LaunchLogService(temp.GetPath("logs")),
+            launchProcessService: processes, steamProcessTrackingService: tracker);
+        var publications = 0;
+        launcher.StatisticsUpdated += _ => publications++;
+        var launch = launcher.LaunchAsync(item, cancellationToken: deadline.Token);
+        try
+        {
+            // Prepare has already taken the pre-launch snapshot when TrackAsync is entered.
+            await tracker.TrackingStarted.Task.WaitAsync(deadline.Token);
+            if (updateRegistration)
+            {
+                CreateFakeProcess(temp, vanishedPid, 1, appId, "first-game", "first-game");
+                await tracker.ExistingSessionRegistered.Task.WaitAsync(deadline.Token);
+            }
+
+            CreateFakeProcess(temp, game.Id, 1, appId, "fixture-game", "fixture-game", confirmedStartTime);
+            await tracker.GameRegistered.Task.WaitAsync(deadline.Token);
+            // The first request never exercises the force-stop path.
+            var stop = await launcher.RequestActiveSessionStopAsync(deadline.Token);
+            Assert.Equal(sameProcessInstance ? LaunchSessionStopRequestResult.ForceStopArmed
+                : LaunchSessionStopRequestResult.AlreadyExited, stop);
+            Assert.False(game.HasExited);
+            Assert.False(launch.IsCompleted);
+
+            Directory.Delete(temp.GetPath(game.Id.ToString()), recursive: true);
+            if (updateRegistration)
+                Directory.Delete(temp.GetPath(vanishedPid.ToString()), recursive: true);
+            var result = await launch.WaitAsync(deadline.Token);
+            Assert.Equal(LaunchOutcome.Started, result.Outcome);
+            Assert.True(result.WasSessionTracked);
+            Assert.False(result.WasStoppedByUser);
+            Assert.Equal(1, item.PlayCount);
+            Assert.NotNull(item.LastPlayed);
+            Assert.Equal(1, publications);
+            Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+            Assert.False(game.HasExited);
+        }
+        finally
+        {
+            await deadline.CancelAsync();
+            if (!game.HasExited)
+                game.Kill();
+            await launch.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private sealed class RegistrationTrackingService(string procRoot, int gamePid, int vanishedPid)
+        : SteamProcessTrackingService(procRoot, _ => { }, enabled: false,
+            observationDuration: TimeSpan.FromSeconds(8), initialPollInterval: TimeSpan.FromMilliseconds(10),
+            steadyPollInterval: TimeSpan.FromMilliseconds(10), quietPeriod: TimeSpan.FromMilliseconds(30),
+            candidateConfirmationDuration: TimeSpan.FromMilliseconds(20))
+    {
+        internal TaskCompletionSource TrackingStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ExistingSessionRegistered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource GameRegistered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal override Task<SteamProcessTrackingResult> TrackAsync(SteamProcessTrackingSession? session,
+            Action<IReadOnlyCollection<SteamProcessIdentity>>? onGameProcessesDetected = null,
+            CancellationToken cancellationToken = default)
+        {
+            TrackingStarted.TrySetResult();
+            return base.TrackAsync(session, identities =>
+            {
+                onGameProcessesDetected?.Invoke(identities);
+                if (identities.Any(identity => identity.ProcessId == vanishedPid))
+                    ExistingSessionRegistered.TrySetResult();
+                if (identities.Any(identity => identity.ProcessId == gamePid))
+                    GameRegistered.TrySetResult();
+            }, cancellationToken);
+        }
     }
 
     private static byte[] BuildEnvironment(params string[] entries)

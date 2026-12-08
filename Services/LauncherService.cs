@@ -502,12 +502,12 @@ public sealed class LauncherService
                     trackingPhase = "TrackSteamAppId";
                     var trackingResult = await _steamProcessTrackingService.TrackAsync(
                             steamProcessTrackingSession,
-                            onGameProcessesDetected: processIds =>
+                            onGameProcessesDetected: identities =>
                             {
                                 if (activeSession is { } registration)
-                                    _launchProcessService.UpdateWatchedSession(registration, processIds);
+                                    _launchProcessService.UpdateObservedSession(registration, identities);
                                 else
-                                    activeSession = _launchProcessService.BeginObservedSession(processIds);
+                                    activeSession = _launchProcessService.BeginObservedSession(identities);
                             },
                             cancellationToken)
                         .ConfigureAwait(false);

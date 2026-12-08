@@ -4,17 +4,15 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 
 namespace Retromind.Services;
 
 // A per-start marker follows local children even if their bootstrapper has exited.
 // The marker proves attribution for ordinary launches. It is not a boundary between users sharing an account.
-internal sealed partial class LaunchProcessOwnership
+internal sealed class LaunchProcessOwnership
 {
     private const string Variable = "RETROMIND_LAUNCH_SESSION";
     private static readonly TimeSpan ExitObservation = TimeSpan.FromMilliseconds(250);
@@ -117,8 +115,8 @@ internal sealed partial class LaunchProcessOwnership
     {
         try
         {
-            using var handle = OpenPid(identity.Pid, 0);
-            return !handle.IsInvalid && Owns(identity) && SendSignal(handle, 9, IntPtr.Zero, 0) == 0;
+            using var handle = LinuxProcessSignal.Open(identity.Pid);
+            return !handle.IsInvalid && Owns(identity) && LinuxProcessSignal.Kill(handle);
         }
         catch (EntryPointNotFoundException)
         {
@@ -213,10 +211,4 @@ internal sealed partial class LaunchProcessOwnership
 
     private static FileStream OpenProcFile(int pid, string file) =>
         new($"/proc/{pid}/{file}", FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1);
-
-    [LibraryImport("libc", EntryPoint = "pidfd_open")]
-    private static partial SafeFileHandle OpenPid(int pid, uint flags);
-
-    [LibraryImport("libc", EntryPoint = "pidfd_send_signal")]
-    private static partial int SendSignal(SafeFileHandle fd, int signal, IntPtr info, uint flags);
 }
