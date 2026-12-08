@@ -41,29 +41,37 @@ public sealed class GogPlaytimeSyncServiceTests
     }
 
     [Fact]
-    public async Task EnqueueSessionAsync_SkipsSessionsShorterThanOneMinute()
+    public async Task EnqueueSessionAsync_RequiresAtLeastOneWholeMinute()
     {
         using var temp = new TemporaryDirectory();
+        var queuePath = temp.GetPath("pending.json");
         var userIdCalls = 0;
         var apiClient = new StubApiClient();
         var service = new GogPlaytimeSyncService(
-            _ => Task.FromResult<GogGameplayCredentials?>(null),
+            _ => Task.FromResult<GogGameplayCredentials?>(new("access-token", "46988829925743611")),
             _ =>
             {
                 userIdCalls++;
                 return Task.FromResult<string?>("46988829925743611");
             },
             apiClient,
-            temp.GetPath("pending.json"), new RecordingErrorService());
+            queuePath, new RecordingErrorService());
 
-        await service.EnqueueSessionAsync(
-            CreateGogItem("1994983163"),
-            DateTimeOffset.UtcNow,
-            TimeSpan.FromSeconds(59));
+        var item = CreateGogItem("1994983163");
+        var startedAt = DateTimeOffset.UtcNow;
+        await service.EnqueueSessionAsync(item, startedAt, TimeSpan.FromTicks(TimeSpan.TicksPerMinute - 1));
 
         Assert.Equal(0, userIdCalls);
         Assert.Empty(apiClient.Posts);
-        Assert.False(File.Exists(temp.GetPath("pending.json")));
+        Assert.False(File.Exists(queuePath));
+
+        await service.EnqueueSessionAsync(item, startedAt, TimeSpan.FromMinutes(1));
+
+        Assert.Equal(1, userIdCalls);
+        Assert.True(File.Exists(queuePath));
+        await service.TrySyncPendingAsync();
+        Assert.Equal(1, Assert.Single(apiClient.Posts).TimeMinutes);
+        Assert.False(File.Exists(queuePath));
     }
 
     [Fact]

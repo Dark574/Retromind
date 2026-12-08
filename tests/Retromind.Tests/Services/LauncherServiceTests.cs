@@ -576,6 +576,47 @@ public sealed class LauncherServiceTests
         Assert.Equal(1, steamTracker.TrackCalls);
     }
 
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, true)]
+    [InlineData(5 * TimeSpan.TicksPerSecond, 0, true)]
+    [InlineData(5 * TimeSpan.TicksPerSecond + 1, 5 * TimeSpan.TicksPerSecond + 1, true)]
+    [InlineData(TimeSpan.TicksPerMinute - 1, TimeSpan.TicksPerMinute - 1, true)]
+    [InlineData(TimeSpan.TicksPerMinute, TimeSpan.TicksPerMinute, true)]
+    public async Task LaunchAsync_UsesMeasuredSteamDurationForLocalStatisticsAndThePlaytimeRequest(
+        long durationTicks, long localPlayTimeTicks, bool publishesStatistics)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        var item = CreateSteamCommandItem(temp, "Steam duration fixture");
+        var duration = TimeSpan.FromTicks(durationTicks);
+        var playtime = new StubGogPlaytimeSyncService();
+        var logs = new LaunchLogService(temp.GetPath("logs"));
+        var settings = new AppSettings { EnableGogGalaxyIntegration = true };
+        var launcher = new LauncherService(temp.RootPath, settings, logs,
+            new LaunchPlaylistService(temp.RootPath, new RecordingErrorService()), new LaunchEnvironmentService(),
+            new WinePrefixService(temp.RootPath, settings), new LaunchProcessService(),
+            new ProtonPrefixRelocationService(temp.RootPath, settings), new StubSteamProcessTrackingService(duration),
+            gogCometSessionService: null, gogPlaytimeSyncService: playtime);
+        var statistics = new List<MediaItem>();
+        launcher.StatisticsUpdated += statistics.Add;
+
+        var result = await launcher.LaunchAsync(item);
+
+        Assert.Equal(LaunchOutcome.Started, result.Outcome);
+        Assert.True(result.WasSessionTracked);
+        Assert.False(result.WasStoppedByUser);
+        Assert.Equal(publishesStatistics ? 1 : 0, item.PlayCount);
+        Assert.Equal(publishesStatistics, item.LastPlayed.HasValue);
+        Assert.Equal(publishesStatistics ? 1 : 0, statistics.Count);
+        Assert.Equal(TimeSpan.FromTicks(localPlayTimeTicks), item.TotalPlayTime);
+        var request = Assert.Single(playtime.Reports);
+        Assert.Same(item, request.Item);
+        Assert.Equal(duration, request.Duration);
+        Assert.Equal(1, playtime.SyncRequests);
+        Assert.Contains("Outcome: Tracked session completed", await logs.TryReadAsync(item.Id));
+    }
+
     [Fact]
     public async Task LaunchAsync_SteamTrackingFailureReportsWarningAndPreservesLaunch()
     {
@@ -1108,12 +1149,7 @@ public sealed class LauncherServiceTests
         var startedAt = new DateTimeOffset(2026, 10, 25, 12, 30, 45, TimeSpan.Zero);
         var duration = TimeSpan.FromMinutes(12);
 
-        await launcher.TryReportGogPlaytimeSessionAsync(
-            item,
-            recordStatistics: true,
-            wasSessionTracked: true,
-            startedAt,
-            duration);
+        await launcher.TryReportGogPlaytimeSessionAsync(item, startedAt, duration);
 
         var report = Assert.Single(playtimeService.Reports);
         Assert.Same(item, report.Item);
@@ -1136,7 +1172,6 @@ public sealed class LauncherServiceTests
 
         await launcher.TryReportGogPlaytimeSessionAsync(
             CreateGogItem("GOG game", temp.GetPath("game")),
-            recordStatistics: true, wasSessionTracked: true,
             DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5));
 
         Assert.Single(playtimeService.Reports);

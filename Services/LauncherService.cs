@@ -22,8 +22,6 @@ namespace Retromind.Services;
 /// </summary>
 public sealed class LauncherService
 {
-    private const int MinPlayTimeSeconds = 5;
-    private const int EarlyFailureThresholdSeconds = 10;
     private readonly string _libraryRootPath;
     private readonly AppSettings _settings;
     private readonly LaunchLogService _launchLogService;
@@ -358,18 +356,20 @@ public sealed class LauncherService
             process?.Dispose();
         }
 
-        var wasSessionTracked = observation.Outcome == ProcessObservationOutcome.ObservedEnd;
-        var delegatedCommandSucceeded = observation.Outcome != ProcessObservationOutcome.Cancelled &&
-                                        isDelegatedCommand &&
-                                        observation.Exit is null or { Source: ObservedExitSource.Handoff, Code: 0 };
-        if (recordStatistics && (wasSessionTracked || delegatedCommandSucceeded))
+        var completion = LaunchCompletionDecision.Evaluate(
+            observation,
+            elapsed,
+            processStartedAt,
+            isDelegatedCommand,
+            tracksByName: watchedProcessName != null && ownershipPrepared,
+            wasStoppedByUser,
+            recordStatistics,
+            consoleOutput);
+        if (completion.LocalPlayTime is { } localPlayTime)
         {
             try
             {
-                if (wasSessionTracked)
-                    await EvaluateSessionAsync(item, observation.Duration ?? elapsed).ConfigureAwait(false);
-                else
-                    await RecordLaunchAsync(item).ConfigureAwait(false);
+                await PublishStatisticsAsync(item, localPlayTime).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -377,52 +377,18 @@ public sealed class LauncherService
                     "Launcher.StatisticsUpdateFailed",
                     "The game started, but its launch statistics could not be updated.",
                     item.Id,
-                    wasSessionTracked ? "UpdateTrackedSession" : "RecordLaunch",
+                    completion.Result.WasSessionTracked ? "UpdateTrackedSession" : "RecordLaunch",
                     ex);
             }
         }
 
-        await TryReportGogPlaytimeSessionAsync(
-                item,
-                recordStatistics,
-                wasSessionTracked,
-                sessionStartedAtUtc,
-                observation.Duration ?? elapsed - processStartedAt)
-            .ConfigureAwait(false);
+        if (completion.GogPlaytime is { } gogPlaytime)
+            await TryReportGogPlaytimeSessionAsync(item, sessionStartedAtUtc, gogPlaytime).ConfigureAwait(false);
 
-        LaunchResult result;
-        if (observation.MissingWatchedProcessName is { } missingWatchedProcessName)
-        {
-            result = LaunchResult.WatchedProcessNotFound(missingWatchedProcessName, consoleOutput);
-        }
-        else if (wasSessionTracked && wasStoppedByUser)
-        {
-            result = LaunchResult.TrackedSessionStoppedByUser;
-        }
-        else if (observation.Exit is { Code: not 0 } exit &&
-                 (observation.Duration ?? elapsed - processStartedAt) <= TimeSpan.FromSeconds(EarlyFailureThresholdSeconds))
-        {
-            result = LaunchResult.ExitedEarly(
-                exit.Code,
-                consoleOutput,
-                wasSessionTracked: wasSessionTracked);
-        }
-        else
-        {
-            result = wasSessionTracked
-                ? LaunchResult.TrackedSessionCompleted
-                : LaunchResult.Started;
-        }
-
-        var logOutcome = observation.Outcome == ProcessObservationOutcome.Failed &&
-                         (watchedProcessName == null || !ownershipPrepared) && !isDelegatedCommand &&
-                         result.Outcome == LaunchOutcome.Started
-            ? "Process started; session observation failed"
-            : DescribeLaunchOutcome(result);
         await initialLogWriteTask.ConfigureAwait(false);
-        await WriteLaunchLogAsync("FinalLog", logOutcome, elapsed, observation.Exit?.Code, consoleOutput: consoleOutput)
+        await WriteLaunchLogAsync("FinalLog", completion.LogOutcome, elapsed, observation.Exit?.Code, consoleOutput: consoleOutput)
             .ConfigureAwait(false);
-        return result;
+        return completion.Result;
 
         async Task WriteLaunchLogAsync(string phase, string outcome, TimeSpan runtime, int? exitCode = null,
             string? errorMessage = null, string? consoleOutput = null)
@@ -559,26 +525,6 @@ public sealed class LauncherService
         }
     }
 
-    private enum ProcessObservationOutcome
-    {
-        Unattributed,
-        ObservedEnd,
-        Handoff,
-        ExpectedProcessNotFound,
-        Cancelled,
-        Failed
-    }
-
-    private enum ObservedExitSource { DirectRoot, Handoff }
-
-    private readonly record struct ObservedProcessExit(int Code, ObservedExitSource Source);
-
-    private readonly record struct ProcessObservationResult(
-        ProcessObservationOutcome Outcome,
-        TimeSpan? Duration = null,
-        ObservedProcessExit? Exit = null,
-        string? MissingWatchedProcessName = null);
-
     private static LaunchResult ParentalBlockResult() => LaunchResult.Failed(
         Strings.ResourceManager.GetString("Launch.ParentalBlocked", Strings.Culture) ??
         "Parental control blocks this game from starting.");
@@ -611,18 +557,11 @@ public sealed class LauncherService
 
     internal async Task TryReportGogPlaytimeSessionAsync(
         MediaItem item,
-        bool recordStatistics,
-        bool wasSessionTracked,
         DateTimeOffset startedAtUtc,
         TimeSpan duration)
     {
-        if (!recordStatistics ||
-            !wasSessionTracked ||
-            !_settings.EnableGogGalaxyIntegration ||
-            _gogPlaytimeSyncService == null)
-        {
+        if (!_settings.EnableGogGalaxyIntegration || _gogPlaytimeSyncService == null)
             return;
-        }
 
         try
         {
@@ -1170,16 +1109,6 @@ public sealed class LauncherService
         !string.IsNullOrWhiteSpace(item.PrefixPath) ||
         item.MediaType == MediaType.Emulator && emulator?.UsesWinePrefix == true;
 
-    private static string DescribeLaunchOutcome(LaunchResult result) => result.Outcome switch
-    {
-        _ when result.WasStoppedByUser => "Tracked session stopped by user",
-        LaunchOutcome.ExitedEarly => "Process started and exited early with an error",
-        LaunchOutcome.WatchedProcessNotFound => "Launcher started, but the configured game process was not found",
-        LaunchOutcome.StartFailed => "Process could not be started",
-        _ when result.WasSessionTracked => "Tracked session completed",
-        _ => "Launch handed off successfully"
-    };
-
     private static string ResolveWorkingDirectory(string? overrideDirectory, string fileName, string? launchFilePath,
         bool plannedPlaylist = false)
     {
@@ -1360,26 +1289,6 @@ public sealed class LauncherService
         return nativeWrappers != null &&
                nativeWrappers.Any(w => LaunchRuntimeHelper.ContainsUmuToken(w.Path));
     }
-
-    private async Task EvaluateSessionAsync(MediaItem item, TimeSpan elapsed)
-    {
-        var seconds = elapsed.TotalSeconds;
-
-        // if there is no time recorded, no need to record something
-        if (seconds <= 0)
-            return;
-
-        // Above the minimum threshold, we add the measured time.
-        // Below it, we only record that the item was started (PlayCount/LastPlayed),
-        // but we do not add to TotalPlayTime.
-        var effectiveSessionTime = seconds > MinPlayTimeSeconds
-            ? elapsed
-            : TimeSpan.Zero;
-
-        await PublishStatisticsAsync(item, effectiveSessionTime).ConfigureAwait(false);
-    }
-
-    private Task RecordLaunchAsync(MediaItem item) => PublishStatisticsAsync(item, TimeSpan.Zero);
 
     private Task PublishStatisticsAsync(MediaItem item, TimeSpan sessionTime)
     {

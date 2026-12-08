@@ -15,6 +15,110 @@ public sealed class LaunchObservationFailureTests
     private const string FaultMessage = "synthetic direct observation failure";
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ObservedEarlyExitPublishesStatisticsBeforeGogAndWritesTheFinalLogLast(
+        bool confirmUserStop, bool recordStatistics)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var fixture = new GameFixture(exitCode: 23);
+        using var deadline = new CancellationTokenSource(Deadline);
+        var gogEnqueue = new TaskCompletionSource<(DateTimeOffset StartedAtUtc, TimeSpan Duration)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishEnqueue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playtime = new RecordingPlaytime
+        {
+            BeforeEnqueueCompletes = (startedAtUtc, duration) =>
+            {
+                gogEnqueue.SetResult((startedAtUtc, duration));
+                return finishEnqueue.Task.WaitAsync(deadline.Token);
+            }
+        };
+        var processes = new LaunchProcessService();
+        var errors = new RecordingErrorService();
+        var launcher = fixture.CreateLauncher(processes, errors, playtime, new RecordingComet());
+        var statistics = new List<(MediaItem Item, int Count, TimeSpan PlayTime, DateTime? LastPlayed)>();
+        launcher.StatisticsUpdated += item => statistics.Add((item, item.PlayCount, item.TotalPlayTime, item.LastPlayed));
+        var beforeLaunch = DateTimeOffset.UtcNow;
+        var launch = launcher.LaunchAsync(fixture.Item, recordStatistics: recordStatistics, cancellationToken: deadline.Token);
+
+        try
+        {
+            using var runningGame = await fixture.GetLiveGameAsync(deadline.Token);
+            var initial = await fixture.ReadStartLogAsync(deadline.Token);
+            var afterStart = DateTimeOffset.UtcNow;
+            Assert.False(runningGame.HasExited);
+            Assert.Empty(statistics);
+            Assert.Empty(playtime.Durations);
+
+            if (confirmUserStop)
+            {
+                var grace = TimeSpan.FromSeconds(30);
+                Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                    await processes.RequestActiveSessionStopAsync(grace, grace, deadline.Token));
+                using var stopCancellation = new CancellationTokenSource();
+                var confirmation = processes.RequestActiveSessionStopAsync(grace, grace, stopCancellation.Token);
+                Assert.False(confirmation.IsCompleted);
+                await stopCancellation.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirmation);
+                Assert.False(runningGame.HasExited);
+            }
+
+            fixture.ReleaseGame();
+            if (recordStatistics)
+            {
+                var request = await gogEnqueue.Task.WaitAsync(deadline.Token);
+                Assert.Equal(TimeSpan.Zero, request.StartedAtUtc.Offset);
+                Assert.InRange(request.StartedAtUtc, beforeLaunch, afterStart);
+                Assert.InRange(request.Duration, TimeSpan.FromTicks(1), TimeSpan.FromSeconds(10));
+                var publication = Assert.Single(statistics);
+                Assert.Same(fixture.Item, publication.Item);
+                Assert.Equal(1, publication.Count);
+                Assert.Equal(request.Duration > TimeSpan.FromSeconds(5) ? request.Duration : TimeSpan.Zero,
+                    publication.PlayTime);
+                Assert.NotNull(publication.LastPlayed);
+                Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+                Assert.Equal(0, playtime.SyncRequests);
+                Assert.False(launch.IsCompleted);
+                Assert.Equal(initial, await fixture.Logs.TryReadAsync(fixture.Item.Id));
+                finishEnqueue.SetResult();
+            }
+
+            var result = await launch.WaitAsync(deadline.Token);
+            Assert.True(result.IsStarted);
+            Assert.True(result.WasSessionTracked);
+            Assert.Equal(confirmUserStop, result.WasStoppedByUser);
+            Assert.Equal(confirmUserStop ? LaunchOutcome.Started : LaunchOutcome.ExitedEarly, result.Outcome);
+            Assert.Equal(confirmUserStop ? null : 23, result.ExitCode);
+            Assert.Equal(recordStatistics ? 1 : 0, fixture.Item.PlayCount);
+            Assert.Equal(recordStatistics ? 1 : 0, statistics.Count);
+            Assert.Equal(recordStatistics ? 1 : 0, playtime.Durations.Count);
+            Assert.Equal(recordStatistics ? 1 : 0, playtime.SyncRequests);
+            Assert.Equal(recordStatistics, fixture.Item.LastPlayed.HasValue);
+            if (!recordStatistics)
+                Assert.Equal(TimeSpan.Zero, fixture.Item.TotalPlayTime);
+            Assert.Empty(errors.Reports);
+
+            var final = await fixture.Logs.TryReadAsync(fixture.Item.Id);
+            Assert.Contains(confirmUserStop ? "Outcome: Tracked session stopped by user"
+                : "Outcome: Process started and exited early with an error", final);
+            Assert.Contains("Exit code: 23", final);
+            Assert.Contains("fixture exit error", final);
+        }
+        finally
+        {
+            fixture.ReleaseGame();
+            finishEnqueue.TrySetResult();
+            await launch.WaitAsync(Deadline);
+            await fixture.WaitForGameFileAsync("done", CancellationToken.None);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -411,12 +515,13 @@ public sealed class LaunchObservationFailureTests
     {
         internal List<TimeSpan> Durations { get; } = [];
         internal int SyncRequests { get; private set; }
+        internal Func<DateTimeOffset, TimeSpan, Task>? BeforeEnqueueCompletes { get; init; }
 
         public Task EnqueueSessionAsync(MediaItem item, DateTimeOffset startedAtUtc, TimeSpan duration,
             CancellationToken cancellationToken = default)
         {
             Durations.Add(duration);
-            return Task.CompletedTask;
+            return BeforeEnqueueCompletes?.Invoke(startedAtUtc, duration) ?? Task.CompletedTask;
         }
 
         public void RequestPendingSync() => SyncRequests++;
