@@ -33,13 +33,14 @@ public sealed class LauncherService
     private readonly SteamProcessTrackingService _steamProcessTrackingService;
     private readonly IGogCometSessionService? _gogCometSessionService;
     private readonly IGogPlaytimeSyncService? _gogPlaytimeSyncService;
-    private readonly object _gogCometCompletionLock = new();
+    private readonly GogCometLaunches _gogCometLaunches;
     private readonly object _gogLaunchCompletionLock = new();
     private readonly HashSet<TaskCompletionSource> _activeGogLaunchCompletions = [];
     private readonly IErrorService? _errorService;
-    private PendingGogCometCompletion? _pendingGogCometCompletion;
     private int _shutdownRequested;
     private readonly object _launchLifecycleLock = new();
+    private bool _shutdownFinal;
+    private TaskCompletionSource? _resumePreparedCometLaunch;
     private readonly List<(MediaItem Item, DateTime CompletedAt, TimeSpan PlayTime)> _deferredStatistics = [];
     private bool _statisticsFrozen;
     private bool _statisticsStopped;
@@ -103,6 +104,7 @@ public sealed class LauncherService
         _gogCometSessionService = gogCometSessionService;
         _gogPlaytimeSyncService = gogPlaytimeSyncService;
         _errorService = errorService;
+        _gogCometLaunches = new GogCometLaunches(errorService);
     }
 
     internal Task<LaunchSessionStopRequestResult> RequestActiveSessionStopAsync(
@@ -179,7 +181,7 @@ public sealed class LauncherService
             nativeWrappers,
             recordStatistics);
         Process? process = null;
-        IGogCometGameSession? gogCometSession = null;
+        GogCometLaunches.Launch? gogCometLaunch = null;
         ActiveLaunchSessionRegistration? activeSession = null;
         LaunchProcessOutputCapture? outputCapture = null;
         var stopwatch = Stopwatch.StartNew();
@@ -220,13 +222,10 @@ public sealed class LauncherService
         {
             if (shouldStartGogComet)
             {
-                // A previous sidecar may still be using Comet's fixed port while
-                // completing post-game synchronization in the background.
-                await StopPendingGogCometCompletionAsync().ConfigureAwait(false);
                 try
                 {
-                    gogCometSession = await _gogCometSessionService!
-                        .TryStartAsync(item, cancellationToken)
+                    gogCometLaunch = await _gogCometLaunches
+                        .TryStartAsync(_gogCometSessionService!, item, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -243,13 +242,13 @@ public sealed class LauncherService
 
             if (ParentalControlHelper.IsPlaybackBlocked(_settings, item))
             {
-                await FinishGogCometSessionAsync(gogCometSession, allowGracefulCompletion: false).ConfigureAwait(false);
+                await _gogCometLaunches.FinishAsync(gogCometLaunch, graceful: false).ConfigureAwait(false);
                 return ParentalBlockResult();
             }
 
-            process = item.MediaType == MediaType.Command
-                ? LaunchCommand(item, environmentOverrides, launchLog, ownership)
-                : LaunchNativeOrEmulator(
+            var startInfo = item.MediaType == MediaType.Command
+                ? PrepareCommandLaunch(item, environmentOverrides, launchLog)
+                : PrepareNativeOrEmulatorLaunch(
                     item,
                     inheritedConfig,
                     nodePath,
@@ -257,12 +256,14 @@ public sealed class LauncherService
                     usePlaylistForMultiDisc,
                     environmentOverrides,
                     additionalLaunchArguments,
-                    launchLog, ownership);
+                    launchLog);
+            process = await StartLaunchProcessAsync(item, startInfo, ownership, gogCometLaunch != null, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            await FinishGogCometSessionAsync(gogCometSession, allowGracefulCompletion: false)
+            await _gogCometLaunches.FinishAsync(gogCometLaunch, graceful: false)
                 .ConfigureAwait(false);
             Debug.WriteLine($"[Launcher] Failed to launch: {ex.Message}");
             await WriteLaunchLogAsync("StartFailureLog", nameof(LaunchOutcome.StartFailed), stopwatch.Elapsed,
@@ -306,28 +307,9 @@ public sealed class LauncherService
             stopwatch.Stop();
             elapsed = stopwatch.Elapsed;
 
-            if (gogCometSession != null)
-            {
-                if (observation.Outcome == ProcessObservationOutcome.Cancelled)
-                {
-                    await FinishGogCometSessionAsync(
-                            gogCometSession,
-                            allowGracefulCompletion: false)
-                        .ConfigureAwait(false);
-                }
-                else if (Volatile.Read(ref _shutdownRequested) == 0)
-                {
-                    ScheduleGogCometCompletion(gogCometSession);
-                }
-                else
-                {
-                    await FinishGogCometSessionAsync(
-                            gogCometSession,
-                            allowGracefulCompletion: false)
-                        .ConfigureAwait(false);
-                }
-            }
-            gogCometSession = null;
+            await _gogCometLaunches.FinishAsync(gogCometLaunch,
+                    graceful: observation.Outcome != ProcessObservationOutcome.Cancelled && !IsShuttingDown)
+                .ConfigureAwait(false);
 
             if (activeSession is { } registration)
             {
@@ -577,10 +559,7 @@ public sealed class LauncherService
         }
     }
 
-    internal async Task StopPendingGogCometCompletionAsync()
-    {
-        await StopPendingGogCometCompletionAsync(TimeSpan.Zero).ConfigureAwait(false);
-    }
+    internal Task StopPendingGogCometCompletionAsync() => _gogCometLaunches.StopPendingAsync(TimeSpan.Zero);
 
     internal async Task PrepareForShutdownAsync(TimeSpan gracePeriod)
     {
@@ -616,46 +595,24 @@ public sealed class LauncherService
         if (remainingGracePeriod < TimeSpan.Zero)
             remainingGracePeriod = TimeSpan.Zero;
 
-        await StopPendingGogCometCompletionAsync(remainingGracePeriod).ConfigureAwait(false);
+        await _gogCometLaunches.StopPendingAsync(remainingGracePeriod).ConfigureAwait(false);
         lock (_launchLifecycleLock)
             _statisticsFrozen = true;
     }
 
-    private async Task StopPendingGogCometCompletionAsync(TimeSpan gracefulWait)
+    internal Task FinishCometShutdownAsync()
     {
-        PendingGogCometCompletion? pendingCompletion;
-        lock (_gogCometCompletionLock)
-            pendingCompletion = _pendingGogCometCompletion;
-
-        if (pendingCompletion == null)
-            return;
-
-        if (gracefulWait > TimeSpan.Zero && !pendingCompletion.Completion.IsCompleted)
-        {
-            try
-            {
-                await pendingCompletion.Completion
-                    .WaitAsync(gracefulWait)
-                    .ConfigureAwait(false);
-                return;
-            }
-            catch (TimeoutException)
-            {
-                // The bounded graceful window expired. Cancel below so the
-                // sidecar cannot outlive Retromind or retain its fixed port.
-            }
-        }
-
-        lock (_gogCometCompletionLock)
-        {
-            if (ReferenceEquals(_pendingGogCometCompletion, pendingCompletion))
-                pendingCompletion.Cancellation.Cancel();
-        }
-
-        await pendingCompletion.Completion.ConfigureAwait(false);
+        BeginFinalShutdown();
+        return _gogCometLaunches.FinishShutdownAsync(GogCometLaunches.ReleaseBudget);
     }
 
-    internal void CancelPendingGogCometCompletion()
+    internal void StopCometForLifetimeExit()
+    {
+        BeginFinalShutdown();
+        _gogCometLaunches.StopForLifetimeExit();
+    }
+
+    internal void CompleteStatisticsShutdown()
     {
         BeginShutdown();
         lock (_launchLifecycleLock)
@@ -663,8 +620,6 @@ public sealed class LauncherService
             _statisticsStopped = true;
             _deferredStatistics.Clear();
         }
-        lock (_gogCometCompletionLock)
-            _pendingGogCometCompletion?.Cancellation.Cancel();
     }
 
     internal void BeginShutdown()
@@ -673,93 +628,72 @@ public sealed class LauncherService
             Volatile.Write(ref _shutdownRequested, 1);
     }
 
+    private void BeginFinalShutdown()
+    {
+        lock (_launchLifecycleLock)
+        {
+            _shutdownFinal = true;
+            Volatile.Write(ref _shutdownRequested, 1);
+            _resumePreparedCometLaunch?.TrySetResult();
+            _resumePreparedCometLaunch = null;
+        }
+    }
+
     internal void ResumeAfterCancelledShutdown() =>
         UiThreadHelper.Post(() =>
         {
             lock (_launchLifecycleLock)
             {
-                if (_statisticsStopped)
+                if (_statisticsStopped || _shutdownFinal)
                     return;
                 _statisticsFrozen = false;
                 Volatile.Write(ref _shutdownRequested, 0);
+                _resumePreparedCometLaunch?.TrySetResult();
+                _resumePreparedCometLaunch = null;
                 foreach (var (item, completedAt, playTime) in _deferredStatistics)
                     UpdateStats(item, completedAt, playTime);
                 _deferredStatistics.Clear();
             }
         });
 
-    private Process? StartLaunchProcess(ProcessStartInfo startInfo, LaunchProcessOwnership? ownership)
+    private async Task<Process?> StartLaunchProcessAsync(MediaItem item, ProcessStartInfo startInfo,
+        LaunchProcessOwnership? ownership, bool hasPreparedComet, CancellationToken cancellationToken)
     {
-        lock (_launchLifecycleLock)
+        var waitedForClose = false;
+        while (true)
         {
-            if (IsShuttingDown)
-                throw new OperationCanceledException("Retromind is closing.");
-            return _launchProcessService.Start(startInfo, ownership);
+            Task closeDecision;
+            lock (_launchLifecycleLock)
+            {
+                if (hasPreparedComet)
+                    cancellationToken.ThrowIfCancellationRequested();
+                if (!IsShuttingDown)
+                {
+                    if (waitedForClose && ParentalControlHelper.IsPlaybackBlocked(_settings, item))
+                        throw new InvalidOperationException(ParentalBlockResult().ErrorMessage);
+                    return _launchProcessService.Start(startInfo, ownership);
+                }
+                if (_shutdownFinal || !hasPreparedComet)
+                    throw new OperationCanceledException("Retromind is closing.");
+
+                // This earlier GOG launch can resume, but the OS start stays blocked until the close decision.
+                _resumePreparedCometLaunch ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                closeDecision = _resumePreparedCometLaunch.Task;
+            }
+
+            await closeDecision.WaitAsync(cancellationToken).ConfigureAwait(false);
+            waitedForClose = true;
         }
     }
 
-    private void ScheduleGogCometCompletion(IGogCometGameSession session)
-    {
-        var cancellation = new CancellationTokenSource();
-        var completion = FinishGogCometSessionAsync(
-            session,
-            allowGracefulCompletion: true,
-            cancellationToken: cancellation.Token);
-        var pendingCompletion = new PendingGogCometCompletion(cancellation, completion);
-
-        lock (_gogCometCompletionLock)
-            _pendingGogCometCompletion = pendingCompletion;
-
-        _ = ClearPendingGogCometCompletionAsync(pendingCompletion);
-    }
-
-    private async Task ClearPendingGogCometCompletionAsync(
-        PendingGogCometCompletion pendingCompletion)
-    {
-        await pendingCompletion.Completion.ConfigureAwait(false);
-        lock (_gogCometCompletionLock)
-        {
-            if (ReferenceEquals(_pendingGogCometCompletion, pendingCompletion))
-                _pendingGogCometCompletion = null;
-        }
-
-        pendingCompletion.Cancellation.Dispose();
-    }
-
-    private static async Task FinishGogCometSessionAsync(
-        IGogCometGameSession? session,
-        bool allowGracefulCompletion,
-        CancellationToken cancellationToken = default)
-    {
-        if (session == null)
-            return;
-
-        try
-        {
-            if (allowGracefulCompletion)
-                await session.CompleteAsync(cancellationToken).ConfigureAwait(false);
-            else
-                await session.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[Comet] Session cleanup failed: {ex.Message}");
-        }
-    }
-
-    private sealed record PendingGogCometCompletion(
-        CancellationTokenSource Cancellation,
-        Task Completion);
-
-    private Process? LaunchCommand(
+    private ProcessStartInfo PrepareCommandLaunch(
         MediaItem item,
         IReadOnlyDictionary<string, string>? environmentOverrides,
-        LaunchLogBuilder launchLog,
-        LaunchProcessOwnership? ownership)
+        LaunchLogBuilder launchLog)
     {
         var (startInfo, target) = PrepareCommandStartInfo(item, environmentOverrides, _launchEnvironmentService);
         launchLog.CaptureProcessStart(startInfo, target, environmentOverrides);
-        return StartLaunchProcess(startInfo, ownership);
+        return startInfo;
     }
 
     internal static (ProcessStartInfo StartInfo, string Target) PrepareCommandStartInfo(MediaItem item,
@@ -842,7 +776,7 @@ public sealed class LauncherService
         return !string.IsNullOrWhiteSpace(commandToken) && IsStoreCommandToken(commandToken);
     }
 
-    private Process? LaunchNativeOrEmulator(
+    private ProcessStartInfo PrepareNativeOrEmulatorLaunch(
         MediaItem item,
         EmulatorConfig? inheritedConfig,
         List<string>? nodePath,
@@ -850,8 +784,7 @@ public sealed class LauncherService
         bool usePlaylistForMultiDisc,
         IReadOnlyDictionary<string, string>? environmentOverrides,
         IReadOnlyList<string>? additionalLaunchArguments,
-        LaunchLogBuilder launchLog,
-        LaunchProcessOwnership? ownership)
+        LaunchLogBuilder launchLog)
     {
         var launchFilePath = _launchPlaylistService.ResolveLaunchFilePath(
             item,
@@ -914,7 +847,7 @@ public sealed class LauncherService
         {
             ValidateLaunchPrefix(WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime), knownRuntime);
         }
-        return StartLaunchProcess(startInfo, ownership);
+        return startInfo;
     }
 
     internal static (ProcessStartInfo StartInfo, PrefixResolution? Prefix) PrepareNativeOrEmulatorStartInfo(

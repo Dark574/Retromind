@@ -988,17 +988,36 @@ public partial class MainWindowViewModel : ViewModelBase
 
     internal async Task CleanupAsync()
     {
-        if (Interlocked.Exchange(ref _cleanupOnce, 1) != 0)
+        var ownsDesktopCleanup = Interlocked.Exchange(ref _cleanupOnce, 1) == 0;
+        if (!ownsDesktopCleanup)
+        {
+            await _launcherService.FinishCometShutdownAsync().ConfigureAwait(false);
             return;
+        }
 
-        try { await ShutdownBigModeAsync().ConfigureAwait(false); }
-        finally { await UiThreadHelper.InvokeAsync(ReleaseDesktopResources).ConfigureAwait(false); }
+        try
+        {
+            await _launcherService.FinishCometShutdownAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                await ShutdownBigModeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                await UiThreadHelper.InvokeAsync(ReleaseDesktopResources).ConfigureAwait(false);
+            }
+        }
     }
 
     // Best-effort fallback for a lifetime exit that bypasses the awaited window close.
     public void Cleanup()
     {
-        if (Interlocked.Exchange(ref _cleanupOnce, 1) != 0)
+        var ownsDesktopCleanup = Interlocked.Exchange(ref _cleanupOnce, 1) == 0;
+        RunCleanupStep("Comet process stop", _launcherService.StopCometForLifetimeExit);
+        if (!ownsDesktopCleanup)
             return;
 
         _ = ShutdownBigModeAsync();
@@ -1035,7 +1054,7 @@ public partial class MainWindowViewModel : ViewModelBase
             finally { refresh?.Dispose(); }
         });
         RunCleanupStep("startup maintenance", () => _startupWarmupCts?.Cancel());
-        RunCleanupStep("GOG launch completion", _launcherService.CancelPendingGogCometCompletion);
+        RunCleanupStep("launch statistics", _launcherService.CompleteStatisticsShutdown);
         RunCleanupStep("achievement progress", RetroAchievementsProgress.Dispose);
         RunCleanupStep("download queue", _downloads.Release);
         RunCleanupStep("controller monitoring", _gamepadService.StopMonitoring);

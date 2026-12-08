@@ -495,7 +495,8 @@ public sealed class LaunchObservationFailureTests
         internal TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int ImmediateDisposals { get; private set; }
 
-        public Task<IGogCometGameSession?> TryStartAsync(MediaItem item, CancellationToken ct = default) =>
+        public Task<IGogCometGameSession?> TryStartAsync(
+            MediaItem item, Action<CometProcessLifetime> startProcess, CancellationToken ct = default) =>
             Task.FromResult<IGogCometGameSession?>(this);
 
         public Task CompleteAsync(CancellationToken ct = default)

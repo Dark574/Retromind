@@ -27,6 +27,7 @@ internal sealed class GogCometSessionService : IGogCometSessionService
 
     public async Task<IGogCometGameSession?> TryStartAsync(
         MediaItem item,
+        Action<CometProcessLifetime> startProcess,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -44,7 +45,7 @@ internal sealed class GogCometSessionService : IGogCometSessionService
                 return null;
 
             var processSession = await _processRunner
-                .StartAsync(credentials, startupCts.Token)
+                .StartAsync(credentials, startupCts.Token, startProcess)
                 .ConfigureAwait(false);
             return new GogCometGameSession(processSession);
         }
@@ -61,13 +62,8 @@ internal sealed class GogCometSessionService : IGogCometSessionService
     private sealed class GogCometGameSession(
         CometProcessRunner.CometProcessSession processSession) : IGogCometGameSession
     {
-        private int _disposed;
-
         public async Task CompleteAsync(CancellationToken ct = default)
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-
             try
             {
                 await processSession
@@ -91,12 +87,6 @@ internal sealed class GogCometSessionService : IGogCometSessionService
             }
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-
-            await processSession.DisposeAsync().ConfigureAwait(false);
-        }
+        public ValueTask DisposeAsync() => processSession.DisposeAsync();
     }
 }

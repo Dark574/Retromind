@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -52,7 +51,8 @@ internal sealed class CometProcessRunner
 
     internal async Task<CometProcessSession> StartAsync(
         CometCredentials credentials,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<CometProcessLifetime>? startProcess = null)
     {
         ValidateCredentials(credentials);
         var credentialBytes = JsonSerializer.SerializeToUtf8Bytes(credentials);
@@ -71,6 +71,7 @@ internal sealed class CometProcessRunner
         {
             StartInfo = CreateStartInfo(executablePath)
         };
+        var lifetime = new CometProcessLifetime(process);
         var diagnosticLog = new CometDiagnosticLog(
             Path.Combine(_dataDirectory, DiagnosticLogFileName),
             MaximumDiagnosticCharacters,
@@ -82,19 +83,14 @@ internal sealed class CometProcessRunner
         var readiness = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task stdoutTask = Task.CompletedTask;
         Task stderrTask = Task.CompletedTask;
-        Task exitTask = Task.CompletedTask;
-
         try
         {
-            try
-            {
-                if (!process.Start())
-                    throw new CometProcessException("Comet could not be started.");
-            }
-            catch (Win32Exception ex)
-            {
-                throw new CometProcessException("Comet could not be started.", ex);
-            }
+            ct.ThrowIfCancellationRequested();
+            if (startProcess == null)
+                lifetime.Start();
+            else
+                startProcess(lifetime);
+            var exitTask = lifetime.Exit;
 
             stdoutTask = DrainOutputAsync(process.StandardOutput, readiness, outputCts.Token);
             stderrTask = DrainOutputAsync(
@@ -102,8 +98,6 @@ internal sealed class CometProcessRunner
                 readiness,
                 outputCts.Token,
                 diagnosticLog.AppendError);
-            exitTask = process.WaitForExitAsync();
-
             await process.StandardInput.BaseStream
                 .WriteAsync(credentialBytes.AsMemory(), ct)
                 .ConfigureAwait(false);
@@ -119,9 +113,10 @@ internal sealed class CometProcessRunner
 
             if (completed == readiness.Task && !process.HasExited)
             {
+                ct.ThrowIfCancellationRequested();
                 return new CometProcessSession(
                     process,
-                    exitTask,
+                    lifetime,
                     stdoutTask,
                     stderrTask,
                     outputCts,
@@ -140,12 +135,12 @@ internal sealed class CometProcessRunner
         }
         catch
         {
-            TryKill(process);
+            lifetime.RequestStop();
             outputCts.Cancel();
-            await ObserveTasksAsync(exitTask, stdoutTask, stderrTask).ConfigureAwait(false);
+            await ObserveTasksAsync(lifetime.Exit, stdoutTask, stderrTask).ConfigureAwait(false);
             outputCts.Dispose();
             diagnosticLog.Dispose();
-            process.Dispose();
+            lifetime.Dispose();
             throw;
         }
         finally
@@ -236,19 +231,6 @@ internal sealed class CometProcessRunner
         catch
         {
             // Best effort for filesystems without Unix permission support.
-        }
-    }
-
-    private static void TryKill(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
-        catch
-        {
-            // Best effort during startup failure and cancellation.
         }
     }
 
@@ -385,23 +367,26 @@ internal sealed class CometProcessRunner
     internal sealed class CometProcessSession : IAsyncDisposable
     {
         private readonly Process _process;
+        private readonly CometProcessLifetime _lifetime;
         private readonly Task _exitTask;
         private readonly Task _stdoutTask;
         private readonly Task _stderrTask;
         private readonly CancellationTokenSource _outputCts;
         private readonly CometDiagnosticLog _diagnosticLog;
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _disposed;
 
         internal CometProcessSession(
             Process process,
-            Task exitTask,
+            CometProcessLifetime lifetime,
             Task stdoutTask,
             Task stderrTask,
             CancellationTokenSource outputCts,
             CometDiagnosticLog diagnosticLog)
         {
             _process = process;
-            _exitTask = exitTask;
+            _lifetime = lifetime;
+            _exitTask = lifetime.Exit;
             _stdoutTask = stdoutTask;
             _stderrTask = stderrTask;
             _outputCts = outputCts;
@@ -415,18 +400,30 @@ internal sealed class CometProcessRunner
         internal Task WaitForExitAsync(CancellationToken ct = default) =>
             _exitTask.WaitAsync(ct);
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                _ = ReleaseAsync();
+            return new ValueTask(_released.Task);
+        }
 
-            TryKill(_process);
-            await ObserveTasksAsync(_exitTask).ConfigureAwait(false);
-            _outputCts.Cancel();
-            await ObserveTasksAsync(_stdoutTask, _stderrTask).ConfigureAwait(false);
-            _outputCts.Dispose();
-            _diagnosticLog.Dispose();
-            _process.Dispose();
+        private async Task ReleaseAsync()
+        {
+            try
+            {
+                _lifetime.RequestStop();
+                await ObserveTasksAsync(_exitTask).ConfigureAwait(false);
+                _outputCts.Cancel();
+                await ObserveTasksAsync(_stdoutTask, _stderrTask).ConfigureAwait(false);
+                _outputCts.Dispose();
+                _diagnosticLog.Dispose();
+                _lifetime.Dispose();
+                _released.SetResult();
+            }
+            catch (Exception ex)
+            {
+                _released.SetException(ex);
+            }
         }
     }
 }

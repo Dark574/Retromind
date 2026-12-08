@@ -1029,6 +1029,7 @@ public sealed class LauncherServiceTests
     [Fact]
     public async Task PrepareForShutdownAsync_WaitsForActiveGogLaunchLocalCompletion()
     {
+        AvaloniaTestDispatcher.EnsureStarted();
         using var temp = new TemporaryDirectory();
         var scriptPath = temp.CreateFile("gog-shutdown-local.sh", "#!/bin/sh\nexit 0\n");
         File.SetUnixFileMode(
@@ -1045,14 +1046,21 @@ public sealed class LauncherServiceTests
 
         var launchTask = launcher.LaunchAsync(item, recordStatistics: false);
         await cometService.StartEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        var shutdownTask = launcher.PrepareForShutdownAsync(TimeSpan.FromSeconds(2));
+        var shutdownTask = launcher.PrepareForShutdownAsync(TimeSpan.FromMilliseconds(200));
 
         Assert.False(shutdownTask.IsCompleted);
         cometService.StartBlocker.SetResult();
-        await Task.WhenAll(launchTask, shutdownTask).WaitAsync(TimeSpan.FromSeconds(2));
+        await shutdownTask.WaitAsync(TimeSpan.FromSeconds(2));
 
+        Assert.False(launchTask.IsCompleted);
         Assert.Equal(0, cometService.Session.CompleteCalls);
-        Assert.Equal(1, cometService.Session.DisposeCalls);
+        Assert.Equal(0, cometService.Session.DisposeCalls);
+
+        launcher.ResumeAfterCancelledShutdown();
+        var launch = await launchTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(launch.IsStarted);
+        Assert.Equal(1, cometService.Session.CompleteCalls);
+        Assert.Equal(0, cometService.Session.DisposeCalls);
     }
 
     [Fact]
@@ -1260,7 +1268,7 @@ public sealed class LauncherServiceTests
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<IGogCometGameSession?> TryStartAsync(
-            MediaItem item,
+            MediaItem item, Action<CometProcessLifetime> startProcess,
             CancellationToken ct = default)
         {
             StartCalls++;

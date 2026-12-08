@@ -14,5 +14,6 @@ internal interface IGogCometSessionService
 {
     Task<IGogCometGameSession?> TryStartAsync(
         MediaItem item,
+        Action<CometProcessLifetime> startProcess,
         CancellationToken ct = default);
 }
