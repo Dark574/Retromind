@@ -204,14 +204,20 @@ public sealed class LaunchProcessService
                 if (session.FirstStopRequestUtc is not { } firstRequest ||
                     now - firstRequest > confirmationWindow)
                 {
-                    session.FirstStopRequestUtc = now;
                     if (session.ObservedSteamProcesses is { } observed)
                     {
-                        // CloseMainWindow has no Linux implementation. The first request only arms the stop.
-                        return observed.Values.Any(IsCurrentObservedSteamProcess)
-                            ? LaunchSessionStopRequestResult.ForceStopArmed
-                            : LaunchSessionStopRequestResult.AlreadyExited;
+                        if (!observed.Values.Any(IsCurrentObservedSteamProcess))
+                        {
+                            session.FirstStopRequestUtc = null;
+                            return LaunchSessionStopRequestResult.AlreadyExited;
+                        }
+
+                        // CloseMainWindow returns false on Linux. A valid first request arms the stop.
+                        session.FirstStopRequestUtc = now;
+                        return LaunchSessionStopRequestResult.ForceStopArmed;
                     }
+
+                    session.FirstStopRequestUtc = now;
                 }
                 else
                 {

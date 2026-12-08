@@ -218,6 +218,108 @@ public sealed class LaunchProcessServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ObservedSessionStopRequiresTwoGesturesAfterARejectedFirstRequest(bool includeInvalidIdentities)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var process = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(process);
+        var identity = SteamIdentity(process);
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession(includeInvalidIdentities
+            ? [identity with { StartTime = identity.StartTime - 1 }, identity with { StartTime = 0 }]
+            : []);
+        var window = TimeSpan.FromSeconds(30);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.False(service.WasStopRequested(registration));
+            Assert.False(process.HasExited);
+
+            service.UpdateObservedSession(registration, [identity]);
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.False(service.WasStopRequested(registration));
+            Assert.False(process.HasExited);
+
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopRequested,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(service.WasStopRequested(registration));
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            if (!process.HasExited)
+                process.Kill();
+        }
+    }
+
+    [Fact]
+    public async Task ObservedSessionStopKeepsIntentClearWhenNoTargetIsAvailable()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession([]);
+        var window = TimeSpan.FromSeconds(30);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.False(service.WasStopRequested(registration));
+
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, window));
+            Assert.False(service.WasStopRequested(registration));
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+        }
+    }
+
+    [Fact]
+    public async Task ObservedSessionStopRequiresAnotherFirstGestureAfterTheConfirmationWindowExpires()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var process = Process.Start("/bin/sleep", "30");
+        Assert.NotNull(process);
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession([SteamIdentity(process)]);
+        var shortWindow = TimeSpan.FromMilliseconds(50);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, shortWindow));
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, shortWindow));
+            Assert.False(service.WasStopRequested(registration));
+            Assert.False(process.HasExited);
+
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopRequested,
+                await service.RequestActiveSessionStopAsync(TimeSpan.Zero, TimeSpan.FromSeconds(30)));
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(service.WasStopRequested(registration));
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            if (!process.HasExited)
+                process.Kill();
+        }
+    }
+
     [Fact]
     public async Task ObservedSessionStopDoesNotTargetAReplacementRegistrationDuringTheGracePeriod()
     {
@@ -356,6 +458,48 @@ public sealed class LaunchProcessServiceTests
             service.EndActiveSession(registration);
             if (!process.HasExited)
                 process.Kill();
+        }
+    }
+
+    [Fact]
+    public async Task ObservedSessionStopRetainsConfirmedIntentWhenTheProcessExitsDuringGrace()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var temp = new TemporaryDirectory();
+        var exitPath = temp.GetPath("exit");
+        var startInfo = new ProcessStartInfo("/bin/sh");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("while [ ! -e \"$1\" ]; do /bin/sleep 0.02; done; exit 0");
+        startInfo.ArgumentList.Add("sh");
+        startInfo.ArgumentList.Add(exitPath);
+        using var process = Process.Start(startInfo);
+        Assert.NotNull(process);
+
+        var service = new LaunchProcessService();
+        var registration = service.BeginObservedSession([SteamIdentity(process)]);
+        var grace = TimeSpan.FromSeconds(2);
+        var window = TimeSpan.FromSeconds(30);
+        try
+        {
+            Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                await service.RequestActiveSessionStopAsync(grace, window));
+            var pending = service.RequestActiveSessionStopAsync(grace, window);
+            Assert.False(pending.IsCompleted);
+            Assert.True(service.WasStopRequested(registration));
+
+            File.WriteAllText(exitPath, "");
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(0, process.ExitCode);
+            Assert.Equal(LaunchSessionStopRequestResult.AlreadyExited, await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(service.WasStopRequested(registration));
+        }
+        finally
+        {
+            service.EndActiveSession(registration);
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
     }
 
