@@ -59,6 +59,41 @@ internal static partial class LinuxFileSystemHelper
             return new DirectoryHandle(OpenAt(_handle, name, DirectoryFlags, 0), expected, name);
         }
 
+        internal DirectoryHandle Duplicate() => new(OpenAt(_handle, ".", DirectoryFlags, 0), Identity, ".");
+
+        internal System.Collections.Generic.IEnumerable<string> EnumerateNames()
+        {
+            var handlePath = $"/proc/self/fd/{_handle.DangerousGetHandle().ToInt32()}";
+            foreach (var path in Directory.EnumerateFileSystemEntries(handlePath))
+                yield return Path.GetFileName(path);
+        }
+
+        internal FileStamp? ObserveFile(string name)
+        {
+            RequireChildName(name);
+            return Observe(_handle, name, NoFollowNoAutomount);
+        }
+
+        internal FileStamp ObserveOpenedFile(FileStream stream) =>
+            Observe(stream.SafeFileHandle, "", EmptyPath) ?? throw new IOException("The opened archive file vanished.");
+
+        private FileStamp? Observe(SafeFileHandle fd, string name, int flags)
+        {
+            const uint fields = IdentityFields | 0x0200 | 0x0080 | 0x0040; // size, change time, modification time
+            if (Statx(fd.DangerousGetHandle().ToInt32(), name, flags, fields, out var status) != 0)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error == 2)
+                    return null;
+                throw new IOException($"Could not inspect archive file '{name}' (errno {error}).");
+            }
+            var identity = ReadIdentity(status, fields, name);
+            if (!identity.IsRegularFile || identity.MountId != Identity.MountId || status.NumberOfLinks != 1)
+                throw new IOException($"The archive file is linked, mounted or not regular: '{name}'.");
+            return new FileStamp(identity, checked((long)status.Size), status.ChangeTimeSeconds, status.ChangeTimeNanoseconds,
+                status.WriteTimeSeconds, status.WriteTimeNanoseconds);
+        }
+
         internal EntryIdentity? ReadRegularFile(string name)
         {
             var entry = ReadEntry(name, out var links);
@@ -100,6 +135,14 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"The archive metadata entry changed before publication: '{target}'.");
             if (RenameAt(_handle, temporary, _handle, target) != 0)
                 throw new IOException($"Could not publish archive metadata '{target}' (errno {Marshal.GetLastPInvokeError()}).");
+        }
+
+        internal void PublishNew(string temporary, EntryIdentity created, string target)
+        {
+            if (ReadRegularFile(temporary) != created || ReadRegularFile(target) != null)
+                throw new IOException($"The archive metadata destination is occupied: '{target}'.");
+            if (RenameAt2(_handle, temporary, _handle, target, 1) != 0) // RENAME_NOREPLACE
+                throw new IOException($"Could not publish new archive metadata '{target}' (errno {Marshal.GetLastPInvokeError()}).");
         }
 
         internal void RemoveTemporary(string name, EntryIdentity created)
@@ -148,11 +191,17 @@ internal static partial class LinuxFileSystemHelper
         public void Dispose() => _handle.Dispose();
     }
 
+    internal readonly record struct FileStamp(EntryIdentity Identity, long Size, long ChangeSeconds, uint ChangeNanoseconds,
+        long WriteSeconds, uint WriteNanoseconds);
+
     [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenAt(SafeFileHandle directory, string name, int flags, uint mode);
 
     [LibraryImport("libc", EntryPoint = "renameat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int RenameAt(SafeFileHandle sourceDirectory, string source, SafeFileHandle targetDirectory, string target);
+
+    [LibraryImport("libc", EntryPoint = "renameat2", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int RenameAt2(SafeFileHandle sourceDirectory, string source, SafeFileHandle targetDirectory, string target, uint flags);
 
     [LibraryImport("libc", EntryPoint = "unlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int UnlinkAt(SafeFileHandle directory, string name, int flags);

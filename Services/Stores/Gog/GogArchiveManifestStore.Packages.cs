@@ -1,0 +1,331 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed partial class GogArchiveManifestStore
+{
+    private const int MaxReceiptBytes = 1024 * 1024;
+
+    internal Task<GogArchiveReceiptIndex> ReadPackagesAsync(DownloadSettings selection, GogArchiveManifestSnapshot expected,
+        CancellationToken ct = default) => Task.Run(() =>
+    {
+        try
+        {
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || expected.Status != GogArchiveManifestStatus.Ready ||
+                !SameSnapshot(Read(archive), expected))
+                return new GogArchiveReceiptIndex([], [new(".", GogArchiveReceiptProblem.Unsafe)]);
+            var found = new List<GogArchivePackageReceipt>();
+            var issues = new List<GogArchiveReceiptIssue>();
+            foreach (var path in expected.Assignments.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                ReadPackagesInDirectory(archive, path, found, issues, ct);
+            }
+            archive.Verify();
+            return new GogArchiveReceiptIndex(found, issues);
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            return new GogArchiveReceiptIndex([], [new(".", GogArchiveReceiptProblem.Unsafe)]);
+        }
+    }, ct);
+
+    internal bool IsRecordedAtCurrentLocation(DownloadSettings selection, GogArchiveManifestSnapshot expected,
+        GogArchivePackageReceipt receipt)
+    {
+        try
+        {
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, receipt.Assignment))
+                return false;
+            using var directory = archive.OpenDirectory(receipt.SourceDirectory);
+            return directory != null && MatchesFiles(archive, directory, receipt) &&
+                FindReceipt(archive, receipt.Assignment.RelativePath, receipt.FileName) is { } stored &&
+                stored.GenerationId == receipt.GenerationId && stored.VerifiedUtc == receipt.VerifiedUtc;
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return false; }
+    }
+
+    internal GogArchiveAdoptionItem ConfirmPreviouslyRecorded(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, GogArchivePackageReceipt receipt, CancellationToken ct)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, receipt.Assignment))
+                return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
+            using var lease = archive.TryLease();
+            if (lease == null)
+                return Outcome(GogArchiveAdoptionStatus.Busy);
+            if (!IsCurrentAssignment(archive, expected, receipt.Assignment))
+                return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
+            using var directory = archive.OpenDirectory(receipt.Assignment.RelativePath);
+            using var source = archive.OpenDirectory(receipt.SourceDirectory);
+            if (directory == null || source == null || !MatchesFiles(archive, source, receipt) ||
+                FindReceipt(archive, receipt.Assignment.RelativePath, receipt.FileName) is not { } stored ||
+                stored.VerifiedUtc != receipt.VerifiedUtc || !stored.Files.SequenceEqual(receipt.Files))
+                return Outcome(GogArchiveAdoptionStatus.Changed);
+            directory.Flush();
+            archive.VerifyLease();
+            return new(receipt.Assignment.ProductId, receipt.SourceDirectory, GogArchiveAdoptionStatus.AlreadyRecorded, stored);
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return Outcome(GogArchiveAdoptionStatus.Uncertain); }
+
+        GogArchiveAdoptionItem Outcome(GogArchiveAdoptionStatus status) =>
+            new(receipt.Assignment.ProductId, receipt.SourceDirectory, status);
+    }
+
+    internal GogArchiveAdoptionItem PublishPackage(DownloadSettings selection, GogArchiveManifestSnapshot expected,
+        GogArchiveAssignment assignment, string source, LinuxFileSystemHelper.EntryIdentity sourceIdentity,
+        GogArchivePackageResult package, Func<bool> providerSessionCurrent, CancellationToken ct)
+    {
+        if (expected.Status != GogArchiveManifestStatus.Ready || assignment.ProductId != package.Product.Id ||
+            !ContainsDirectory(assignment.RelativePath, source) || package.VariantAmbiguous ||
+            package.Evidence is not (GogArchiveEvidence.Current or GogArchiveEvidence.Historical) ||
+            package.Parts.Count == 0 || package.Parts.Any(part => part.Status != GogArchivePartStatus.Verified ||
+                part.Stamp == null || !IsHex(part.Sha256, 64)))
+            return Outcome(GogArchiveAdoptionStatus.Rejected);
+
+        var published = false;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, assignment))
+                return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
+            using var lease = archive.TryLease();
+            if (lease == null)
+                return Outcome(GogArchiveAdoptionStatus.Busy);
+            if (!IsCurrentAssignment(archive, expected, assignment))
+                return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
+
+            using var directory = archive.OpenDirectory(assignment.RelativePath);
+            using var filesDirectory = archive.OpenDirectory(source);
+            if (directory == null || filesDirectory?.Identity != sourceIdentity)
+                return Outcome(GogArchiveAdoptionStatus.Changed);
+            var receipt = GogArchivePackageReceipt.Create(archive.Id, assignment, source, package);
+            if (!ValidateReceipt(receipt, archive.Id, assignment.RelativePath, receipt.FileName))
+                return Outcome(GogArchiveAdoptionStatus.Rejected);
+
+            var found = new List<GogArchivePackageReceipt>();
+            var issues = new List<GogArchiveReceiptIssue>();
+            ReadPackagesInDirectory(archive, assignment.RelativePath, found, issues, ct);
+            if (issues.Count > 0)
+                return Outcome(GogArchiveAdoptionStatus.InvalidMetadata);
+
+            VerifyFiles();
+            if (found.FirstOrDefault(prior => prior.GenerationId == receipt.GenerationId) is { } previous)
+            {
+                // In particular, finish a previous publication whose directory sync was uncertain.
+                directory.Flush();
+                archive.VerifyLease();
+                return new(assignment.ProductId, source, GogArchiveAdoptionStatus.AlreadyRecorded, previous);
+            }
+
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(receipt, JsonOptions);
+            if (bytes.Length > MaxReceiptBytes)
+                return Outcome(GogArchiveAdoptionStatus.Rejected);
+
+            directory.Flush();
+            Write(archive, receipt.FileName, null, bytes, () => published = true, VerifyFiles, directory);
+            VerifyFiles();
+            return new(assignment.ProductId, source, GogArchiveAdoptionStatus.Saved, receipt, bytes.Length);
+
+            void VerifyFiles()
+            {
+                // After publication finish the durability check even if cancellation has arrived.
+                if (!published)
+                    ct.ThrowIfCancellationRequested();
+                if (!IsCurrentAssignment(archive, expected, assignment))
+                    throw new AdoptionChangedException(GogArchiveAdoptionStatus.StaleAssignment);
+                if (archive.FindDirectory(assignment.RelativePath) != directory.Identity ||
+                    archive.FindDirectory(source) != sourceIdentity || !MatchesFiles(archive, filesDirectory, receipt) ||
+                    receipt.Evidence == GogArchiveReceiptEvidence.Provider && !providerSessionCurrent() ||
+                    receipt.Evidence == GogArchiveReceiptEvidence.Historical && !MatchesLegacy(filesDirectory, receipt))
+                    throw new AdoptionChangedException(GogArchiveAdoptionStatus.Changed);
+            }
+        }
+        catch (AdoptionChangedException ex)
+        {
+            return Outcome(published ? GogArchiveAdoptionStatus.Uncertain : ex.Status);
+        }
+        catch (GogArchiveVolumeException) when (!published)
+        {
+            return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
+        {
+            return Outcome(published ? GogArchiveAdoptionStatus.Uncertain : GogArchiveAdoptionStatus.Failed);
+        }
+
+        GogArchiveAdoptionItem Outcome(GogArchiveAdoptionStatus status) => new(assignment.ProductId, source, status);
+    }
+
+    private static bool IsSameArchive(Archive archive, GogArchiveManifestSnapshot expected) =>
+        archive.Directory.Identity == expected.DirectoryIdentity && archive.Id == expected.ArchiveId &&
+        FileSystemPathIdentity.Equals(archive.Root, expected.Root);
+
+    private static bool IsCurrentAssignment(Archive archive, GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment)
+    {
+        archive.Verify();
+        var current = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories: false);
+        return current.Status == GogArchiveManifestStatus.Ready && current.Identity == expected.PrimaryIdentity &&
+            current.Document!.Assignments.Contains(assignment) && expected.Assignments.Contains(assignment);
+    }
+
+    private static bool MatchesFiles(Archive archive, LinuxFileSystemHelper.DirectoryHandle source,
+        GogArchivePackageReceipt receipt)
+    {
+        archive.Verify();
+        foreach (var file in receipt.Files)
+            if (source.ObserveFile(file.RelativePath) != file.FileIdentity)
+                return false;
+        return archive.FindDirectory(receipt.SourceDirectory) == source.Identity;
+    }
+
+    private static bool MatchesLegacy(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt)
+    {
+        var name = ".retromind-gog-payload-v1-" + receipt.PackageRevision + ".json";
+        if (directory.ReadRegularFile(name) is not { } entry)
+            return false;
+        using var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, entry, out _);
+        var legacy = GogInstallerPayload.ReadAsync(stream, CancellationToken.None).GetAwaiter().GetResult();
+        return legacy is { Version: 1, Files: not null } && legacy.PackageRevision == receipt.PackageRevision &&
+            legacy.Revision == receipt.PayloadRevision && legacy.Files.Length == receipt.Files.Length &&
+            legacy.Files.Zip(receipt.Files).All(pair => pair.First.Name == pair.Second.RelativePath &&
+                pair.First.Size == pair.Second.Size && string.Equals(pair.First.Sha256, pair.Second.Sha256,
+                    StringComparison.OrdinalIgnoreCase)) && directory.ReadRegularFile(name) == entry;
+    }
+
+    private static GogArchivePackageReceipt? FindReceipt(Archive archive, string gamePath, string name)
+    {
+        using var directory = archive.OpenDirectory(gamePath);
+        return directory == null ? null : ReadPackage(archive, directory, gamePath, name).Receipt;
+    }
+
+    private static void ReadPackagesInDirectory(Archive archive, string relative,
+        List<GogArchivePackageReceipt> found, List<GogArchiveReceiptIssue> issues, CancellationToken ct)
+    {
+        using var directory = archive.OpenDirectory(relative);
+        if (directory == null)
+            return;
+        var generations = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in directory.EnumerateNames())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsReceiptName(name))
+                continue;
+            try
+            {
+                var (receipt, problem) = ReadPackage(archive, directory, relative, name);
+                if (receipt == null)
+                    issues.Add(new(FromDirectory(relative, name), problem));
+                else if (!generations.Add(receipt.GenerationId))
+                    issues.Add(new(FromDirectory(relative, name), GogArchiveReceiptProblem.Conflicting));
+                else
+                    found.Add(receipt);
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                issues.Add(new(FromDirectory(relative, name), GogArchiveReceiptProblem.Unsafe));
+            }
+        }
+        if (archive.FindDirectory(relative) != directory.Identity)
+            throw new IOException("An assigned directory changed during receipt discovery.");
+    }
+
+    private static (GogArchivePackageReceipt? Receipt, GogArchiveReceiptProblem Problem) ReadPackage(
+        Archive archive, LinuxFileSystemHelper.DirectoryHandle directory, string relative, string name)
+    {
+        try
+        {
+            if (directory.ReadRegularFile(name) is not { } entry)
+                return (null, GogArchiveReceiptProblem.Unsafe);
+            using var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, entry, out _);
+            if (stream.Length is <= 0 or > MaxReceiptBytes)
+                return (null, GogArchiveReceiptProblem.Damaged);
+            var bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1 || directory.ReadRegularFile(name) != entry)
+                return (null, GogArchiveReceiptProblem.Unsafe);
+            using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
+                schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
+                return (null, GogArchiveReceiptProblem.Damaged);
+            if (version != GogArchivePackageReceipt.CurrentSchema)
+                return (null, GogArchiveReceiptProblem.UnsupportedVersion);
+            var receipt = json.RootElement.Deserialize<GogArchivePackageReceipt>(JsonOptions);
+            if (receipt == null)
+                return (null, GogArchiveReceiptProblem.Damaged);
+            if (receipt.ArchiveId != archive.Id)
+                return (null, GogArchiveReceiptProblem.ForeignArchive);
+            return ValidateReceipt(receipt, archive.Id, relative, name)
+                ? (receipt, default) : (null, GogArchiveReceiptProblem.Conflicting);
+        }
+        catch (Exception ex) when (ex is JsonException or EndOfStreamException)
+        {
+            return (null, GogArchiveReceiptProblem.Damaged);
+        }
+    }
+
+    private static bool ValidateReceipt(GogArchivePackageReceipt receipt, string archiveId, string relative, string name)
+    {
+        if (receipt.SchemaVersion != GogArchivePackageReceipt.CurrentSchema || receipt.ArchiveId != archiveId ||
+            !IsAssignment(receipt.Assignment) || receipt.Assignment.RelativePath != relative ||
+            !IsRelativeDirectory(receipt.SourceDirectory) || !ContainsDirectory(relative, receipt.SourceDirectory) ||
+            receipt.VerifiedUtc == default || !Enum.IsDefined(receipt.Platform) || !IsHex(receipt.PackageRevision, 64) ||
+            !IsHex(receipt.PayloadRevision, 64) || !IsHex(receipt.GenerationId, 64) ||
+            name != receipt.FileName || receipt.Files.IsDefaultOrEmpty)
+            return false;
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (receipt.Files.Any(file => file == null || !IsReceiptPart(file.RelativePath) || !names.Add(file.RelativePath) ||
+                file.Size <= 0 || file.FileIdentity.Size != file.Size || !file.FileIdentity.Identity.IsRegularFile ||
+                file.FileIdentity.Identity.Inode == 0 || !IsHex(file.Sha256, 64)))
+            return false;
+        var validEvidence = receipt.Evidence switch
+        {
+            GogArchiveReceiptEvidence.Provider => receipt.Management == GogArchiveManagement.Confirmed &&
+                !string.IsNullOrWhiteSpace(receipt.Language) && receipt.Files.All(file => IsHex(file.ProviderMd5, 32)),
+            GogArchiveReceiptEvidence.Historical => receipt.Management == GogArchiveManagement.HistoricalRestricted &&
+                receipt.Language == null && receipt.GroupId == null && receipt.VersionLabel == null &&
+                receipt.Files.All(file => file.ProviderMd5 == null),
+            _ => false
+        };
+        if (!validEvidence || receipt.ComputeGenerationId() != receipt.GenerationId)
+            return false;
+        if (receipt.Evidence == GogArchiveReceiptEvidence.Historical)
+            return true;
+
+        var variant = new GogArchiveVariant(receipt.Platform, receipt.Language!, receipt.GroupId, receipt.VersionLabel ?? string.Empty,
+            receipt.Files.Select(file => new GogArchiveFileMetadata(null, file.RelativePath, file.ProviderSize, file.ProviderMd5)).ToArray());
+        var payload = new GogInstallerPayload(1, receipt.PackageRevision,
+            receipt.Files.Select(file => new GogInstallerPayload.FileDigest(file.RelativePath, file.Size, file.Sha256)).ToArray());
+        return GogArchivePackageReceipt.CurrentRevision(receipt.Assignment.ProductId, variant) == receipt.PackageRevision &&
+            payload.Revision == receipt.PayloadRevision;
+    }
+
+    private static bool IsReceiptPart(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name != "." && !name.Contains('/') && IsRelativeDirectory(name);
+    private static bool IsReceiptName(string name) =>
+        name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase) &&
+        name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+    private static bool IsHex(string? value, int size) => value?.Length == size && value.All(Uri.IsHexDigit);
+    internal static bool ContainsDirectory(string root, string source) =>
+        root == "." || root == source || source.StartsWith(root + "/", StringComparison.Ordinal);
+    private static string FromDirectory(string directory, string name) => directory == "." ? name : directory + "/" + name;
+    private sealed class AdoptionChangedException(GogArchiveAdoptionStatus status) : IOException
+    {
+        internal GogArchiveAdoptionStatus Status { get; } = status;
+    }
+}

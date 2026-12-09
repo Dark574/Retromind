@@ -86,7 +86,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    private bool CanWriteAssignments => !IsManifestBusy &&
+    private bool CanWriteAssignments => !IsManifestBusy && !IsPackageBusy &&
         _manifest?.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
 
     private bool CanAssign() => CanWriteAssignments && !string.IsNullOrWhiteSpace(AssignmentPath) &&
@@ -113,7 +113,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task LoadAssignmentsAsync()
     {
-        if (IsManifestBusy || _disposed)
+        if (IsManifestBusy || IsPackageBusy || _disposed)
             return;
         var root = Root;
         var settings = ConfirmedSelectionFor(root);
@@ -156,7 +156,7 @@ public sealed partial class GogArchiveInventoryViewModel
         Func<DownloadSettings, GogArchiveManifestSnapshot, Task<GogArchiveManifestWriteResult>> change,
         string? confirmation)
     {
-        if (IsManifestBusy || _manifest is not { } snapshot || _disposed)
+        if (IsManifestBusy || IsPackageBusy || _manifest is not { } snapshot || _disposed)
             return;
         var root = Root;
         IsManifestBusy = true;
@@ -188,6 +188,10 @@ public sealed partial class GogArchiveInventoryViewModel
     private void SetManifest(GogArchiveManifestSnapshot? snapshot)
     {
         _manifest = snapshot;
+        _recoveryPlan = null;
+        RecoveryRows = [];
+        ReceiptRows = [];
+        PackageStatus = string.Empty;
         var selection = SelectedAssignment?.Entry.ProductId;
         Assignments = snapshot?.Status == GogArchiveManifestStatus.Ready
             ? snapshot.Assignments.Select(entry => new AssignmentRow(entry)).ToArray() : [];
@@ -209,6 +213,7 @@ public sealed partial class GogArchiveInventoryViewModel
         Assign.NotifyCanExecuteChanged();
         ClearAssignment.NotifyCanExecuteChanged();
         RestoreManifest.NotifyCanExecuteChanged();
+        RefreshPackageCommands();
     }
 
     private static string Format(string key, string fallback, params object?[] values) =>

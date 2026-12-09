@@ -15,4 +15,10 @@ public static class GogArchiveStrings
     public static string AssignmentPath => Get("AssignmentPath", "Relative folder path");
     public static string LoadAssignments => Get("LoadAssignments", "Load assignments");
     public static string RestoreManifest => Get("RestoreManifest", "Restore previous manifest");
+    public static string Packages => Get("Packages", "Package receipts");
+    public static string AdoptSelected => Get("AdoptSelected", "Verify and take over selected set");
+    public static string AdoptBulk => Get("AdoptBulk", "Verify and take over confirmed scope");
+    public static string LoadReceipts => Get("LoadReceipts", "Load package receipts");
+    public static string FindRecovery => Get("FindRecovery", "Find recovery proposals");
+    public static string RecoverSelected => Get("RecoverSelected", "Restore selected assignments");
 }

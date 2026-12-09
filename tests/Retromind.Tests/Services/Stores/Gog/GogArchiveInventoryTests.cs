@@ -295,7 +295,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             fixture.Part("setup-1.bin", "extra"), fixture.Part("setup.exe", "edit")));
         var third = Assert.Single(Find(await fixture.ScanAsync(root.RootPath), "Custom").Packages);
 
-        Assert.Equal(GogArchiveEvidence.IncompleteOrDamaged, third.Evidence);
+        Assert.Equal(GogArchiveEvidence.DifferentFromCurrent, third.Evidence);
         Assert.Equal(GogArchivePartStatus.Different, Assert.Single(third.Parts, part => part.Name == "setup.exe").Status);
         Assert.Equal(before, Snapshot(root.RootPath));
     }
@@ -666,7 +666,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         public void Report(GogArchiveInventoryProgress value) => update(value);
     }
 
-    private sealed class Fixture : HttpMessageHandler
+    internal sealed class Fixture : HttpMessageHandler
     {
         private readonly HttpClient _client;
         private readonly InMemorySecretStore _secrets = new();

@@ -35,8 +35,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         _confirm = confirm;
         var configured = settings().GogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
-        Scan = new AsyncRelayCommand(ScanAsync, () => !string.IsNullOrWhiteSpace(Root));
-        Cancel = new RelayCommand(Scan.Cancel, () => Scan.CanBeCanceled);
+        Scan = new AsyncRelayCommand(ScanAsync, () => !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
         Browse = new AsyncRelayCommand(async () =>
         {
             if (await chooseFolder() is { } path && !_disposed)
@@ -45,18 +44,32 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
                 await LoadAssignmentsAsync();
             }
         }, () => !IsTargetLocked);
-        LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync, () => !IsManifestBusy && !string.IsNullOrWhiteSpace(Root));
+        LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync,
+            () => !IsManifestBusy && !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
         Assign = new AsyncRelayCommand(SaveAssignmentAsync, CanAssign);
         ClearAssignment = new AsyncRelayCommand(RemoveAssignmentAsync, () =>
             CanWriteAssignments && SelectedAssignment != null);
         RestoreManifest = new AsyncRelayCommand(RestoreManifestAsync, () =>
-            !IsManifestBusy && _manifest?.Status == GogArchiveManifestStatus.Recoverable);
+            !IsManifestBusy && !IsPackageBusy && _manifest?.Status == GogArchiveManifestStatus.Recoverable);
+        AdoptSelected = new AsyncRelayCommand(AdoptSelectedAsync, CanAdoptSelected);
+        AdoptBulk = new AsyncRelayCommand(ct => AdoptAsync(null, ct), CanAdopt);
+        LoadReceipts = new AsyncRelayCommand(LoadReceiptsAsync, () => !IsPackageBusy && !IsManifestBusy &&
+            _manifest?.Status == GogArchiveManifestStatus.Ready);
+        FindRecovery = new AsyncRelayCommand(FindRecoveryAsync, CanFindRecovery);
+        RecoverSelected = new AsyncRelayCommand(RecoverSelectedAsync, () =>
+            CanFindRecovery() && _recoveryPlan?.Proposals.Count > 0);
+        Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
+            AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled);
+        foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts })
+            command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         Scan.PropertyChanged += (_, _) =>
         {
             Cancel.NotifyCanExecuteChanged();
             Browse.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(IsScanning));
             OnPropertyChanged(nameof(IsTargetLocked));
+            OnPropertyChanged(nameof(IsWorking));
+            RefreshPackageCommands();
         };
     }
 
@@ -64,7 +77,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public IAsyncRelayCommand Browse { get; }
     public IRelayCommand Cancel { get; }
     public bool IsScanning => Scan.IsRunning;
-    public bool IsTargetLocked => IsScanning || IsManifestBusy;
+    public bool IsTargetLocked => IsWorking || IsManifestBusy;
+    public bool IsWorking => IsScanning || IsPackageBusy;
 
     public string Root
     {
@@ -94,7 +108,10 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value) || value == null)
+            if (!SetProperty(ref _selected, value))
+                return;
+            SelectedPackage = null;
+            if (value == null)
                 return;
             AssignmentPath = value.Path;
             ManualId = value.Result.Mapping is GogArchiveMappingStatus.Verified or GogArchiveMappingStatus.Historical &&
@@ -179,7 +196,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
-        Scan.Cancel();
+        CancelWork();
         Browse.Cancel();
     }
 
@@ -208,9 +225,11 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         public string Title { get; }
         public string Evidence { get; }
         public string Parts { get; }
+        internal GogArchivePackageResult Result { get; }
 
         internal PackageRow(GogArchivePackageResult package)
         {
+            Result = package;
             Title = string.Join(" · ", new[] { package.Product.Title, package.Variant.Platform.ToString(),
                 package.Variant.Language, package.Variant.GroupId, package.Variant.Version }.Where(value =>
                 !string.IsNullOrWhiteSpace(value)));

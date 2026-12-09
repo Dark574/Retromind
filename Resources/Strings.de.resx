@@ -2467,4 +2467,91 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.ConfirmRestore" xml:space="preserve">
     <value>Den gültigen vorherigen Manifeststand wiederherstellen?</value>
   </data>
+  <data name="GogArchive.Packages" xml:space="preserve">
+    <value>Paketbelege</value>
+  </data>
+  <data name="GogArchive.AdoptSelected" xml:space="preserve">
+    <value>Auswahl prüfen und übernehmen</value>
+  </data>
+  <data name="GogArchive.AdoptBulk" xml:space="preserve">
+    <value>Bestätigte Zuordnungen prüfen und übernehmen</value>
+  </data>
+  <data name="GogArchive.LoadReceipts" xml:space="preserve">
+    <value>Paketbelege laden</value>
+  </data>
+  <data name="GogArchive.FindRecovery" xml:space="preserve">
+    <value>Wiederherstellungsvorschläge suchen</value>
+  </data>
+  <data name="GogArchive.RecoverSelected" xml:space="preserve">
+    <value>Ausgewählte Zuordnungen wiederherstellen</value>
+  </data>
+  <data name="GogArchive.ConfirmBulkAdoption" xml:space="preserve">
+    <value>Eindeutige aktuelle Installer in {0} bestätigten Zuordnungen prüfen und übernehmen? Retromind schreibt dafür Paketbelege.</value>
+  </data>
+  <data name="GogArchive.ConfirmHistoricalAdoption" xml:space="preserve">
+    <value>Historischen Installer in {0} prüfen und dokumentieren? Die unbekannte Variante bleibt eingeschränkt.</value>
+  </data>
+  <data name="GogArchive.ConfirmAdoption" xml:space="preserve">
+    <value>Den ausgewählten Installer in {0} erneut prüfen und übernehmen? Retromind schreibt dafür einen Paketbeleg.</value>
+  </data>
+  <data name="GogArchive.AdoptionSummary" xml:space="preserve">
+    <value>{0} übernommen · {1} bereits erfasst · {2} übersprungen oder fehlgeschlagen.</value>
+  </data>
+  <data name="GogArchive.AdoptionProgress" xml:space="preserve">
+    <value>{0} Installer-Sätze bearbeitet · {1:N1} MiB gelesen</value>
+  </data>
+  <data name="GogArchive.ReceiptCount" xml:space="preserve">
+    <value>{0} erfasste Installer-Sätze · {1} Metadatenprobleme</value>
+  </data>
+  <data name="GogArchive.FindingRecovery" xml:space="preserve">
+    <value>Paketbelege werden gesucht…</value>
+  </data>
+  <data name="GogArchive.RecoveryCount" xml:space="preserve">
+    <value>{0} Vorschläge · {1} Metadatenprobleme. Wähle die gewünschten Zuordnungen. Frühere Änderungen können als alte Vorschläge erscheinen.</value>
+  </data>
+  <data name="GogArchive.RecoveryChoose" xml:space="preserve">
+    <value>Wähle die Zuordnungen zur Wiederherstellung.</value>
+  </data>
+  <data name="GogArchive.ConfirmReceiptRecovery" xml:space="preserve">
+    <value>Die {0} ausgewählten Zuordnungen wiederherstellen? Manuelle Zuordnungen ohne Paketbelege können fehlen.</value>
+  </data>
+  <data name="GogArchive.RecoveryConflict" xml:space="preserve">
+    <value>Widersprüchlicher Vorschlag</value>
+  </data>
+  <data name="GogArchive.Management.Confirmed" xml:space="preserve">
+    <value>Verwaltet · zuvor gegen GOG verifiziert</value>
+  </data>
+  <data name="GogArchive.Management.HistoricalRestricted" xml:space="preserve">
+    <value>Historisch belegt · Variante unbekannt</value>
+  </data>
+  <data name="GogArchive.Evidence.DifferentFromCurrent" xml:space="preserve">
+    <value>Weicht vom aktuellen GOG-Angebot ab · historischer Stand ungeklärt</value>
+  </data>
+  <data name="GogArchive.Evidence.Recorded" xml:space="preserve">
+    <value>Bereits erfasst · keine erneute Verifikation</value>
+  </data>
+  <data name="GogArchive.Part.Recorded" xml:space="preserve">
+    <value>Bereits erfasst</value>
+  </data>
+  <data name="GogArchive.Adoption.Rejected" xml:space="preserve">
+    <value>Unzureichender Nachweis oder mehrdeutige Zuordnung</value>
+  </data>
+  <data name="GogArchive.Adoption.StaleAssignment" xml:space="preserve">
+    <value>Archivzuordnung geändert</value>
+  </data>
+  <data name="GogArchive.Adoption.Changed" xml:space="preserve">
+    <value>Installer oder Nachweis geändert</value>
+  </data>
+  <data name="GogArchive.Adoption.Busy" xml:space="preserve">
+    <value>Archiv wird gerade bearbeitet</value>
+  </data>
+  <data name="GogArchive.Adoption.InvalidMetadata" xml:space="preserve">
+    <value>Widersprüchliche oder geschützte Metadaten</value>
+  </data>
+  <data name="GogArchive.Adoption.Failed" xml:space="preserve">
+    <value>Paketbeleg konnte nicht publiziert werden</value>
+  </data>
+  <data name="GogArchive.Adoption.Uncertain" xml:space="preserve">
+    <value>Publikation ungewiss · Paketbelege neu laden</value>
+  </data>
 </root>

@@ -72,6 +72,60 @@ public sealed class GogArchiveManifestProcessTests
         Assert.Equal("New", both.Assignments[0].ProductTitle);
     }
 
+    [Theory]
+    [InlineData("BeforeRename", false)]
+    [InlineData("AfterRename", true)]
+    [InlineData("Synced", true)]
+    public async Task PackagePublicationSurvivesProcessExitAtAtomicBoundary(string point, bool published)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = GogArchiveAdoptionTests.SingleProduct("game");
+        root.CreateFile("archive/Game/setup.sh", "game");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("123", null, "Game"));
+
+        using var probe = StartProbe(root, setup.Settings, point, package: true);
+        try
+        {
+            await WaitForCheckpointAsync(probe);
+            probe.Kill();
+            await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { await StopProbeAsync(probe); }
+
+        var after = await setup.Store.ReadPackagesAsync(setup.Settings, setup.Snapshot);
+        Assert.Equal(published ? 1 : 0, after.Receipts.Count);
+        Assert.Empty(after.Issues);
+        Assert.Equal(setup.Snapshot.Assignments.ToArray(), (await setup.Store.LoadAsync(setup.Settings)).Assignments.ToArray());
+        var next = await GogArchiveAdoptionTests.Adopt(api, setup);
+        Assert.Equal(published ? GogArchiveAdoptionStatus.AlreadyRecorded : GogArchiveAdoptionStatus.Saved,
+            Assert.Single(next.Items).Status);
+        Assert.Equal("game", File.ReadAllText(root.GetPath("archive", "Game", "setup.sh")));
+    }
+
+    [Fact]
+    public async Task SeparatePackageWritersShareTheManifestLease()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = GogArchiveAdoptionTests.SingleProduct("game");
+        root.CreateFile("archive/Game/setup.sh", "game");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("123", null, "Game"));
+        using var probe = StartProbe(root, setup.Settings, "BeforeRename", package: true);
+        try
+        {
+            await WaitForCheckpointAsync(probe);
+            Assert.Equal(GogArchiveAdoptionStatus.Busy, Assert.Single((await GogArchiveAdoptionTests.Adopt(api, setup)).Items).Status);
+            Assert.Equal(GogArchiveManifestWriteStatus.Busy,
+                (await setup.Store.RemoveAsync(setup.Settings, setup.Snapshot, "123")).Status);
+            await probe.StandardInput.WriteLineAsync("publish");
+            await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, probe.ExitCode);
+        }
+        finally { await StopProbeAsync(probe); }
+        Assert.Single(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.Equal(GogArchiveAdoptionStatus.AlreadyRecorded,
+            Assert.Single((await GogArchiveAdoptionTests.Adopt(api, setup)).Items).Status);
+    }
+
     internal static async Task<int> RunProbeAsync(string[] args)
     {
         if (args.Length != 4 || !Enum.TryParse<GogArchiveManifestCheckpoint>(args[3], out var point))
@@ -85,20 +139,29 @@ public sealed class GogArchiveManifestProcessTests
             return 2;
 
         var settings = new DownloadSettings { GogArchiveDirectory = archive, GogArchiveIdentity = args[2] };
+        var package = args[0] == "--gog-archive-package-probe";
         var store = new GogArchiveManifestStore((checkpoint, name) =>
         {
-            if (name != GogArchiveManifest.FileName || checkpoint != point)
+            if (checkpoint != point || (package ? !name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal) :
+                name != GogArchiveManifest.FileName))
                 return;
             Console.WriteLine("checkpoint");
             if (Console.ReadLine() != "publish")
                 throw new IOException("Archive probe publication stopped.");
         });
         var snapshot = await store.LoadAsync(settings);
+        if (package)
+        {
+            using var api = GogArchiveAdoptionTests.SingleProduct("game");
+            await api.SignInAsync();
+            var result = await api.Inventory.AdoptAsync(store, settings, snapshot, null);
+            return result.Items.Any(item => item.Status == GogArchiveAdoptionStatus.Saved) ? 0 : 1;
+        }
         var write = await store.SaveAsync(settings, snapshot, new("123", "New", "Game"));
         return write.Status == GogArchiveManifestWriteStatus.Saved ? 0 : 1;
     }
 
-    private static Process StartProbe(TemporaryDirectory root, DownloadSettings settings, string point)
+    private static Process StartProbe(TemporaryDirectory root, DownloadSettings settings, string point, bool package = false)
     {
         root.CreateFile("manifest-process-fixture", string.Empty);
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -107,7 +170,7 @@ public sealed class GogArchiveManifestProcessTests
             UseShellExecute = false, WorkingDirectory = root.RootPath
         };
         start.ArgumentList.Add(typeof(GogArchiveManifestProcessTests).Assembly.Location);
-        start.ArgumentList.Add("--gog-archive-manifest-probe");
+        start.ArgumentList.Add(package ? "--gog-archive-package-probe" : "--gog-archive-manifest-probe");
         start.ArgumentList.Add(settings.GogArchiveDirectory!);
         start.ArgumentList.Add(settings.GogArchiveIdentity!);
         start.ArgumentList.Add(point);

@@ -79,7 +79,7 @@ internal sealed partial class GogArchiveManifestStore
             !snapshot.Assignments.Any(entry => string.Equals(entry.RelativePath.Split('/')[0], candidate, comparison));
     }
 
-    private static GogArchiveManifestStatus Validate(Archive archive, GogArchiveManifest manifest)
+    private static GogArchiveManifestStatus Validate(Archive archive, GogArchiveManifest manifest, bool verifyDirectories = true)
     {
         var ids = new Dictionary<string, GogArchiveAssignment>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(FileSystemPathIdentity.Comparer);
@@ -96,6 +96,8 @@ internal sealed partial class GogArchiveManifestStore
 
             if (!paths.TryAdd(entry.RelativePath, family) && paths[entry.RelativePath] != family)
                 return GogArchiveManifestStatus.Conflict;
+            if (!verifyDirectories)
+                continue;
 
             try
             {

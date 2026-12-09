@@ -46,6 +46,20 @@ public sealed partial class GogArchiveInventory
                     continue;
                 }
 
+                if (adoption != null && !adoption.IncludesParts(receipt.Files.Select(part => part.Name)))
+                    continue;
+                if (bindings.Length == 1 && adoption?.PreviouslyRecordedHistory(folder.RelativePath, revision, receipt.Revision) is { } recorded &&
+                    bindings.Any(binding => binding.Product == recorded.Assignment.ProductId && binding.Platform == recorded.Platform))
+                {
+                    var product = _products.GetValueOrDefault(recorded.Assignment.ProductId) ??
+                        new GogArchiveProduct(recorded.Assignment.ProductId, string.Empty, recorded.Assignment.BaseProductId);
+                    var historical = new GogArchiveVariant(recorded.Platform, string.Empty, null, string.Empty, []);
+                    folder.Packages.Add(new GogArchivePackageResult(product, historical, GogArchiveEvidence.Recorded,
+                        recorded.Files.Select(part => new GogArchivePartResult(part.RelativePath, GogArchivePartStatus.Recorded, null))
+                            .ToArray(), revision, RecordedReceipt: recorded));
+                    continue;
+                }
+
                 var parts = new List<GogArchivePartResult>(receipt.Files.Length);
                 foreach (var part in receipt.Files)
                 {
@@ -63,14 +77,14 @@ public sealed partial class GogArchiveInventory
                     var matched = string.Equals(digest?.Sha256, part.Sha256, StringComparison.OrdinalIgnoreCase);
                     parts.Add(new GogArchivePartResult(part.Name, matched ? GogArchivePartStatus.Verified :
                         local.Size == part.Size && digest == null ? GogArchivePartStatus.Unreadable : GogArchivePartStatus.Different,
-                        matched ? digest!.Sha256 : null));
+                        matched ? digest!.Sha256 : null, matched ? digest!.Stamp : null));
                 }
 
                 var evidence = parts.All(part => part.Status == GogArchivePartStatus.Verified)
                     ? GogArchiveEvidence.Historical : GogArchiveEvidence.IncompleteOrDamaged;
                 var files = receipt.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, null)).ToArray();
                 foreach (var binding in bindings)
-                    AddHistorical(folder, binding with { Revision = revision }, evidence, files, parts);
+                    AddHistorical(folder, binding with { Revision = revision }, evidence, files, parts, receipt.Revision);
             }
         }
 
@@ -100,12 +114,12 @@ public sealed partial class GogArchiveInventory
         }
 
         private void AddHistorical(Folder folder, PackageKey key, GogArchiveEvidence evidence,
-            IReadOnlyList<GogArchiveFileMetadata> files, IReadOnlyList<GogArchivePartResult> parts)
+            IReadOnlyList<GogArchiveFileMetadata> files, IReadOnlyList<GogArchivePartResult> parts, string? payloadRevision = null)
         {
             // V1 binds local bytes but does not encode the provider group, language, or version label.
             var product = _products.GetValueOrDefault(key.Product) ?? new GogArchiveProduct(key.Product, $"GOG {key.Product}", null);
             var variant = new GogArchiveVariant(key.Platform, string.Empty, null, string.Empty, files);
-            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts, key.Revision));
+            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts, key.Revision, LegacyPayloadRevision: payloadRevision));
         }
 
         private GogArchiveDirectoryResult BuildDirectory(Folder folder)
@@ -115,8 +129,10 @@ public sealed partial class GogArchiveInventory
             var current = packages.Where(package => package.Evidence == GogArchiveEvidence.Current).ToArray();
             var proven = packages.Where(package => package.Evidence is GogArchiveEvidence.Current or GogArchiveEvidence.Historical)
                 .Select(package => package.Product).DistinctBy(product => product.Id).ToArray();
-            var ambiguousVariants = current.GroupBy(package =>
-                string.Join('\0', package.Parts.Select(part => part.Name).Order(StringComparer.Ordinal)))
+            var ambiguousVariants = packages.Where(package => package.Evidence is
+                    GogArchiveEvidence.Current or GogArchiveEvidence.Historical or GogArchiveEvidence.Recorded)
+                .GroupBy(package => (Historical: package.LegacyRevision != null,
+                    Names: string.Join('\0', package.Parts.Select(part => part.Name).Order(StringComparer.Ordinal))))
                 .Where(group => group.Count() > 1).SelectMany(group => group).ToHashSet();
             if (ambiguousVariants.Count > 0)
                 packages = packages.Select(package => ambiguousVariants.Contains(package)

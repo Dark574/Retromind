@@ -17,17 +17,19 @@ namespace Retromind.Services.Stores.Gog;
 internal enum GogArchiveCatalogStatus { Available, SignInRequired, AccessDenied, Unavailable, Partial, RateLimited, AccountChanged }
 internal enum GogArchiveReadStatus { Available, Missing, UnsafeOrUnreadable, DifferentVolume, Partial }
 internal enum GogArchiveMappingStatus { Unknown, Suggested, Manual, Verified, Historical, Ambiguous }
-internal enum GogArchiveEvidence { Current, Historical, IncompleteOrDamaged, Unverified }
-internal enum GogArchivePartStatus { Verified, Missing, Different, Unreadable, NoProviderDigest }
+internal enum GogArchiveEvidence { Current, Historical, IncompleteOrDamaged, DifferentFromCurrent, Unverified, Recorded }
+internal enum GogArchivePartStatus { Verified, Missing, Different, Unreadable, NoProviderDigest, Recorded }
 internal enum GogArchiveScanPhase { Enumerating, Catalog, Verifying }
 
 internal sealed record GogArchiveInventoryProgress(GogArchiveScanPhase Phase, int Directories, int Files,
     int MetadataRequests, long BytesRead);
 internal sealed record GogArchiveInventoryMetrics(int Directories, int Files, int InstallerCandidates,
     int InstallerOpens, int ReceiptOpens, int HashPasses, long BytesRead, int MetadataRequests, TimeSpan Elapsed);
-internal sealed record GogArchivePartResult(string Name, GogArchivePartStatus Status, string? Sha256);
+internal sealed record GogArchivePartResult(string Name, GogArchivePartStatus Status, string? Sha256,
+    LinuxFileSystemHelper.FileStamp? Stamp = null);
 internal sealed record GogArchivePackageResult(GogArchiveProduct Product, GogArchiveVariant Variant,
-    GogArchiveEvidence Evidence, IReadOnlyList<GogArchivePartResult> Parts, string? LegacyRevision = null, bool VariantAmbiguous = false);
+    GogArchiveEvidence Evidence, IReadOnlyList<GogArchivePartResult> Parts, string? LegacyRevision = null, bool VariantAmbiguous = false,
+    string? LegacyPayloadRevision = null, GogArchivePackageReceipt? RecordedReceipt = null);
 internal sealed record GogArchiveDirectoryResult(string RelativePath, GogArchiveMappingStatus Mapping,
     IReadOnlyList<GogArchiveProduct> Products, IReadOnlyList<GogArchivePackageResult> Packages,
     IReadOnlyList<string> ProtectedFiles, bool SharesProductWithAnotherDirectory, GogArchiveProduct? ManualProduct = null)
@@ -51,20 +53,22 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
     internal Task<GogArchiveInventoryResult> ScanAsync(DownloadSettings selection,
         IReadOnlyDictionary<string, string>? manualMappings = null,
         IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,
-        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories = null)
+        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories = null,
+        GogArchiveAdoptionSession? adoption = null)
     {
         // Snapshot caller-owned input before moving directory enumeration and hashing off the UI thread.
         var mappings = manualMappings == null
             ? new Dictionary<string, string>(FileSystemPathIdentity.Comparer)
             : new Dictionary<string, string>(manualMappings, FileSystemPathIdentity.Comparer);
         var accountGeneration = auth.CatalogAccountGeneration;
-        return Task.Run(() => new Scan(auth, library, installer, mappings, progress, completedDirectories, ct)
+        return Task.Run(() => new Scan(auth, library, installer, mappings, progress, completedDirectories, adoption, ct)
             .RunAsync(selection, accountGeneration), ct);
     }
 
     private sealed partial class Scan(GogAuthService auth, GogLibraryService library, GogInstallService installer,
         Dictionary<string, string> manual, IProgress<GogArchiveInventoryProgress>? progress,
-        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories, CancellationToken ct)
+        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories, GogArchiveAdoptionSession? adoption,
+        CancellationToken ct)
     {
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly Dictionary<string, Folder> _folders = new(FileSystemPathIdentity.Comparer);
@@ -195,6 +199,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 foreach (var group in data.Groups)
                 {
                     var candidates = FindCandidates(product, group);
+                    if (adoption != null)
+                        candidates.RemoveWhere(folder => !adoption.IncludesFolder(folder.RelativePath));
                     if (candidates.Count == 0)
                         continue;
 
@@ -237,6 +243,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
 
                     var variant = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, files);
                     var names = files.Select(file => file.Name).OfType<string>().ToArray();
+                    if (adoption != null && !adoption.IncludesParts(names))
+                        continue;
                     foreach (var folder in candidates)
                         if (names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains))
                             folder.Candidates.Add((product, variant, group.HasConsistentFileList));
@@ -253,6 +261,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             foreach (var folder in _folders.Values.OrderBy(folder => folder.RelativePath, FileSystemPathIdentity.Comparer))
             {
                 ct.ThrowIfCancellationRequested();
+                if (adoption != null && !adoption.IncludesFolder(folder.RelativePath))
+                    continue;
                 InvalidateCatalogIfNeeded(session);
                 foreach (var candidate in folder.Candidates)
                     await CompareCurrentAsync(folder, candidate.Product, candidate.Variant, candidate.Consistent).ConfigureAwait(false);
@@ -260,9 +270,14 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 await ReadHistoricalAsync(folder).ConfigureAwait(false);
                 InvalidateCatalogIfNeeded(session);
 
-                if (completedDirectories == null)
+                if (completedDirectories == null && adoption == null)
                     continue;
                 var result = BuildDirectory(folder);
+                if (adoption != null)
+                    adoption.Publish(result, folder.Directory.Entry,
+                        () => session == null || auth.IsSameCatalogAccount(session), ct);
+                if (completedDirectories == null)
+                    continue;
                 batch.Add(result);
                 if (batch.Count >= 24 || _clock.ElapsedMilliseconds - lastBatch >= 150 ||
                     !previewSent && result.Mapping is GogArchiveMappingStatus.Verified or GogArchiveMappingStatus.Historical)

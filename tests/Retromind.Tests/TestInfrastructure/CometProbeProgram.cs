@@ -36,6 +36,7 @@ internal static class CometProbeProgram
                     await CometStreamReleaseTests.MeasureAsync(args[1], int.Parse(args[2], CultureInfo.InvariantCulture));
                     return 0;
                 case "--gog-archive-manifest-probe":
+                case "--gog-archive-package-probe":
                     return await GogArchiveManifestProcessTests.RunProbeAsync(args);
                 default:
                     return 2;

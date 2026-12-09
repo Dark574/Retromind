@@ -405,7 +405,7 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
         finally { MountCommand("umount", mountpoint); }
     }
 
-    private static void MountCommand(string program, params string[] arguments)
+    internal static void MountCommand(string program, params string[] arguments)
     {
         var start = new ProcessStartInfo(program) { RedirectStandardError = true };
         foreach (var argument in arguments)
@@ -430,7 +430,7 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
         return Assert.IsType<GogArchiveManifestSnapshot>(write.Snapshot);
     }
 
-    private sealed class OpenMonitor : IDisposable
+    internal sealed class OpenMonitor : IDisposable
     {
         private readonly int _fd = InotifyInit(0x80000); // IN_CLOEXEC
 

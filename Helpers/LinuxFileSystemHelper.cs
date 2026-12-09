@@ -150,6 +150,11 @@ internal static partial class LinuxFileSystemHelper
         [FieldOffset(16)] public uint NumberOfLinks;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(40)] public ulong Size;
+        [FieldOffset(96)] public long ChangeTimeSeconds;
+        [FieldOffset(104)] public uint ChangeTimeNanoseconds;
+        [FieldOffset(112)] public long WriteTimeSeconds;
+        [FieldOffset(120)] public uint WriteTimeNanoseconds;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(144)] public ulong MountId;

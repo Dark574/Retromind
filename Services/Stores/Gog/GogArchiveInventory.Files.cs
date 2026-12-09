@@ -19,7 +19,7 @@ public sealed partial class GogArchiveInventory
 
         private sealed record ArchiveFile(string Name, long Size, DateTime WriteTime,
             LinuxFileSystemHelper.EntryIdentity Identity);
-        private sealed record Digest(string Md5, string Sha256);
+        private sealed record Digest(string Md5, string Sha256, LinuxFileSystemHelper.FileStamp Stamp);
 
         private sealed class Folder(string relativePath, StoreDirectoryDeletionHelper.DirectoryIdentity directory)
         {
@@ -128,10 +128,16 @@ public sealed partial class GogArchiveInventory
             try
             {
                 VerifyFile(folder, file, path);
+                using var directory = new LinuxFileSystemHelper.DirectoryHandle(folder.Directory.Path, folder.Directory.Entry);
+                var stamp = directory.ObserveFile(file.Name);
+                if (stamp == null || stamp.Value.Identity != file.Identity || stamp.Value.Size != file.Size)
+                    throw new IOException("An archive file changed before hashing.");
                 if (folder.Digests.TryGetValue(file.Name, out var cached))
-                    return cached;
+                    return cached?.Stamp == stamp ? cached : null;
 
-                await using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, file.Identity);
+                await using var stream = directory.OpenRegularFile(file.Name, FileMode.Open, FileAccess.Read, file.Identity, out _);
+                if (directory.ObserveOpenedFile(stream) != stamp)
+                    throw new IOException("An archive file changed while opening it.");
                 _installerOpens++;
                 _hashPasses++;
                 using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -150,10 +156,15 @@ public sealed partial class GogArchiveInventory
                         _bytesRead += read;
                         sha256.AppendData(buffer, 0, read);
                         md5.AppendData(buffer, 0, read);
-                        Report(GogArchiveScanPhase.Verifying, _bytesRead == read);
+                        var firstBlockOfLargeAdoption = adoption != null && file.Size > buffer.Length &&
+                            remaining == file.Size - read;
+                        Report(GogArchiveScanPhase.Verifying, _bytesRead == read || firstBlockOfLargeAdoption);
                     }
                     VerifyFile(folder, file, path);
-                    var digest = new Digest(Convert.ToHexString(md5.GetHashAndReset()), Convert.ToHexString(sha256.GetHashAndReset()));
+                    if (directory.ObserveOpenedFile(stream) != stamp || directory.ObserveFile(file.Name) != stamp)
+                        throw new IOException("An archive file changed while hashing it.");
+                    var digest = new Digest(Convert.ToHexString(md5.GetHashAndReset()),
+                        Convert.ToHexString(sha256.GetHashAndReset()), stamp.Value);
                     folder.Digests.Add(file.Name, digest);
                     return digest;
                 }
@@ -246,6 +257,14 @@ public sealed partial class GogArchiveInventory
             var distinct = expectedNames.Distinct(FileSystemPathIdentity.Comparer).Count() == variant.Files.Count;
             var canVerify = consistent && distinct && variant.Language.Length > 0 &&
                 variant.Files.All(file => file.Md5 != null);
+            if (canVerify && adoption?.PreviouslyRecorded(folder.RelativePath, product, variant) is { } recorded)
+            {
+                folder.Packages.Add(new GogArchivePackageResult(product, variant, GogArchiveEvidence.Recorded,
+                    recorded.Files.Select(part => new GogArchivePartResult(part.RelativePath,
+                        GogArchivePartStatus.Recorded, null)).ToArray(), RecordedReceipt: recorded));
+                return;
+            }
+
             var parts = new List<GogArchivePartResult>(variant.Files.Count);
             foreach (var part in variant.Files)
             {
@@ -278,11 +297,12 @@ public sealed partial class GogArchiveInventory
                 var matched = digest != null && digest.Md5 == part.Md5;
                 parts.Add(new GogArchivePartResult(name, matched ? GogArchivePartStatus.Verified :
                     digest == null ? GogArchivePartStatus.Unreadable : GogArchivePartStatus.Different,
-                    matched ? digest!.Sha256 : null));
+                    matched ? digest!.Sha256 : null, matched ? digest!.Stamp : null));
             }
 
-            var evidence = parts.Any(part => part.Status is GogArchivePartStatus.Missing or GogArchivePartStatus.Different or
-                GogArchivePartStatus.Unreadable) ? GogArchiveEvidence.IncompleteOrDamaged :
+            var evidence = parts.Any(part => part.Status is GogArchivePartStatus.Missing or GogArchivePartStatus.Unreadable)
+                ? GogArchiveEvidence.IncompleteOrDamaged
+                : parts.Any(part => part.Status == GogArchivePartStatus.Different) ? GogArchiveEvidence.DifferentFromCurrent :
                 canVerify && parts.All(part => part.Status == GogArchivePartStatus.Verified)
                     ? GogArchiveEvidence.Current : GogArchiveEvidence.Unverified;
             folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts));

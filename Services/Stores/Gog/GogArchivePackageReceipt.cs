@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Retromind.Helpers;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal enum GogArchiveReceiptEvidence { Provider, Historical }
+internal enum GogArchiveManagement { Confirmed, HistoricalRestricted }
+
+internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, string Sha256, string? ProviderMd5, long? ProviderSize,
+    LinuxFileSystemHelper.FileStamp FileIdentity);
+
+internal sealed record GogArchivePackageReceipt(int SchemaVersion, string ArchiveId, string GenerationId,
+    GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
+    string? GroupId, string? VersionLabel, string PackageRevision, string PayloadRevision,
+    ImmutableArray<GogArchiveReceiptPart> Files, GogArchiveReceiptEvidence Evidence, DateTimeOffset VerifiedUtc,
+    GogArchiveManagement Management)
+{
+    internal const int CurrentSchema = 2;
+    internal const string Prefix = ".retromind-gog-archive-package-";
+    internal string FileName => Prefix + GenerationId + ".json";
+
+    internal static GogArchivePackageReceipt Create(string archiveId, GogArchiveAssignment assignment,
+        string source, GogArchivePackageResult package)
+    {
+        var historical = package.Evidence == GogArchiveEvidence.Historical;
+        var variant = package.Variant;
+        var metadata = variant.Files.ToDictionary(part => part.Name!, StringComparer.Ordinal);
+        var files = package.Parts.Select(part =>
+        {
+            var stamp = part.Stamp!.Value;
+            return new GogArchiveReceiptPart(part.Name, stamp.Size, part.Sha256!, metadata[part.Name].Md5,
+                historical ? null : metadata[part.Name].Size, stamp);
+        }).ToImmutableArray();
+        var revision = historical ? package.LegacyRevision! : CurrentRevision(package.Product.Id, variant);
+        var payload = new GogInstallerPayload(1, revision,
+            files.Select(file => new GogInstallerPayload.FileDigest(file.RelativePath, file.Size, file.Sha256)).ToArray());
+        var receipt = new GogArchivePackageReceipt(CurrentSchema, archiveId, string.Empty, assignment, source,
+            variant.Platform, historical ? null : variant.Language, historical ? null : variant.GroupId,
+            historical ? null : variant.Version, revision, historical ? package.LegacyPayloadRevision! : payload.Revision, files,
+            historical ? GogArchiveReceiptEvidence.Historical : GogArchiveReceiptEvidence.Provider, DateTimeOffset.UtcNow,
+            historical ? GogArchiveManagement.HistoricalRestricted : GogArchiveManagement.Confirmed);
+        return receipt with { GenerationId = receipt.ComputeGenerationId() };
+    }
+
+    internal string ComputeGenerationId() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        ArchiveId, Assignment.ProductId, Assignment.RelativePath, SourceDirectory, Platform, Language, Evidence,
+        Parts = Files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)
+            .Select(file => new { file.RelativePath, file.Size, file.Sha256 })
+    })));
+
+    internal static string CurrentRevision(string productId, GogArchiveVariant variant) =>
+        GogInstallerArchive.GetRevision(new GogInstallerPackage(productId, variant.Platform, string.Empty, variant.Version,
+            variant.Files.Select(file => new GogInstallerDownloadFile(string.Empty, file.Name!, file.Size)
+            {
+                Checksum = new GogDownloadChecksum(file.Size, file.Md5)
+            }).ToArray()) { Language = variant.Language });
+
+    internal bool MatchesOffer(GogArchiveProduct product, GogArchiveVariant variant) =>
+        Evidence == GogArchiveReceiptEvidence.Provider && Assignment.ProductId == product.Id &&
+        Platform == variant.Platform && Language == variant.Language && Files.Length == variant.Files.Count &&
+        variant.Files.All(part => part.Name != null && part.Md5 != null &&
+            Files.Any(file => file.RelativePath == part.Name && file.ProviderMd5 == part.Md5 &&
+                (part.Size == null || part.Size == file.Size)));
+}
+
+internal enum GogArchiveReceiptProblem { Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe }
+internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem);
+internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageReceipt> Receipts,
+    IReadOnlyList<GogArchiveReceiptIssue> Issues);
+
+internal enum GogArchiveAdoptionStatus
+{
+    Saved, AlreadyRecorded, Rejected, StaleAssignment, Changed, Busy, InvalidMetadata, Failed, Uncertain
+}
+internal sealed record GogArchiveAdoptionItem(string ProductId, string Source, GogArchiveAdoptionStatus Status,
+    GogArchivePackageReceipt? Receipt = null, long MetadataBytes = 0);
+internal sealed record GogArchiveAdoptionResult(IReadOnlyList<GogArchiveAdoptionItem> Items,
+    GogArchiveInventoryMetrics? Metrics, bool Cancelled = false, GogArchiveReadStatus? ReadStatus = null,
+    GogArchiveCatalogStatus? CatalogStatus = null);
+internal sealed record GogArchiveRecoveryProposal(GogArchiveAssignment Assignment, bool Conflicting);
+internal sealed record GogArchiveRecoveryPlan(GogArchiveManifestSnapshot Snapshot,
+    IReadOnlyList<GogArchiveRecoveryProposal> Proposals, IReadOnlyList<GogArchiveReceiptIssue> Issues);

@@ -143,14 +143,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
     }
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
-        byte[] bytes, Action published, Action? verifyAssignment = null)
+        byte[] bytes, Action published, Action? verifyAssignment = null,
+        LinuxFileSystemHelper.DirectoryHandle? destination = null)
     {
+        var directory = destination ?? archive.Directory;
         var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
         LinuxFileSystemHelper.EntryIdentity? created = null;
         try
         {
             archive.VerifyLease();
-            using (var stream = archive.Directory.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null,
+            using (var stream = directory.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null,
                        out var identity))
             {
                 created = identity;
@@ -162,13 +164,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);
             verifyAssignment?.Invoke();
             archive.VerifyLease();
-            archive.Directory.Replace(temporary, created.Value, target, expected);
+            if (destination == null)
+                directory.Replace(temporary, created.Value, target, expected);
+            else
+                directory.PublishNew(temporary, created.Value, target);
             created = null;
             published();
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.AfterRename, target);
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeDirectorySync, target);
             archive.VerifyLease();
-            archive.Directory.Flush();
+            directory.Flush();
             archive.VerifyLease();
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.Synced, target);
         }
@@ -176,7 +181,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         {
             if (created is { } ownTemporary)
             {
-                try { archive.Directory.RemoveTemporary(temporary, ownTemporary); }
+                try { directory.RemoveTemporary(temporary, ownTemporary); }
                 catch (Exception ex) when (IsFileError(ex)) { }
             }
         }
@@ -210,7 +215,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             primary.Identity, backupIdentity, recoveryCause);
     }
 
-    private static DocumentRead ReadDocument(Archive archive, string name)
+    private static DocumentRead ReadDocument(Archive archive, string name, bool verifyDirectories = true)
     {
         var identity = archive.Directory.ReadRegularFile(name);
         if (identity == null)
@@ -240,7 +245,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 return new(GogArchiveManifestStatus.Damaged, Identity: identity);
             if (!string.Equals(manifest.ArchiveId, archive.Id, StringComparison.Ordinal))
                 return new(GogArchiveManifestStatus.ArchiveMismatch, Identity: identity);
-            var status = Validate(archive, manifest);
+            var status = Validate(archive, manifest, verifyDirectories);
             return new(status, status == GogArchiveManifestStatus.Ready ? manifest : null, identity);
         }
         catch (Exception ex) when (ex is JsonException or EndOfStreamException)
@@ -339,27 +344,33 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
         internal LinuxFileSystemHelper.EntryIdentity? FindDirectory(string relativePath)
         {
-            if (relativePath == ".")
-                return directory.Identity;
-            var current = directory;
+            using var opened = OpenDirectory(relativePath);
+            return opened?.Identity;
+        }
+
+        internal LinuxFileSystemHelper.DirectoryHandle? OpenDirectory(string relativePath)
+        {
+            if (!IsRelativeDirectory(relativePath))
+                throw new IOException("Invalid relative archive directory.");
+            LinuxFileSystemHelper.DirectoryHandle? current = directory.Duplicate();
             try
             {
-                foreach (var component in relativePath.Split('/'))
+                foreach (var component in relativePath == "." ? [] : relativePath.Split('/'))
                 {
                     var entry = current.ReadEntry(component, out _);
                     if (entry == null)
                         return null;
                     var next = current.OpenChildDirectory(component, entry.Value);
-                    if (current != directory)
-                        current.Dispose();
+                    current.Dispose();
                     current = next;
                 }
-                return current.Identity;
+                var result = current;
+                current = null;
+                return result;
             }
             finally
             {
-                if (current != directory)
-                    current.Dispose();
+                current?.Dispose();
             }
         }
 
