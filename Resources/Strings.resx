@@ -2825,4 +2825,37 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="MetadataBackup.Archive.Outcome.Cancelled" xml:space="preserve">
     <value>Cancelled</value>
   </data>
+  <data name="MetadataBackup.Archive.Emergency.Available" xml:space="preserve">
+    <value>Emergency restore can recover the complete assignment list. Select the damaged manifest explicitly. The backup may contain assignments removed afterwards.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.IncompleteBackup" xml:space="preserve">
+    <value>Emergency restore requires a complete GOG archive backup.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ProtectedManifest" xml:space="preserve">
+    <value>The damaged manifest still identifies another archive or an unsupported format, or exceeds the size limit.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.LocalBackupAvailable" xml:space="preserve">
+    <value>A valid local manifest backup is available. Use the recovery action in the archive manager.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ReceiptsSufficient" xml:space="preserve">
+    <value>The existing package receipts cover the backup's assignments. Use recovery from receipts in the archive manager.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ReceiptsConflict" xml:space="preserve">
+    <value>Current package receipts conflict with the backed-up assignments. The archive was left untouched.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.UnavailableEvidence" xml:space="preserve">
+    <value>The archive could not be safely checked for emergency restore.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.MissingDirectory" xml:space="preserve">
+    <value>At least one backed-up game folder is missing. Reconnect or recover the original folders before restoring the manifest.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Confirm" xml:space="preserve">
+    <value>Replace the damaged manifest with the entire archived assignment list? The damaged original will be kept. Assignments removed since the backup may return.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Entry" xml:space="preserve">
+    <value>Replace damaged archive manifest from this backup</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Quarantine" xml:space="preserve">
+    <value>Damaged original kept in {0}</value>
+  </data>
 </root>

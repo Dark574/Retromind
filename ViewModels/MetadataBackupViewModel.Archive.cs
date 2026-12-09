@@ -57,12 +57,13 @@ public sealed partial class MetadataBackupViewModel
     private bool CanPreviewArchive() => !IsBusy && CanRestoreArchiveInSession && SelectedBackup is { IsValid: true } selected &&
         selected.Backup.Archive is { ArchiveId: not null, CapturedUtc: not null };
 
-    private bool CanSelectArchiveEntries() => !IsBusy && _archiveReview != null && ArchiveRows.Any(row => row.CanSelect);
-    private bool CanApplyArchive() => CanSelectArchiveEntries() && ArchiveRows.Any(row => row.Chosen);
+    private bool CanSelectArchiveEntries() => !IsBusy && _archiveReview != null &&
+        ArchiveRows.Any(row => row.CanSelect && row.Entry.Key != GogArchiveEmergencyReview.EntryKey);
+    private bool CanApplyArchive() => !IsBusy && _archiveReview != null && ArchiveRows.Any(row => row.Chosen);
 
     private void SelectMissingArchiveEntries()
     {
-        foreach (var row in ArchiveRows.Where(row => row.CanSelect))
+        foreach (var row in ArchiveRows.Where(row => row.CanSelect && row.Entry.Key != GogArchiveEmergencyReview.EntryKey))
             row.Chosen = true;
     }
 
@@ -109,7 +110,9 @@ public sealed partial class MetadataBackupViewModel
                     T("GogArchive.Manifest." + target, target.ToString());
                 if (summary.Skipped > 0)
                     ArchiveReviewText += " · " + F("SkippedSource", "{0} entries could not be backed up", summary.Skipped);
-                if (ArchiveRows.Count > 0)
+                if (reviewed.Plan.Emergency is { } emergency)
+                    ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.Emergency." + emergency.State, emergency.State.ToString());
+                else if (ArchiveRows.Count > 0)
                     ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.ReviewNotice",
                         "Select entries to add. The backup may contain assignments that were deliberately removed later. Restored receipts retain their original verification date.");
             }
@@ -125,9 +128,13 @@ public sealed partial class MetadataBackupViewModel
         if (!CanApplyArchive() || _archiveReview is not { } reviewed)
             return;
         var choices = ArchiveRows.Where(row => row.Chosen).Select(row => row.Entry.Key).ToArray();
+        var emergency = choices.Contains(GogArchiveEmergencyReview.EntryKey, StringComparer.Ordinal);
         await RunBusyAsync(async () =>
         {
-            if (!await ConfirmAsync(F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length)) ||
+            var prompt = emergency
+                ? T("MetadataBackup.Archive.Emergency.Confirm", "Replace the damaged manifest with the entire archived assignment list? The damaged original will be kept. Assignments removed since the backup may return.")
+                : F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length);
+            if (!await ConfirmAsync(prompt) ||
                 ct.IsCancellationRequested || !ReferenceEquals(_archiveReview, reviewed))
                 return;
             if (_currentArchiveSelection?.Invoke() is not { } selection)
@@ -139,6 +146,8 @@ public sealed partial class MetadataBackupViewModel
                     result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain),
                     choices.Length - result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Restored or
                         GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain));
+            if (result.QuarantinePath is { } quarantine)
+                ArchiveReviewText += Environment.NewLine + F("Emergency.Quarantine", "Damaged original kept in {0}", quarantine);
             var outcomes = result.Entries.ToDictionary(row => row.Key, row => row.Outcome, StringComparer.Ordinal);
             ArchiveRows = ArchiveRows.Select(row => new ArchiveRestoreRow(row.Entry, ApplyArchiveCommand.NotifyCanExecuteChanged,
                 selectable: false, outcome: outcomes.TryGetValue(row.Entry.Key, out var found) ? found : null)).ToArray();
@@ -166,7 +175,9 @@ public sealed partial class MetadataBackupViewModel
         {
             Entry = entry;
             _selectionChanged = selectionChanged;
-            Label = entry.Assignment is { } assignment
+            Label = entry.Key == GogArchiveEmergencyReview.EntryKey
+                ? T("MetadataBackup.Archive.Emergency.Entry", "Replace damaged archive manifest from this backup")
+                : entry.Assignment is { } assignment
                 ? F("Assignment", "{0} · folder assignment to {1}", assignment.ProductTitle ?? $"GOG {assignment.ProductId}", entry.Path)
                 : entry.Path;
             Status = outcome is { } result ? T("MetadataBackup.Archive.Outcome." + result, result.ToString())

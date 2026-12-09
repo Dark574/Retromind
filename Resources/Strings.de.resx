@@ -2827,4 +2827,37 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="MetadataBackup.Archive.Outcome.Cancelled" xml:space="preserve">
     <value>Abgebrochen</value>
   </data>
+  <data name="MetadataBackup.Archive.Emergency.Available" xml:space="preserve">
+    <value>Die Notfallwiederherstellung kann die vollständige Zuordnungsliste zurückholen. Wähle das beschädigte Manifest ausdrücklich aus. Die Sicherung kann später entfernte Zuordnungen enthalten.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.IncompleteBackup" xml:space="preserve">
+    <value>Für die Notfallwiederherstellung ist eine vollständige GOG-Archivsicherung erforderlich.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ProtectedManifest" xml:space="preserve">
+    <value>Das beschädigte Manifest gehört erkennbar zu einem anderen Archiv, nutzt ein unbekanntes Format oder überschreitet die Größenbegrenzung.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.LocalBackupAvailable" xml:space="preserve">
+    <value>Eine gültige lokale Manifestsicherung ist vorhanden. Verwende die Wiederherstellung in der Archivverwaltung.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ReceiptsSufficient" xml:space="preserve">
+    <value>Die vorhandenen Paketbelege decken die gesicherten Zuordnungen ab. Verwende die Wiederherstellung aus Paketbelegen in der Archivverwaltung.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.ReceiptsConflict" xml:space="preserve">
+    <value>Vorhandene Paketbelege widersprechen den gesicherten Zuordnungen. Das Archiv blieb unverändert.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.UnavailableEvidence" xml:space="preserve">
+    <value>Das Archiv konnte für die Notfallwiederherstellung nicht sicher geprüft werden.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.MissingDirectory" xml:space="preserve">
+    <value>Mindestens ein gesicherter Spielordner fehlt. Stelle die ursprünglichen Ordner wieder bereit, bevor du das Manifest wiederherstellst.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Confirm" xml:space="preserve">
+    <value>Das beschädigte Manifest durch die vollständige gesicherte Zuordnungsliste ersetzen? Das beschädigte Original wird aufbewahrt. Seit der Sicherung entfernte Zuordnungen können dadurch zurückkehren.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Entry" xml:space="preserve">
+    <value>Beschädigtes Archivmanifest aus dieser Sicherung ersetzen</value>
+  </data>
+  <data name="MetadataBackup.Archive.Emergency.Quarantine" xml:space="preserve">
+    <value>Beschädigtes Original aufbewahrt unter {0}</value>
+  </data>
 </root>

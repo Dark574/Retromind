@@ -61,10 +61,15 @@ internal sealed partial class GogArchiveManifestStore
             catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { state = GogArchiveRestoreState.Protected; }
             rows.Add(new(file.Path, file.Path, state));
         }
+        var emergency = current.Status == GogArchiveManifestStatus.Damaged && manifestStamp is { } damaged
+            ? ReviewEmergencyRestore(archive, backup, damaged, directories, ct) : null;
+        if (emergency?.State == GogArchiveEmergencyState.Available)
+            rows.Insert(0, new(GogArchiveEmergencyReview.EntryKey, GogArchiveManifest.FileName, GogArchiveRestoreState.Missing));
         archive.Verify();
         if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
             throw new IOException("The archive manifest changed during restore review.");
-        return (new(backup, current.Status, archive.Root, archive.Directory.Identity, manifestStamp, rows, directories), current.Document, directories);
+        return (new(backup, current.Status, archive.Root, archive.Directory.Identity, manifestStamp, rows, directories, emergency),
+            current.Document, directories);
 
         GogArchiveRestoreState CheckAssignment(GogArchiveAssignment assignment)
         {
@@ -125,7 +130,8 @@ internal sealed partial class GogArchiveManifestStore
     {
         var results = new List<GogArchiveRestoredEntry>();
         var reviewed = plan.Entries.Where(row => row.CanSelect && selected.Contains(row.Key)).ToArray();
-        if (reviewed.Length == 0 || reviewed.Length != selected.Count)
+        var emergency = selected.Contains(GogArchiveEmergencyReview.EntryKey);
+        if (reviewed.Length == 0 || reviewed.Length != selected.Count || emergency && selected.Count != 1)
             return new(GogArchiveRestoreStatus.Stale, results);
         try
         {
@@ -137,6 +143,8 @@ internal sealed partial class GogArchiveManifestStore
             using var lease = archive.TryLease();
             if (lease == null)
                 return new(GogArchiveRestoreStatus.Busy, results);
+            if (emergency)
+                return RestoreDamagedManifest(archive, plan, ct);
             var latest = ReviewRestore(archive, plan.Backup, ct);
             if (latest.Plan.TargetStatus != plan.TargetStatus || latest.Plan.ManifestStamp != plan.ManifestStamp)
                 return new(GogArchiveRestoreStatus.Stale, results);

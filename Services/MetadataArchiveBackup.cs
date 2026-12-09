@@ -24,6 +24,16 @@ internal sealed record GogArchiveBackupCapture(MetadataArchiveBackupStatus Statu
 internal enum GogArchiveRestoreState { Missing, NeedsAssignment, Identical, Conflict, MissingDirectory, Protected }
 internal enum GogArchiveRestoreOutcome { Restored, Skipped, Failed, Uncertain, Cancelled }
 internal enum GogArchiveRestoreStatus { Finished, Stale, Busy, Cancelled, Failed }
+internal enum GogArchiveEmergencyState
+{
+    NotApplicable, Available, IncompleteBackup, ProtectedManifest, LocalBackupAvailable,
+    ReceiptsSufficient, ReceiptsConflict, UnavailableEvidence, MissingDirectory
+}
+internal sealed record GogArchiveEmergencyReview(GogArchiveEmergencyState State,
+    LinuxFileSystemHelper.FileStamp? LocalBackupStamp = null)
+{
+    internal const string EntryKey = "emergency-manifest";
+}
 
 internal sealed record GogArchiveRestoreEntry(string Key, string Path, GogArchiveRestoreState State,
     GogArchiveAssignment? Assignment = null)
@@ -33,8 +43,10 @@ internal sealed record GogArchiveRestoreEntry(string Key, string Path, GogArchiv
 
 internal sealed record GogArchiveRestorePlan(GogArchiveBackupData Backup, GogArchiveManifestStatus TargetStatus,
     string? Root, LinuxFileSystemHelper.EntryIdentity? DirectoryIdentity, LinuxFileSystemHelper.FileStamp? ManifestStamp,
-    IReadOnlyList<GogArchiveRestoreEntry> Entries, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity?> Directories);
+    IReadOnlyList<GogArchiveRestoreEntry> Entries, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity?> Directories,
+    GogArchiveEmergencyReview? Emergency = null);
 
 internal sealed record PreparedArchiveRestore(string BackupPath, string IndexSha256, GogArchiveRestorePlan Plan);
 internal sealed record GogArchiveRestoredEntry(string Key, GogArchiveRestoreOutcome Outcome);
-internal sealed record GogArchiveRestoreResult(GogArchiveRestoreStatus Status, IReadOnlyList<GogArchiveRestoredEntry> Entries);
+internal sealed record GogArchiveRestoreResult(GogArchiveRestoreStatus Status, IReadOnlyList<GogArchiveRestoredEntry> Entries,
+    string? QuarantinePath = null);
