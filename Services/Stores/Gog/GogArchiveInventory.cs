@@ -50,19 +50,21 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
 {
     internal Task<GogArchiveInventoryResult> ScanAsync(DownloadSettings selection,
         IReadOnlyDictionary<string, string>? manualMappings = null,
-        IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default)
+        IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,
+        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories = null)
     {
         // Snapshot caller-owned input before moving directory enumeration and hashing off the UI thread.
         var mappings = manualMappings == null
             ? new Dictionary<string, string>(FileSystemPathIdentity.Comparer)
             : new Dictionary<string, string>(manualMappings, FileSystemPathIdentity.Comparer);
         var accountGeneration = auth.CatalogAccountGeneration;
-        return Task.Run(() => new Scan(auth, library, installer, mappings, progress, ct)
+        return Task.Run(() => new Scan(auth, library, installer, mappings, progress, completedDirectories, ct)
             .RunAsync(selection, accountGeneration), ct);
     }
 
     private sealed partial class Scan(GogAuthService auth, GogLibraryService library, GogInstallService installer,
-        Dictionary<string, string> manual, IProgress<GogArchiveInventoryProgress>? progress, CancellationToken ct)
+        Dictionary<string, string> manual, IProgress<GogArchiveInventoryProgress>? progress,
+        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories, CancellationToken ct)
     {
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly Dictionary<string, Folder> _folders = new(FileSystemPathIdentity.Comparer);
@@ -116,29 +118,11 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
 
             try
             {
-                await ReadHistoricalAsync().ConfigureAwait(false);
+                await VerifyDirectoriesAsync(session).ConfigureAwait(false);
                 _root.Verify();
                 VerifyFolder(_root.Path);
                 ct.ThrowIfCancellationRequested();
-                if (session != null && !auth.IsSameCatalogAccount(session))
-                    _catalogStatus = GogArchiveCatalogStatus.AccountChanged;
-                if (_catalogStatus is GogArchiveCatalogStatus.AccountChanged or GogArchiveCatalogStatus.AccessDenied)
-                {
-                    _products.Clear();
-                    _productHints.Clear();
-                    foreach (var folder in _folders.Values)
-                    {
-                        folder.Packages.RemoveAll(package => package.LegacyRevision == null);
-                        for (var index = 0; index < folder.Packages.Count; index++)
-                        {
-                            var package = folder.Packages[index];
-                            folder.Packages[index] = package with
-                            {
-                                Product = new GogArchiveProduct(package.Product.Id, $"GOG {package.Product.Id}", null)
-                            };
-                        }
-                    }
-                }
+                InvalidateCatalogIfNeeded(session);
                 return Finish(_readStatus, _products.Values.OrderBy(product => product.Title, StringComparer.CurrentCulture)
                     .ThenBy(product => product.Id, StringComparer.Ordinal).ToArray(), BuildDirectories());
             }
@@ -252,8 +236,77 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     }
 
                     var variant = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, files);
+                    var names = files.Select(file => file.Name).OfType<string>().ToArray();
                     foreach (var folder in candidates)
-                        await CompareCurrentAsync(folder, product, variant, group.HasConsistentFileList).ConfigureAwait(false);
+                        if (names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains))
+                            folder.Candidates.Add((product, variant, group.HasConsistentFileList));
+                }
+            }
+        }
+
+        private async Task VerifyDirectoriesAsync(GogAuthService.CatalogSession? session)
+        {
+            InvalidateCatalogIfNeeded(session);
+            var batch = new List<GogArchiveDirectoryResult>();
+            var lastBatch = _clock.ElapsedMilliseconds;
+            var previewSent = false;
+            foreach (var folder in _folders.Values.OrderBy(folder => folder.RelativePath, FileSystemPathIdentity.Comparer))
+            {
+                ct.ThrowIfCancellationRequested();
+                InvalidateCatalogIfNeeded(session);
+                foreach (var candidate in folder.Candidates)
+                    await CompareCurrentAsync(folder, candidate.Product, candidate.Variant, candidate.Consistent).ConfigureAwait(false);
+                folder.Candidates.Clear();
+                await ReadHistoricalAsync(folder).ConfigureAwait(false);
+                InvalidateCatalogIfNeeded(session);
+
+                if (completedDirectories == null)
+                    continue;
+                var result = BuildDirectory(folder);
+                batch.Add(result);
+                if (batch.Count >= 24 || _clock.ElapsedMilliseconds - lastBatch >= 150 ||
+                    !previewSent && result.Mapping is GogArchiveMappingStatus.Verified or GogArchiveMappingStatus.Historical)
+                {
+                    ReportBatch();
+                    previewSent = true;
+                }
+            }
+            if (batch.Count > 0)
+                ReportBatch();
+
+            void ReportBatch()
+            {
+                _root.Verify();
+                VerifyFolder(_root.Path);
+                completedDirectories?.Report(batch.ToArray());
+                batch.Clear();
+                lastBatch = _clock.ElapsedMilliseconds;
+            }
+        }
+
+        private bool _providerResultsInvalidated;
+
+        private void InvalidateCatalogIfNeeded(GogAuthService.CatalogSession? session)
+        {
+            if (session != null && !auth.IsSameCatalogAccount(session))
+                _catalogStatus = GogArchiveCatalogStatus.AccountChanged;
+            if (_providerResultsInvalidated ||
+                _catalogStatus is not (GogArchiveCatalogStatus.AccountChanged or GogArchiveCatalogStatus.AccessDenied))
+                return;
+            _providerResultsInvalidated = true;
+            _products.Clear();
+            _productHints.Clear();
+            foreach (var folder in _folders.Values)
+            {
+                folder.Candidates.Clear();
+                folder.Packages.RemoveAll(package => package.LegacyRevision == null);
+                for (var index = 0; index < folder.Packages.Count; index++)
+                {
+                    var package = folder.Packages[index];
+                    folder.Packages[index] = package with
+                    {
+                        Product = new GogArchiveProduct(package.Product.Id, $"GOG {package.Product.Id}", null)
+                    };
                 }
             }
         }

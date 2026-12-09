@@ -2268,7 +2268,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>GOG title or product ID</value>
   </data>
   <data name="GogArchive.Assign" xml:space="preserve">
-    <value>Assign for this session</value>
+    <value>Save assignment</value>
   </data>
   <data name="GogArchive.Clear" xml:space="preserve">
     <value>Clear assignment</value>
@@ -2383,5 +2383,86 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Mapping.Historical" xml:space="preserve">
     <value>Product from a historical Retromind receipt</value>
+  </data>
+  <data name="GogArchive.Assignments" xml:space="preserve">
+    <value>Saved folder assignments</value>
+  </data>
+  <data name="GogArchive.LoadAssignments" xml:space="preserve">
+    <value>Load assignments</value>
+  </data>
+  <data name="GogArchive.RestoreManifest" xml:space="preserve">
+    <value>Restore previous manifest</value>
+  </data>
+  <data name="GogArchive.AssignmentPath" xml:space="preserve">
+    <value>Relative folder path</value>
+  </data>
+  <data name="GogArchive.Manifest.Ready" xml:space="preserve">
+    <value>Archive manifest loaded.</value>
+  </data>
+  <data name="GogArchive.Manifest.Missing" xml:space="preserve">
+    <value>The archive manifest is missing. Saving the first assignment creates it.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableMissing" xml:space="preserve">
+    <value>The manifest is missing. A validated previous version is available.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableDamaged" xml:space="preserve">
+    <value>The manifest is damaged. A validated previous version is available.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableConflict" xml:space="preserve">
+    <value>The manifest contains conflicting or unsafe assignments. A validated previous version is available.</value>
+  </data>
+  <data name="GogArchive.Manifest.Damaged" xml:space="preserve">
+    <value>The manifest is damaged. No validated previous version was found.</value>
+  </data>
+  <data name="GogArchive.Manifest.UnsupportedVersion" xml:space="preserve">
+    <value>This manifest schema is unsupported.</value>
+  </data>
+  <data name="GogArchive.Manifest.Conflict" xml:space="preserve">
+    <value>The manifest contains conflicting or unsafe assignments.</value>
+  </data>
+  <data name="GogArchive.Manifest.ArchiveMismatch" xml:space="preserve">
+    <value>The manifest belongs to a different archive.</value>
+  </data>
+  <data name="GogArchive.Manifest.VolumeMissing" xml:space="preserve">
+    <value>The confirmed archive drive is missing.</value>
+  </data>
+  <data name="GogArchive.Manifest.VolumeDifferent" xml:space="preserve">
+    <value>The archive drive has changed.</value>
+  </data>
+  <data name="GogArchive.Manifest.Unconfirmed" xml:space="preserve">
+    <value>Confirm the archive target in Download settings to save assignments.</value>
+  </data>
+  <data name="GogArchive.Manifest.Unavailable" xml:space="preserve">
+    <value>The archive manifest could not be accessed safely.</value>
+  </data>
+  <data name="GogArchive.Write.Saved" xml:space="preserve">
+    <value>Archive manifest saved.</value>
+  </data>
+  <data name="GogArchive.Write.Stale" xml:space="preserve">
+    <value>The archive or manifest changed. Review the current assignments before retrying.</value>
+  </data>
+  <data name="GogArchive.Write.Busy" xml:space="preserve">
+    <value>Another Retromind instance is writing this archive manifest.</value>
+  </data>
+  <data name="GogArchive.Write.InvalidAssignment" xml:space="preserve">
+    <value>Choose an existing, safe folder. An unrelated product may already be assigned to this folder.</value>
+  </data>
+  <data name="GogArchive.Write.Blocked" xml:space="preserve">
+    <value>The archive manifest is protected and cannot be changed in its current state.</value>
+  </data>
+  <data name="GogArchive.Write.Failed" xml:space="preserve">
+    <value>Could not save the archive manifest.</value>
+  </data>
+  <data name="GogArchive.Write.Uncertain" xml:space="preserve">
+    <value>The manifest was published, but synchronization could not be confirmed. Reload the manifest.</value>
+  </data>
+  <data name="GogArchive.ConfirmCorrection" xml:space="preserve">
+    <value>Change the saved folder for {0} from {1} to {2}?</value>
+  </data>
+  <data name="GogArchive.ConfirmRemoval" xml:space="preserve">
+    <value>Remove the saved folder assignment for {0}?</value>
+  </data>
+  <data name="GogArchive.ConfirmRestore" xml:space="preserve">
+    <value>Restore the validated previous manifest?</value>
   </data>
 </root>

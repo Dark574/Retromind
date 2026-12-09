@@ -7,8 +7,12 @@ public static class GogArchiveStrings
 
     public static string Scan => Get("Scan", "Scan archive");
     public static string ManualId => Get("ManualId", "GOG title or product ID");
-    public static string Assign => Get("Assign", "Assign for this session");
+    public static string Assign => Get("Assign", "Save assignment");
     public static string Clear => Get("Clear", "Clear assignment");
     public static string Installers => Get("Installers", "Installer sets");
     public static string Protected => Get("Protected", "Unverified or protected files");
+    public static string Assignments => Get("Assignments", "Saved folder assignments");
+    public static string AssignmentPath => Get("AssignmentPath", "Relative folder path");
+    public static string LoadAssignments => Get("LoadAssignments", "Load assignments");
+    public static string RestoreManifest => Get("RestoreManifest", "Restore previous manifest");
 }

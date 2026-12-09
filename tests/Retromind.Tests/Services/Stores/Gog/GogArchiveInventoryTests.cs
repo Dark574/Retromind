@@ -17,6 +17,105 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
 {
     [Fact]
+    public async Task DesktopSaveDuringAnActiveScanSurvivesCancellationAndReopening()
+    {
+        using var root = new TemporaryDirectory();
+        using var fixture = new Fixture(["123"], ["123"]);
+        root.CreateFile("archive/Hand picked/MOD.exe", "user data");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        fixture.AddProduct("123", "Catalog title", []);
+        await fixture.SignInAsync();
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeRequest = async (path, ct) =>
+        {
+            if (path == "/products/123")
+            {
+                waiting.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+        };
+        var model = new GogArchiveInventoryViewModel(fixture.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
+        Task? scan = null;
+        try
+        {
+            await Execute(model.LoadAssignments);
+            Assert.Equal(0, fixture.MetadataRequests);
+            await AvaloniaTestDispatcher.InvokeAsync(_ => scan = model.Scan.ExecuteAsync(null));
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await AvaloniaTestDispatcher.InvokeAsync(_ =>
+            {
+                Assert.True(model.IsScanning);
+                model.AssignmentPath = "Hand picked";
+                model.ManualId = "123";
+                Assert.True(model.Assign.CanExecute(null));
+            });
+            await Execute(model.Assign);
+            await AvaloniaTestDispatcher.InvokeAsync(_ => model.Cancel.Execute(null));
+            await scan!.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { await AvaloniaTestDispatcher.InvokeAsync(_ => model.Dispose()); }
+
+        var loaded = await new GogArchiveManifestStore().LoadAsync(settings);
+        Assert.Equal(GogArchiveManifestStatus.Ready, loaded.Status);
+        Assert.Equal(new GogArchiveAssignment("123", null, "Hand picked"), Assert.Single(loaded.Assignments));
+        Assert.Equal("user data", await File.ReadAllTextAsync(root.GetPath("archive", "Hand picked", "MOD.exe")));
+
+        static async Task Execute(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)
+        {
+            Task? task = null;
+            await AvaloniaTestDispatcher.InvokeAsync(_ => task = command.ExecuteAsync(null));
+            await task!.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
+    public async Task AVerifiedDirectoryCanBeConfirmedBeforeTheRemainingFilesAreHashed()
+    {
+        using var root = new TemporaryDirectory();
+        using var fixture = new Fixture(["123", "124"], ["123", "124"]);
+        root.CreateFile("archive/A/setup.sh", "first");
+        root.CreateFile("archive/B/setup.sh", "second");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        fixture.AddProduct("123", "First", [], fixture.Group("linux", "en", "one", "1", fixture.Part("setup.sh", "first")));
+        fixture.AddProduct("124", "Second", [], fixture.Group("linux", "en", "two", "1", fixture.Part("setup.sh", "second")));
+        await fixture.SignInAsync();
+        using var stop = new CancellationTokenSource();
+        using var inspected = new ManualResetEventSlim();
+        var preview = new TaskCompletionSource<GogArchiveDirectoryResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scan = fixture.Inventory.ScanAsync(settings, ct: stop.Token,
+            completedDirectories: new DirectoryProgress(rows =>
+            {
+                if (rows.FirstOrDefault(row => row.RelativePath == "A") is { } first && preview.TrySetResult(first))
+                    inspected.Wait(TimeSpan.FromSeconds(10));
+            }));
+        GogArchiveManifestSnapshot saved;
+        try
+        {
+            var folder = await preview.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(GogArchiveMappingStatus.Verified, folder.Mapping);
+            Assert.False(scan.IsCompleted);
+            var product = Assert.Single(folder.Products);
+            var store = new GogArchiveManifestStore();
+            saved = await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings),
+                new GogArchiveAssignment(product.Id, product.Title, folder.RelativePath));
+            stop.Cancel();
+        }
+        finally { inspected.Set(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scan);
+
+        Assert.Equal("A", Assert.Single(saved.Assignments).RelativePath);
+        Assert.Equal("second", await File.ReadAllTextAsync(root.GetPath("archive", "B", "setup.sh")));
+        Assert.Equal(saved.Assignments.ToArray(), (await new GogArchiveManifestStore().LoadAsync(settings)).Assignments.ToArray());
+    }
+
+    private sealed class DirectoryProgress(Action<IReadOnlyList<GogArchiveDirectoryResult>> action) :
+        IProgress<IReadOnlyList<GogArchiveDirectoryResult>>
+    {
+        public void Report(IReadOnlyList<GogArchiveDirectoryResult> value) => action(value);
+    }
+
+    [Fact]
     public void DownloadManagerOffersInventoryWithoutASelectedGame()
     {
         using var root = new TemporaryDirectory();

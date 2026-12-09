@@ -2270,7 +2270,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>GOG-Titel oder Produkt-ID</value>
   </data>
   <data name="GogArchive.Assign" xml:space="preserve">
-    <value>Für diese Sitzung zuordnen</value>
+    <value>Zuordnung speichern</value>
   </data>
   <data name="GogArchive.Clear" xml:space="preserve">
     <value>Zuordnung entfernen</value>
@@ -2385,5 +2385,86 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Mapping.Historical" xml:space="preserve">
     <value>Produkt aus einem historischen Retromind-Beleg</value>
+  </data>
+  <data name="GogArchive.Assignments" xml:space="preserve">
+    <value>Gespeicherte Verzeichniszuordnungen</value>
+  </data>
+  <data name="GogArchive.LoadAssignments" xml:space="preserve">
+    <value>Zuordnungen laden</value>
+  </data>
+  <data name="GogArchive.RestoreManifest" xml:space="preserve">
+    <value>Vorheriges Manifest wiederherstellen</value>
+  </data>
+  <data name="GogArchive.AssignmentPath" xml:space="preserve">
+    <value>Relativer Verzeichnispfad</value>
+  </data>
+  <data name="GogArchive.Manifest.Ready" xml:space="preserve">
+    <value>Archivmanifest geladen.</value>
+  </data>
+  <data name="GogArchive.Manifest.Missing" xml:space="preserve">
+    <value>Das Archivmanifest fehlt. Mit der ersten gespeicherten Zuordnung wird es angelegt.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableMissing" xml:space="preserve">
+    <value>Das Manifest fehlt. Ein gültiger vorheriger Stand ist verfügbar.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableDamaged" xml:space="preserve">
+    <value>Das Manifest ist beschädigt. Ein gültiger vorheriger Stand ist verfügbar.</value>
+  </data>
+  <data name="GogArchive.Manifest.RecoverableConflict" xml:space="preserve">
+    <value>Das Manifest enthält widersprüchliche oder unsichere Zuordnungen. Ein gültiger vorheriger Stand ist verfügbar.</value>
+  </data>
+  <data name="GogArchive.Manifest.Damaged" xml:space="preserve">
+    <value>Das Manifest ist beschädigt. Es wurde kein gültiger vorheriger Stand gefunden.</value>
+  </data>
+  <data name="GogArchive.Manifest.UnsupportedVersion" xml:space="preserve">
+    <value>Diese Manifest-Schemaversion wird nicht unterstützt.</value>
+  </data>
+  <data name="GogArchive.Manifest.Conflict" xml:space="preserve">
+    <value>Das Manifest enthält widersprüchliche oder unsichere Zuordnungen.</value>
+  </data>
+  <data name="GogArchive.Manifest.ArchiveMismatch" xml:space="preserve">
+    <value>Das Manifest gehört zu einem anderen Archiv.</value>
+  </data>
+  <data name="GogArchive.Manifest.VolumeMissing" xml:space="preserve">
+    <value>Der bestätigte Archivdatenträger fehlt.</value>
+  </data>
+  <data name="GogArchive.Manifest.VolumeDifferent" xml:space="preserve">
+    <value>Der Archivdatenträger wurde ausgetauscht.</value>
+  </data>
+  <data name="GogArchive.Manifest.Unconfirmed" xml:space="preserve">
+    <value>Bestätige das Archivziel in den Download-Einstellungen, um Zuordnungen zu speichern.</value>
+  </data>
+  <data name="GogArchive.Manifest.Unavailable" xml:space="preserve">
+    <value>Auf das Archivmanifest konnte nicht sicher zugegriffen werden.</value>
+  </data>
+  <data name="GogArchive.Write.Saved" xml:space="preserve">
+    <value>Archivmanifest gespeichert.</value>
+  </data>
+  <data name="GogArchive.Write.Stale" xml:space="preserve">
+    <value>Archiv oder Manifest wurden geändert. Prüfe vor einem erneuten Versuch die aktuellen Zuordnungen.</value>
+  </data>
+  <data name="GogArchive.Write.Busy" xml:space="preserve">
+    <value>Eine andere Retromind-Instanz schreibt gerade dieses Archivmanifest.</value>
+  </data>
+  <data name="GogArchive.Write.InvalidAssignment" xml:space="preserve">
+    <value>Wähle ein vorhandenes, sicheres Verzeichnis. Möglicherweise ist es bereits einem fremden Produkt zugeordnet.</value>
+  </data>
+  <data name="GogArchive.Write.Blocked" xml:space="preserve">
+    <value>Das Archivmanifest ist geschützt und kann in seinem aktuellen Zustand nicht geändert werden.</value>
+  </data>
+  <data name="GogArchive.Write.Failed" xml:space="preserve">
+    <value>Das Archivmanifest konnte nicht gespeichert werden.</value>
+  </data>
+  <data name="GogArchive.Write.Uncertain" xml:space="preserve">
+    <value>Das Manifest wurde publiziert, die Synchronisation konnte nicht bestätigt werden. Lade das Manifest erneut.</value>
+  </data>
+  <data name="GogArchive.ConfirmCorrection" xml:space="preserve">
+    <value>Die gespeicherte Zuordnung für {0} von {1} auf {2} ändern?</value>
+  </data>
+  <data name="GogArchive.ConfirmRemoval" xml:space="preserve">
+    <value>Die gespeicherte Verzeichniszuordnung für {0} entfernen?</value>
+  </data>
+  <data name="GogArchive.ConfirmRestore" xml:space="preserve">
+    <value>Den gültigen vorherigen Manifeststand wiederherstellen?</value>
   </data>
 </root>

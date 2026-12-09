@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -13,53 +14,58 @@ using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
-public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
+public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
 {
     private readonly GogArchiveInventory _inventory;
-    private readonly DownloadSettings _settings;
-    private readonly Dictionary<string, string> _manual = new(FileSystemPathIdentity.Comparer);
+    private readonly Func<DownloadSettings> _settings;
     private IReadOnlyDictionary<string, GogArchiveProduct> _products = new Dictionary<string, GogArchiveProduct>();
     private string _root;
     private string _status = string.Empty;
-    private string _manualId = string.Empty;
     private IReadOnlyList<string> _productOptions = [];
     private IReadOnlyList<FolderRow> _folders = [];
     private FolderRow? _selected;
     private bool _disposed;
 
-    internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, DownloadSettings settings,
-        Func<Task<string?>> chooseFolder)
+    internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, Func<DownloadSettings> settings,
+        Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null)
     {
         _inventory = inventory;
         _settings = settings;
-        _root = string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
-            ? GogInstallerArchive.DefaultRoot : settings.GogArchiveDirectory;
+        _manifestStore = manifestStore ?? new GogArchiveManifestStore();
+        _confirm = confirm;
+        var configured = settings().GogArchiveDirectory;
+        _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         Scan = new AsyncRelayCommand(ScanAsync, () => !string.IsNullOrWhiteSpace(Root));
         Cancel = new RelayCommand(Scan.Cancel, () => Scan.CanBeCanceled);
         Browse = new AsyncRelayCommand(async () =>
         {
             if (await chooseFolder() is { } path && !_disposed)
+            {
                 Root = path;
-        }, () => !Scan.IsRunning);
-        Assign = new RelayCommand(AssignProduct, () => !Scan.IsRunning && Selected != null && SelectedProductId() != null);
-        ClearAssignment = new RelayCommand(ClearProduct, () => !Scan.IsRunning && Selected is { } row &&
-            _manual.ContainsKey(row.Path));
+                await LoadAssignmentsAsync();
+            }
+        }, () => !IsTargetLocked);
+        LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync, () => !IsManifestBusy && !string.IsNullOrWhiteSpace(Root));
+        Assign = new AsyncRelayCommand(SaveAssignmentAsync, CanAssign);
+        ClearAssignment = new AsyncRelayCommand(RemoveAssignmentAsync, () =>
+            CanWriteAssignments && SelectedAssignment != null);
+        RestoreManifest = new AsyncRelayCommand(RestoreManifestAsync, () =>
+            !IsManifestBusy && _manifest?.Status == GogArchiveManifestStatus.Recoverable);
         Scan.PropertyChanged += (_, _) =>
         {
             Cancel.NotifyCanExecuteChanged();
             Browse.NotifyCanExecuteChanged();
-            Assign.NotifyCanExecuteChanged();
-            ClearAssignment.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(IsScanning));
+            OnPropertyChanged(nameof(IsTargetLocked));
         };
     }
 
     public IAsyncRelayCommand Scan { get; }
     public IAsyncRelayCommand Browse { get; }
     public IRelayCommand Cancel { get; }
-    public IRelayCommand Assign { get; }
-    public IRelayCommand ClearAssignment { get; }
     public bool IsScanning => Scan.IsRunning;
+    public bool IsTargetLocked => IsScanning || IsManifestBusy;
+
     public string Root
     {
         get => _root;
@@ -67,11 +73,13 @@ public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
         {
             if (!SetProperty(ref _root, value ?? string.Empty))
                 return;
-            _manual.Clear();
             _products = new Dictionary<string, GogArchiveProduct>();
-            ProductOptions = [];
             Folders = [];
             Selected = null;
+            ProductOptions = [];
+            SetManifest(null);
+            AssignmentPath = string.Empty;
+            ManualId = string.Empty;
             Status = string.Empty;
             Scan.NotifyCanExecuteChanged();
         }
@@ -86,41 +94,21 @@ public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value))
+            if (!SetProperty(ref _selected, value) || value == null)
                 return;
-            ManualId = value == null ? string.Empty : _manual.GetValueOrDefault(value.Path) ?? string.Empty;
-            Assign.NotifyCanExecuteChanged();
-            ClearAssignment.NotifyCanExecuteChanged();
-        }
-    }
-
-    public string ManualId
-    {
-        get => _manualId;
-        set
-        {
-            if (SetProperty(ref _manualId, value ?? string.Empty))
-                Assign.NotifyCanExecuteChanged();
+            AssignmentPath = value.Path;
+            ManualId = value.Result.Mapping is GogArchiveMappingStatus.Verified or GogArchiveMappingStatus.Historical &&
+                value.Result.Products.Count == 1 ? value.Result.Products[0].Id : string.Empty;
+            RefreshProductOptions();
         }
     }
 
     private async Task ScanAsync(CancellationToken ct)
     {
         var root = Root;
-        var selection = _settings with { GogArchiveDirectory = root, GogArchiveIdentity = null };
-        try
-        {
-            if (FileSystemPathIdentity.Equals(
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppPaths.ResolveDataPath(root))),
-                    GogInstallerArchive.GetArchiveRoot(_settings)))
-                selection = _settings;
-        }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
-        {
-            // The inventory reports an unsafe or unreadable selection.
-        }
-
-        Folders = [];
+        var selection = ConfirmedSelectionFor(root) ?? new DownloadSettings { GogArchiveDirectory = root };
+        var liveFolders = new ObservableCollection<FolderRow>();
+        Folders = liveFolders;
         Selected = null;
         Status = GogArchiveStrings.Get("Starting", "Reading the archive…");
         var progress = new Progress<GogArchiveInventoryProgress>(value =>
@@ -132,15 +120,28 @@ public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
                     "{0} folders · {1} entries · {2} GOG requests · {3:N1} MiB read"),
                     value.Directories, value.Files, value.MetadataRequests, value.BytesRead / 1048576d);
         });
+        var completedDirectories = new Progress<IReadOnlyList<GogArchiveDirectoryResult>>(batch =>
+        {
+            if (_disposed || ct.IsCancellationRequested || !ReferenceEquals(Folders, liveFolders))
+                return;
+            foreach (var folder in batch)
+                liveFolders.Add(new FolderRow(folder));
+        });
         try
         {
-            var result = await _inventory.ScanAsync(selection, _manual, progress, ct);
+            var result = await _inventory.ScanAsync(selection, progress: progress, ct: ct,
+                completedDirectories: completedDirectories);
             if (_disposed || root != Root)
                 return;
+            var selectedPath = Selected?.Path;
+            var assignmentPath = AssignmentPath;
+            var manualId = ManualId;
             _products = result.Products.ToDictionary(product => product.Id, StringComparer.Ordinal);
-            ProductOptions = result.Products.Select(ProductLabel).ToArray();
             Folders = result.Directories.Select(folder => new FolderRow(folder)).ToArray();
-            Selected = Folders.FirstOrDefault();
+            Selected = Folders.FirstOrDefault(row => row.Path == selectedPath);
+            AssignmentPath = assignmentPath;
+            ManualId = manualId;
+            RefreshProductOptions();
             var archive = GogArchiveStrings.Get("Read." + result.ReadStatus, result.ReadStatus.ToString());
             var catalog = GogArchiveStrings.Get("Catalog." + result.CatalogStatus, result.CatalogStatus.ToString());
             Status = archive + " · " + catalog;
@@ -152,13 +153,14 @@ public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void AssignProduct()
+    private void RefreshProductOptions()
     {
-        if (Selected is not { } row || SelectedProductId() is not { } id)
-            return;
-        _manual[row.Path] = id;
-        ReplaceRow(row, id);
+        ProductOptions = _products.Values.Concat(Selected?.Result.Products ?? [])
+            .DistinctBy(product => product.Id).Select(ProductLabel).Order(StringComparer.CurrentCulture).ToArray();
     }
+
+    private GogArchiveProduct? LookupProduct(string id) =>
+        _products.GetValueOrDefault(id) ?? Selected?.Result.Products.FirstOrDefault(product => product.Id == id);
 
     private string? SelectedProductId()
     {
@@ -169,26 +171,10 @@ public sealed class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
         if (start < 0 || !value.EndsWith(')'))
             return null;
         var id = value[(start + 2)..^1];
-        return _products.TryGetValue(id, out var product) && ProductLabel(product) == value ? id : null;
+        return LookupProduct(id) is { } product && ProductLabel(product) == value ? id : null;
     }
 
     private static string ProductLabel(GogArchiveProduct product) => $"{product.Title} ({product.Id})";
-
-    private void ClearProduct()
-    {
-        if (Selected is not { } row)
-            return;
-        _manual.Remove(row.Path);
-        ReplaceRow(row, null);
-    }
-
-    private void ReplaceRow(FolderRow row, string? id)
-    {
-        var product = id == null ? null : _products.GetValueOrDefault(id) ?? new GogArchiveProduct(id, $"GOG {id}", null);
-        var replacement = new FolderRow(row.Result with { ManualProduct = product });
-        Folders = Folders.Select(entry => ReferenceEquals(entry, row) ? replacement : entry).ToArray();
-        Selected = replacement;
-    }
 
     public void Dispose()
     {

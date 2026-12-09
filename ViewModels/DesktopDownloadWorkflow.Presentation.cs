@@ -52,9 +52,10 @@ internal sealed partial class DesktopDownloadWorkflow
         if (gogArchive == null)
             return;
         var dialog = new GogArchiveInventoryView();
-        var model = new GogArchiveInventoryViewModel(gogArchive, workspace.Settings.Downloads ?? new DownloadSettings(),
-            dialog.ChooseFolderAsync);
+        var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
+            dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message));
         dialog.DataContext = model;
+        dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
         _gogArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
         {

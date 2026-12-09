@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null)
+{
+    private const int MaxManifestBytes = 8 * 1024 * 1024;
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        WriteIndented = true
+    };
+
+    internal Task<GogArchiveManifestSnapshot> LoadAsync(DownloadSettings selection, CancellationToken ct = default) =>
+        Task.Run(() =>
+        {
+            try
+            {
+                using var archive = Open(selection);
+                return Read(archive);
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                return new GogArchiveManifestSnapshot(StatusFor(ex));
+            }
+        }, ct);
+
+    internal Task<GogArchiveManifestWriteResult> SaveAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment) =>
+        Task.Run(() => Change(selection, expected, assignment.ProductId, assignment, restore: false));
+
+    internal Task<GogArchiveManifestWriteResult> RemoveAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, string productId) =>
+        Task.Run(() => Change(selection, expected, productId, assignment: null, restore: false));
+
+    internal Task<GogArchiveManifestWriteResult> RestoreAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected) =>
+        Task.Run(() => Change(selection, expected, productId: null, assignment: null, restore: true));
+
+    private GogArchiveManifestWriteResult Change(DownloadSettings selection, GogArchiveManifestSnapshot expected,
+        string? productId, GogArchiveAssignment? assignment, bool restore)
+    {
+        // Check before taking the lease to avoid creating coordination files on a newly selected archive.
+        if (restore ? expected.Status != GogArchiveManifestStatus.Recoverable :
+            expected.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing))
+            return new(GogArchiveManifestWriteStatus.Blocked);
+
+        var primaryPublished = false;
+        try
+        {
+            using var archive = Open(selection);
+            if (archive.Directory.Identity != expected.DirectoryIdentity || archive.Id != expected.ArchiveId ||
+                !FileSystemPathIdentity.Equals(archive.Root, expected.Root))
+                return new(GogArchiveManifestWriteStatus.Stale);
+
+            using var lease = archive.TryLease();
+            if (lease == null)
+                return new(GogArchiveManifestWriteStatus.Busy);
+
+            var current = Read(archive);
+            if (!SameSnapshot(current, expected))
+                return new(GogArchiveManifestWriteStatus.Stale, current);
+
+            GogArchiveManifest next;
+            LinuxFileSystemHelper.EntryIdentity? assignedDirectory = null;
+            if (restore)
+            {
+                next = current.Document!;
+            }
+            else
+            {
+                if (assignment == null && !current.Assignments.Any(item => item.ProductId == productId))
+                    return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                if (assignment != null)
+                {
+                    if (!IsAssignment(assignment))
+                        return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                    assignedDirectory = archive.FindDirectory(assignment.RelativePath);
+                    if (assignedDirectory == null)
+                        return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                }
+
+                var entries = current.Assignments.Where(item => item.ProductId != productId);
+                if (assignment != null)
+                    entries = entries.Append(assignment);
+                next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id,
+                    entries.OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
+                if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                    return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                if (current.Document != null && current.Assignments.SequenceEqual(next.Assignments))
+                    return new(GogArchiveManifestWriteStatus.Saved, current);
+            }
+
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
+            if (bytes.Length > MaxManifestBytes)
+                return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+            archive.VerifyLease();
+            archive.Directory.Flush();
+
+            if (!restore && current.Document != null)
+            {
+                // Commit the previous valid document before replacing the primary. An unsafe backup
+                // path or failed backup synchronization blocks the primary write.
+                var backup = archive.Directory.ReadRegularFile(GogArchiveManifest.BackupName);
+                if (backup != null && ReadDocument(archive, GogArchiveManifest.BackupName).Status is
+                    GogArchiveManifestStatus.UnsupportedVersion or GogArchiveManifestStatus.ArchiveMismatch)
+                    return new(GogArchiveManifestWriteStatus.Blocked);
+                Write(archive, GogArchiveManifest.BackupName, backup,
+                    JsonSerializer.SerializeToUtf8Bytes(current.Document, JsonOptions), () => { });
+            }
+
+            Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => primaryPublished = true, () =>
+            {
+                if (!SameSnapshot(Read(archive), current) ||
+                    assignment != null && archive.FindDirectory(assignment.RelativePath) != assignedDirectory ||
+                    Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                    throw new IOException("The manifest or an assigned directory changed before publication.");
+            });
+            var result = Read(archive);
+            return result.Status == GogArchiveManifestStatus.Ready
+                ? new(GogArchiveManifestWriteStatus.Saved, result)
+                : new(GogArchiveManifestWriteStatus.Uncertain, result);
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            return new(primaryPublished ? GogArchiveManifestWriteStatus.Uncertain : GogArchiveManifestWriteStatus.Failed,
+                primaryPublished ? null : new GogArchiveManifestSnapshot(StatusFor(ex)));
+        }
+    }
+
+    private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
+        byte[] bytes, Action published, Action? verifyAssignment = null)
+    {
+        var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
+        LinuxFileSystemHelper.EntryIdentity? created = null;
+        try
+        {
+            archive.VerifyLease();
+            using (var stream = archive.Directory.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null,
+                       out var identity))
+            {
+                created = identity;
+                stream.Write(bytes);
+                checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, target);
+                stream.Flush(flushToDisk: true);
+            }
+
+            checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);
+            verifyAssignment?.Invoke();
+            archive.VerifyLease();
+            archive.Directory.Replace(temporary, created.Value, target, expected);
+            created = null;
+            published();
+            checkpoint?.Invoke(GogArchiveManifestCheckpoint.AfterRename, target);
+            checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeDirectorySync, target);
+            archive.VerifyLease();
+            archive.Directory.Flush();
+            archive.VerifyLease();
+            checkpoint?.Invoke(GogArchiveManifestCheckpoint.Synced, target);
+        }
+        finally
+        {
+            if (created is { } ownTemporary)
+            {
+                try { archive.Directory.RemoveTemporary(temporary, ownTemporary); }
+                catch (Exception ex) when (IsFileError(ex)) { }
+            }
+        }
+    }
+
+    private static GogArchiveManifestSnapshot Read(Archive archive)
+    {
+        archive.Verify();
+        var primary = ReadDocument(archive, GogArchiveManifest.FileName);
+        var status = primary.Status;
+        var document = primary.Document;
+        LinuxFileSystemHelper.EntryIdentity? backupIdentity = null;
+        GogArchiveManifestStatus? recoveryCause = null;
+        if (status is GogArchiveManifestStatus.Missing or GogArchiveManifestStatus.Damaged or GogArchiveManifestStatus.Conflict)
+        {
+            var backup = ReadDocument(archive, GogArchiveManifest.BackupName);
+            backupIdentity = backup.Identity;
+            if (backup.Status == GogArchiveManifestStatus.Ready)
+            {
+                recoveryCause = status;
+                status = GogArchiveManifestStatus.Recoverable;
+                document = backup.Document;
+            }
+            else if (status == GogArchiveManifestStatus.Missing)
+            {
+                status = backup.Status;
+            }
+        }
+        archive.Verify();
+        return new GogArchiveManifestSnapshot(status, archive.Root, archive.Id, document, archive.Directory.Identity,
+            primary.Identity, backupIdentity, recoveryCause);
+    }
+
+    private static DocumentRead ReadDocument(Archive archive, string name)
+    {
+        var identity = archive.Directory.ReadRegularFile(name);
+        if (identity == null)
+            return new(GogArchiveManifestStatus.Missing);
+
+        try
+        {
+            using var stream = archive.Directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, identity, out _);
+            var length = stream.Length;
+            if (length is <= 0 or > MaxManifestBytes)
+                return new(GogArchiveManifestStatus.Damaged, Identity: identity);
+            var bytes = new byte[(int)length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1 || archive.Directory.ReadRegularFile(name) != identity)
+                throw new IOException("Archive metadata changed during the read.");
+
+            using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
+                schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
+                return new(GogArchiveManifestStatus.Damaged, Identity: identity);
+            if (version != GogArchiveManifest.CurrentSchema)
+                return new(GogArchiveManifestStatus.UnsupportedVersion, Identity: identity);
+
+            var manifest = json.RootElement.Deserialize<GogArchiveManifest>(JsonOptions);
+            if (manifest == null || !Guid.TryParseExact(manifest.ArchiveId, "N", out _) || manifest.Assignments.IsDefault)
+                return new(GogArchiveManifestStatus.Damaged, Identity: identity);
+            if (!string.Equals(manifest.ArchiveId, archive.Id, StringComparison.Ordinal))
+                return new(GogArchiveManifestStatus.ArchiveMismatch, Identity: identity);
+            var status = Validate(archive, manifest);
+            return new(status, status == GogArchiveManifestStatus.Ready ? manifest : null, identity);
+        }
+        catch (Exception ex) when (ex is JsonException or EndOfStreamException)
+        {
+            return new(GogArchiveManifestStatus.Damaged, Identity: identity);
+        }
+    }
+
+    private static bool SameSnapshot(GogArchiveManifestSnapshot latest, GogArchiveManifestSnapshot expected) =>
+        latest.Status == expected.Status && latest.PrimaryIdentity == expected.PrimaryIdentity &&
+        latest.BackupIdentity == expected.BackupIdentity && latest.RecoveryCause == expected.RecoveryCause &&
+        latest.Assignments.SequenceEqual(expected.Assignments);
+
+    private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException;
+    private static GogArchiveManifestStatus StatusFor(Exception ex) => ex switch
+    {
+        DirectoryNotFoundException or GogArchiveVolumeException { Reason: DownloadReason.ArchiveVolumeMissing } =>
+            GogArchiveManifestStatus.VolumeMissing,
+        GogArchiveVolumeException { Reason: DownloadReason.ArchiveVolumeDifferent } => GogArchiveManifestStatus.VolumeDifferent,
+        GogArchiveVolumeException { Reason: DownloadReason.ArchiveVolumeUnverified } => GogArchiveManifestStatus.Unconfirmed,
+        _ => GogArchiveManifestStatus.Unavailable
+    };
+
+    private static Archive Open(DownloadSettings selection)
+    {
+        var volume = GogArchiveVolume.Validate(selection);
+        if (volume.ArchiveId is not { } id)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        var root = StoreDirectoryDeletionHelper.CaptureDirectory(volume.Root);
+        volume.VerifyPath(root.Path);
+        var directory = new LinuxFileSystemHelper.DirectoryHandle(root.Path, root.Entry);
+        try
+        {
+            volume.VerifyPath(root.Path);
+            return new Archive(volume, directory, id);
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+    }
+
+    private sealed record DocumentRead(GogArchiveManifestStatus Status, GogArchiveManifest? Document = null,
+        LinuxFileSystemHelper.EntryIdentity? Identity = null);
+
+    private sealed class Archive(GogArchiveVolume volume, LinuxFileSystemHelper.DirectoryHandle directory, string id) : IDisposable
+    {
+        private LinuxFileSystemHelper.EntryIdentity? _lease;
+
+        internal string Root => volume.Root;
+        internal string Id => id;
+        internal LinuxFileSystemHelper.DirectoryHandle Directory => directory;
+
+        internal void Verify() => volume.VerifyPath(Root);
+
+        internal FileStream? TryLease()
+        {
+            Verify();
+            var name = GogArchiveManifest.LeaseName;
+            var expected = directory.ReadRegularFile(name);
+            FileStream stream;
+            try
+            {
+                stream = directory.OpenRegularFile(name, expected == null ? FileMode.CreateNew : FileMode.Open,
+                    FileAccess.ReadWrite, expected, out var opened);
+                _lease = opened;
+            }
+            catch (IOException) when (expected == null && directory.ReadRegularFile(name) != null)
+            {
+                return null; // Another writer created the lease between the probe and O_EXCL.
+            }
+            try
+            {
+                if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream))
+                {
+                    VerifyLease();
+                    return stream;
+                }
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+            stream.Dispose();
+            return null;
+        }
+
+        internal void VerifyLease()
+        {
+            Verify();
+            if (_lease == null || directory.ReadRegularFile(GogArchiveManifest.LeaseName) != _lease)
+                throw new IOException("The archive lease was replaced.");
+        }
+
+        internal LinuxFileSystemHelper.EntryIdentity? FindDirectory(string relativePath)
+        {
+            if (relativePath == ".")
+                return directory.Identity;
+            var current = directory;
+            try
+            {
+                foreach (var component in relativePath.Split('/'))
+                {
+                    var entry = current.ReadEntry(component, out _);
+                    if (entry == null)
+                        return null;
+                    var next = current.OpenChildDirectory(component, entry.Value);
+                    if (current != directory)
+                        current.Dispose();
+                    current = next;
+                }
+                return current.Identity;
+            }
+            finally
+            {
+                if (current != directory)
+                    current.Dispose();
+            }
+        }
+
+        public void Dispose() => directory.Dispose();
+    }
+}

@@ -28,6 +28,7 @@ public sealed partial class GogArchiveInventory
             internal Dictionary<string, ArchiveFile> Files { get; } = new(FileSystemPathIdentity.Comparer);
             internal List<string> Skipped { get; } = [];
             internal List<GogArchivePackageResult> Packages { get; } = [];
+            internal List<(GogArchiveProduct Product, GogArchiveVariant Variant, bool Consistent)> Candidates { get; } = [];
             internal HashSet<string> SuggestedIds { get; } = new(StringComparer.Ordinal);
             internal Dictionary<string, Digest?> Digests { get; } = new(FileSystemPathIdentity.Comparer);
         }

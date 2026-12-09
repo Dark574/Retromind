@@ -33,6 +33,7 @@ internal sealed class GogArchiveVolume
     }
 
     internal string Root { get; }
+    internal string? ArchiveId => _token;
     internal ulong MountId => _anchor.Entry.MountId;
 
     internal static GogArchiveVolume Validate(DownloadSettings settings)
