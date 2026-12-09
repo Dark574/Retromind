@@ -44,6 +44,80 @@ public sealed partial class GogArchiveInventory
         return true;
     }
 
+    internal async Task<(GogArchiveProduct? Product, GogArchiveCatalogStatus Status)> ResolveImportTitleAsync(
+        GogArchiveImportPreview preview, GogArchiveProduct product, string archiveRoot, string? checkpointFile, CancellationToken ct)
+    {
+        await _importGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(preview.AccountGeneration, auth.CatalogAccountGeneration) ||
+                !ReferenceEquals(preview.AccountGeneration, _importMemoryGeneration))
+                return (null, GogArchiveCatalogStatus.AccountChanged);
+            var state = _importMemory;
+            if (state == null || !state.Titles.ContainsKey(product.Id))
+                return (null, GogArchiveCatalogStatus.Unavailable);
+            if (state.RetryAt > DateTimeOffset.UtcNow)
+                return (null, GogArchiveCatalogStatus.RateLimited);
+            if (state.Paused)
+                return (null, state.BlockedStatus is 401 or 403 ? GogArchiveCatalogStatus.AccessDenied : GogArchiveCatalogStatus.Partial);
+
+            var cached = state.Products.GetValueOrDefault(product.Id);
+            if (cached != null && !cached.Missing && GogArchiveImportCheckpoint.IsFresh(cached.FetchedAt) &&
+                !string.IsNullOrWhiteSpace(cached.Title) && cached.Title != $"GOG {product.Id}")
+                return (product with { Title = cached.Title, BaseProductId = cached.BaseProductId ?? product.BaseProductId },
+                    GogArchiveCatalogStatus.Available);
+            var session = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
+            if (session == null)
+                return (null, GogArchiveCatalogStatus.SignInRequired);
+            if (!ReferenceEquals(preview.AccountGeneration, session.Generation))
+                return (null, GogArchiveCatalogStatus.AccountChanged);
+
+            var diagnostics = new GogArchiveImportHttpDiagnostics("ResolveTitle");
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                var metadata = await installer.ReadArchiveProductAsync(product.Id, session.AccessToken, ct,
+                    metadataOnly: true, observeResponse: diagnostics.Observe).ConfigureAwait(false);
+                if (!auth.IsSameCatalogAccount(session))
+                    return (null, GogArchiveCatalogStatus.AccountChanged);
+                if (string.IsNullOrWhiteSpace(metadata.Title))
+                    return (null, GogArchiveCatalogStatus.Partial);
+                state.Products[product.Id] = cached is { Missing: false } && GogArchiveImportCheckpoint.IsFresh(cached.FetchedAt)
+                    ? cached with { Title = metadata.Title, BaseProductId = metadata.BaseProductId ?? cached.BaseProductId }
+                    : GogArchiveImportProduct.From(metadata);
+                Save();
+                return (product with { Title = metadata.Title, BaseProductId = metadata.BaseProductId ?? product.BaseProductId },
+                    GogArchiveCatalogStatus.Available);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && Scan.IsMetadataError(ex))
+            {
+                if (!auth.IsSameCatalogAccount(session))
+                    return (null, GogArchiveCatalogStatus.AccountChanged);
+                if (diagnostics.FirstRestriction is { } restriction)
+                {
+                    state.Paused = true;
+                    state.BlockedStatus = (int)restriction.Status;
+                    state.RetryAt = restriction.RetryAt;
+                    Save();
+                    return (null, restriction.CatalogStatus ?? GogArchiveCatalogStatus.Partial);
+                }
+                return (null, GogArchiveCatalogStatus.Partial);
+            }
+            finally
+            {
+                diagnostics.Report(errorService, null, clock.Elapsed, ct.IsCancellationRequested);
+            }
+
+            void Save()
+            {
+                if (checkpointFile != null && IsOutsideArchive(checkpointFile, archiveRoot) &&
+                    auth.GetCatalogAccountId(session.Generation) is { Length: > 0 })
+                    state.Save(checkpointFile);
+            }
+        }
+        finally { _importGate.Release(); }
+    }
+
     private static bool IsOutsideArchive(string path, string archiveRoot)
     {
         var relative = Path.GetRelativePath(archiveRoot, Path.GetFullPath(path));
@@ -198,7 +272,12 @@ public sealed partial class GogArchiveInventory
                 : rows.Where(row => IsOpen(row) && (work.Path == null || FileSystemPathIdentity.Equals(work.Path, row.Path)))
                     .Select(row => row.Path).ToHashSet(FileSystemPathIdentity.Comparer);
             var jobs = rows.Where(row => IsOpen(row) && targetPaths.Contains(row.Path))
-                .SelectMany(row => row.Products.Select(product => (product.Id, row.Path)))
+                .SelectMany(row =>
+                {
+                    var path = row.Installer?.Reference.Directory ?? row.Path;
+                    return row.ReviewProductId is { } id
+                        ? [(Id: id, Path: path)] : row.Products.Select(product => (product.Id, Path: path));
+                })
                 .Where(item => state.Titles.ContainsKey(item.Id))
                 .ToLookup(item => item.Id, item => item.Path, StringComparer.Ordinal);
             state.PendingPaths = targetPaths.ToArray();
@@ -219,7 +298,7 @@ public sealed partial class GogArchiveInventory
             state.PendingPaths = [];
         }
 
-        private static bool IsOpen(GogArchiveImportRow row) => row.Products.Count > 0 &&
+        private static bool IsOpen(GogArchiveImportRow row) => (row.Products.Count > 0 || row.ReviewProductId != null) &&
             row.Reason != GogArchiveImportReason.LeftOpen &&
             row.Status is GogArchiveImportStatus.Provisional or GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.NotAssessed;
 
@@ -402,6 +481,7 @@ public sealed partial class GogArchiveInventory
                 folder.ImportNameHints.Clear();
                 folder.ImportStrongNames.Clear();
                 folder.ImportUnmatchedInstallerTitles.Clear();
+                folder.ImportFileHints.Clear();
                 folder.Candidates.Clear();
             }
             IndexImportHints();

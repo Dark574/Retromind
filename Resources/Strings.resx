@@ -2871,7 +2871,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Import assistant</value>
   </data>
   <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Folder assignments and installer verification are separate steps. Assigned folders can contain unverified installers.</value>
+    <value>Assign local installer sets to GOG products. You can verify saved assignments separately.</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Find folder suggestions</value>
@@ -2883,7 +2883,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Verify and take over installers</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
-    <value>Use this assignment</value>
+    <value>Use this product</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
     <value>Confirm and save selection</value>
@@ -2997,31 +2997,31 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>The metadata check was interrupted.</value>
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
-    <value>An additional installer needs its own assignment. The product shown is the base game.</value>
+    <value>This installer needs its own product assignment.</value>
   </data>
   <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
     <value>This case was deliberately left open.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
-    <value>Confirm this archive in Download settings to save assignments.</value>
+    <value>You can try assignments here. Saving requires a confirmed archive.</value>
   </data>
   <data name="GogArchive.Import.Interrupted" xml:space="preserve">
     <value>GOG interrupted the metadata check (HTTP {0}). Results gathered so far are shown.</value>
   </data>
   <data name="GogArchive.Import.InvalidChoice" xml:space="preserve">
-    <value>Choose a scanned folder and a unique title or product ID with no existing assignment.</value>
+    <value>This GOG product is already assigned to a different archive folder.</value>
   </data>
   <data name="GogArchive.Import.ManualChoice" xml:space="preserve">
-    <value>{0} selected for {1}. Save to confirm the assignment.</value>
+    <value>{0} selected for {1}.</value>
   </data>
   <data name="GogArchive.Import.DuplicateChoice" xml:space="preserve">
     <value>Choose one folder per GOG product before saving.</value>
   </data>
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
-    <value>Save {0} selected folder assignments in the archive manifest?</value>
+    <value>Apply {0} selected assignment changes to the archive manifest?</value>
   </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
-    <value>{0} folder assignments saved.</value>
+    <value>{0} assignment changes saved.</value>
   </data>
   <data name="GogArchive.Import.Historical" xml:space="preserve">
     <value>Include proven historical sets</value>
@@ -3040,5 +3040,65 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.Result" xml:space="preserve">
     <value>{0} recorded · {1} already recorded · {2} require review · {3:N0} bytes read</value>
+  </data>
+  <data name="GogArchive.Import.FolderColumn" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="GogArchive.Import.InstallerColumn" xml:space="preserve">
+    <value>Local installer</value>
+  </data>
+  <data name="GogArchive.Import.KindColumn" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="GogArchive.Import.SearchProducts" xml:space="preserve">
+    <value>Find title or GOG product ID</value>
+  </data>
+  <data name="GogArchive.Import.LibraryProducts" xml:space="preserve">
+    <value>Candidate products and GOG library</value>
+  </data>
+  <data name="GogArchive.Import.ChooseProduct" xml:space="preserve">
+    <value>Assign product</value>
+  </data>
+  <data name="GogArchive.Import.CorrectProduct" xml:space="preserve">
+    <value>Correct assignment</value>
+  </data>
+  <data name="GogArchive.Import.RemoveChoice" xml:space="preserve">
+    <value>Remove assignment</value>
+  </data>
+  <data name="GogArchive.Import.FetchTitle" xml:space="preserve">
+    <value>Load GOG title</value>
+  </data>
+  <data name="GogArchive.Import.TitleLoaded" xml:space="preserve">
+    <value>GOG title loaded for {0}.</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Dlc" xml:space="preserve">
+    <value>DLC</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Base" xml:space="preserve">
+    <value>Base game</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Unknown" xml:space="preserve">
+    <value>Unclassified</value>
+  </data>
+  <data name="GogArchive.Import.BaseProduct" xml:space="preserve">
+    <value>Base game: {0}</value>
+  </data>
+  <data name="GogArchive.Import.Candidate" xml:space="preserve">
+    <value>Detected candidate</value>
+  </data>
+  <data name="GogArchive.Import.FileCount" xml:space="preserve">
+    <value>{0} ({1} files)</value>
+  </data>
+  <data name="GogArchive.Import.Status.Remove" xml:space="preserve">
+    <value>Removal pending</value>
+  </data>
+  <data name="GogArchive.Import.RemovePending" xml:space="preserve">
+    <value>Save assignment changes to confirm the removal.</value>
+  </data>
+  <data name="GogArchive.Import.FileMissing" xml:space="preserve">
+    <value>The recorded installer file is missing.</value>
+  </data>
+  <data name="GogArchive.Import.DraftCleared" xml:space="preserve">
+    <value>The draft assignment change was cleared.</value>
   </data>
 </root>

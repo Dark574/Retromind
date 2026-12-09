@@ -323,7 +323,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     return;
                 var variant = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, files);
                 foreach (var folder in candidates)
-                    if (names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains))
+                    if ((names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains)) &&
+                        (adoption?.IsImport != true || adoption.IncludesInstaller(folder.RelativePath, product.Id, names)))
                         folder.Candidates.Add((product, variant, group.HasConsistentFileList));
             }
         }
@@ -435,7 +436,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             _receiptOpens, _hashPasses, _bytesRead, _requests, _clock.Elapsed);
 
         private static bool IsReadError(Exception error) => error is IOException or UnauthorizedAccessException or ArgumentException;
-        private static bool IsMetadataError(Exception error) =>
+        internal static bool IsMetadataError(Exception error) =>
             error is HttpRequestException or JsonException or IOException or InvalidOperationException or TimeoutException or OperationCanceledException;
         private static GogArchiveCatalogStatus CatalogStatus(Exception error, GogArchiveCatalogStatus fallback) => error switch
         {

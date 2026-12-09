@@ -96,14 +96,12 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             }
             else if (import != null)
             {
-                var ids = current.Assignments.Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
-                if (import.Length == 0 || import.Any(choice => !IsAssignment(choice.Assignment) || !ids.Add(choice.Assignment.ProductId)))
+                var entries = ApplyImportChoices(current, import);
+                if (entries.IsDefault)
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
                 if (!ImportDirectoriesCurrent())
                     return new(GogArchiveManifestWriteStatus.Stale);
-                next = new(GogArchiveManifest.CurrentSchema, archive.Id, current.Assignments
-                    .Concat(import.Select(choice => choice.Assignment)).OrderBy(entry => entry.ProductId, StringComparer.Ordinal)
-                    .ToImmutableArray());
+                next = new(GogArchiveManifest.CurrentSchema, archive.Id, entries);
                 if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             }
@@ -122,7 +120,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
                 var entries = current.Assignments.Where(item => item.ProductId != productId);
                 if (assignment != null)
+                {
+                    var existing = current.Assignments.FirstOrDefault(item => item.ProductId == assignment.ProductId);
+                    if (existing != null && !existing.BoundInstallers.IsEmpty)
+                    {
+                        if (existing.RelativePath != assignment.RelativePath)
+                            return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                        assignment = assignment with { InstallerSets = existing.InstallerSets, DirectoryWide = existing.DirectoryWide };
+                    }
                     entries = entries.Append(assignment);
+                }
                 next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id,
                     entries.OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
                 if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
@@ -164,13 +171,82 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 : new(GogArchiveManifestWriteStatus.Uncertain, result);
 
             bool ImportDirectoriesCurrent() => import == null || import.All(choice =>
-                archive.FindDirectory(choice.Assignment.RelativePath) == choice.DirectoryIdentity);
+                (choice.Remove || choice.DirectoryIdentity != null) &&
+                archive.FindDirectory(choice.Assignment.RelativePath) == choice.DirectoryIdentity &&
+                (choice.Installer == null || choice.Remove || InstallerCurrent(archive, choice.Installer)));
         }
         catch (Exception ex) when (IsFileError(ex))
         {
             return new(primaryPublished ? GogArchiveManifestWriteStatus.Uncertain : GogArchiveManifestWriteStatus.Failed,
                 primaryPublished ? null : new GogArchiveManifestSnapshot(StatusFor(ex)));
         }
+    }
+
+    private static bool InstallerCurrent(Archive archive, GogArchiveLocalInstallerSet installer)
+    {
+        using var directory = archive.OpenDirectory(installer.Reference.Directory);
+        return directory != null && directory.ReadEntry(installer.Reference.FileName, out var links) is { IsRegularFile: true } file &&
+            links == 1 && file == installer.PrimaryIdentity;
+    }
+
+    private static ImmutableArray<GogArchiveAssignment> ApplyImportChoices(GogArchiveManifestSnapshot current,
+        GogArchiveImportChoice[] choices)
+    {
+        if (choices.Length == 0)
+            return default;
+        var entries = current.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+        var owners = current.Assignments.SelectMany(entry => entry.BoundInstallers.Select(reference => (reference, entry.ProductId)))
+            .ToDictionary(item => item.reference, item => item.ProductId);
+        var changed = new HashSet<GogArchiveInstallerReference>();
+        foreach (var choice in choices)
+        {
+            var assignment = choice.Assignment;
+            if (!IsAssignment(assignment) || !assignment.BoundInstallers.IsEmpty)
+                return default;
+            if (choice.Installer is not { Reference: var reference })
+            {
+                if (choice.Remove || choice.PreviousProductId != null || !entries.TryAdd(assignment.ProductId, assignment))
+                    return default;
+                continue;
+            }
+            if (!changed.Add(reference) || !IsRelativeDirectory(reference.Directory) || !IsReceiptPart(reference.FileName) ||
+                owners.GetValueOrDefault(reference) != choice.PreviousProductId)
+                return default;
+
+            if (choice.PreviousProductId is { } previousId)
+            {
+                var previous = entries[previousId];
+                if (choice.Remove || previousId != assignment.ProductId)
+                {
+                    var remaining = previous.BoundInstallers.Remove(reference);
+                    if (remaining.IsEmpty && !previous.HasDirectoryScope)
+                        entries.Remove(previousId);
+                    else
+                        entries[previousId] = previous with { InstallerSets = remaining };
+                }
+            }
+            else if (choice.Remove)
+                return default;
+
+            if (choice.Remove)
+                continue;
+            if (entries.TryGetValue(assignment.ProductId, out var existing))
+            {
+                if (existing.RelativePath != assignment.RelativePath ||
+                    existing.BaseProductId != null && assignment.BaseProductId != null &&
+                    existing.BaseProductId != assignment.BaseProductId)
+                    return default;
+                if (!existing.BoundInstallers.Contains(reference))
+                    entries[existing.ProductId] = existing with
+                    {
+                        InstallerSets = existing.BoundInstallers.Add(reference),
+                        DirectoryWide = existing.HasDirectoryScope
+                    };
+            }
+            else
+                entries.Add(assignment.ProductId, assignment with { InstallerSets = [reference] });
+        }
+        return entries.Values.OrderBy(entry => entry.ProductId, StringComparer.Ordinal).ToImmutableArray();
     }
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,

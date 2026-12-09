@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -23,9 +24,14 @@ internal sealed record GogArchiveImportWork(GogArchiveImportAction Action, strin
 internal enum GogArchiveImportHint { None = 0, Directory = 1, InstallerName = 2, ProviderName = 4, Marker = 8, Receipt = 16 }
 
 internal sealed record GogArchiveImportRow(string Path, GogArchiveImportStatus Status,
-    IReadOnlyList<GogArchiveProduct> Products, GogArchiveImportHint Hints, GogArchiveImportReason Reason = default);
+    IReadOnlyList<GogArchiveProduct> Products, GogArchiveImportHint Hints, GogArchiveImportReason Reason = default,
+    GogArchiveLocalInstallerSet? Installer = null, string? ReviewProductId = null);
 
-internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, LinuxFileSystemHelper.EntryIdentity DirectoryIdentity);
+internal sealed record GogArchiveLocalInstallerSet(GogArchiveInstallerReference Reference, IReadOnlyList<string> Files,
+    LinuxFileSystemHelper.EntryIdentity? PrimaryIdentity);
+
+internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, LinuxFileSystemHelper.EntryIdentity? DirectoryIdentity,
+    GogArchiveLocalInstallerSet? Installer = null, string? PreviousProductId = null, bool Remove = false);
 
 internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manifest, object AccountGeneration,
     GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, IReadOnlyList<GogArchiveProduct> Products,
@@ -99,7 +105,15 @@ public sealed partial class GogArchiveInventory
                     foreach (var receipt in index.Receipts)
                     {
                         if (_folders.TryGetValue(receipt.SourceDirectory, out var source))
+                        {
                             source.ImportReceipts.Add(receipt.Assignment.ProductId);
+                            foreach (var file in receipt.Files)
+                            {
+                                if (!source.ImportReceiptFiles.TryGetValue(file.RelativePath, out var products))
+                                    source.ImportReceiptFiles.Add(file.RelativePath, products = new(StringComparer.Ordinal));
+                                products.Add(receipt.Assignment.ProductId);
+                            }
+                        }
                         if (_folders.TryGetValue(receipt.Assignment.RelativePath, out var assigned))
                             assigned.ImportReceipts.Add(receipt.Assignment.ProductId);
                     }
@@ -200,12 +214,20 @@ public sealed partial class GogArchiveInventory
                     if (ids.Count == 0)
                     {
                         if (parsed is { CanSupportAssignment: true, HasVersion: true })
+                        {
                             folder.ImportUnmatchedInstallerTitles.UnionWith(parsed.Stems);
+                            folder.ImportFileHints[file.Name] = new(ids, null, parsed.Stems);
+                        }
                         continue;
                     }
                     folder.ImportNameHints.Add(ids);
                     if (exactNames.Count == 1 && parsed.CanSupportAssignment)
+                    {
                         folder.ImportStrongNames.Add(exactNames.Single());
+                        folder.ImportFileHints[file.Name] = new(ids, exactNames.Single(), []);
+                    }
+                    else
+                        folder.ImportFileHints[file.Name] = new(ids, null, []);
                 }
             }
 
@@ -252,24 +274,31 @@ public sealed partial class GogArchiveInventory
         private IReadOnlyList<GogArchiveImportRow> BuildImportRows(GogArchiveManifestSnapshot manifest)
         {
             var byId = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
-            var byPath = manifest.Assignments.ToLookup(entry => entry.RelativePath, FileSystemPathIdentity.Comparer);
-            var rows = manifest.Assignments.Select(entry => new GogArchiveImportRow(entry.RelativePath,
-                GogArchiveImportStatus.Confirmed, [Product(entry.ProductId)], GogArchiveImportHint.None)).ToList();
+            var byPath = manifest.Assignments.Where(entry => entry.HasDirectoryScope)
+                .ToLookup(entry => entry.RelativePath, FileSystemPathIdentity.Comparer);
+            var bindings = manifest.Assignments.SelectMany(entry => entry.BoundInstallers.Select(reference => (reference, entry)))
+                .ToDictionary(item => item.reference, item => item.entry);
+            var boundByDirectory = bindings.Keys.ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer);
+            var seen = new HashSet<GogArchiveInstallerReference>();
+            var rows = new List<GogArchiveImportRow>();
             var hasCatalog = _catalogStatus != GogArchiveCatalogStatus.AccountChanged && _products.Count > 0;
-            foreach (var folder in _folders.Values)
+            foreach (var directory in _folders.Values)
+            foreach (var (folder, installer, shared, canUseFolderHint) in ImportSets(directory, boundByDirectory))
             {
-                if (!folder.Files.Keys.Any(LooksLikeInstaller) && !folder.Skipped.Any(LooksLikeInstaller) &&
-                    folder.ImportReceipts.Count == 0 && folder.ImportMarkers.Count == 0)
+                if (installer != null && bindings.TryGetValue(installer.Reference, out var owner))
+                {
+                    seen.Add(installer.Reference);
+                    rows.Add(new(owner.RelativePath, GogArchiveImportStatus.Confirmed, [Product(owner.ProductId)],
+                        GogArchiveImportHint.None, Installer: installer));
                     continue;
+                }
 
-                var ancestors = Ancestors(folder).ToArray();
+                var ancestors = Ancestors(directory).ToArray();
                 var containing = ancestors.Select(parent => byPath[parent.RelativePath]).FirstOrDefault(entries => entries.Any())
                     ?.ToArray() ?? [];
                 var nameMatch = hasCatalog ? ancestors.FirstOrDefault(parent => parent.ImportDirectoryHintExact) ??
                     ancestors.FirstOrDefault(parent => parent.ImportDirectoryHints.Count > 0) : null;
                 var evidence = new List<(IEnumerable<string> Ids, GogArchiveImportHint Hint)>();
-                if (nameMatch != null)
-                    evidence.Add((nameMatch.ImportDirectoryHints, GogArchiveImportHint.Directory));
                 if (hasCatalog)
                 {
                     evidence.AddRange(folder.ImportNameHints.Select(ids => ((IEnumerable<string>)ids, GogArchiveImportHint.InstallerName)));
@@ -285,13 +314,23 @@ public sealed partial class GogArchiveInventory
                     evidence.Add((folder.ImportMarkers, GogArchiveImportHint.Marker));
                 if (folder.ImportReceipts.Count > 0)
                     evidence.Add((folder.ImportReceipts, GogArchiveImportHint.Receipt));
+                var localFamilies = evidence.SelectMany(entry => entry.Ids).Select(Family).ToHashSet(StringComparer.Ordinal);
+                if (nameMatch != null && (canUseFolderHint || nameMatch.ImportDirectoryHints.Select(Family).Any(localFamilies.Contains)))
+                    evidence.Add((nameMatch.ImportDirectoryHints, GogArchiveImportHint.Directory));
+                if (shared)
+                    containing = containing.Where(entry => localFamilies.Contains(Family(entry.ProductId))).ToArray();
 
                 var ids = evidence.SelectMany(entry => entry.Ids).Distinct(StringComparer.Ordinal).ToArray();
                 var hints = evidence.Aggregate(GogArchiveImportHint.None, (all, entry) => all | entry.Hint);
                 if (ids.Length == 0)
                 {
-                    if (containing.Length == 0)
-                        AddIssue(GogArchiveImportStatus.NotAssessed, MissingReason(), []);
+                    if (installer != null || containing.Length == 0)
+                    {
+                        var baseId = nameMatch?.ImportDirectoryHints.Count == 1 ? nameMatch.ImportDirectoryHints.Single() : null;
+                        var companion = baseId != null && HasUnidentifiedCompanion(directory, baseId);
+                        AddIssue(GogArchiveImportStatus.NotAssessed, companion
+                            ? GogArchiveImportReason.AdditionalInstaller : MissingReason(), [], shared ? baseId : null);
+                    }
                     continue;
                 }
 
@@ -321,13 +360,20 @@ public sealed partial class GogArchiveInventory
                 }
 
                 var anchor = containing.FirstOrDefault()?.RelativePath ?? nameMatch?.RelativePath ?? folder.RelativePath;
+                var firstRow = rows.Count;
                 foreach (var id in ids.Where(id => Family(id) == family))
                 {
                     if (byId.TryGetValue(id, out var saved))
                     {
                         if (!Contains(saved.RelativePath, folder.RelativePath))
                             rows.Add(new(folder.RelativePath, GogArchiveImportStatus.Conflict, [Product(id)], hints,
-                                GogArchiveImportReason.ExistingAssignment));
+                                GogArchiveImportReason.ExistingAssignment, installer));
+                        else if (saved.HasDirectoryScope && (folder.ImportStrongNames.Contains(id) ||
+                                 folder.ImportReceipts.Contains(id) || !shared && ids.Length == 1))
+                            rows.Add(new(saved.RelativePath, GogArchiveImportStatus.Confirmed, [Product(id)], hints, Installer: installer));
+                        else if (installer != null)
+                            rows.Add(new(saved.RelativePath, GogArchiveImportStatus.Provisional, [Product(id)], hints,
+                                GogArchiveImportReason.WeakEvidence, installer));
                         continue;
                     }
 
@@ -348,22 +394,41 @@ public sealed partial class GogArchiveInventory
                         !folder.ImportMarkers.Contains(id))
                         continue;
                     var destination = status == GogArchiveImportStatus.Suggested ? anchor : folder.RelativePath;
-                    rows.Add(new(destination, status, [Product(id)], hints, reason));
-                    if (nameMatch?.ImportDirectoryHints.Count == 1 && HasUnidentifiedCompanion(folder, id))
-                        AddIssue(GogArchiveImportStatus.NotAssessed, GogArchiveImportReason.AdditionalInstaller, [id]);
+                    rows.Add(new(destination, status, [Product(id)], hints, reason, installer));
                 }
+                if (installer != null && firstRow == rows.Count)
+                    AddIssue(GogArchiveImportStatus.NotAssessed, MissingReason(), ids);
 
-                void AddIssue(GogArchiveImportStatus status, GogArchiveImportReason reason, IEnumerable<string> options) =>
+                void AddIssue(GogArchiveImportStatus status, GogArchiveImportReason reason, IEnumerable<string> options, string? reviewId = null) =>
                     rows.Add(new(folder.RelativePath, status, options.Distinct(StringComparer.Ordinal).Select(Product)
                         .OrderBy(item => item.Title, StringComparer.CurrentCulture).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
-                        hints, reason));
+                        hints, reason, installer, reviewId));
             }
 
-            var combined = rows.GroupBy(row => (row.Path, row.Status, Ids: string.Join(',', row.Products.Select(product => product.Id))))
-                .Select(group => group.First() with { Hints = group.Aggregate(GogArchiveImportHint.None, (hints, row) => hints | row.Hints) })
-                .ToArray();
+            foreach (var (reference, owner) in bindings)
+                if (!seen.Contains(reference))
+                    rows.Add(new(owner.RelativePath, GogArchiveImportStatus.Confirmed, [Product(owner.ProductId)],
+                        GogArchiveImportHint.None, Installer: new(reference, [reference.FileName], null)));
+            foreach (var entry in manifest.Assignments.Where(entry => entry.HasDirectoryScope))
+                if (!rows.Any(row => row.Status == GogArchiveImportStatus.Confirmed && row.Products[0].Id == entry.ProductId))
+                    rows.Add(new(entry.RelativePath, GogArchiveImportStatus.Confirmed, [Product(entry.ProductId)], GogArchiveImportHint.None));
+
+            var combined = rows.GroupBy(row => row.Installer == null
+                    ? (Reference: (GogArchiveInstallerReference?)null, row.Path, Ids: string.Join(',', row.Products.Select(product => product.Id)))
+                    : (Reference: row.Installer.Reference, Path: string.Empty, Ids: string.Empty))
+                .Select(group =>
+                {
+                    var first = group.First();
+                    var hints = group.Aggregate(GogArchiveImportHint.None, (all, row) => all | row.Hints);
+                    var products = group.SelectMany(row => row.Products).DistinctBy(product => product.Id).ToArray();
+                    return products.Length > 1 && group.Skip(1).Any()
+                        ? first with { Path = first.Installer!.Reference.Directory, Status = GogArchiveImportStatus.Ambiguous,
+                            Reason = GogArchiveImportReason.CompetingProducts, Hints = hints, Products = products }
+                        : first with { Hints = hints };
+                }).ToArray();
             var repeated = combined.Where(row => row.Status == GogArchiveImportStatus.Suggested)
-                .GroupBy(row => row.Products[0].Id).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+                .GroupBy(row => row.Products[0].Id).Where(group => group.Select(row => row.Path)
+                    .Distinct(FileSystemPathIdentity.Comparer).Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
             var pendingPaths = _review?.Paused == true ? _review.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer) : null;
             return combined.Select(row =>
                 row.Status != GogArchiveImportStatus.Confirmed && _review?.LeftOpen.Contains(row.Path) == true
@@ -373,7 +438,8 @@ public sealed partial class GogArchiveInventory
                     : row.Status == GogArchiveImportStatus.Suggested && repeated.Contains(row.Products[0].Id)
                         ? row with { Status = GogArchiveImportStatus.Ambiguous, Reason = GogArchiveImportReason.MultipleFolders }
                         : row)
-                .OrderBy(row => row.Status).ThenBy(row => row.Path, FileSystemPathIdentity.Comparer).ToArray();
+                .OrderBy(row => row.Status).ThenBy(row => row.Path, FileSystemPathIdentity.Comparer)
+                .ThenBy(row => row.Installer?.Reference.FileName, FileSystemPathIdentity.Comparer).ToArray();
 
             GogArchiveProduct Product(string id)
             {

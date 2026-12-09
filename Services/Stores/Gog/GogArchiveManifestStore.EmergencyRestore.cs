@@ -51,7 +51,8 @@ internal sealed partial class GogArchiveManifestStore
             var corroborated = new HashSet<string>(StringComparer.Ordinal);
             foreach (var receipt in evidence.Receipts)
             {
-                if (!saved.TryGetValue(receipt.Assignment.ProductId, out var assignment) || !SameBinding(assignment, receipt.Assignment))
+                if (!saved.TryGetValue(receipt.Assignment.ProductId, out var assignment) || !SameBinding(assignment, receipt.Assignment) ||
+                    !IncludesInstaller(backup.Manifest.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)))
                     return new(GogArchiveEmergencyState.ReceiptsConflict);
                 corroborated.Add(assignment.ProductId);
             }

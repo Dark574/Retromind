@@ -48,7 +48,8 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     var recorded = receipt.Assignment;
                     if (assignments.TryGetValue(recorded.ProductId, out var current) &&
-                        current.RelativePath == recorded.RelativePath && current.BaseProductId == recorded.BaseProductId)
+                        SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
+                            receipt.Files.Select(file => file.RelativePath)))
                         return false;
                     issues.Add(new(FromDirectory(recorded.RelativePath, receipt.FileName),
                         GogArchiveReceiptProblem.PreviousAssignment, recorded.ProductId));

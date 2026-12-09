@@ -75,7 +75,9 @@ internal sealed partial class GogArchiveManifestStore
         {
             if (!targetCanRestore)
                 return GogArchiveRestoreState.Protected;
-            if (assigned.TryGetValue(assignment.ProductId, out var existing) && !SameBinding(existing, assignment))
+            if (assigned.TryGetValue(assignment.ProductId, out var existing) && (!SameBinding(existing, assignment) ||
+                existing.HasDirectoryScope != assignment.HasDirectoryScope ||
+                !existing.BoundInstallers.SequenceEqual(assignment.BoundInstallers)))
                 return GogArchiveRestoreState.Conflict;
             try
             {

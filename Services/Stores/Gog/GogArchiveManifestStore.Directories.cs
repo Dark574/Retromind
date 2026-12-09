@@ -84,7 +84,9 @@ internal sealed partial class GogArchiveManifestStore
         var ids = new Dictionary<string, GogArchiveAssignment>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(FileSystemPathIdentity.Comparer);
         var directories = new Dictionary<LinuxFileSystemHelper.EntryIdentity, string>();
-        if (manifest.Assignments.Any(entry => !IsAssignment(entry) || !ids.TryAdd(entry.ProductId, entry)))
+        var installers = new HashSet<GogArchiveInstallerReference>();
+        if (manifest.Assignments.Any(entry => !IsAssignment(entry) || !ids.TryAdd(entry.ProductId, entry) ||
+            entry.BoundInstallers.Any(reference => !installers.Add(reference))))
             return GogArchiveManifestStatus.Conflict;
 
         foreach (var entry in manifest.Assignments)
@@ -94,12 +96,9 @@ internal sealed partial class GogArchiveManifestStore
                 parent.BaseProductId != null)
                 return GogArchiveManifestStatus.Conflict;
 
-            if (!paths.TryAdd(entry.RelativePath, family))
-            {
-                if (paths[entry.RelativePath] != family)
-                    return GogArchiveManifestStatus.Conflict;
-                continue;
-            }
+            // Only folder-wide assignments claim the entire directory. Set assignments have their own scope.
+            if (entry.HasDirectoryScope && !paths.TryAdd(entry.RelativePath, family) && paths[entry.RelativePath] != family)
+                return GogArchiveManifestStatus.Conflict;
             if (archive == null)
                 continue;
 
@@ -107,7 +106,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 // A temporarily missing assigned directory retains its mapping. The next explicit
                 // assignment has to point at a directory which exists and passes the same checks.
-                if (archive.FindDirectory(entry.RelativePath) is { } directory &&
+                if (archive.FindDirectory(entry.RelativePath) is { } directory && entry.HasDirectoryScope &&
                     !directories.TryAdd(directory, family) && directories[directory] != family)
                     return GogArchiveManifestStatus.Conflict;
             }
@@ -124,7 +123,9 @@ internal sealed partial class GogArchiveManifestStore
         (entry.ProductTitle == null || entry.ProductTitle.Length <= 512 && !string.IsNullOrWhiteSpace(entry.ProductTitle)) &&
         (entry.BaseProductId == null || GogInstallService.IsArchiveProductId(entry.BaseProductId) &&
                                         entry.BaseProductId != entry.ProductId) &&
-        IsRelativeDirectory(entry.RelativePath);
+        IsRelativeDirectory(entry.RelativePath) && entry.BoundInstallers.All(reference =>
+            reference != null && IsRelativeDirectory(reference.Directory) &&
+            ContainsDirectory(entry.RelativePath, reference.Directory) && IsReceiptPart(reference.FileName));
 
     internal static bool IsRelativeDirectory(string? path)
     {

@@ -1,11 +1,41 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
+internal sealed record GogArchiveInstallerReference(string Directory, string FileName);
+
 internal sealed record GogArchiveAssignment(string ProductId, string? ProductTitle, string RelativePath,
-    string? BaseProductId = null);
+    string? BaseProductId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<GogArchiveInstallerReference> InstallerSets = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool DirectoryWide = false)
+{
+    internal ImmutableArray<GogArchiveInstallerReference> BoundInstallers => InstallerSets.IsDefault ? [] : InstallerSets;
+
+    internal bool HasDirectoryScope => BoundInstallers.IsEmpty || DirectoryWide;
+
+    public bool Equals(GogArchiveAssignment? other) => other != null && ProductId == other.ProductId &&
+        ProductTitle == other.ProductTitle && RelativePath == other.RelativePath && BaseProductId == other.BaseProductId &&
+        HasDirectoryScope == other.HasDirectoryScope && BoundInstallers.SequenceEqual(other.BoundInstallers);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(ProductId);
+        hash.Add(ProductTitle);
+        hash.Add(RelativePath);
+        hash.Add(BaseProductId);
+        hash.Add(HasDirectoryScope);
+        foreach (var installer in BoundInstallers)
+            hash.Add(installer);
+        return hash.ToHashCode();
+    }
+}
 
 internal sealed record GogArchiveManifest(int SchemaVersion, string ArchiveId,
     ImmutableArray<GogArchiveAssignment> Assignments)

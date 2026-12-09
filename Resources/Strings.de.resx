@@ -2873,7 +2873,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Importassistent</value>
   </data>
   <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Ordnerzuordnungen und Installer-Prüfung erfolgen getrennt. Auch eindeutig zugeordnete Ordner können ungeprüfte Installer enthalten.</value>
+    <value>Ordne lokale Installer-Sätze GOG-Produkten zu. Gespeicherte Zuordnungen kannst du separat verifizieren.</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Ordnervorschläge ermitteln</value>
@@ -2885,7 +2885,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Verifizieren und übernehmen</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
-    <value>Diese Zuordnung wählen</value>
+    <value>Produkt auswählen</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
     <value>Auswahl bestätigen und speichern</value>
@@ -2999,31 +2999,31 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Die Nachprüfung wurde unterbrochen.</value>
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
-    <value>Ein zusätzlicher Installer braucht eine eigene Zuordnung. Angezeigt wird das Basisspiel.</value>
+    <value>Dieser Installer braucht eine eigene Produktzuordnung.</value>
   </data>
   <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
     <value>Dieser Fall wurde bewusst offengelassen.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
-    <value>Bestätige dieses Archiv in den Download-Einstellungen, um Zuordnungen zu speichern.</value>
+    <value>Du kannst Zuordnungen ausprobieren. Zum Speichern muss das Archiv bestätigt sein.</value>
   </data>
   <data name="GogArchive.Import.Interrupted" xml:space="preserve">
     <value>GOG hat die Metadatenprüfung unterbrochen (HTTP {0}). Die bisherigen Ergebnisse werden angezeigt.</value>
   </data>
   <data name="GogArchive.Import.InvalidChoice" xml:space="preserve">
-    <value>Wähle einen erfassten Ordner und einen eindeutigen Titel oder eine Produkt-ID ohne bestehende Zuordnung.</value>
+    <value>Dieses GOG-Produkt ist bereits einem anderen Archivordner zugeordnet.</value>
   </data>
   <data name="GogArchive.Import.ManualChoice" xml:space="preserve">
-    <value>{0} für {1} gewählt. Speichere die Auswahl, um die Zuordnung zu bestätigen.</value>
+    <value>{0} für {1} gewählt.</value>
   </data>
   <data name="GogArchive.Import.DuplicateChoice" xml:space="preserve">
     <value>Wähle vor dem Speichern einen Ordner je GOG-Produkt.</value>
   </data>
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
-    <value>{0} ausgewählte Ordnerzuordnungen im Archivmanifest speichern?</value>
+    <value>{0} ausgewählte Zuordnungsänderungen im Archivmanifest speichern?</value>
   </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
-    <value>{0} Ordnerzuordnungen gespeichert.</value>
+    <value>{0} Zuordnungsänderungen gespeichert.</value>
   </data>
   <data name="GogArchive.Import.Historical" xml:space="preserve">
     <value>Belegte historische Sätze einbeziehen</value>
@@ -3042,5 +3042,65 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.Result" xml:space="preserve">
     <value>{0} übernommen · {1} bereits erfasst · {2} zu prüfen · {3:N0} Byte gelesen</value>
+  </data>
+  <data name="GogArchive.Import.FolderColumn" xml:space="preserve">
+    <value>Ordner</value>
+  </data>
+  <data name="GogArchive.Import.InstallerColumn" xml:space="preserve">
+    <value>Lokaler Installer</value>
+  </data>
+  <data name="GogArchive.Import.KindColumn" xml:space="preserve">
+    <value>Typ</value>
+  </data>
+  <data name="GogArchive.Import.SearchProducts" xml:space="preserve">
+    <value>Titel oder GOG-Produkt-ID suchen</value>
+  </data>
+  <data name="GogArchive.Import.LibraryProducts" xml:space="preserve">
+    <value>Produktkandidaten und GOG-Bibliothek</value>
+  </data>
+  <data name="GogArchive.Import.ChooseProduct" xml:space="preserve">
+    <value>Produkt zuordnen</value>
+  </data>
+  <data name="GogArchive.Import.CorrectProduct" xml:space="preserve">
+    <value>Zuordnung korrigieren</value>
+  </data>
+  <data name="GogArchive.Import.RemoveChoice" xml:space="preserve">
+    <value>Zuordnung entfernen</value>
+  </data>
+  <data name="GogArchive.Import.FetchTitle" xml:space="preserve">
+    <value>GOG-Titel nachladen</value>
+  </data>
+  <data name="GogArchive.Import.TitleLoaded" xml:space="preserve">
+    <value>GOG-Titel für {0} geladen.</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Dlc" xml:space="preserve">
+    <value>DLC</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Base" xml:space="preserve">
+    <value>Basisspiel</value>
+  </data>
+  <data name="GogArchive.Import.Kind.Unknown" xml:space="preserve">
+    <value>Nicht klassifiziert</value>
+  </data>
+  <data name="GogArchive.Import.BaseProduct" xml:space="preserve">
+    <value>Basisspiel: {0}</value>
+  </data>
+  <data name="GogArchive.Import.Candidate" xml:space="preserve">
+    <value>Ermittelter Kandidat</value>
+  </data>
+  <data name="GogArchive.Import.FileCount" xml:space="preserve">
+    <value>{0} ({1} Dateien)</value>
+  </data>
+  <data name="GogArchive.Import.Status.Remove" xml:space="preserve">
+    <value>Entfernung vorgemerkt</value>
+  </data>
+  <data name="GogArchive.Import.RemovePending" xml:space="preserve">
+    <value>Speichere die Auswahl, um die Zuordnung zu entfernen.</value>
+  </data>
+  <data name="GogArchive.Import.FileMissing" xml:space="preserve">
+    <value>Die gespeicherte Installer-Datei fehlt.</value>
+  </data>
+  <data name="GogArchive.Import.DraftCleared" xml:space="preserve">
+    <value>Die vorgemerkte Zuordnungsänderung wurde verworfen.</value>
   </data>
 </root>

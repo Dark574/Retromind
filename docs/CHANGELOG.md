@@ -20,6 +20,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Review local installer filenames and all parts in the GOG import assistant. Search the GOG library and assign, correct, or remove product links for individual installer sets, including DLCs that share a folder with the base game.
 - Open GOG archive suggestions with a quick preview, check open cases separately, and resume interrupted checks from the last saved results. Confirming folder assignments leaves installer verification as a separate action.
 
 

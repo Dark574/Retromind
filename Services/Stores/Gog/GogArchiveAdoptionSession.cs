@@ -30,15 +30,20 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 
     internal bool IncludesCandidate(string relativePath, string productId) => IsImport
         ? !_targetChanged && IncludesProduct(productId) && snapshot.Assignments.Any(assignment => assignment.ProductId == productId &&
-            GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, relativePath)) : IncludesFolder(relativePath);
+            (assignment.HasDirectoryScope && GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, relativePath) ||
+             assignment.BoundInstallers.Any(reference => reference.Directory == relativePath))) : IncludesFolder(relativePath);
 
     internal bool IsExpectedArchive(StoreDirectoryDeletionHelper.DirectoryIdentity directory) =>
         directory.Entry == snapshot.DirectoryIdentity && FileSystemPathIdentity.Equals(directory.Path, snapshot.Root);
 
     internal IEnumerable<GogArchivePackageReceipt> RecordedForImport(string source) =>
         _receiptsBySource[source].Where(receipt => IncludesProduct(receipt.Assignment.ProductId) &&
-            snapshot.Assignments.Contains(receipt.Assignment) && HasUsableMetadata(receipt) &&
+            HasUsableMetadata(receipt) &&
             store.IsRecordedAtCurrentLocation(settings, snapshot, receipt));
+
+    internal bool IncludesInstaller(string relativePath, string productId, IEnumerable<string> names) =>
+        snapshot.Assignments.Any(assignment => assignment.ProductId == productId &&
+            GogArchiveManifestStore.IncludesInstaller(snapshot.Assignments, assignment, relativePath, names));
 
     internal bool IncludesParts(IEnumerable<string> names) =>
         selection == null || names.Intersect(selection.Package.Parts.Select(part => part.Name), StringComparer.Ordinal).Any();
@@ -64,7 +69,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             if (_targetChanged)
                 break;
             var assignment = snapshot.Assignments.FirstOrDefault(candidate => candidate.ProductId == package.Product.Id &&
-                GogArchiveManifestStore.ContainsDirectory(candidate.RelativePath, directory.RelativePath));
+                GogArchiveManifestStore.IncludesInstaller(snapshot.Assignments, candidate, directory.RelativePath, package.Parts.Select(part => part.Name)));
             if (assignment == null || !IncludesProduct(package.Product.Id) || selection != null && !MatchesSelection(package, selection.Package))
                 continue;
             if (IsImport && package.RecordedReceipt is { } unchanged)

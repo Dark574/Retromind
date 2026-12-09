@@ -50,8 +50,15 @@ public sealed partial class GogArchiveInventory
                     continue;
                 }
 
-                if (adoption != null && !adoption.IncludesParts(receipt.Files.Select(part => part.Name)))
+                var names = receipt.Files.Select(part => part.Name).ToArray();
+                if (adoption != null && !adoption.IncludesParts(names))
                     continue;
+                if (adoption?.IsImport == true)
+                {
+                    bindings = bindings.Where(binding => adoption.IncludesInstaller(folder.RelativePath, binding.Product, names)).ToArray();
+                    if (bindings.Length == 0)
+                        continue;
+                }
                 if (bindings.Length == 1 && adoption?.PreviouslyRecordedHistory(folder.RelativePath, revision, receipt.Revision) is { } recorded &&
                     bindings.Any(binding => binding.Product == recorded.Assignment.ProductId && binding.Platform == recorded.Platform))
                 {

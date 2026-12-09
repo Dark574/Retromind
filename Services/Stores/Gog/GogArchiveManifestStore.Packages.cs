@@ -63,7 +63,7 @@ internal sealed partial class GogArchiveManifestStore
         try
         {
             using var archive = Open(selection);
-            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, receipt.Assignment))
+            if (!IsSameArchive(archive, expected) || !IsCurrentReceiptAssignment(archive, expected, receipt))
                 return false;
             using var directory = archive.OpenDirectory(receipt.SourceDirectory);
             return directory != null && MatchesFiles(archive, directory, receipt) &&
@@ -80,12 +80,12 @@ internal sealed partial class GogArchiveManifestStore
         {
             ct.ThrowIfCancellationRequested();
             using var archive = Open(selection);
-            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, receipt.Assignment))
+            if (!IsSameArchive(archive, expected) || !IsCurrentReceiptAssignment(archive, expected, receipt))
                 return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
             using var lease = archive.TryLease();
             if (lease == null)
                 return Outcome(GogArchiveAdoptionStatus.Busy);
-            if (!IsCurrentAssignment(archive, expected, receipt.Assignment))
+            if (!IsCurrentReceiptAssignment(archive, expected, receipt))
                 return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
             using var directory = archive.OpenDirectory(receipt.Assignment.RelativePath);
             using var source = archive.OpenDirectory(receipt.SourceDirectory);
@@ -108,7 +108,7 @@ internal sealed partial class GogArchiveManifestStore
         GogArchivePackageResult package, Func<bool> providerSessionCurrent, CancellationToken ct)
     {
         if (expected.Status != GogArchiveManifestStatus.Ready || assignment.ProductId != package.Product.Id ||
-            !ContainsDirectory(assignment.RelativePath, source) || package.VariantAmbiguous ||
+            !IncludesInstaller(expected.Assignments, assignment, source, package.Parts.Select(part => part.Name)) || package.VariantAmbiguous ||
             package.Evidence is not (GogArchiveEvidence.Current or GogArchiveEvidence.Historical) ||
             package.Parts.Count == 0 || package.Parts.Any(part => part.Status != GogArchivePartStatus.Verified ||
                 part.Stamp == null || !IsHex(part.Sha256, 64)))
@@ -192,6 +192,27 @@ internal sealed partial class GogArchiveManifestStore
     private static bool IsSameArchive(Archive archive, GogArchiveManifestSnapshot expected) =>
         archive.Directory.Identity == expected.DirectoryIdentity && archive.Id == expected.ArchiveId &&
         FileSystemPathIdentity.Equals(archive.Root, expected.Root);
+
+    internal static bool IncludesInstaller(IEnumerable<GogArchiveAssignment> assignments, GogArchiveAssignment assignment,
+        string source, IEnumerable<string> names)
+    {
+        if (!ContainsDirectory(assignment.RelativePath, source))
+            return false;
+        var files = names.ToHashSet(StringComparer.Ordinal);
+        return (assignment.HasDirectoryScope || assignment.BoundInstallers.Any(Matches)) &&
+            !assignments.Any(other => other.ProductId != assignment.ProductId && other.BoundInstallers.Any(Matches));
+
+        bool Matches(GogArchiveInstallerReference reference) => reference.Directory == source && files.Contains(reference.FileName);
+    }
+
+    private static bool IsCurrentReceiptAssignment(Archive archive, GogArchiveManifestSnapshot expected, GogArchivePackageReceipt receipt)
+    {
+        var assignment = expected.Assignments.FirstOrDefault(entry => SameBinding(entry, receipt.Assignment) &&
+            entry.ProductTitle == receipt.Assignment.ProductTitle);
+        return assignment != null &&
+            IncludesInstaller(expected.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)) &&
+            IsCurrentAssignment(archive, expected, assignment);
+    }
 
     private static bool IsCurrentAssignment(Archive archive, GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment)
     {

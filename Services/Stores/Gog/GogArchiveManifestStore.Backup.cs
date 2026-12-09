@@ -150,7 +150,9 @@ internal sealed partial class GogArchiveManifestStore
                                 var receipt = DecodePackage(data, archive.Id, path, name).Receipt ??
                                     throw new InvalidDataException("Invalid archive package receipt.");
                                 if (!assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
-                                    !SameBinding(assignment, receipt.Assignment))
+                                    !SameBinding(assignment, receipt.Assignment) ||
+                                    !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
+                                        receipt.Files.Select(part => part.RelativePath)))
                                     return false; // An earlier, no longer registered assignment.
                                 if (receipt.SourceDirectory != path)
                                     AddSource(receipt.SourceDirectory, assignment);
@@ -241,7 +243,8 @@ internal sealed partial class GogArchiveManifestStore
                 continue;
             var receipt = DecodePackage(file.Bytes, archiveId, directory, name).Receipt;
             if (receipt == null || !assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
-                !SameBinding(assignment, receipt.Assignment))
+                !SameBinding(assignment, receipt.Assignment) ||
+                !IncludesInstaller(manifest.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
                 throw new InvalidDataException("The package receipt does not match an archived assignment.");
             bindings.Add(path, new(directory, name, [assignment], receipt.SourceDirectory, receipt));
         }

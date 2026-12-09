@@ -567,6 +567,151 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task SharedFolderShowsActualSetsAndSupportsIndependentManualChanges()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
+        const string main = "setup_game_1.0_(1234).exe";
+        const string part = "setup_game_1.0_(1234)-1.bin";
+        const string extra = "setup_game_mystery_extra_1.0_(1234).exe";
+        root.CreateFile($"archive/Game/{main}", "main fixture");
+        root.CreateFile($"archive/Game/{part}", "part fixture");
+        root.CreateFile($"archive/Game/{extra}", "extra fixture");
+        api.AddProduct("11", "Game", ["12"], api.Group("windows", "en", "en1", "current",
+            api.Part("provider-current-name.exe", "unrelated")));
+        api.AddProduct("12", "Special Bonus Chapter", []);
+        api.AddProduct("13", "A different product", []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var before = Snapshot(root);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        var baseRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == main);
+        var extraRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
+        Assert.Equal(2, vm.ImportRows.Count);
+        Assert.Equal(new[] { main, part }, baseRow.Installer!.Files);
+        Assert.Contains(part, baseRow.LocalFiles);
+        Assert.Empty(extraRow.Candidates);
+        Assert.DoesNotContain(vm.ImportRows, row => row.LocalInstaller.Contains("provider-current-name"));
+        Assert.Equal(before, Snapshot(root));
+        var previewRun = api.InventoryErrors.Reports.Last().Context!;
+        Assert.Equal("0", previewRun["InstallerOpens"]);
+        Assert.Equal("0", previewRun["InstallerBytesRead"]);
+
+        var requests = api.RequestPaths.ToArray();
+        Pick(baseRow, "game", "11");
+        Pick(extraRow, "bon chap", "12");
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+        var stored = await setup.Store.LoadAsync(setup.Settings);
+        Assert.Equal(main, Assert.Single(stored.Assignments.Single(item => item.ProductId == "11").BoundInstallers).FileName);
+        Assert.Equal(extra, Assert.Single(stored.Assignments.Single(item => item.ProductId == "12").BoundInstallers).FileName);
+
+        var assignedExtra = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
+        Pick(assignedExtra, "different 13", "13");
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+        stored = await setup.Store.LoadAsync(setup.Settings);
+        Assert.Equal(new[] { "11", "13" }, stored.Assignments.Select(item => item.ProductId));
+        Assert.Equal(extra, Assert.Single(stored.Assignments[1].BoundInstallers).FileName);
+
+        vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
+        vm.RemoveImportChoice.Execute(null);
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+        Assert.Equal(main, Assert.Single(Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments).BoundInstallers).FileName);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.Equal(requests, api.RequestPaths);
+        Assert.Equal(before, Snapshot(root));
+
+        void Pick(GogArchiveInventoryViewModel.ImportRow row, string query, string id)
+        {
+            vm.SelectedImportRow = row;
+            Assert.True(vm.OpenImportPicker.CanExecute(null));
+            vm.OpenImportPicker.Execute(null);
+            vm.ImportProductInput = query;
+            vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == id);
+            Assert.True(vm.UseImportChoice.CanExecute(null));
+            vm.UseImportChoice.Execute(null);
+            Assert.True(row.Chosen);
+        }
+    }
+
+    [Fact]
+    public async Task ReadOnlyPickerUsesCompleteLibraryAndLoadsOnlyASelectedMissingDlcTitle()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "13"], ["11"]);
+        root.CreateFile("archive/Game/setup_game_1.0_(1234).exe", "game");
+        root.CreateFile("archive/Game/setup_game_extra_1.0_(1234).exe", "extra");
+        api.AddProduct("11", "Game", ["12", "13"]);
+        api.AddProduct("12", "Extra Story", []);
+        api.AddProduct("13", "Other DLC", []);
+        await api.SignInAsync();
+        var settings = new DownloadSettings { GogArchiveDirectory = root.GetPath("archive") };
+        var store = new GogArchiveManifestStore();
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings, () => Task.FromResult<string?>(null),
+            _ => throw new InvalidOperationException("The read-only picker must not ask to save."), store);
+
+        var before = Snapshot(root);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        await vm.ReviewOpenImports.ExecuteAsync(null);
+        vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == "setup_game_extra_1.0_(1234).exe");
+        Assert.Empty(vm.SelectedImportRow.Candidates);
+        var requests = api.RequestPaths.ToArray();
+
+        vm.OpenImportPicker.Execute(null);
+        vm.ImportProductInput = "game 12";
+        vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions);
+        Assert.Equal("11", vm.SelectedImportProduct.Product.BaseProductId);
+        Assert.Equal(requests, api.RequestPaths);
+        await vm.ResolveImportTitle.ExecuteAsync(null);
+        Assert.Equal(requests.Append("/products/12"), api.RequestPaths);
+        Assert.Equal("Extra Story", vm.SelectedImportProduct!.Product.Title);
+        Assert.False(vm.ResolveImportTitle.CanExecute(null));
+
+        vm.UseImportChoice.Execute(null);
+        Assert.True(vm.SelectedImportRow.Chosen);
+        Assert.Equal("Extra Story", vm.SelectedImportRow.Products);
+        Assert.False(vm.SaveImportAssignments.CanExecute(null));
+        vm.RemoveImportChoice.Execute(null);
+        Assert.False(vm.SelectedImportRow.Chosen);
+        Assert.False(File.Exists(root.GetPath("archive/" + GogArchiveManifest.FileName)));
+        Assert.False(File.Exists(root.GetPath("archive/" + GogArchiveVolume.MarkerName)));
+        Assert.Equal(before, Snapshot(root));
+    }
+
+    [Fact]
+    public async Task SetScopeDoesNotAuthorizeAnotherVariantAndRejectsReplacingTheSelectedLocalFile()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string main = "setup_game_1.0_(1234).exe";
+        const string another = "setup_game_2.0_(4321).exe";
+        var firstFile = root.CreateFile($"archive/Game/{main}", "one");
+        root.CreateFile($"archive/Game/{another}", "two");
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "first", "1",
+                api.Part(main, "one")), api.Group("windows", "en", "second", "2", api.Part(another, "two")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var row = Assert.Single(preview.Rows, item => item.Installer?.Reference.FileName == main);
+        var assignment = new GogArchiveAssignment("11", "Game", "Game");
+
+        var saved = await setup.Store.AddImportAssignmentsAsync(setup.Settings, preview.Manifest,
+            [new(assignment, preview.Directories["Game"], row.Installer)], () => true, CancellationToken.None);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        var adoption = await Verify(api, setup, saved.Snapshot!);
+        Assert.Equal(main, Assert.Single(GogArchiveAdoptionTests.Saved(adoption).Files).RelativePath);
+        Assert.Equal(1, adoption.Metrics!.HashPasses);
+
+        File.Move(firstFile, firstFile + ".old");
+        root.CreateFile($"archive/Game/{main}", "new");
+        var stale = await setup.Store.AddImportAssignmentsAsync(setup.Settings, saved.Snapshot!,
+            [new(assignment, preview.Directories["Game"], row.Installer, PreviousProductId: "11")],
+            () => true, CancellationToken.None);
+        Assert.Equal(GogArchiveManifestWriteStatus.Stale, stale.Status);
+    }
+
+    [Fact]
     public async Task AdoptionKeepsDlcAndOnlyThePresentLanguageAndSkipsClearlyDifferentFiles()
     {
         using var root = new TemporaryDirectory();
@@ -606,6 +751,8 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Review);
         Assert.Contains(preview.Rows, row => row.Path == "Game" && row.Status == GogArchiveImportStatus.Suggested &&
             row.Products.Single() is { Id: "12", BaseProductId: "11" });
+        var baseSet = Assert.Single(preview.Rows, row => row.Status == GogArchiveImportStatus.Suggested && row.Products[0].Id == "11");
+        Assert.Equal(["setup_(de).exe", "setup_de-1.bin"], baseSet.Installer!.Files);
         var before = Snapshot(root);
         var saved = await SaveSuggestions(api, setup, preview);
 
