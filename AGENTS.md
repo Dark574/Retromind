@@ -57,6 +57,12 @@ Important:
 - Follow current style conventions and nullable behavior (`<Nullable>enable</Nullable>`).
 - Do not add new third-party dependencies unless explicitly requested.
 
+## Local test and build scratch space
+
+- Run large local checks with `build/run-local.sh -- <command>`. The helper creates each run on the project drive under `.build-work/retromind-local/` and removes its scratch directory when the command exits.
+- Use `--short-tmp` for Linux tests that need short Unix-socket paths. A private mount exposes the SSD-backed directory through a short path.
+- Put reports and final test artifacts in `$RETROMIND_LOCAL_REPORT_DIR` or the prepared distribution directory. Use `$RETROMIND_LOCAL_RUN_DIR` for disposable checkouts, AppImage build products and extractions. Use `--no-log` for authenticated test launches that already keep their own diagnostics.
+
 ## Changelog
 - Changelog entries must describe user-visible changes, not implementation details.
 - Do not add entries for refactoring, tests, internal architecture, or implementation details unless they change observable behavior.
