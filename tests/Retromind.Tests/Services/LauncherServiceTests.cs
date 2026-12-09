@@ -1,3 +1,4 @@
+using System.Reflection;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -1061,6 +1062,135 @@ public sealed class LauncherServiceTests
         Assert.True(launch.IsStarted);
         Assert.Equal(1, cometService.Session.CompleteCalls);
         Assert.Equal(0, cometService.Session.DisposeCalls);
+    }
+
+    public enum PreparedPrefixCase { Normal, Resume, ChangedPrefix, ParentalLock, FinalClose, Cancellation }
+
+    [Theory]
+    [InlineData("umu-run", PreparedPrefixCase.Normal)]
+    [InlineData("umu-run", PreparedPrefixCase.Resume)]
+    [InlineData("umu-run", PreparedPrefixCase.ChangedPrefix)]
+    [InlineData("proton", PreparedPrefixCase.ChangedPrefix)]
+    [InlineData("umu-run", PreparedPrefixCase.ParentalLock)]
+    [InlineData("umu-run", PreparedPrefixCase.FinalClose)]
+    [InlineData("umu-run", PreparedPrefixCase.Cancellation)]
+    public async Task LaunchAsync_ValidatesPreparedCometStartAtTheShutdownBoundary(string runner, PreparedPrefixCase scenario)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var executable = temp.CreateFile(runner, """
+            #!/bin/sh
+            printf '%s\n' "$WINEPREFIX" "$STEAM_COMPAT_DATA_PATH" "$(pwd -P)" > "$1"
+            """);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var item = CreateGogItem("Prepared prefix fixture", executable);
+        item.WorkingDirectory = temp.RootPath;
+        item.IsProtected = scenario == PreparedPrefixCase.ParentalLock;
+        var plannedPath = temp.GetPath("unused default");
+        item.PrefixPath = plannedPath;
+
+        var work = temp.CreateDirectory("work");
+        var prefix = temp.CreateDirectory("work", "compat");
+        var started = temp.GetPath("started");
+        IReadOnlyList<LaunchWrapper>? wrappers = null;
+        var useWrapper = runner == "umu-run";
+        if (useWrapper)
+            wrappers = [new() { Path = "/usr/bin/env", Args = "-C work WINEPREFIX=compat STEAM_COMPAT_DATA_PATH=compat {file}" }];
+        else
+            item.EnvironmentOverrides["STEAM_COMPAT_DATA_PATH"] = prefix;
+        var pfx = Path.Combine(prefix, "pfx");
+        var customTarget = temp.GetPath("custom-target");
+
+        var settings = new AppSettings
+        {
+            EnableGogGalaxyIntegration = true,
+            ParentalLockPasswordEncrypted = "configured",
+            ParentalLockUnlocked = true
+        };
+        var readiness = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var comet = new StubGogCometSessionService { StartBlocker = readiness };
+        var launcher = CreateLauncherWithComet(temp, settings, comet);
+        var launch = launcher.LaunchAsync(item, nativeWrappers: wrappers, additionalLaunchArguments: [started],
+            recordStatistics: false, cancellationToken: cancellation.Token);
+        string? freshPrefixError = null;
+
+        try
+        {
+            await comet.StartEntered.Task.WaitAsync(cancellation.Token);
+            if (scenario != PreparedPrefixCase.Normal)
+                launcher.BeginShutdown();
+            readiness.SetResult();
+
+            if (scenario != PreparedPrefixCase.Normal)
+            {
+                var closeDecision = typeof(LauncherService).GetField("_resumePreparedCometLaunch",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                while (closeDecision.GetValue(launcher) == null && !launch.IsCompleted)
+                    await Task.Delay(10, cancellation.Token);
+                Assert.False(launch.IsCompleted);
+                Assert.False(File.Exists(started));
+
+                if (scenario == PreparedPrefixCase.ChangedPrefix)
+                {
+                    if (useWrapper)
+                    {
+                        temp.CreateDirectory("custom-target");
+                        Directory.CreateSymbolicLink(pfx, customTarget);
+                    }
+                    else
+                        temp.CreateDirectory("work", "compat", "drive_c");
+
+                    var freshStarted = temp.GetPath("fresh-started");
+                    var fresh = new LauncherService(temp.GetPath("Library"), new AppSettings(),
+                        new LaunchLogService(temp.GetPath("fresh-logs")));
+                    var freshResult = await fresh.LaunchAsync(item, nativeWrappers: wrappers,
+                        additionalLaunchArguments: [freshStarted], recordStatistics: false, cancellationToken: cancellation.Token);
+                    Assert.Equal(LaunchOutcome.StartFailed, freshResult.Outcome);
+                    Assert.NotEmpty(freshResult.ErrorMessage!);
+                    Assert.False(File.Exists(freshStarted));
+                    freshPrefixError = freshResult.ErrorMessage;
+                }
+                else if (scenario == PreparedPrefixCase.ParentalLock)
+                {
+                    settings.ParentalLockUnlocked = false;
+                }
+
+                if (scenario == PreparedPrefixCase.FinalClose)
+                    await launcher.FinishCometShutdownAsync().WaitAsync(cancellation.Token);
+                else if (scenario == PreparedPrefixCase.Cancellation)
+                    await cancellation.CancelAsync();
+                else
+                    launcher.ResumeAfterCancelledShutdown();
+            }
+
+            var result = await launch.WaitAsync(TimeSpan.FromSeconds(5));
+            var shouldStart = scenario is PreparedPrefixCase.Normal or PreparedPrefixCase.Resume;
+            Assert.Equal(shouldStart ? LaunchOutcome.Started : LaunchOutcome.StartFailed, result.Outcome);
+            Assert.Equal(shouldStart, File.Exists(started));
+            Assert.Equal(shouldStart ? 1 : 0, comet.Session.CompleteCalls);
+            Assert.Equal(shouldStart ? 0 : 1, comet.Session.DisposeCalls);
+            Assert.False(Directory.Exists(plannedPath));
+            if (shouldStart && useWrapper)
+                Assert.Equal(["compat", "compat", work], await File.ReadAllLinesAsync(started));
+            if (scenario == PreparedPrefixCase.ChangedPrefix)
+            {
+                Assert.Equal(freshPrefixError, result.ErrorMessage);
+                if (useWrapper)
+                    Assert.Equal(customTarget, new DirectoryInfo(pfx).LinkTarget);
+                else
+                    Assert.False(Directory.Exists(pfx));
+            }
+        }
+        finally
+        {
+            readiness.TrySetResult();
+            await cancellation.CancelAsync();
+            await launch.WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]

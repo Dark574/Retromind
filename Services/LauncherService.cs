@@ -39,6 +39,7 @@ public sealed class LauncherService
     private readonly IErrorService? _errorService;
     private int _shutdownRequested;
     private readonly object _launchLifecycleLock = new();
+    private int _shutdownGeneration;
     private bool _shutdownFinal;
     private TaskCompletionSource? _resumePreparedCometLaunch;
     private readonly List<(MediaItem Item, DateTime CompletedAt, TimeSpan PlayTime)> _deferredStatistics = [];
@@ -246,8 +247,8 @@ public sealed class LauncherService
                 return ParentalBlockResult();
             }
 
-            var startInfo = item.MediaType == MediaType.Command
-                ? PrepareCommandLaunch(item, environmentOverrides, launchLog)
+            (ProcessStartInfo startInfo, Action? validateBeforeStart) = item.MediaType == MediaType.Command
+                ? (PrepareCommandLaunch(item, environmentOverrides, launchLog), null)
                 : PrepareNativeOrEmulatorLaunch(
                     item,
                     inheritedConfig,
@@ -257,7 +258,8 @@ public sealed class LauncherService
                     environmentOverrides,
                     additionalLaunchArguments,
                     launchLog);
-            process = await StartLaunchProcessAsync(item, startInfo, ownership, gogCometLaunch != null, cancellationToken)
+            process = await StartLaunchProcessAsync(
+                    item, startInfo, validateBeforeStart, ownership, gogCometLaunch != null, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -625,7 +627,12 @@ public sealed class LauncherService
     internal void BeginShutdown()
     {
         lock (_launchLifecycleLock)
+        {
+            if (IsShuttingDown)
+                return;
+            _shutdownGeneration++;
             Volatile.Write(ref _shutdownRequested, 1);
+        }
     }
 
     private void BeginFinalShutdown()
@@ -656,33 +663,48 @@ public sealed class LauncherService
             }
         });
 
-    private async Task<Process?> StartLaunchProcessAsync(MediaItem item, ProcessStartInfo startInfo,
+    private async Task<Process?> StartLaunchProcessAsync(MediaItem item, ProcessStartInfo startInfo, Action? validateBeforeStart,
         LaunchProcessOwnership? ownership, bool hasPreparedComet, CancellationToken cancellationToken)
     {
         var waitedForClose = false;
+        int? validatedGeneration = null;
         while (true)
         {
-            Task closeDecision;
+            Task? closeDecision = null;
+            int currentGeneration;
             lock (_launchLifecycleLock)
             {
+                currentGeneration = _shutdownGeneration;
                 if (hasPreparedComet)
                     cancellationToken.ThrowIfCancellationRequested();
                 if (!IsShuttingDown)
                 {
                     if (waitedForClose && ParentalControlHelper.IsPlaybackBlocked(_settings, item))
                         throw new InvalidOperationException(ParentalBlockResult().ErrorMessage);
-                    return _launchProcessService.Start(startInfo, ownership);
+                    if (validateBeforeStart == null || validatedGeneration == currentGeneration)
+                        return _launchProcessService.Start(startInfo, ownership);
                 }
-                if (_shutdownFinal || !hasPreparedComet)
-                    throw new OperationCanceledException("Retromind is closing.");
+                else
+                {
+                    if (_shutdownFinal || !hasPreparedComet)
+                        throw new OperationCanceledException("Retromind is closing.");
 
-                // This earlier GOG launch can resume, but the OS start stays blocked until the close decision.
-                _resumePreparedCometLaunch ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                closeDecision = _resumePreparedCometLaunch.Task;
+                    // This earlier GOG launch can resume, but the OS start stays blocked until the close decision.
+                    _resumePreparedCometLaunch ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    closeDecision = _resumePreparedCometLaunch.Task;
+                }
             }
 
-            await closeDecision.WaitAsync(cancellationToken).ConfigureAwait(false);
-            waitedForClose = true;
+            if (closeDecision != null)
+            {
+                await closeDecision.WaitAsync(cancellationToken).ConfigureAwait(false);
+                waitedForClose = true;
+                continue;
+            }
+
+            // Reinspect outside the lifecycle lock. A close cycle invalidates the result even if it already resumed.
+            validateBeforeStart!.Invoke();
+            validatedGeneration = currentGeneration;
         }
     }
 
@@ -776,7 +798,7 @@ public sealed class LauncherService
         return !string.IsNullOrWhiteSpace(commandToken) && IsStoreCommandToken(commandToken);
     }
 
-    private ProcessStartInfo PrepareNativeOrEmulatorLaunch(
+    private (ProcessStartInfo StartInfo, Action ValidateBeforeStart) PrepareNativeOrEmulatorLaunch(
         MediaItem item,
         EmulatorConfig? inheritedConfig,
         List<string>? nodePath,
@@ -795,8 +817,8 @@ public sealed class LauncherService
             out var plan, additionalLaunchArguments);
 
         launchLog.CaptureProcessStart(startInfo, launchFilePath, environmentOverrides, prefix);
-        var knownRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath).HasValue ||
-                           prefix is { RuntimeUncertain: false };
+        var configuredRuntime = GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath);
+        var knownRuntime = configuredRuntime.HasValue || prefix is { RuntimeUncertain: false };
         ValidateLaunchPrefix(prefix, knownRuntime);
         if (ShouldManagePrefix(item, inheritedConfig) &&
             prefix is { CanRepair: true, Runtime: WinePrefixRuntime.Proton or WinePrefixRuntime.Umu })
@@ -832,22 +854,31 @@ public sealed class LauncherService
         var diagnosticCommand = LaunchSecretRedactor.RedactArguments(
             LaunchProcessService.BuildCommandDisplay(startInfo));
         Debug.WriteLine($"[Launcher] START: {diagnosticCommand}");
-        var wrapper = LaunchWrapperInspection.Inspect(plan, nativeWrappers is { Count: > 0 }, startInfo.WorkingDirectory);
-        var runtime = WinePrefixService.RuntimeForExecutable(wrapper.Executable) ??
-                      GetKnownPrefixRuntime(item, inheritedConfig, launchFilePath) ?? prefix?.Runtime;
-        ValidateWrapperInspection(wrapper, runtime);
-        if (runtime is { } known && wrapper.ChangesPrefixContext)
+        var hasWrappers = nativeWrappers is { Count: > 0 };
+        var wineOverride = HasExplicitPrefixOverride("WINEPREFIX", item, inheritedConfig, environmentOverrides);
+        var compatOverride = HasExplicitPrefixOverride("STEAM_COMPAT_DATA_PATH", item, inheritedConfig, environmentOverrides);
+        return (startInfo, ValidateBeforeStart);
+
+        void ValidateBeforeStart()
         {
-            var effective = ObserveWrapperPrefix(startInfo, wrapper, known,
-                HasExplicitPrefixOverride(SecondaryPrefixVariable(known), item, inheritedConfig, environmentOverrides));
-            ValidateWrapperPrefix(effective, known);
-            ValidateLaunchPrefix(effective, knownRuntime: true);
+            var wrapper = LaunchWrapperInspection.Inspect(plan, hasWrappers, startInfo.WorkingDirectory);
+            var runtime = WinePrefixService.RuntimeForExecutable(wrapper.Executable) ?? configuredRuntime ?? prefix?.Runtime;
+            ValidateWrapperInspection(wrapper, runtime);
+            if (runtime is { } known && wrapper.ChangesPrefixContext)
+            {
+                var effective = ObserveWrapperPrefix(startInfo, wrapper, known,
+                    secondaryExplicit: known == WinePrefixRuntime.Proton ? wineOverride : compatOverride);
+                ValidateWrapperPrefix(effective, known);
+                ValidateLaunchPrefix(effective, knownRuntime: true);
+            }
+            else if (prefix != null)
+            {
+                var effective = WinePrefixService.ObserveLaunch(
+                    startInfo, prefix.Runtime, prefix.FromOverride, prefix.RuntimeUncertain)
+                    ?? WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime);
+                ValidateLaunchPrefix(effective, knownRuntime);
+            }
         }
-        else if (prefix != null)
-        {
-            ValidateLaunchPrefix(WinePrefixService.Inspect(prefix.CompatRoot, prefix.WindowsPrefix, prefix.Runtime), knownRuntime);
-        }
-        return startInfo;
     }
 
     internal static (ProcessStartInfo StartInfo, PrefixResolution? Prefix) PrepareNativeOrEmulatorStartInfo(
