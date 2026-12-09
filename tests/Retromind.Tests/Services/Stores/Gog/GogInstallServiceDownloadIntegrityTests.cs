@@ -130,13 +130,19 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.Equal(GogInstallerArchive.GetRevision(package), result.PayloadRevision);
         Assert.Equal(legacy ? 0 : 1, transfers);
         Assert.Equal("existing DLC", await File.ReadAllTextAsync(Path.Combine(archive, "dlc.sh")));
-        Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(legacy ? oldArchive : archive, "setup.sh")));
         Assert.Empty(Directory.GetDirectories(archive));
+        if (legacy)
+            Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(oldArchive, "setup.sh")));
+        var volume = GogArchiveVolume.Validate(settings);
+        var destination = await installer.ResolveArchiveDestinationAsync(settings, volume, package, null, default);
+        var overview = await new GogArchiveManifestStore().LoadOverviewAsync(settings);
+        var published = Assert.Single(overview.Receipts);
+        Assert.Equal(destination.RelativePath, published.Assignment.RelativePath);
+        Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(volume.Root, published.SourceDirectory, "setup.sh")));
 
-        // A manual reinstall can reuse either layout even when the shared folder only contains DLCs.
         var prepared = await installer.DownloadInstallerPackageAsync(package, temp.GetPath("install-staging"),
-            null, null, GogInstallerArchive.GetStagingDirectory(package), CancellationToken.None,
-            archiveDirectory: archive, requireCachedPayload: true, legacyArchiveDirectory: oldArchive);
+            null, null, null, CancellationToken.None, archiveDirectory: destination.FullPath, requireCachedPayload: true,
+            archiveVolume: volume, registeredArchive: destination);
         Assert.Equal("game", await File.ReadAllTextAsync(prepared.EntryFilePath));
         Assert.Equal(legacy ? 0 : 1, transfers);
     }

@@ -360,6 +360,8 @@ internal sealed partial class GogArchiveManifestStore
         {
             GogArchiveReceiptEvidence.Provider => receipt.Management == GogArchiveManagement.Confirmed &&
                 !string.IsNullOrWhiteSpace(receipt.Language) && receipt.Files.All(file => IsHex(file.ProviderMd5, 32)),
+            GogArchiveReceiptEvidence.LocalDownload => receipt.Management == GogArchiveManagement.HistoricalRestricted &&
+                receipt.Files.All(file => file.ProviderMd5 == null && file.ProviderSize == null),
             GogArchiveReceiptEvidence.Historical => receipt.Management == GogArchiveManagement.HistoricalRestricted &&
                 receipt.Language == null && receipt.GroupId == null && receipt.VersionLabel == null &&
                 receipt.Files.All(file => file.ProviderMd5 == null),
@@ -369,6 +371,10 @@ internal sealed partial class GogArchiveManifestStore
             return false;
         if (receipt.Evidence == GogArchiveReceiptEvidence.Historical)
             return true;
+        if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload)
+            return new GogInstallerPayload(1, receipt.PackageRevision,
+                receipt.Files.Select(file => new GogInstallerPayload.FileDigest(file.RelativePath, file.Size, file.Sha256)).ToArray())
+                .Revision == receipt.PayloadRevision;
 
         var variant = new GogArchiveVariant(receipt.Platform, receipt.Language!, receipt.GroupId, receipt.VersionLabel ?? string.Empty,
             receipt.Files.Select(file => new GogArchiveFileMetadata(null, file.RelativePath, file.ProviderSize, file.ProviderMd5)).ToArray());

@@ -8,7 +8,7 @@ using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogArchiveReceiptEvidence { Provider, Historical }
+internal enum GogArchiveReceiptEvidence { Provider, Historical, LocalDownload }
 internal enum GogArchiveManagement { Confirmed, HistoricalRestricted }
 
 internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, string Sha256, string? ProviderMd5, long? ProviderSize,

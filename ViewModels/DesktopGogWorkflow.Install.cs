@@ -87,7 +87,8 @@ internal sealed partial class DesktopGogWorkflow
         Window? ownerOverride = null,
         GogInstallOperation operation = GogInstallOperation.Install,
         bool fromQueue = false,
-        QueuedGogPayload? queuedPayload = null)
+        QueuedGogPayload? queuedPayload = null,
+        DownloadSettings? queuedSettings = null)
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
@@ -183,7 +184,7 @@ internal sealed partial class DesktopGogWorkflow
             preferredWindowsInstallerPreference,
             isUpdate: operation == GogInstallOperation.Update,
             installedDlcsToReinstall: installedDlcsToReapply,
-            keepOfflineInstallers: Workspace.Settings.Downloads.KeepGogInstallers);
+            keepOfflineInstallers: (queuedSettings ?? Workspace.Settings.Downloads).KeepGogInstallers);
         if (queuedPayload != null)
             dialogVm.CleanInstall = false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
@@ -194,7 +195,10 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
 
         var installRequest = dialogVm.Result;
-        var downloadSettings = Workspace.Settings.Downloads with { KeepGogInstallers = installRequest.KeepOfflineInstallers };
+        var downloadSettings = (queuedSettings ?? Workspace.Settings.Downloads) with
+        {
+            KeepGogInstallers = installRequest.KeepOfflineInstallers
+        };
         if (operation == GogInstallOperation.Reinstall &&
             installRequest.CleanInstall &&
             installRequest.DlcProductIdsToReinstall != null)

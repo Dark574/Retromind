@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services.Downloads;
 
@@ -200,7 +201,7 @@ public sealed class DownloadManagerService
         var sameRevision = MatchesInstalledRevision(job, installed);
         var updateRemains = job.Kind == DownloadKind.Update && !sameRevision && job.Revision.Length != 0;
         var keepPayload = sameRevision || updateRemains ||
-            job.Kind == DownloadKind.OfflineInstaller && job.Revision == installed.Revision;
+            job.Kind == DownloadKind.OfflineInstaller && job.ArchiveDownload == null && job.Revision == installed.Revision;
         return job with
         {
             StoreGameId = installed.Receipt != null ? installed.StoreGameId : job.StoreGameId,
@@ -346,11 +347,12 @@ public sealed class DownloadManagerService
                 return false;
 
             var job = new DownloadJob(Guid.NewGuid(), itemId, store, kind, revision, automatic,
-                false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId);
+                false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
+                ArchiveTarget: store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null);
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
-            var matches = _jobs.Where(existing => existing.ItemId == itemId && existing.Store == store &&
+            var matches = _jobs.Where(existing => existing.ArchiveDownload == null && existing.ItemId == itemId && existing.Store == store &&
                 existing.Kind == kind && existing.Platform == platform).ToArray();
             if (matches.Any(existing => !IsHistory(existing.State) ||
                 automatic && existing.Revision == revision))
@@ -368,6 +370,41 @@ public sealed class DownloadManagerService
 
             next.Add(job);
             return Save(next);
+        }
+    }
+
+    internal int EnqueueArchives(IEnumerable<GogArchiveDownload> plans)
+    {
+        lock (_gate)
+        {
+            if (!_loaded || _stopping || _persistenceFailed)
+                return 0;
+
+            var next = new List<DownloadJob>(_jobs);
+            var added = 0;
+            foreach (var plan in plans)
+            {
+                if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
+                    next.Any(job => job.ArchiveDownload?.SameVariant(plan) == true && !IsHistory(job.State)))
+                    continue;
+
+                var job = new DownloadJob(Guid.NewGuid(), "archive-" + plan.Product.Id, DownloadStore.Gog,
+                    DownloadKind.OfflineInstaller, plan.ProviderRevision, false, false, false, DownloadState.Queued,
+                    Platform: GogInstallerArchive.GetPlatformName(plan.Platform), StoreGameId: plan.Product.Id,
+                    ArchiveTarget: plan.Target, ArchiveDownload: plan);
+                next.RemoveAll(job => job.ArchiveDownload?.SameVariant(plan) == true && IsHistory(job.State));
+                if (next.Count == DownloadQueueStore.Capacity)
+                {
+                    var history = next.FindIndex(job => IsHistory(job.State));
+                    if (history < 0)
+                        break;
+                    next.RemoveAt(history);
+                }
+
+                next.Add(job);
+                added++;
+            }
+            return added > 0 && Save(next) ? added : 0;
         }
     }
 
@@ -526,7 +563,8 @@ public sealed class DownloadManagerService
             if (!IsWaiting(job.State) || _queuePaused && !CanRunDuringQueuePause(job) ||
                 job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.Disabled)
                 continue;
-            if (_blockedUntil.TryGetValue(job.Id, out var retry) && retry > now)
+            var retry = job.RetryAt ?? _blockedUntil.GetValueOrDefault(job.Id);
+            if (retry > now)
             {
                 wait = Earlier(wait, retry - now);
                 if (!allowed && !job.OverrideWindow && !CanRunDuringQueuePause(job))
@@ -608,6 +646,7 @@ public sealed class DownloadManagerService
             _active = null;
             var finished = active.InterruptedJob ?? (job with { State = outcome.State, Reason = outcome.Reason });
             finished = ApplyAutomaticUpdateExclusion(ApplyDownloadPayload(finished, outcome));
+            finished = finished with { RetryAt = outcome.RetryAt };
             if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
                 active.InterruptedJob == null && applied.ItemId == job.ItemId && applied.Store == job.Store &&
                 (job.StoreGameId == null || job.StoreGameId == applied.StoreGameId) &&
@@ -859,7 +898,7 @@ public sealed class DownloadManagerService
     } && (job.Kind == DownloadKind.Update || job is
     {
         Kind: DownloadKind.OfflineInstaller, Platform: "windows" or "linux",
-        StoreGameId: not null, Revision.Length: > 0
+        ArchiveDownload: null, StoreGameId: not null, Revision.Length: > 0
     });
 
     internal static bool CanRequestInstallation(DownloadJob job, bool queuePaused) =>

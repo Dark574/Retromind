@@ -70,6 +70,9 @@ public sealed record GogInstallerPackage(
     IReadOnlyList<GogInstallerDownloadFile> Files)
 {
     internal string? Language { get; init; }
+    internal string? GroupId { get; init; }
+    internal string? ProductTitle { get; init; }
+    internal string? BaseProductId { get; init; }
 
     public string DisplayName =>
         string.IsNullOrWhiteSpace(Version) ? InstallerName : $"{InstallerName} ({Version})";
@@ -204,6 +207,7 @@ public sealed partial class GogInstallService
         var productUri = new Uri(ApiBaseUri, $"products/{Uri.EscapeDataString(gameId)}?expand=downloads");
         using var productRequest = CreateAuthorizedRequest(productUri, accessToken);
         using var productResponse = await _httpClient.SendAsync(productRequest, ct).ConfigureAwait(false);
+        GogArchiveRateLimit.ThrowIfLimited(productResponse);
         var productBody = await productResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!productResponse.IsSuccessStatusCode)
             throw new HttpRequestException("GOG product request failed.", null, productResponse.StatusCode);
@@ -250,7 +254,11 @@ public sealed partial class GogInstallService
 
         var package = new GogInstallerPackage(gameId, platform, installerName, installerVersion, resolvedFiles)
         {
-            Language = GetString(selectedInstaller, "language")
+            Language = GetString(selectedInstaller, "language"),
+            GroupId = GetString(selectedInstaller, "id"),
+            ProductTitle = GetString(productJson.RootElement, "title"),
+            BaseProductId = productJson.RootElement.TryGetProperty("base_product", out var parent) &&
+                parent.ValueKind == JsonValueKind.Object ? GetString(parent, "id") : null
         };
         _ = GogInstallerArchive.GetSafeFileNames(package);
         return await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
@@ -529,7 +537,8 @@ public sealed partial class GogInstallService
         string? legacyArchiveDirectory = null,
         string? preparedPayloadRevision = null,
         string? legacyStagingDirectory = null,
-        GogArchiveVolume? archiveVolume = null)
+        GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
+        string? legacyGameDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
@@ -542,7 +551,10 @@ public sealed partial class GogInstallService
                 throw new GogInstallerPayloadUnavailableException();
 
             var cache = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct,
-                preparedPayloadRevision, archiveVolume).ConfigureAwait(false);
+                preparedPayloadRevision, archiveVolume, registeredArchive).ConfigureAwait(false);
+            if (cache == null && legacyGameDirectory != null && legacyGameDirectory != archiveDirectory)
+                cache = await FindArchivedPackageAsync(package, legacyGameDirectory, null, ct,
+                    preparedPayloadRevision, archiveVolume).ConfigureAwait(false);
             if (!providerIdentified && preparedPayloadRevision != null)
             {
                 foreach (var candidate in new[] { stagingDirectory, cache, cachedPackageDirectory }.OfType<string>().Distinct())
@@ -578,22 +590,30 @@ public sealed partial class GogInstallService
 
     internal async Task<string> ArchivePackageAsync(GogInstallerPackage package, string archiveDirectory,
         GogDownloadedInstallerPackage downloaded, CancellationToken ct, bool releaseQueueStaging = false,
-        GogArchiveVolume? archiveVolume = null)
+        GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
+        GogArchiveDownload? order = null, Func<bool>? accountCurrent = null)
     {
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
+        string directory;
         try
         {
-            var directory = await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume)
-                .ConfigureAwait(false);
+            directory = registeredArchive == null
+                ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume).ConfigureAwait(false)
+                : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct)
+                    .ConfigureAwait(false);
             if (releaseQueueStaging)
                 GogInstallerArchive.DeleteArchivedQueuedFilesBestEffort(package, downloaded);
-            return directory;
         }
         finally
         {
             _transfer.Release();
         }
+        if (registeredArchive != null)
+            ArchivePublished?.Invoke();
+        return directory;
     }
+
+    internal event Action? ArchivePublished;
 
     internal async Task<DownloadOutcome> UseQueuedStagingAsync(GogInstallerPackage package,
         Func<Task<DownloadOutcome>> transfer)
@@ -794,6 +814,7 @@ public sealed partial class GogInstallService
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
 
+        GogArchiveRateLimit.ThrowIfLimited(response);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden &&
             response.RequestMessage?.RequestUri is { } finalUri &&
             !string.Equals(finalUri.IdnHost, ApiBaseUri.IdnHost, StringComparison.OrdinalIgnoreCase))
@@ -955,6 +976,7 @@ public sealed partial class GogInstallService
             }
 
             using var response = await SendInstallerRequestAsync(request, ct).ConfigureAwait(false);
+            GogArchiveRateLimit.ThrowIfLimited(response);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new GogInstallerLinkRejectedException();
             if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && attempt == 0)
@@ -1278,6 +1300,7 @@ public sealed partial class GogInstallService
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             using var response = await SendInstallerRequestAsync(request, ct).ConfigureAwait(false);
+            GogArchiveRateLimit.ThrowIfLimited(response);
             if (response.StatusCode != HttpStatusCode.OK)
                 throw ChecksumError(invalid: false);
 
@@ -1290,7 +1313,7 @@ public sealed partial class GogInstallService
         {
             throw ChecksumError(invalid: true);
         }
-        catch (Exception ex) when (ex is HttpRequestException or HttpIOException)
+        catch (Exception ex) when (ex is HttpRequestException and not GogArchiveRateLimit or HttpIOException)
         {
             throw ChecksumError(invalid: false);
         }
@@ -1403,13 +1426,13 @@ public sealed partial class GogInstallService
 
     internal async Task<string?> FindArchivedPackageAsync(GogInstallerPackage package, string? gameDirectory,
         string? legacyDirectory, CancellationToken ct, string? preparedPayloadRevision = null,
-        GogArchiveVolume? archiveVolume = null) =>
+        GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null) =>
         (await FindVerifiedArchiveAsync(package, gameDirectory, legacyDirectory, ct, preparedPayloadRevision,
-            archiveVolume).ConfigureAwait(false))?.Directory;
+            archiveVolume, registeredArchive).ConfigureAwait(false))?.Directory;
 
     internal async Task<(string Directory, string PayloadRevision)?> FindVerifiedArchiveAsync(
         GogInstallerPackage package, string? gameDirectory, string? legacyDirectory, CancellationToken ct,
-        string? preparedPayloadRevision = null, GogArchiveVolume? archiveVolume = null)
+        string? preparedPayloadRevision = null, GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null)
     {
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
@@ -1417,6 +1440,8 @@ public sealed partial class GogInstallService
             return null;
 
         var candidates = new List<string>();
+        if (registeredArchive != null)
+            candidates.AddRange(new GogArchiveManifestStore().DownloadedGenerationDirectories(registeredArchive, package, ct));
         if (gameDirectory != null)
         {
             if (!providerVerified)

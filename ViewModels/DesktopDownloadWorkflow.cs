@@ -72,6 +72,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         var previousMode = _automaticUpdateMode;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         manager.UpdateSettings(settings);
+        (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.RefreshConfiguredArchive();
         if (_running)
         {
             TransferKnownUpdatesAndStartGogChecks(requestImmediateSweep: previousMode == AutomaticUpdateMode.Disabled);
@@ -217,6 +218,9 @@ internal sealed partial class DesktopDownloadWorkflow(
         UiThreadHelper.InvokeAsync(async () =>
         {
             var job = execution.Job;
+            if (job.ArchiveDownload is { } archive)
+                return await gogDownloads.DownloadAsync(execution, archive.Product.Id, archive.Platform, null, null, ct,
+                    archive.Product.Title);
             var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
             if (item == null || workspace.FindParentNode(item) == null)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);

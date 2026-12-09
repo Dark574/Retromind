@@ -86,7 +86,10 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _selectedOverviewVariant, value))
+            {
                 SelectedOverviewGeneration = value?.Generations.FirstOrDefault();
+                RefreshArchiveDownloadCommands();
+            }
         }
     }
     public OverviewGenerationRow? SelectedOverviewGeneration
@@ -198,7 +201,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
             var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
             var variants = prior.Select(group => group.Key).Concat(listed.Keys).Distinct().Select(key =>
-                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key), prior[key])).ToList();
+                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key), prior[key], RefreshArchiveDownloadCommands)).ToList();
             if (variants.Count == 0)
                 variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
                     GogArchiveUpdateStatus.NoInstallerProven), []));
@@ -236,6 +239,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 || row.Family.Contains(search, StringComparison.CurrentCultureIgnoreCase) || row.Id.Contains(search, StringComparison.Ordinal)) &&
             (row.Variants.Any(MatchesVariantFilter) || StatusFilter?.Key == nameof(GogArchiveUpdateStatus.MetadataError) &&
                 row.HasProblems && row.Variants.Any(MatchesPlatformAndLanguage))).ToArray();
+        RefreshArchiveDownloadCommands();
         SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
         if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
             (SelectedOverviewVariant == null || !MatchesVariantFilter(SelectedOverviewVariant)))
@@ -289,11 +293,29 @@ public sealed partial class GogArchiveInventoryViewModel
         public IReadOnlyList<OverviewVariantRow> Variants { get; }
     }
 
-    public sealed class OverviewVariantRow
+    public sealed class OverviewVariantRow : ViewModelBase
     {
-        internal OverviewVariantRow(GogInstallPlatform? platform, string? language, GogArchiveVariantComparison? comparison,
-            IEnumerable<GogArchivePackageReceipt> receipts)
+        private readonly Action? _markChanged;
+        private bool _marked;
+
+        internal GogArchiveUpdatePlan? Plan { get; }
+        public bool CanQueue => Plan?.Offer.GroupId is { Length: > 0 };
+        public bool CanMarkUpdate => CanQueue && Plan?.Kind == GogArchivePlanKind.ReplaceDifferentPackage;
+        public bool Marked
         {
+            get => _marked;
+            set
+            {
+                if (SetProperty(ref _marked, value && CanMarkUpdate))
+                    _markChanged?.Invoke();
+            }
+        }
+
+        internal OverviewVariantRow(GogInstallPlatform? platform, string? language, GogArchiveVariantComparison? comparison,
+            IEnumerable<GogArchivePackageReceipt> receipts, Action? markChanged = null)
+        {
+            _markChanged = markChanged;
+            Plan = comparison?.Plan;
             Platform = platform;
             Language = language;
             Generations = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).Select(receipt => new OverviewGenerationRow(receipt)).ToArray();

@@ -20,6 +20,8 @@ public sealed partial class GogArchiveInventory
     private DateTimeOffset? _archiveRetryAt;
 
     internal object ComparisonAccountGeneration => auth.CatalogAccountGeneration;
+    internal string? ArchiveAccount(object generation) => installer.ArchiveAccount(generation);
+
     internal event Action CatalogAccountChanged
     {
         add => auth.CatalogAccountChanged += value;
@@ -124,7 +126,8 @@ public sealed partial class GogArchiveInventory
 
             foreach (var parent in _products.Values.Where(data => data?.BaseProductId != null)
                 .Select(data => data!.BaseProductId!).Where(owned.Contains).Distinct(StringComparer.Ordinal).ToArray())
-                await ProductAsync(parent).ConfigureAwait(false);
+                if (await ProductAsync(parent).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
+                    titles[parent] = data.Title;
 
             var parents = _products.Where(entry => entry.Value != null)
                 .SelectMany(entry => entry.Value!.DlcIds.Select(child => (Child: child, Parent: entry.Key))
@@ -150,7 +153,7 @@ public sealed partial class GogArchiveInventory
                 else if (assignment?.BaseProductId != null && candidates.Length == 0)
                     ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable);
                 else
-                    await CompareProductAsync(id, assignment, candidates.SingleOrDefault(), metadata, history).ConfigureAwait(false);
+                    await CompareProductAsync(id, assignment, candidates.SingleOrDefault(), metadata, history, extraProductId == id).ConfigureAwait(false);
                 _processed++;
                 Report();
             }
@@ -163,7 +166,7 @@ public sealed partial class GogArchiveInventory
         }
 
         private async Task CompareProductAsync(string id, GogArchiveAssignment? assignment, string? parent,
-            GogInstallService.ArchiveProductMetadata data, IReadOnlyList<GogArchivePackageReceipt> receipts)
+            GogInstallService.ArchiveProductMetadata data, IReadOnlyList<GogArchivePackageReceipt> receipts, bool explicitOffer)
         {
             var exact = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider).ToLookup(
                 receipt => (receipt.Platform, Language: receipt.Language!));
@@ -171,7 +174,7 @@ public sealed partial class GogArchiveInventory
             var historicalPlatforms = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Historical)
                 .Select(receipt => receipt.Platform).ToHashSet();
             var keys = exact.Select(group => group.Key).Concat(current.Select(group => group.Key)
-                .Where(key => !exact.Any() || historicalPlatforms.Contains(key.Platform))).Distinct().ToArray();
+                .Where(key => explicitOffer || !exact.Any() || historicalPlatforms.Contains(key.Platform))).Distinct().ToArray();
             if (keys.Length == 0)
             {
                 _results.Add(new(id, null, null, data.HasCompleteVariantList

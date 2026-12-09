@@ -25,6 +25,9 @@ public static class GogArchiveStrings
     public static string InventoryActions => Get("InventoryActions", "Inventory and management");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
     public static string CheckUpdates => Get("CheckUpdates", "Check for installer updates");
+    public static string QueueMarkedUpdates => Get("Queue.Marked", "Queue marked updates");
+    public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
+    public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
     public static string CheckProductOffer => Get("CheckProductOffer", "Check selected GOG offer");
     public static string IntegrityNote => Get("IntegrityNote", "The overview uses saved receipts. File integrity has not been rechecked.");
     public static string SearchTitles => Get("SearchTitles", "Find a game by title");

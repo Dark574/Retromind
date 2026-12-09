@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using Retromind.Models;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed record GogArchiveTarget(string? Directory, string? Identity)
+{
+    internal static GogArchiveTarget Capture(DownloadSettings settings) =>
+        new(settings.GogArchiveDirectory, settings.GogArchiveIdentity);
+
+    internal bool IsConfirmed => Identity is { } value && value.Split(':') is ["v1", var id, var depth] &&
+        Guid.TryParseExact(id, "N", out _) && int.TryParse(depth, out var number) && number is >= -1 and <= 1024;
+
+    internal bool IsValid => (Directory == null || Directory.Length <= 4096 && !Directory.Any(char.IsControl)) &&
+        (Identity == null || IsConfirmed);
+}
+
+internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant }
+
+internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
+    GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
+    string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason)
+{
+    internal bool IsValid => Target is { IsConfirmed: true, IsValid: true } && IsDigest(Account) &&
+        Product != null && GogInstallService.IsArchiveProductId(Product.Id) && ValidTitle(Product.Title) &&
+        (Product.BaseProductId == null || GogInstallService.IsArchiveProductId(Product.BaseProductId) &&
+            Product.BaseProductId != Product.Id) &&
+        (BaseProduct == null || BaseProduct.Id == Product.BaseProductId && BaseProduct.BaseProductId == null && ValidTitle(BaseProduct.Title)) &&
+        GogArchiveManifestStore.IsRelativeDirectory(RelativeDirectory) && Enum.IsDefined(Platform) &&
+        Language is { Length: > 0 and <= 32 } && !Language.Any(char.IsControl) &&
+        GroupId is { Length: > 0 and <= 128 } && !GroupId.Any(char.IsControl) &&
+        IsDigest(ProviderRevision) && Enum.IsDefined(Reason) && !Generations.IsDefault &&
+        Generations.Length <= 128 && Generations.All(IsDigest) &&
+        (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0);
+
+    internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
+        Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language && GroupId == other.GroupId;
+
+    private static bool ValidTitle(string? title) => title is { Length: > 0 and <= 512 } && !title.Any(char.IsControl);
+    private static bool IsDigest(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
+}

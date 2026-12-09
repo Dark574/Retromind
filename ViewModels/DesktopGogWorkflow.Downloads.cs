@@ -58,6 +58,8 @@ internal sealed partial class DesktopGogWorkflow
         DownloadExecution execution)
     {
         var job = execution.Job;
+        if (job.ArchiveTarget is { } target && target != GogArchiveTarget.Capture(execution.Settings))
+            return new(DownloadState.Failed, DownloadReason.ArchiveTargetChanged);
         if (!job.RepairRequested && !DownloadManagerService.HasPreparedGogInstaller(job))
             return RequireFreshPayload();
         if (IsLaunchInProgress)
@@ -78,7 +80,8 @@ internal sealed partial class DesktopGogWorkflow
             var queuedPayload = job.RepairRequested
                 ? null
                 : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!);
-            var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true, queuedPayload: queuedPayload);
+            var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
+                queuedPayload: queuedPayload, queuedSettings: execution.Settings);
             return result.Phase switch
             {
                 GogInstallationPhase.StoppedBeforeExecution when !job.RepairRequested =>

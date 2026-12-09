@@ -27,7 +27,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     private bool _disposed;
 
     internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, Func<DownloadSettings> settings,
-        Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null)
+        Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null,
+        Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -60,7 +61,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             CanFindRecovery() && _recoveryPlan?.Proposals.Count > 0);
         CheckUpdates = new AsyncRelayCommand(ct => CheckArchiveAsync(null, ct), CanCheckArchive);
         CheckProductOffer = new AsyncRelayCommand(ct => CheckArchiveAsync(SelectedOverviewProduct?.Id, ct),
-            () => CanCheckArchive() && SelectedOverviewProduct is { Registered: false });
+            () => CanCheckArchive() && SelectedOverviewProduct != null);
+        ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||

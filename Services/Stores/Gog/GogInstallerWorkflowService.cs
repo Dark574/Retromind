@@ -184,13 +184,22 @@ public sealed class GogInstallerWorkflowService
         var package = request.InstallerPackage;
         var settings = request.DownloadSettings ?? new DownloadSettings();
         GogArchiveVolume? archiveVolume = null;
+        GogArchiveDestination? registeredArchive = null;
         string? archive = null;
         string? legacyArchive = null;
+        string? legacyGameArchive = null;
         string? archiveProblem = null;
         try
         {
             archiveVolume = GogArchiveVolume.Validate(settings);
-            archive = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+            if (archiveVolume.ArchiveId != null)
+            {
+                registeredArchive = await _installService.ResolveArchiveDestinationAsync(settings, archiveVolume, package,
+                    request.StoreGameId, cancellationToken).ConfigureAwait(false);
+                legacyGameArchive = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+            }
+            archive = registeredArchive?.FullPath ??
+                GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
             legacyArchive = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
             archiveVolume.VerifyPath(archive);
             archiveVolume.VerifyPath(legacyArchive);
@@ -202,6 +211,7 @@ public sealed class GogInstallerWorkflowService
             archive = null;
             legacyArchive = null;
             archiveVolume = null;
+            registeredArchive = null;
             archiveProblem = ex is GogArchiveVolumeException volumeFailure ? volumeFailure.Message
                 : GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified);
             if (settings.KeepGogInstallers)
@@ -256,6 +266,7 @@ public sealed class GogInstallerWorkflowService
                 archive = null;
                 legacyArchive = null;
                 archiveVolume = null;
+                registeredArchive = null;
                 archiveProblem = ex.Message;
                 downloadedPackage = await PrepareAsync(null, null, null).ConfigureAwait(false);
             }
@@ -265,7 +276,9 @@ public sealed class GogInstallerWorkflowService
                     package, request.StagingDirectory, CreateDownloadProgress(appendLog), limiter, queuedStaging,
                     cancellationToken, archiveDirectory: currentArchive, requireCachedPayload: request.RequireCachedPayload,
                     legacyArchiveDirectory: oldArchive, preparedPayloadRevision: prepared,
-                    legacyStagingDirectory: legacyStaging, archiveVolume: volume);
+                    legacyStagingDirectory: legacyStaging, archiveVolume: volume,
+                    registeredArchive: currentArchive == null ? null : registeredArchive,
+                    legacyGameDirectory: currentArchive == null ? null : legacyGameArchive);
 
             if (settings.KeepGogInstallers)
             {
@@ -273,10 +286,12 @@ public sealed class GogInstallerWorkflowService
                 {
                     if (archive == null)
                         throw new IOException(archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
-                    var archivedDirectory = await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
-                            downloadedPackage.LocalPayload?.Revision, archiveVolume)
-                        .ConfigureAwait(false) ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
-                            cancellationToken, archiveVolume: archiveVolume).ConfigureAwait(false);
+                    var existing = registeredArchive == null
+                        ? await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
+                            downloadedPackage.LocalPayload?.Revision, archiveVolume).ConfigureAwait(false)
+                        : null;
+                    var archivedDirectory = existing ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
+                        cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive).ConfigureAwait(false);
                     ClearPendingArchiveBestEffort(request.StagingDirectory, PayloadRevision());
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }
@@ -397,7 +412,9 @@ public sealed class GogInstallerWorkflowService
         string installPath, string baseGameId, string gameTitle, DownloadSettings settings, CancellationToken ct)
     {
         var volume = GogArchiveVolume.Validate(settings);
-        var destination = GogInstallerArchive.GetPackageDirectory(settings, package, baseGameId, gameTitle);
+        var registered = volume.ArchiveId == null ? null : await _installService.ResolveArchiveDestinationAsync(settings, volume,
+            package, baseGameId, ct).ConfigureAwait(false);
+        var destination = registered?.FullPath ?? GogInstallerArchive.GetPackageDirectory(settings, package, baseGameId, gameTitle);
         GogInstallerArchive.EnsureSeparateFromInstallation(destination, installPath);
         var count = 0;
         foreach (var directory in PendingArchiveDirectories(stagingDirectory))
@@ -424,7 +441,7 @@ public sealed class GogInstallerWorkflowService
 
             var files = GogInstallerArchive.GetSafeFileNames(package).Select(name => Path.Combine(directory, name)).ToArray();
             var staged = new GogDownloadedInstallerPackage(directory, files[0], files) { LocalPayload = localPayload };
-            await _installService.ArchivePackageAsync(package, destination, staged, ct, archiveVolume: volume).ConfigureAwait(false);
+            await _installService.ArchivePackageAsync(package, destination, staged, ct, archiveVolume: volume, registeredArchive: registered).ConfigureAwait(false);
             ClearPendingArchiveBestEffort(directory, payloadRevision);
             count++;
         }

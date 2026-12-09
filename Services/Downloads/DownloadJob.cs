@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services.Downloads;
 
@@ -21,7 +22,7 @@ internal enum DownloadReason
     InstallInterrupted, OperationFailed, SavePending, ArchiveUnavailable, GogPayloadChanged,
     GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid,
     NetworkFailure, ArchiveVolumeMissing, ArchiveVolumeDifferent, ArchiveVolumeUnverified, ArchiveTransferFailed, ArchiveSpace, ProviderCheckFailed,
-    UpdatePendingAfterRepair, SharedInstallDirectory
+    UpdatePendingAfterRepair, SharedInstallDirectory, ArchiveTargetChanged, GogOfferChanged, GogRateLimited
 }
 
 internal sealed record DownloadJob(
@@ -29,12 +30,14 @@ internal sealed record DownloadJob(
     bool Automatic, bool OverrideWindow, bool InstallRequested, DownloadState State,
     DownloadReason Reason = DownloadReason.None, bool PayloadReady = false, string? Platform = null,
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
-    StoreInstallationReceipt? PendingInstallation = null);
+    StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
+    GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null);
 
 internal readonly record struct DownloadProgress(long Bytes, long? Total, double? BytesPerSecond = null, double? Fraction = null);
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
-    string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null);
+    string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
+    DateTimeOffset? RetryAt = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.

@@ -26,8 +26,10 @@
                     <WrapPanel ItemSpacing="8" LineSpacing="6">
                         <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}" />
                         <Button Content="{x:Static p:GogArchiveStrings.CheckUpdates}" Command="{Binding CheckUpdates}" />
-                        <Button Content="{x:Static p:GogArchiveStrings.CheckProductOffer}" Command="{Binding CheckProductOffer}"
-                                IsVisible="{Binding !SelectedOverviewProduct.Registered}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CheckProductOffer}" Command="{Binding CheckProductOffer}" />
+                        <Button Content="{Binding QueueInstallerLabel}" Command="{Binding QueueInstaller}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.QueueMarkedUpdates}" Command="{Binding QueueMarkedUpdates}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.QueueAllUpdates}" Command="{Binding QueueAllUpdates}" />
                     </WrapPanel>
                     <StackPanel Grid.Row="1" Spacing="3">
                         <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" />
@@ -68,6 +70,8 @@
                                         <StackPanel Spacing="3">
                                             <TextBlock Text="{Binding Variant}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding Details}" TextWrapping="Wrap" />
+                                            <CheckBox Content="{x:Static p:GogArchiveStrings.QueueMarkUpdate}"
+                                                      IsChecked="{Binding Marked, Mode=TwoWay}" IsVisible="{Binding CanMarkUpdate}" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>

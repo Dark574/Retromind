@@ -59,6 +59,28 @@ internal static partial class LinuxFileSystemHelper
             return new DirectoryHandle(OpenAt(_handle, name, DirectoryFlags, 0), expected, name);
         }
 
+        internal DirectoryHandle CreateChildDirectory(string name)
+        {
+            RequireChildName(name);
+            if (MkdirAt(_handle, name, 448) != 0) // 0700
+                throw new IOException($"Could not create archive directory '{name}' (errno {Marshal.GetLastPInvokeError()}).");
+            var entry = ReadEntry(name, out _) ?? throw new IOException("The new archive directory disappeared.");
+            return OpenChildDirectory(name, entry);
+        }
+
+        internal void PublishNewDirectory(string temporary, EntryIdentity created, string target)
+        {
+            if (!created.IsDirectory || ReadEntry(temporary, out _) != created || ReadEntry(target, out _) != null ||
+                RenameAt2(_handle, temporary, _handle, target, 1) != 0)
+                throw new IOException($"Could not publish archive directory '{target}'.");
+        }
+
+        internal void RemoveEmptyChildDirectory(string name, EntryIdentity created)
+        {
+            if (ReadEntry(name, out _) == created && UnlinkAt(_handle, name, 0x200) != 0)
+                throw new IOException($"Could not remove temporary archive directory '{name}'.");
+        }
+
         internal DirectoryHandle Duplicate() => new(OpenAt(_handle, ".", DirectoryFlags, 0), Identity, ".");
 
         internal System.Collections.Generic.IEnumerable<string> EnumerateNames()
@@ -210,6 +232,9 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "renameat2", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int RenameAt2(SafeFileHandle sourceDirectory, string source, SafeFileHandle targetDirectory, string target, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "mkdirat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int MkdirAt(SafeFileHandle directory, string name, uint mode);
 
     [LibraryImport("libc", EntryPoint = "unlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int UnlinkAt(SafeFileHandle directory, string name, int flags);

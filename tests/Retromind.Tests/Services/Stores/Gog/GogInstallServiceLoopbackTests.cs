@@ -455,17 +455,21 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.True(prepared.PayloadReady);
         Assert.NotEqual(prepared.Revision, prepared.PayloadRevision);
         var package = (await service.ResolveInstallerPackageAsync("456", GogInstallPlatform.Linux))!;
-        var archive = GogInstallerArchive.GetPackageDirectory(settings, package, gameTitle: "Fixture");
+        var volume = GogArchiveVolume.Validate(settings);
+        var destination = await service.ResolveArchiveDestinationAsync(settings, volume, package, null, default);
+        var receipt = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts);
+        Assert.Equal(GogArchiveReceiptEvidence.LocalDownload, receipt.Evidence);
         var fromRestart = CreateService(network);
         var installed = await fromRestart.DownloadInstallerPackageAsync(package, temp.GetPath("install-next"), null,
-            null, null, CancellationToken.None, archiveDirectory: archive, requireCachedPayload: true,
-            preparedPayloadRevision: prepared.PayloadRevision);
+            null, null, CancellationToken.None, archiveDirectory: destination.FullPath, requireCachedPayload: true,
+            preparedPayloadRevision: prepared.PayloadRevision, archiveVolume: volume, registeredArchive: destination);
         Assert.Equal(2, installed.DownloadedFiles.Count);
-        var lastArchiveFile = Path.Combine(archive, Path.GetFileName(installed.DownloadedFiles.Last()));
+        var lastArchiveFile = Path.Combine(volume.Root, receipt.SourceDirectory, Path.GetFileName(installed.DownloadedFiles.Last()));
         await File.WriteAllTextAsync(lastArchiveFile, "bad!data");
         await Assert.ThrowsAsync<GogInstallerPayloadUnavailableException>(() => fromRestart.DownloadInstallerPackageAsync(
             package, temp.GetPath("other-install"), null, null, null, CancellationToken.None,
-            archiveDirectory: archive, requireCachedPayload: true, preparedPayloadRevision: prepared.PayloadRevision));
+            archiveDirectory: destination.FullPath, requireCachedPayload: true, preparedPayloadRevision: prepared.PayloadRevision,
+            archiveVolume: volume, registeredArchive: destination));
         Assert.Equal(3, server.Requests.Count);
     }
 

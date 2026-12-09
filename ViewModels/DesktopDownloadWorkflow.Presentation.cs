@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
@@ -54,9 +55,16 @@ internal sealed partial class DesktopDownloadWorkflow
             return;
         var dialog = new GogArchiveInventoryView();
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
-            dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message));
+            dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
+            enqueueArchive: manager.EnqueueArchives);
         dialog.DataContext = model;
         dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
+        void RefreshPublished() => Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_gogArchiveWindow, dialog))
+                model.ArchivePublished();
+        });
+        gogDownloads.ArchivePublished += RefreshPublished;
         var waitingForPreview = false;
         dialog.Closing += async (_, closing) =>
         {
@@ -80,6 +88,7 @@ internal sealed partial class DesktopDownloadWorkflow
         _gogArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
         {
+            gogDownloads.ArchivePublished -= RefreshPublished;
             model.Dispose();
             _gogArchiveWindow = null;
         };

@@ -562,6 +562,13 @@ public sealed class GogInstallerWorkflowServiceTests
         }
 
         var confirmed = GogArchiveVolume.Confirm(unavailable);
+        var archiveStore = new GogArchiveManifestStore();
+        if (dlc)
+        {
+            root.CreateDirectory("Offline", "Individually named game");
+            Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await archiveStore.SaveAsync(confirmed,
+                await archiveStore.LoadAsync(confirmed), new("123", "Game", "Individually named game"))).Status);
+        }
         var transfers = handler.Requests;
         Assert.True(GogInstallerWorkflowService.HasPendingArchives(staging));
         var archived = await service.RetryPendingArchivesAsync(package, staging, target, "123", "Game",
@@ -570,9 +577,17 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.False(GogInstallerWorkflowService.HasPendingArchives(staging));
         Assert.Equal(transfers, handler.Requests);
         Assert.Equal(providerVerified ? "A" : "C", File.ReadAllText(Path.Combine(target, resultName)));
-        var archive = GogInstallerArchive.GetPackageDirectory(confirmed, package, "123", "Game");
-        var archivedContent = Directory.GetFiles(archive, "setup.sh", SearchOption.AllDirectories)
-            .Select(File.ReadAllText).Order(StringComparer.Ordinal).ToArray();
+        var overview = await archiveStore.LoadOverviewAsync(confirmed);
+        Assert.All(overview.Receipts, receipt =>
+        {
+            Assert.Equal(package.GameId, receipt.Assignment.ProductId);
+            Assert.Equal(dlc ? "123" : null, receipt.Assignment.BaseProductId);
+            if (dlc)
+                Assert.Equal("Individually named game", receipt.Assignment.RelativePath);
+        });
+        var archivedContent = overview.Receipts
+            .Select(receipt => File.ReadAllText(root.GetPath("Offline", receipt.SourceDirectory, "setup.sh")))
+            .Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(providerVerified ? [Encoding.UTF8.GetString(Variant('A'))]
             : new[] { Variant('A'), Variant('B'), Variant('C') }.Select(Encoding.UTF8.GetString).Order(StringComparer.Ordinal),
             archivedContent);

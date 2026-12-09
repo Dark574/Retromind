@@ -211,6 +211,9 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckUpdates.NotifyCanExecuteChanged();
         CheckProductOffer.NotifyCanExecuteChanged();
         RefreshImportCommands();
+        RefreshArchiveDownloadCommands();
+        TryRefreshConfiguredArchive();
+        TryRefreshPublishedArchive();
     }
 
     private void CancelWork()

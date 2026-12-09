@@ -232,7 +232,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         internal Entry(DownloadJob job, string title, DownloadProgress progress)
         {
             Job = job;
-            Title = title;
+            Title = job.ArchiveDownload is { } archive ? $"{archive.Product.Title} · {archive.Language}" : title;
             _progress = progress;
         }
 

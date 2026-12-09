@@ -11,6 +11,7 @@ namespace Retromind.Services.Downloads;
 internal sealed class DownloadQueueStore(string path) : IDisposable
 {
     internal const int Capacity = 1000;
+    private const int MaxQueueBytes = 2 * 1024 * 1024;
     private FileStream? _lease;
     private StoreDirectoryDeletionHelper.DirectoryIdentity _directory;
     private LinuxFileSystemHelper.EntryIdentity _leaseIdentity;
@@ -34,7 +35,7 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
                 return new(false, []);
 
             using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
-            if (stream.Length > 2 * 1024 * 1024)
+            if (stream.Length > MaxQueueBytes)
                 throw new InvalidDataException("The download queue exceeds its size limit.");
 
             using var document = JsonDocument.Parse(stream);
@@ -61,9 +62,12 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
             throw new InvalidOperationException("The download queue is not open.");
 
         VerifyLease();
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs));
+        if (bytes.Length > MaxQueueBytes)
+            throw new InvalidDataException("The download queue exceeds its size limit.");
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(_directory, path, stream =>
         {
-            JsonSerializer.Serialize(stream, new QueueState(isPaused, jobs));
+            stream.Write(bytes);
             ((FileStream)stream).Flush(flushToDisk: true);
         });
     }
@@ -83,7 +87,14 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
         (job.Platform is null or "windows" or "linux") &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
-        (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog);
+        (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog) &&
+        (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
+        (job.ArchiveDownload == null || job is
+            { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller, InstallRequested: false, RepairRequested: false,
+                Automatic: false, PendingInstallation: null } &&
+            job.ArchiveDownload.IsValid && job.ArchiveTarget == job.ArchiveDownload.Target &&
+            job.StoreGameId == job.ArchiveDownload.Product.Id &&
+            job.Platform == Retromind.Services.Stores.Gog.GogInstallerArchive.GetPlatformName(job.ArchiveDownload.Platform));
 
     private static bool IsIdentifier(string? value) =>
         value is { Length: > 0 and <= 128 } &&

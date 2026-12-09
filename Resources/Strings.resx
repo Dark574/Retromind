@@ -3116,4 +3116,43 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.LoadingDlcTitles" xml:space="preserve">
     <value>Loading DLC information…</value>
   </data>
+  <data name="GogArchive.Queue.Archive" xml:space="preserve">
+    <value>Queue installer archive</value>
+  </data>
+  <data name="GogArchive.Queue.Update" xml:space="preserve">
+    <value>Queue installer update</value>
+  </data>
+  <data name="GogArchive.Queue.Marked" xml:space="preserve">
+    <value>Queue marked updates</value>
+  </data>
+  <data name="GogArchive.Queue.All" xml:space="preserve">
+    <value>Queue all archive updates</value>
+  </data>
+  <data name="GogArchive.Queue.Mark" xml:space="preserve">
+    <value>Mark archive update</value>
+  </data>
+  <data name="GogArchive.Queue.DestinationUnavailable" xml:space="preserve">
+    <value>The archive destination or installer offer needs review.</value>
+  </data>
+  <data name="GogArchive.Queue.Confirm" xml:space="preserve">
+    <value>Add {0} installer sets to the download queue?</value>
+  </data>
+  <data name="GogArchive.Queue.CurrentOffer" xml:space="preserve">
+    <value>Archiving a current offer leaves existing installer generations in place.</value>
+  </data>
+  <data name="GogArchive.Queue.Added" xml:space="preserve">
+    <value>{0} installer sets queued · {1} skipped</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.LocalDownload" xml:space="preserve">
+    <value>Locally verified download</value>
+  </data>
+  <data name="Downloads.Reason.ArchiveTargetChanged" xml:space="preserve">
+    <value>The configured GOG archive changed since this job was queued.</value>
+  </data>
+  <data name="Downloads.Reason.GogOfferChanged" xml:space="preserve">
+    <value>The selected GOG installer offer or archive assignment changed.</value>
+  </data>
+  <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
+    <value>GOG temporarily limited access to installer metadata.</value>
+  </data>
 </root>

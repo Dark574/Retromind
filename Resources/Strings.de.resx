@@ -3118,4 +3118,43 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.LoadingDlcTitles" xml:space="preserve">
     <value>DLC-Informationen werden geladen …</value>
   </data>
+  <data name="GogArchive.Queue.Archive" xml:space="preserve">
+    <value>Installer archivieren</value>
+  </data>
+  <data name="GogArchive.Queue.Update" xml:space="preserve">
+    <value>Installer aktualisieren</value>
+  </data>
+  <data name="GogArchive.Queue.Marked" xml:space="preserve">
+    <value>Markierte Aktualisierungen einreihen</value>
+  </data>
+  <data name="GogArchive.Queue.All" xml:space="preserve">
+    <value>Alle Archivaktualisierungen einreihen</value>
+  </data>
+  <data name="GogArchive.Queue.Mark" xml:space="preserve">
+    <value>Archivaktualisierung markieren</value>
+  </data>
+  <data name="GogArchive.Queue.DestinationUnavailable" xml:space="preserve">
+    <value>Prüfe das Archivziel oder das GOG-Installer-Angebot.</value>
+  </data>
+  <data name="GogArchive.Queue.Confirm" xml:space="preserve">
+    <value>{0} Installer-Sätze in die Warteschlange aufnehmen?</value>
+  </data>
+  <data name="GogArchive.Queue.CurrentOffer" xml:space="preserve">
+    <value>Das aktuelle Angebot wird als zusätzliche Generation archiviert.</value>
+  </data>
+  <data name="GogArchive.Queue.Added" xml:space="preserve">
+    <value>{0} Installer-Sätze eingereiht · {1} übersprungen</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.LocalDownload" xml:space="preserve">
+    <value>Lokal geprüfter Download</value>
+  </data>
+  <data name="Downloads.Reason.ArchiveTargetChanged" xml:space="preserve">
+    <value>Das eingestellte GOG-Archiv wurde seit dem Einreihen geändert.</value>
+  </data>
+  <data name="Downloads.Reason.GogOfferChanged" xml:space="preserve">
+    <value>Das ausgewählte GOG-Installer-Angebot oder die Archivzuordnung hat sich geändert.</value>
+  </data>
+  <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
+    <value>GOG hat den Zugriff auf Installer-Metadaten vorübergehend begrenzt.</value>
+  </data>
 </root>
