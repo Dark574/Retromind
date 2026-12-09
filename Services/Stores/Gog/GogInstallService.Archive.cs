@@ -25,7 +25,7 @@ public sealed partial class GogInstallService
         ArchivePart[] Parts, bool HasConsistentFileList);
 
     internal sealed record ArchiveProductMetadata(string Title, ArchiveGroup[] Groups, string[] DlcIds, bool HasInstallerList,
-        bool HasCompleteVariantList, bool HasUnknownPlatform, string? BaseProductId);
+        bool HasCompleteVariantList, bool HasUnknownPlatform, string? BaseProductId, IReadOnlyDictionary<string, string> DlcTitles);
 
     internal async Task<HashSet<string>> ReadOwnedProductIdsAsync(string accessToken, CancellationToken ct,
         bool requireOwnedList = false, bool metadataOnly = false, GogArchiveResponseObserver? observeResponse = null)
@@ -115,6 +115,7 @@ public sealed partial class GogInstallService
         }
 
         var dlcIds = new HashSet<string>(StringComparer.Ordinal);
+        var dlcTitles = new Dictionary<string, string>(StringComparer.Ordinal);
         AddDlcIds(product, "expanded_dlcs");
         if (product.TryGetProperty("dlcs", out var dlcs) && dlcs.ValueKind == JsonValueKind.Object)
             AddDlcIds(dlcs, "products");
@@ -122,7 +123,8 @@ public sealed partial class GogInstallService
         var baseId = product.TryGetProperty("base_product", out var baseProduct) && baseProduct.ValueKind == JsonValueKind.Object
             ? GetString(baseProduct, "id") : null;
         return new ArchiveProductMetadata(GetString(product, "title") ?? string.Empty, groups.ToArray(), dlcIds.ToArray(),
-            hasInstallers, completeVariantList, unknownPlatform, baseId != productId && IsArchiveProductId(baseId) ? baseId : null);
+            hasInstallers, completeVariantList, unknownPlatform, baseId != productId && IsArchiveProductId(baseId) ? baseId : null,
+            dlcTitles);
 
         void AddDlcIds(JsonElement parent, string property)
         {
@@ -131,7 +133,11 @@ public sealed partial class GogInstallService
             foreach (var child in children.EnumerateArray())
                 if (child.ValueKind == JsonValueKind.Object && GetString(child, "id") is { } id &&
                     id != productId && IsArchiveProductId(id))
+                {
                     dlcIds.Add(id);
+                    if (GetString(child, "title") is { } title && !string.IsNullOrWhiteSpace(title))
+                        dlcTitles.TryAdd(id, title);
+                }
         }
     }
 

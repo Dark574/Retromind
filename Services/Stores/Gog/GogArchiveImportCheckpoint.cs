@@ -14,13 +14,14 @@ internal sealed record GogArchiveImportPart(string? Id, long? Size, string? Name
 internal sealed record GogArchiveImportGroup(GogInstallPlatform Platform, string Language, string? Id, string Version,
     GogArchiveImportPart[] Parts);
 internal sealed record GogArchiveImportProduct(string Title, string? BaseProductId, string[] DlcIds,
-    GogArchiveImportGroup[] Groups, DateTimeOffset FetchedAt, bool Missing = false)
+    GogArchiveImportGroup[] Groups, DateTimeOffset FetchedAt, bool Missing = false,
+    IReadOnlyDictionary<string, string>? DlcTitles = null)
 {
     internal static GogArchiveImportProduct From(GogInstallService.ArchiveProductMetadata metadata) =>
         new(metadata.Title, metadata.BaseProductId, metadata.DlcIds, metadata.Groups.Select(group =>
             new GogArchiveImportGroup(group.Platform, group.Language, group.Id, group.Version,
                 group.Parts.Select(part => new GogArchiveImportPart(part.Id, part.Size)).ToArray())).ToArray(),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow, DlcTitles: metadata.DlcTitles);
 }
 
 internal sealed class GogArchiveImportCheckpoint
@@ -72,6 +73,8 @@ internal sealed class GogArchiveImportCheckpoint
             item.Value is { Title: not null, Groups: not null, DlcIds: not null } product &&
             (product.BaseProductId == null || GogInstallService.IsArchiveProductId(product.BaseProductId)) &&
             product.DlcIds.All(GogInstallService.IsArchiveProductId) &&
+            (product.DlcTitles == null || product.DlcTitles.All(item => product.DlcIds.Contains(item.Key, StringComparer.Ordinal) &&
+                !string.IsNullOrWhiteSpace(item.Value))) &&
             product.Groups.All(group => group is { Parts: not null, Language: not null, Version: not null } &&
                 Enum.IsDefined(group.Platform) && group.Parts.All(part => part != null &&
                     (part.Name == null || (part.Name is not ("." or "..") && Path.GetFileName(part.Name) == part.Name))))) &&

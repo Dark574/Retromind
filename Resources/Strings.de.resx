@@ -2998,6 +2998,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Reason.Interrupted" xml:space="preserve">
     <value>Die Nachprüfung wurde unterbrochen.</value>
   </data>
+  <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
+    <value>Ein zusätzlicher Installer braucht eine eigene Zuordnung. Angezeigt wird das Basisspiel.</value>
+  </data>
   <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
     <value>Dieser Fall wurde bewusst offengelassen.</value>
   </data>

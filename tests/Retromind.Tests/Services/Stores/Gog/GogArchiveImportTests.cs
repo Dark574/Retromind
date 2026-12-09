@@ -20,6 +20,125 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     private static readonly GogArchiveImportWork Continue = new(GogArchiveImportAction.Continue);
 
     [Theory]
+    [InlineData("Cook Serve Delicious I", "Cook, Serve, Delicious!", "Cook, Serve, Delicious! 3?!", "setup_cook_serve_delicious_3.21.014_(18578).exe")]
+    [InlineData("Legend of Grimrock I", "Legend of Grimrock", "Legend of Grimrock 2", "gog_legend_of_grimrock_2.1.0.5.sh")]
+    [InlineData("Red Faction I", "Red Faction", "Red Faction 2", "setup_red_faction_2.0.0.7.exe")]
+    [InlineData("Freespace I", "Freespace", "Freespace 2", "setup_freespace_2.0.0.7.exe")]
+    [InlineData("Dishonored II", "Dishonored 2", "Dishonored", "setup_dishonored_2_1.77.9_(36134).exe")]
+    [InlineData("Breathedge", "Breathedge", null, "setup_breathedge_1.1.0.0_(64bit)_(69884).exe")]
+    [InlineData("Against the Storm", "Against the Storm", null, "setup_against_the_storm_1.11.5r_(95023).exe")]
+    [InlineData("Front Mission - 1st Remake", "FRONT MISSION 1st: Remake", null, "setup_front_mission_1st_remake_16_(64bit)_(79906).exe")]
+    [InlineData("Wasteland II - Director's Cut", "Wasteland 2 Director's Cut", null, "gog_wasteland_2_director_s_cut_2.3.0.5.sh")]
+    [InlineData("Deadlight - Director's Cut", "Deadlight: Director’s Cut", null, "setup_deadlight_directors_cut_gog-2(cs)_(19167).exe")]
+    [InlineData("Civilization III Complete", "Civilization 3 Complete", "Civilization IV Complete", "setup_civilization3_complete_2.0.0.7.exe")]
+    public async Task StructuredInstallerNamesCorroborateTheExactProduct(string folder, string title, string? otherTitle, string installer)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12"], ["11", "12"]);
+        root.CreateFile($"archive/{folder}/{installer}", "fixture");
+        api.AddProduct("11", title, []);
+        if (otherTitle != null)
+            api.AddProduct("12", otherTitle, []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+
+        Assert.Contains(preview.Rows, row => row.Status == GogArchiveImportStatus.Suggested && row.Products.Single().Id == "11");
+        Assert.DoesNotContain(preview.Rows.SelectMany(row => row.Products), product => product.Id == "12");
+        Assert.Equal(0, preview.Metrics.BytesRead);
+        Assert.Equal(2, preview.HttpResponses);
+    }
+
+    [Theory]
+    [InlineData("Freespace I", "Freespace 2", null, "setup_freespace_2.0.0.7.exe")]
+    [InlineData("Story", "Story", "Story II", "gog_story_2_1_26995.sh")]
+    [InlineData("Story II", "Story II", "Story 2", "setup_story_2_1.0_(1234).exe")]
+    [InlineData("Story", "Story", "Story XII Deluxe", "setup_story_12_(64bit)_(1234).exe")]
+    public async Task IncompleteOrConflictingTitleEvidenceDoesNotEnterBulkSelection(string folder, string title, string? competingTitle,
+        string installer)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12"], ["11", "12"]);
+        root.CreateFile($"archive/{folder}/{installer}", "fixture");
+        api.AddProduct("11", title, []);
+        if (competingTitle != null)
+            api.AddProduct("12", competingTitle, []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+
+        Assert.Single(preview.Rows);
+        Assert.DoesNotContain(preview.Rows, row => row.Status == GogArchiveImportStatus.Suggested);
+        if (competingTitle == null)
+            Assert.Empty(preview.Rows.Single().Products);
+    }
+
+    [Theory]
+    [InlineData("BattleTech", "BATTLETECH", "battletech_1_9_1_686r_36568.sh", "battletech_flashpoint_1_9_1_686r_36568.sh", "Flashpoint")]
+    [InlineData("Battlefleet Gothic - Armada I", "Battlefleet Gothic: Armada", "setup_battlefleet_gothic_armada_1.0.12_(64bit)_(41732).exe",
+        "setup_battlefleet_gothic_armada_-_space_marines_1.0.12_(64bit)_(41732).exe", "Space Marines")]
+    [InlineData("Punch Club II", "Punch Club 2: Fast Forward", "setup_punch_club_2_fast_forward_1.107_(85933).exe",
+        "setup_punch_club_2_iron_fist_1.107_(85933).exe", "Iron Fist DLC")]
+    public async Task ExpandedDlcNamesIdentifyOnlyPresentOwnedCompanions(string folder, string title, string installer, string dlc,
+        string dlcTitle)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "13"], ["11"]);
+        root.CreateFile($"archive/{folder}/{installer}", "fixture");
+        root.CreateFile($"archive/{folder}/{dlc}", "extra");
+        api.AddProduct("11", title, []);
+        api.Responses["/products/11"] = () => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                id = "11", title, downloads = new { installers = Array.Empty<object>() },
+                expanded_dlcs = new[] { new { id = "12", title = dlcTitle }, new { id = "13", title = "Other DLC" } }
+            }), Encoding.UTF8, "application/json")
+        };
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var checkpoint = root.GetPath("profile/preview.json");
+
+        var quick = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        Assert.DoesNotContain(quick.Rows.SelectMany(row => row.Products), product => product.Id == "12");
+        var reviewed = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Review, checkpointFile: checkpoint);
+
+        Assert.Equal(new[] { "/account/getFilteredProducts", "/user/data/games", "/products/11" }, api.RequestPaths);
+        Assert.DoesNotContain(reviewed.Rows, row => row.Status == GogArchiveImportStatus.Conflict);
+        Assert.DoesNotContain(reviewed.Rows, row => row.Reason == GogArchiveImportReason.AdditionalInstaller);
+        Assert.Contains(reviewed.Rows, row => row.Path == folder && row.Products.Single() is { Id: "12", BaseProductId: "11" });
+        Assert.DoesNotContain(reviewed.Rows.SelectMany(row => row.Products), product => product.Id == "13");
+        Assert.Equal(0, reviewed.Metrics.InstallerOpens);
+        Assert.Equal(GogArchiveManifestStatus.Missing, (await setup.Store.LoadAsync(setup.Settings)).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ByteIdenticalRenamedInstallersAreRejectedBeforeHashing(bool multipart)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        root.CreateFile("archive/Game/renamed.exe", "identical exe");
+        var parts = new List<object> { api.Part("setup_game.exe", "identical exe") };
+        if (multipart)
+        {
+            root.CreateFile("archive/Game/renamed-1.bin", "identical part");
+            parts.Add(api.Part("setup_game-1.bin", "identical part"));
+        }
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "en1", "1", parts.ToArray()));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
+        var snapshot = Snapshot(root);
+
+        var result = await Verify(api, setup, setup.Snapshot);
+
+        Assert.Contains(api.RequestPaths, path => path.StartsWith("/checksum/", StringComparison.Ordinal));
+        Assert.Single(result.Items, item => item.Status == GogArchiveAdoptionStatus.Rejected);
+        Assert.Equal(0, result.Metrics!.HashPasses);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.Equal(snapshot, Snapshot(root));
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task CheckpointRestoresSuccessfulNamesAndContinuesOnlyPendingCases(HttpStatusCode status)

@@ -2996,6 +2996,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.Reason.Interrupted" xml:space="preserve">
     <value>The metadata check was interrupted.</value>
   </data>
+  <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
+    <value>An additional installer needs its own assignment. The product shown is the base game.</value>
+  </data>
   <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
     <value>This case was deliberately left open.</value>
   </data>

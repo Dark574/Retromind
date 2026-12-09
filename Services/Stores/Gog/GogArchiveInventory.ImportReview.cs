@@ -228,7 +228,8 @@ public sealed partial class GogArchiveInventory
             var state = _review!;
             state.Products.TryGetValue(id, out var product);
             GogInstallService.ArchiveProductMetadata? live = null;
-            if (product == null || !GogArchiveImportCheckpoint.IsFresh(product.FetchedAt))
+            if (product == null || !GogArchiveImportCheckpoint.IsFresh(product.FetchedAt) ||
+                product is { DlcTitles: null, DlcIds.Length: > 0 } && folders.Any(folder => HasUnidentifiedCompanion(folder, id)))
             {
                 live = await ReadProductAsync().ConfigureAwait(false);
                 product = live == null ? state.Products[id] : Register(live, product);
@@ -358,6 +359,11 @@ public sealed partial class GogArchiveInventory
         private static bool HasPackageHint(Folder folder, string id) => folder.ImportStrongNames.Contains(id) ||
             folder.ImportMarkers.Contains(id) || folder.ImportReceipts.Contains(id);
 
+        private bool HasProviderNameContext(Folder folder, GogArchiveProduct product) =>
+            HasPackageHint(folder, product.Id) ||
+            Ancestors(folder).FirstOrDefault(candidate => candidate.ImportDirectoryHintExact) is { ImportDirectoryHints.Count: 1 } match &&
+            match.ImportDirectoryHints.Contains(product.BaseProductId ?? product.Id);
+
         private static bool MatchesImportSize(long? advertised, long actual, bool allowRounded) =>
             advertised is > 0 && (advertised == actual || allowRounded && advertised % CatalogSizeUnit == 0 &&
                 Math.Abs(advertised.Value - actual) < CatalogSizeUnit);
@@ -382,8 +388,11 @@ public sealed partial class GogArchiveInventory
             {
                 var providerTitle = state.Products.TryGetValue(id, out var item) &&
                     GogArchiveImportCheckpoint.IsFresh(item.FetchedAt) ? item.Title : null;
-                _products[id] = new(id, string.IsNullOrWhiteSpace(providerTitle) ? title : providerTitle,
-                    parents.TryGetValue(id, out var matches) && matches.Count == 1 ? matches.Single() : null);
+                var baseId = parents.TryGetValue(id, out var matches) && matches.Count == 1 ? matches.Single() : null;
+                if (string.IsNullOrWhiteSpace(providerTitle) && title == $"GOG {id}" && baseId != null &&
+                    state.Products.TryGetValue(baseId, out var parent) && GogArchiveImportCheckpoint.IsFresh(parent.FetchedAt))
+                    providerTitle = parent.DlcTitles?.GetValueOrDefault(id);
+                _products[id] = new(id, string.IsNullOrWhiteSpace(providerTitle) ? title : providerTitle, baseId);
             }
 
             foreach (var folder in _folders.Values)
@@ -392,6 +401,7 @@ public sealed partial class GogArchiveInventory
                 folder.ImportDirectoryHintExact = false;
                 folder.ImportNameHints.Clear();
                 folder.ImportStrongNames.Clear();
+                folder.ImportUnmatchedInstallerTitles.Clear();
                 folder.Candidates.Clear();
             }
             IndexImportHints();
@@ -406,7 +416,7 @@ public sealed partial class GogArchiveInventory
                     var candidate = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, parts);
                     foreach (var folder in parts.SelectMany(part => byName[part.Name!]).Distinct())
                         if (parts.Any(part => folder.Files.TryGetValue(part.Name!, out var file) &&
-                            MatchesImportSize(part.Size, file.Size, HasPackageHint(folder, id))))
+                            MatchesImportSize(part.Size, file.Size, HasProviderNameContext(folder, _products[id]))))
                             folder.Candidates.Add((_products[id], candidate, false));
                 }
 

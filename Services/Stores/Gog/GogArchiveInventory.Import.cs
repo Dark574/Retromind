@@ -14,7 +14,7 @@ internal enum GogArchiveImportStatus { Confirmed, Suggested, Ambiguous, Unknown,
 internal enum GogArchiveImportReason
 {
     None, WeakEvidence, CompetingProducts, FamilyUnclear, ConflictingEvidence, ExistingAssignment, MultipleFolders,
-    MissingMetadata, Interrupted, LeftOpen
+    MissingMetadata, Interrupted, LeftOpen, AdditionalInstaller
 }
 internal enum GogArchiveImportAction { Preview, Review, Continue, LeaveOpen }
 internal sealed record GogArchiveImportWork(GogArchiveImportAction Action, string? Path = null);
@@ -136,108 +136,105 @@ public sealed partial class GogArchiveInventory
         private void IndexImportHints()
         {
             var titles = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var variants = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var installerTitles = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var editions = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var prefixes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var product in _products.Values)
             {
-                var title = SearchKey(product.Title);
-                if (title.Length == 0 || product.Title == $"GOG {product.Id}")
+                if (product.Title == $"GOG {product.Id}")
                     continue;
+                var title = GogArchiveImportNames.Title(product.Title);
                 Index(titles, title, product.Id);
-                var variant = ImportTitleKey(title);
-                if (variant.Length == 0)
-                    continue;
-                Index(variants, variant, product.Id);
-                for (var split = variant.IndexOf(' '); split >= 0; split = variant.IndexOf(' ', split + 1))
-                    if (split >= 4)
-                        Index(prefixes, variant[..split], product.Id);
+                var legacyTitle = GogArchiveImportNames.WithApostropheSeparators(product.Title);
+                Index(titles, legacyTitle, product.Id);
+                Index(installerTitles, title, product.Id);
+                Index(installerTitles, legacyTitle, product.Id);
+                if (GogArchiveImportNames.WithoutGOTY(title) is { } edition)
+                    Index(editions, edition, product.Id);
+                for (var split = title.IndexOf(' '); split >= 0; split = title.IndexOf(' ', split + 1))
+                    if (split >= 4 && !char.IsDigit(title[split + 1]))
+                        Index(prefixes, title[..split], product.Id);
+
+                if (product.BaseProductId is { } baseId && _products.TryGetValue(baseId, out var parent))
+                {
+                    var parentTitle = GogArchiveImportNames.Title(parent.Title);
+                    var dlcTitle = title.EndsWith(" dlc", StringComparison.Ordinal) ? title[..^4] : title;
+                    Index(installerTitles, dlcTitle, product.Id);
+                    if (parent.Title != $"GOG {baseId}")
+                        Index(installerTitles, parentTitle + " " + dlcTitle, product.Id);
+                    if (GogArchiveImportNames.WithoutSubtitle(parent.Title) is { } shortTitle)
+                        Index(installerTitles, shortTitle + " " + dlcTitle, product.Id);
+                }
             }
 
             foreach (var folder in _folders.Values)
             {
-                var key = SearchKey(Path.GetFileName(folder.RelativePath));
-                var variant = ImportTitleKey(key);
-                if (titles.TryGetValue(key, out var exact))
+                var name = Path.GetFileName(folder.RelativePath);
+                var title = GogArchiveImportNames.Title(name);
+                if (titles.TryGetValue(title, out var exact) ||
+                    GogArchiveImportNames.WithoutFirstRomanNumber(name) is { } first && titles.TryGetValue(first, out exact))
                 {
-                    folder.ImportDirectoryHintExact = exact.Count == 1;
                     folder.ImportDirectoryHints.UnionWith(exact);
+                    folder.ImportDirectoryHintExact = exact.Count == 1;
                 }
-                if (variants.TryGetValue(variant, out var aliases))
-                    folder.ImportDirectoryHints.UnionWith(aliases);
-                if (folder.ImportDirectoryHints.Count == 0 && prefixes.TryGetValue(variant, out var prefix))
-                    folder.ImportDirectoryHints.UnionWith(prefix);
+                else
+                {
+                    if (editions.TryGetValue(GogArchiveImportNames.WithoutGOTY(title) ?? title, out var edition))
+                        folder.ImportDirectoryHints.UnionWith(edition);
+                    if (prefixes.TryGetValue(title, out var prefix))
+                        folder.ImportDirectoryHints.UnionWith(prefix);
+                }
 
-                if (TryReadFolderId(Path.GetFileName(folder.RelativePath)) is { } pathId && _products.ContainsKey(pathId))
+                if (TryReadFolderId(name) is { } pathId && _products.ContainsKey(pathId))
                     folder.ImportMarkers.Add(pathId);
                 foreach (var file in folder.Files.Values)
                 {
                     if (!LooksLikeInstaller(file.Name))
                         continue;
-                    var name = SearchKey(Path.GetFileNameWithoutExtension(file.Name));
-                    if (name.StartsWith("setup ", StringComparison.Ordinal) || name.StartsWith("gog ", StringComparison.Ordinal))
-                        name = name[(name.IndexOf(' ') + 1)..];
-                    else if (Path.GetExtension(file.Name).ToLowerInvariant() is not (".sh" or ".run"))
-                        continue;
-
-                    var candidate = name;
-                    while (candidate.Length > 0)
+                    var parsed = GogArchiveImportNames.ReadInstallerTitles(file.Name);
+                    var exactNames = parsed.Stems.SelectMany(stem => installerTitles.GetValueOrDefault(stem) ?? []).ToHashSet(StringComparer.Ordinal);
+                    if (parsed.PossibleNumberedTitle is { } numbered && prefixes.TryGetValue(numbered, out var numberedProducts))
+                        exactNames.UnionWith(numberedProducts);
+                    var ids = exactNames.Count > 0 ? exactNames : parsed.Stems
+                        .SelectMany(stem => prefixes.GetValueOrDefault(stem) ?? []).ToHashSet(StringComparer.Ordinal);
+                    if (ids.Count == 0)
                     {
-                        titles.TryGetValue(candidate, out var direct);
-                        variants.TryGetValue(ImportTitleKey(candidate), out var related);
-                        if (direct != null || related != null)
-                        {
-                            var ids = new HashSet<string>(direct ?? [], StringComparer.Ordinal);
-                            ids.UnionWith(related ?? []);
-                            folder.ImportNameHints.Add(ids);
-                            if (ids.Count == 1 && direct?.Count == 1 && IsInstallerSuffix(name[candidate.Length..]))
-                                folder.ImportStrongNames.Add(ids.Single());
-                            break;
-                        }
-                        var split = candidate.LastIndexOf(' ');
-                        candidate = split < 0 ? string.Empty : candidate[..split];
+                        if (parsed is { CanSupportAssignment: true, HasVersion: true })
+                            folder.ImportUnmatchedInstallerTitles.UnionWith(parsed.Stems);
+                        continue;
                     }
+                    folder.ImportNameHints.Add(ids);
+                    if (exactNames.Count == 1 && parsed.CanSupportAssignment)
+                        folder.ImportStrongNames.Add(exactNames.Single());
                 }
             }
 
             static void Index(Dictionary<string, HashSet<string>> index, string key, string id)
             {
+                if (key.Length == 0)
+                    return;
                 if (!index.TryGetValue(key, out var ids))
                     index.Add(key, ids = new(StringComparer.Ordinal));
                 ids.Add(id);
             }
         }
 
-        private static bool IsInstallerSuffix(string suffix)
+        private bool HasUnidentifiedCompanion(Folder folder, string id)
         {
-            var words = suffix.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words is [var numeral] && numeral.Length == 1 && numeral[0] is >= '2' and <= '9')
+            if (folder.ImportUnmatchedInstallerTitles.Count == 0 || !folder.ImportStrongNames.Contains(id) ||
+                !_products.TryGetValue(id, out var product) || product.BaseProductId != null)
                 return false;
-            foreach (var word in words)
-            {
-                var number = word.StartsWith('v') ? word.AsSpan(1) : word.AsSpan();
-                if (number.Length > 0 && number.IndexOfAnyExceptInRange('0', '9') < 0)
-                    continue;
-                if (word is not ("gog" or "win" or "windows" or "linux" or "x64" or "x86" or "bit" or "en" or "de" or "fr"
-                    or "es" or "it" or "pl" or "english" or "german" or "french" or "spanish" or "italian" or "polish"))
-                    return false;
-            }
-            return true;
-        }
+            if (_review?.Products.GetValueOrDefault(id) is { DlcIds.Length: 0 } metadata &&
+                GogArchiveImportCheckpoint.IsFresh(metadata.FetchedAt))
+                return false;
+            var title = GogArchiveImportNames.Title(product.Title);
+            var shortTitle = GogArchiveImportNames.WithoutSubtitle(product.Title);
+            return folder.ImportUnmatchedInstallerTitles.Any(stem => Matches(stem, title) ||
+                shortTitle != null && Matches(stem, shortTitle));
 
-        private static string ImportTitleKey(string key)
-        {
-            // Standalone I can label the first entry in a series. II and later remain significant.
-            key = string.Join(' ', key.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Where((word, index) => index == 0 || word != "i")
-                .Select((word, index) => index == 0 ? word : word switch
-                {
-                    "ii" => "2", "iii" => "3", "iv" => "4", "v" => "5", "vi" => "6",
-                    "vii" => "7", "viii" => "8", "ix" => "9", "x" => "10", _ => word
-                }));
-            foreach (var suffix in new[] { " game of the year edition", " game of the year", " goty edition", " goty" })
-                if (key.EndsWith(suffix, StringComparison.Ordinal))
-                    return key[..^suffix.Length];
-            return key;
+            static bool Matches(string stem, string title) => stem.Length > title.Length + 1 &&
+                stem.StartsWith(title, StringComparison.Ordinal) && stem[title.Length] == ' ' &&
+                char.IsLetter(stem[title.Length + 1]);
         }
 
         private IEnumerable<Folder> Ancestors(Folder folder)
@@ -279,7 +276,7 @@ public sealed partial class GogArchiveInventory
                     evidence.AddRange(folder.Candidates
                         .SelectMany(candidate => candidate.Variant.Files.Where(file => file.Name != null &&
                             folder.Files.TryGetValue(file.Name, out var local) &&
-                            MatchesImportSize(file.Size, local.Size, HasPackageHint(folder, candidate.Product.Id)))
+                            MatchesImportSize(file.Size, local.Size, HasProviderNameContext(folder, candidate.Product)))
                             .Select(file => (Name: file.Name!, Id: candidate.Product.Id)))
                         .GroupBy(file => file.Name, FileSystemPathIdentity.Comparer)
                         .Select(parts => (parts.Select(part => part.Id), GogArchiveImportHint.ProviderName)));
@@ -336,7 +333,7 @@ public sealed partial class GogArchiveInventory
 
                     var providerNames = folder.Candidates.Any(candidate => candidate.Product.Id == id &&
                         candidate.Variant.Files.Any(part => part.Name != null && folder.Files.TryGetValue(part.Name, out var file) &&
-                            MatchesImportSize(part.Size, file.Size, HasPackageHint(folder, id))));
+                            MatchesImportSize(part.Size, file.Size, HasProviderNameContext(folder, candidate.Product))));
                     var sameDirectoryProduct = nameMatch is { ImportDirectoryHintExact: true } &&
                         nameMatch.ImportDirectoryHints.Count == 1 && nameMatch.ImportDirectoryHints.Select(Family).Contains(family);
                     var strong = folder.ImportReceipts.Contains(id) ||
@@ -352,6 +349,8 @@ public sealed partial class GogArchiveInventory
                         continue;
                     var destination = status == GogArchiveImportStatus.Suggested ? anchor : folder.RelativePath;
                     rows.Add(new(destination, status, [Product(id)], hints, reason));
+                    if (nameMatch?.ImportDirectoryHints.Count == 1 && HasUnidentifiedCompanion(folder, id))
+                        AddIssue(GogArchiveImportStatus.NotAssessed, GogArchiveImportReason.AdditionalInstaller, [id]);
                 }
 
                 void AddIssue(GogArchiveImportStatus status, GogArchiveImportReason reason, IEnumerable<string> options) =>
