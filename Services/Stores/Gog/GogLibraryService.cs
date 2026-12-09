@@ -37,6 +37,12 @@ public sealed class GogLibraryService
         var session = await _authService.GetCatalogSessionAsync(ct).ConfigureAwait(false);
         if (session == null)
             return [];
+        return await GetOwnedGamesAsync(session, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<StoreGameRecord>> GetOwnedGamesAsync(
+        GogAuthService.CatalogSession session, CancellationToken ct, Action? requestStarted = null)
+    {
         var cache = _catalogs.GetValue(session.Generation, static _ => new CatalogCache());
         if (cache.Snapshot is { } snapshot && snapshot.ExpiresAt > DateTimeOffset.UtcNow)
             return _authService.IsCurrentCatalogSession(session) ? snapshot.Games : [];
@@ -58,6 +64,7 @@ public sealed class GogLibraryService
 
             while (page <= totalPages && page <= maxPages)
             {
+                requestStarted?.Invoke();
                 var pageRoot = await GetFilteredProductsPageAsync(session.AccessToken, page, ct).ConfigureAwait(false);
                 if (!_authService.IsCurrentCatalogSession(session))
                     return [];

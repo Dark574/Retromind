@@ -26,7 +26,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
-        Func<string, Task<bool>> confirmDiscardRepair)
+        Func<string, Task<bool>> confirmDiscardRepair, Action? showGogArchive = null)
     {
         _manager = manager;
         _title = title;
@@ -41,6 +41,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         AddLinuxInstaller = new RelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "linux"),
             () => _selectedStore() == DownloadStore.Gog && !QueueUnavailable);
         ToggleQueuePause = new RelayCommand(_manager.ToggleQueuePause, () => !QueueUnavailable);
+        ShowGogArchive = new RelayCommand(() => showGogArchive?.Invoke(), () => showGogArchive != null);
         Start = Create(DownloadAction.Start, DownloadState.Queued, DownloadState.WaitingForWindow, DownloadState.WaitingForSpace,
             DownloadState.WaitingForGame, DownloadState.Paused);
         Pause = Create(DownloadAction.Pause, DownloadState.Queued, DownloadState.WaitingForWindow,
@@ -105,6 +106,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand AddWindowsInstaller { get; }
     public IRelayCommand AddLinuxInstaller { get; }
     public IRelayCommand ToggleQueuePause { get; }
+    public IRelayCommand ShowGogArchive { get; }
     public IRelayCommand Start { get; }
     public IRelayCommand Pause { get; }
     public IRelayCommand Resume { get; }

@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed record GogArchiveProduct(string Id, string Title, string? BaseProductId);
+internal sealed record GogArchiveFileMetadata(string? Id, string? Name, long? Size, string? Md5);
+internal sealed record GogArchiveVariant(GogInstallPlatform Platform, string Language, string? GroupId,
+    string Version, IReadOnlyList<GogArchiveFileMetadata> Files);
+
+public sealed partial class GogInstallService
+{
+    internal sealed record ArchivePart(string? Id, long? Size, string? Downlink)
+    {
+        public override string ToString() => nameof(ArchivePart);
+    }
+
+    internal sealed record ArchiveGroup(GogInstallPlatform Platform, string Language, string? Id, string Version,
+        ArchivePart[] Parts, bool HasConsistentFileList);
+
+    internal sealed record ArchiveProductMetadata(string Title, ArchiveGroup[] Groups, string[] DlcIds, bool HasInstallerList);
+
+    internal async Task<HashSet<string>> ReadOwnedProductIdsAsync(string accessToken, CancellationToken ct,
+        bool requireOwnedList = false)
+    {
+        var uri = new Uri(EmbedBaseUri, "user/data/games");
+        using var request = CreateAuthorizedRequest(uri, accessToken);
+        using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            if (requireOwnedList)
+                throw new HttpRequestException("GOG ownership request failed.", null, response.StatusCode);
+            throw new InvalidOperationException(
+                $"GOG owned-products request failed ({(int)response.StatusCode} {response.ReasonPhrase}): {ExtractErrorDetail(body)}");
+        }
+
+        using var json = JsonDocument.Parse(body);
+        if (requireOwnedList && (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !json.RootElement.TryGetProperty("owned", out var owned) || owned.ValueKind != JsonValueKind.Array ||
+            owned.EnumerateArray().Any(id => !TryGetString(id, out var value) || !IsArchiveProductId(value))))
+            throw new InvalidDataException("GOG returned an invalid ownership list.");
+        return ExtractOwnedProductIds(json.RootElement);
+    }
+
+    internal async Task<ArchiveProductMetadata> ReadArchiveProductAsync(string productId, string accessToken,
+        CancellationToken ct)
+    {
+        var uri = new Uri(ApiBaseUri, $"products/{Uri.EscapeDataString(productId)}?expand=downloads,expanded_dlcs");
+        using var request = CreateAuthorizedRequest(uri, accessToken);
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var json = await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false);
+        var product = json.RootElement;
+        if (product.ValueKind != JsonValueKind.Object || GetString(product, "id") != productId)
+            throw new InvalidDataException("GOG returned metadata for an unexpected product.");
+
+        JsonElement installers = default;
+        var hasInstallers = product.TryGetProperty("downloads", out var downloads) &&
+            downloads.ValueKind == JsonValueKind.Object && downloads.TryGetProperty("installers", out installers) &&
+            installers.ValueKind == JsonValueKind.Array;
+        var groups = new List<ArchiveGroup>();
+        foreach (var group in hasInstallers ? installers.EnumerateArray() : Enumerable.Empty<JsonElement>())
+        {
+            if (group.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("GOG returned an invalid installer group.");
+
+            var platform = GetString(group, "os")?.Trim().ToLowerInvariant() switch
+            {
+                "linux" => GogInstallPlatform.Linux,
+                "windows" => GogInstallPlatform.Windows,
+                _ => (GogInstallPlatform?)null
+            };
+            if (platform == null)
+                continue;
+
+            if (!group.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array ||
+                files.GetArrayLength() == 0)
+                throw new InvalidDataException("GOG returned an empty installer group.");
+
+            var parts = files.EnumerateArray().Select(file =>
+            {
+                if (file.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("GOG returned an invalid installer part.");
+                return new ArchivePart(GetString(file, "id"), GetLong(file, "size"), GetString(file, "downlink"));
+            }).ToArray();
+            var advertisedCount = GetLong(group, "count");
+            var consistent = (advertisedCount is null || advertisedCount == parts.Length) &&
+                parts.Select(part => part.Downlink).Distinct(StringComparer.Ordinal).Count() == parts.Length;
+            groups.Add(new ArchiveGroup(platform.Value, GogInstallerFingerprint.NormalizeLanguage(GetString(group, "language")),
+                GetString(group, "id"), GogInstallerFingerprint.NormalizeVersion(GetString(group, "version")), parts, consistent));
+        }
+
+        var dlcIds = new HashSet<string>(StringComparer.Ordinal);
+        AddDlcIds(product, "expanded_dlcs");
+        if (product.TryGetProperty("dlcs", out var dlcs) && dlcs.ValueKind == JsonValueKind.Object)
+            AddDlcIds(dlcs, "products");
+
+        return new ArchiveProductMetadata(GetString(product, "title") ?? string.Empty, groups.ToArray(), dlcIds.ToArray(),
+            hasInstallers);
+
+        void AddDlcIds(JsonElement parent, string property)
+        {
+            if (!parent.TryGetProperty(property, out var children) || children.ValueKind != JsonValueKind.Array)
+                return;
+            foreach (var child in children.EnumerateArray())
+                if (child.ValueKind == JsonValueKind.Object && GetString(child, "id") is { } id &&
+                    id != productId && IsArchiveProductId(id))
+                    dlcIds.Add(id);
+        }
+    }
+
+    internal async Task<GogArchiveFileMetadata> ReadArchivePartAsync(ArchivePart part, string accessToken,
+        Action requestStarted, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(part.Downlink))
+            return new GogArchiveFileMetadata(part.Id, null, part.Size, null);
+        requestStarted();
+        var link = await ResolveDownlinkAsync(part.Downlink, accessToken, ct).ConfigureAwait(false);
+        if (link == null)
+            return new GogArchiveFileMetadata(part.Id, null, part.Size, null);
+
+        var name = ResolveFileName(link.DownloadUrl, string.Empty);
+        if (string.IsNullOrWhiteSpace(name) || !string.Equals(
+                GogInstallerStagingPathHelper.SanitizeFileName(name), name, StringComparison.Ordinal) ||
+            name is "." or ".." || name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase))
+            name = string.Empty;
+
+        GogDownloadChecksum? checksum = null;
+        if (Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            requestStarted();
+            try
+            {
+                checksum = await FetchDownloadChecksumAsync(link.ChecksumUrl!, ct).ConfigureAwait(false);
+            }
+            catch (GogInstallerChecksumException)
+            {
+                // Preserve the part name for the inventory even if its digest is unavailable.
+            }
+        }
+
+        return new GogArchiveFileMetadata(part.Id, name.Length == 0 ? null : name, checksum?.TotalSize ?? part.Size, checksum?.Md5);
+    }
+
+    internal static bool IsArchiveProductId(string? id) =>
+        id is { Length: > 0 and <= 24 } && id.All(char.IsAsciiDigit);
+}

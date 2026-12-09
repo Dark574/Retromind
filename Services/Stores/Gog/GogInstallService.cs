@@ -122,7 +122,7 @@ public sealed record GogPlayTaskInfo(
     string? WorkingDirectory,
     bool IsPrimary);
 
-public sealed class GogInstallService
+public sealed partial class GogInstallService
 {
     private static readonly Uri ApiBaseUri = new("https://api.gog.com/");
     private static readonly Uri EmbedBaseUri = new("https://embed.gog.com/");
@@ -302,20 +302,9 @@ public sealed class GogInstallService
                 $"GOG product request failed ({(int)productResponse.StatusCode} {productResponse.ReasonPhrase}): {ExtractErrorDetail(productBody)}");
         }
 
-        var ownedProductsUri = new Uri(EmbedBaseUri, "user/data/games");
-        using var ownedProductsRequest = CreateAuthorizedRequest(ownedProductsUri, accessToken);
-        using var ownedProductsResponse = await _httpClient.SendAsync(ownedProductsRequest, ct).ConfigureAwait(false);
-        var ownedProductsBody = await ownedProductsResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!ownedProductsResponse.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException(
-                $"GOG owned-products request failed ({(int)ownedProductsResponse.StatusCode} {ownedProductsResponse.ReasonPhrase}): {ExtractErrorDetail(ownedProductsBody)}");
-        }
-
         using var productJson = JsonDocument.Parse(productBody);
-        using var ownedProductsJson = JsonDocument.Parse(ownedProductsBody);
         var product = productJson.RootElement;
-        var ownedProductIds = ExtractOwnedProductIds(ownedProductsJson.RootElement);
+        var ownedProductIds = await ReadOwnedProductIdsAsync(accessToken, ct).ConfigureAwait(false);
         var catalog = ParseOwnedDlcCatalog(product, ownedProductIds);
         if (ownedProductIds.Count == 0 ||
             !product.TryGetProperty("dlcs", out var dlcs) || dlcs.ValueKind != JsonValueKind.Object ||

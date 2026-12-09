@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Retromind.ViewModels"
+        xmlns:p="clr-namespace:Retromind.Resources"
+        x:Class="Retromind.Views.GogArchiveInventoryView"
+        x:DataType="vm:GogArchiveInventoryViewModel"
+        Title="{x:Static p:DownloadStrings.Archive}"
+        Width="1050" Height="640" MinWidth="780" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding Root}" IsReadOnly="{Binding IsScanning}"
+                     AutomationProperties.Name="{x:Static p:DownloadStrings.Archive}" />
+            <Button Grid.Column="1" Content="{x:Static p:DownloadStrings.Browse}" Command="{Binding Browse}" />
+            <Button Grid.Column="2" Content="{x:Static p:GogArchiveStrings.Scan}" Command="{Binding Scan}" />
+            <Button Grid.Column="3" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
+        </Grid>
+        <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
+        <ProgressBar Grid.Row="2" IsIndeterminate="True" IsVisible="{Binding IsScanning}" />
+        <Grid Grid.Row="3" ColumnDefinitions="2*,3*" ColumnSpacing="14">
+            <ListBox ItemsSource="{Binding Folders}" SelectedItem="{Binding Selected}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+FolderRow">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Path}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Mapping}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Products}" TextWrapping="Wrap" Opacity="0.75" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,2*,Auto,*" RowSpacing="8"
+                  IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <AutoCompleteBox Text="{Binding ManualId}" ItemsSource="{Binding ProductOptions}"
+                                     MinimumPrefixLength="1" FilterMode="Contains"
+                                     PlaceholderText="{x:Static p:GogArchiveStrings.ManualId}"
+                                     AutomationProperties.Name="{x:Static p:GogArchiveStrings.ManualId}"
+                                     IsEnabled="{Binding !IsScanning}" />
+                    <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.Assign}" Command="{Binding Assign}" />
+                    <Button Grid.Column="2" Content="{x:Static p:GogArchiveStrings.Clear}" Command="{Binding ClearAssignment}" />
+                </Grid>
+                <TextBlock Grid.Row="1" Text="{x:Static p:GogArchiveStrings.Installers}" FontWeight="SemiBold" />
+                <ListBox Grid.Row="2" ItemsSource="{Binding Selected.Packages}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+PackageRow">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Evidence}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Text="{Binding Parts}" TextWrapping="Wrap" Opacity="0.75" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="3" Text="{x:Static p:GogArchiveStrings.Protected}" FontWeight="SemiBold" />
+                <ListBox Grid.Row="4" ItemsSource="{Binding Selected.ProtectedFiles}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

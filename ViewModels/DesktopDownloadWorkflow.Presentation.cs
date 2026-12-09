@@ -12,6 +12,7 @@ namespace Retromind.ViewModels;
 internal sealed partial class DesktopDownloadWorkflow
 {
     private Window? _downloadWindow;
+    private Window? _gogArchiveWindow;
 
     internal void ShowDownloads(MediaItem? selected)
     {
@@ -29,13 +30,36 @@ internal sealed partial class DesktopDownloadWorkflow
         var viewModel = new DownloadManagerViewModel(manager,
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
-            IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message));
+            IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
+            () => ShowGogArchive(dialog));
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>
         {
             viewModel.Dispose();
             _downloadWindow = null;
+        };
+        dialog.Show(owner);
+    }
+
+    private void ShowGogArchive(Window owner)
+    {
+        if (_gogArchiveWindow is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+        if (gogArchive == null)
+            return;
+        var dialog = new GogArchiveInventoryView();
+        var model = new GogArchiveInventoryViewModel(gogArchive, workspace.Settings.Downloads ?? new DownloadSettings(),
+            dialog.ChooseFolderAsync);
+        dialog.DataContext = model;
+        _gogArchiveWindow = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            model.Dispose();
+            _gogArchiveWindow = null;
         };
         dialog.Show(owner);
     }

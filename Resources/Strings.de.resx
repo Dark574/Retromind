@@ -2263,4 +2263,127 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <data name="Launch.Prefix.WrapperUnclear" xml:space="preserve"><value>Retromind konnte nicht prüfen, welchen Prefix der Wrapper an UMU oder Proton übergibt. Überprüfe die Wrapper-Optionen und Prefix-Pfade.</value></data>
     <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Bibliothek erneut speichern</value></data>
     <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>Der DLC-Status wurde in der Bibliothek gespeichert.</value></data>
+  <data name="GogArchive.Scan" xml:space="preserve">
+    <value>Archiv einlesen</value>
+  </data>
+  <data name="GogArchive.ManualId" xml:space="preserve">
+    <value>GOG-Titel oder Produkt-ID</value>
+  </data>
+  <data name="GogArchive.Assign" xml:space="preserve">
+    <value>Für diese Sitzung zuordnen</value>
+  </data>
+  <data name="GogArchive.Clear" xml:space="preserve">
+    <value>Zuordnung entfernen</value>
+  </data>
+  <data name="GogArchive.Installers" xml:space="preserve">
+    <value>Installer-Sätze</value>
+  </data>
+  <data name="GogArchive.Protected" xml:space="preserve">
+    <value>Ungeprüfte oder geschützte Dateien</value>
+  </data>
+  <data name="GogArchive.Starting" xml:space="preserve">
+    <value>Archiv wird eingelesen…</value>
+  </data>
+  <data name="GogArchive.Progress" xml:space="preserve">
+    <value>{0} Ordner · {1} Einträge · {2} GOG-Abfragen · {3:N1} MiB gelesen</value>
+  </data>
+  <data name="GogArchive.Phase.Enumerating" xml:space="preserve">
+    <value>Ordner einlesen</value>
+  </data>
+  <data name="GogArchive.Phase.Catalog" xml:space="preserve">
+    <value>GOG-Katalog abrufen</value>
+  </data>
+  <data name="GogArchive.Phase.Verifying" xml:space="preserve">
+    <value>Installer prüfen</value>
+  </data>
+  <data name="GogArchive.Cancelled" xml:space="preserve">
+    <value>Bestandsaufnahme abgebrochen.</value>
+  </data>
+  <data name="GogArchive.Read.Available" xml:space="preserve">
+    <value>Archiv eingelesen</value>
+  </data>
+  <data name="GogArchive.Read.Missing" xml:space="preserve">
+    <value>Archivdatenträger oder Ordner fehlt</value>
+  </data>
+  <data name="GogArchive.Read.UnsafeOrUnreadable" xml:space="preserve">
+    <value>Archivordner konnte nicht sicher gelesen werden</value>
+  </data>
+  <data name="GogArchive.Read.DifferentVolume" xml:space="preserve">
+    <value>Das Archiv befindet sich auf einem anderen Datenträger</value>
+  </data>
+  <data name="GogArchive.Read.Partial" xml:space="preserve">
+    <value>Einige Archiveinträge konnten nicht geprüft werden</value>
+  </data>
+  <data name="GogArchive.Catalog.Available" xml:space="preserve">
+    <value>GOG-Katalog verfügbar</value>
+  </data>
+  <data name="GogArchive.Catalog.SignInRequired" xml:space="preserve">
+    <value>Für die Prüfung gegen aktuelle Installer bei GOG anmelden</value>
+  </data>
+  <data name="GogArchive.Catalog.AccessDenied" xml:space="preserve">
+    <value>GOG hat den Zugriff auf die Metadaten verweigert</value>
+  </data>
+  <data name="GogArchive.Catalog.Unavailable" xml:space="preserve">
+    <value>GOG-Metadaten nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.Catalog.Partial" xml:space="preserve">
+    <value>Einige GOG-Metadaten fehlen</value>
+  </data>
+  <data name="GogArchive.Catalog.AccountChanged" xml:space="preserve">
+    <value>Das GOG-Konto wurde während der Prüfung gewechselt</value>
+  </data>
+  <data name="GogArchive.Mapping.Unknown" xml:space="preserve">
+    <value>Kein Produkt identifiziert</value>
+  </data>
+  <data name="GogArchive.Mapping.Suggested" xml:space="preserve">
+    <value>Vermutetes Produkt</value>
+  </data>
+  <data name="GogArchive.Mapping.Manual" xml:space="preserve">
+    <value>Für diese Sitzung zugeordnet</value>
+  </data>
+  <data name="GogArchive.Mapping.Verified" xml:space="preserve">
+    <value>Produkt verifiziert</value>
+  </data>
+  <data name="GogArchive.Mapping.Ambiguous" xml:space="preserve">
+    <value>Produktzuordnung mehrdeutig</value>
+  </data>
+  <data name="GogArchive.Evidence.Current" xml:space="preserve">
+    <value>Entspricht dem aktuellen GOG-Installer</value>
+  </data>
+  <data name="GogArchive.Evidence.Historical" xml:space="preserve">
+    <value>Gegen einen historischen Beleg geprüft</value>
+  </data>
+  <data name="GogArchive.Evidence.IncompleteOrDamaged" xml:space="preserve">
+    <value>Unvollständig oder vom erwarteten Satz abweichend</value>
+  </data>
+  <data name="GogArchive.Evidence.Unverified" xml:space="preserve">
+    <value>Nachweis unvollständig</value>
+  </data>
+  <data name="GogArchive.Part.Verified" xml:space="preserve">
+    <value>Verifiziert</value>
+  </data>
+  <data name="GogArchive.Part.Missing" xml:space="preserve">
+    <value>Fehlt</value>
+  </data>
+  <data name="GogArchive.Part.Different" xml:space="preserve">
+    <value>Abweichender Inhalt</value>
+  </data>
+  <data name="GogArchive.Part.Unreadable" xml:space="preserve">
+    <value>Unlesbar oder unsicher</value>
+  </data>
+  <data name="GogArchive.Part.NoProviderDigest" xml:space="preserve">
+    <value>Keine nutzbare Prüfsumme</value>
+  </data>
+  <data name="GogArchive.MultipleFolders" xml:space="preserve">
+    <value>Produkt in mehreren Ordnern</value>
+  </data>
+  <data name="GogArchive.VariantAmbiguous" xml:space="preserve">
+    <value>Variante mehrdeutig</value>
+  </data>
+  <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
+    <value>GOG hat die Metadatenabfragen vorübergehend begrenzt</value>
+  </data>
+  <data name="GogArchive.Mapping.Historical" xml:space="preserve">
+    <value>Produkt aus einem historischen Retromind-Beleg</value>
+  </data>
 </root>

@@ -38,11 +38,7 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
         if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
             return null;
         using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
-        if (stream.Length is > 262144 or 0)
-            return null;
-        GogInstallerPayload? receipt;
-        try { receipt = await JsonSerializer.DeserializeAsync<GogInstallerPayload>(stream, cancellationToken: ct).ConfigureAwait(false); }
-        catch (JsonException) { return null; }
+        var receipt = await ReadAsync(stream, ct).ConfigureAwait(false);
         if (receipt is not { Version: 1, Files: not null } ||
             receipt.PackageRevision != GogInstallerArchive.GetRevision(package) || receipt.Revision != revision ||
             !GogInstallerArchive.GetSafeFileNames(package).SequenceEqual(receipt.Files.Select(file => file?.Name)))
@@ -52,6 +48,14 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
             if (!await MatchesFileAsync(Path.Combine(directory, file.Name), file, ct).ConfigureAwait(false))
                 return null;
         return receipt;
+    }
+
+    internal static async Task<GogInstallerPayload?> ReadAsync(Stream stream, CancellationToken ct)
+    {
+        if (stream.Length is > 262144 or 0)
+            return null;
+        try { return await JsonSerializer.DeserializeAsync<GogInstallerPayload>(stream, cancellationToken: ct).ConfigureAwait(false); }
+        catch (JsonException) { return null; }
     }
 
     internal static async Task<bool> MatchesFileAsync(string path, FileDigest file, CancellationToken ct)

@@ -483,6 +483,8 @@ public sealed class GogInstallerExecutionServiceTests
             }
             catch (DirectoryNotFoundException) { return false; }
             catch (FileNotFoundException) { return false; }
+            // procfs can also return ESRCH when the process disappears during the read.
+            catch (IOException) when (!File.Exists(statPath)) { return false; }
         }
     }
 

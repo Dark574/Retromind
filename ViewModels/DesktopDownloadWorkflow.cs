@@ -18,7 +18,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     DesktopEpicWorkflow epic,
     DownloadManagerService manager,
     GogQueuedDownloadService gogDownloads,
-    IErrorService errors)
+    IErrorService errors,
+    GogArchiveInventory? gogArchive = null)
 {
     private CancellationTokenSource? _checkCancellation;
     private Task _checks = Task.CompletedTask;

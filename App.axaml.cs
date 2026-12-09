@@ -376,6 +376,7 @@ public partial class App : Application
         services.AddSingleton<IGogAchievementsProgressService, GogAchievementsProgressService>();
         services.AddSingleton<GogLibraryService>();
         services.AddSingleton<GogInstallService>();
+        services.AddSingleton<GogArchiveInventory>();
         services.AddSingleton<GogLaunchDetectionService>();
         services.AddSingleton<GogInstallerProcessService>();
         services.AddSingleton(provider => new GogInstallerExecutionService(

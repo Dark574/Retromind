@@ -2261,4 +2261,127 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <data name="Launch.Prefix.WrapperUnclear" xml:space="preserve"><value>Retromind could not verify which prefix the wrapper will pass to UMU or Proton. Check the wrapper options and prefix paths.</value></data>
     <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Retry library save</value></data>
     <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>DLC status saved to the library.</value></data>
+  <data name="GogArchive.Scan" xml:space="preserve">
+    <value>Scan archive</value>
+  </data>
+  <data name="GogArchive.ManualId" xml:space="preserve">
+    <value>GOG title or product ID</value>
+  </data>
+  <data name="GogArchive.Assign" xml:space="preserve">
+    <value>Assign for this session</value>
+  </data>
+  <data name="GogArchive.Clear" xml:space="preserve">
+    <value>Clear assignment</value>
+  </data>
+  <data name="GogArchive.Installers" xml:space="preserve">
+    <value>Installer sets</value>
+  </data>
+  <data name="GogArchive.Protected" xml:space="preserve">
+    <value>Unverified or protected files</value>
+  </data>
+  <data name="GogArchive.Starting" xml:space="preserve">
+    <value>Reading the archive…</value>
+  </data>
+  <data name="GogArchive.Progress" xml:space="preserve">
+    <value>{0} folders · {1} entries · {2} GOG requests · {3:N1} MiB read</value>
+  </data>
+  <data name="GogArchive.Phase.Enumerating" xml:space="preserve">
+    <value>Reading folders</value>
+  </data>
+  <data name="GogArchive.Phase.Catalog" xml:space="preserve">
+    <value>Reading GOG catalog</value>
+  </data>
+  <data name="GogArchive.Phase.Verifying" xml:space="preserve">
+    <value>Verifying installers</value>
+  </data>
+  <data name="GogArchive.Cancelled" xml:space="preserve">
+    <value>Inventory cancelled.</value>
+  </data>
+  <data name="GogArchive.Read.Available" xml:space="preserve">
+    <value>Archive scanned</value>
+  </data>
+  <data name="GogArchive.Read.Missing" xml:space="preserve">
+    <value>Archive drive or folder is missing</value>
+  </data>
+  <data name="GogArchive.Read.UnsafeOrUnreadable" xml:space="preserve">
+    <value>Archive folder could not be read safely</value>
+  </data>
+  <data name="GogArchive.Read.DifferentVolume" xml:space="preserve">
+    <value>The archive is on a different drive</value>
+  </data>
+  <data name="GogArchive.Read.Partial" xml:space="preserve">
+    <value>Some archive entries could not be verified</value>
+  </data>
+  <data name="GogArchive.Catalog.Available" xml:space="preserve">
+    <value>GOG catalog available</value>
+  </data>
+  <data name="GogArchive.Catalog.SignInRequired" xml:space="preserve">
+    <value>Sign in to GOG to verify against current installers</value>
+  </data>
+  <data name="GogArchive.Catalog.AccessDenied" xml:space="preserve">
+    <value>GOG denied access to the metadata</value>
+  </data>
+  <data name="GogArchive.Catalog.Unavailable" xml:space="preserve">
+    <value>GOG metadata unavailable</value>
+  </data>
+  <data name="GogArchive.Catalog.Partial" xml:space="preserve">
+    <value>Some GOG metadata is unavailable</value>
+  </data>
+  <data name="GogArchive.Catalog.AccountChanged" xml:space="preserve">
+    <value>The GOG account changed during the scan</value>
+  </data>
+  <data name="GogArchive.Mapping.Unknown" xml:space="preserve">
+    <value>No product identified</value>
+  </data>
+  <data name="GogArchive.Mapping.Suggested" xml:space="preserve">
+    <value>Suggested product</value>
+  </data>
+  <data name="GogArchive.Mapping.Manual" xml:space="preserve">
+    <value>Assigned for this session</value>
+  </data>
+  <data name="GogArchive.Mapping.Verified" xml:space="preserve">
+    <value>Product verified</value>
+  </data>
+  <data name="GogArchive.Mapping.Ambiguous" xml:space="preserve">
+    <value>Product mapping ambiguous</value>
+  </data>
+  <data name="GogArchive.Evidence.Current" xml:space="preserve">
+    <value>Matches the current GOG installer</value>
+  </data>
+  <data name="GogArchive.Evidence.Historical" xml:space="preserve">
+    <value>Verified against a historical receipt</value>
+  </data>
+  <data name="GogArchive.Evidence.IncompleteOrDamaged" xml:space="preserve">
+    <value>Incomplete or different from the expected set</value>
+  </data>
+  <data name="GogArchive.Evidence.Unverified" xml:space="preserve">
+    <value>Insufficient evidence</value>
+  </data>
+  <data name="GogArchive.Part.Verified" xml:space="preserve">
+    <value>Verified</value>
+  </data>
+  <data name="GogArchive.Part.Missing" xml:space="preserve">
+    <value>Missing</value>
+  </data>
+  <data name="GogArchive.Part.Different" xml:space="preserve">
+    <value>Different content</value>
+  </data>
+  <data name="GogArchive.Part.Unreadable" xml:space="preserve">
+    <value>Unreadable or unsafe</value>
+  </data>
+  <data name="GogArchive.Part.NoProviderDigest" xml:space="preserve">
+    <value>No usable checksum</value>
+  </data>
+  <data name="GogArchive.MultipleFolders" xml:space="preserve">
+    <value>Product appears in several folders</value>
+  </data>
+  <data name="GogArchive.VariantAmbiguous" xml:space="preserve">
+    <value>Variant ambiguous</value>
+  </data>
+  <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
+    <value>GOG temporarily limited metadata requests</value>
+  </data>
+  <data name="GogArchive.Mapping.Historical" xml:space="preserve">
+    <value>Product from a historical Retromind receipt</value>
+  </data>
 </root>

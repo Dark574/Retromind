@@ -117,6 +117,11 @@ public sealed class GogAuthService
                HasUsableAccessToken(session.Token, _clock.GetUtcNow());
     }
 
+    internal object CatalogAccountGeneration => _session.Generation;
+
+    internal bool IsSameCatalogAccount(CatalogSession catalogSession) =>
+        ReferenceEquals(catalogSession.Generation, CatalogAccountGeneration);
+
     internal async Task<GogGameplayCredentials?> GetGameplayCredentialsAsync(
         CancellationToken ct = default)
     {
