@@ -1,0 +1,488 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services;
+using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
+using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
+using Xunit.Abstractions;
+using static Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests;
+
+namespace Retromind.Tests.Services.Stores.Gog;
+
+public sealed class GogArchiveBackupTests(ITestOutputHelper output)
+{
+    [Fact]
+    public async Task BackupStoresRegisteredMetadataAndRestoresItIndependentlyAtItsOriginalPaths()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var before = SnapshotPayload(root);
+        var full = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, full.Archive.Status);
+        Assert.Equal(3, full.Archive.Assignments);
+        Assert.Equal(3, full.Archive.PackageReceipts);
+        Assert.Equal(2, full.Archive.HistoricalFiles);
+        using (var zip = ZipFile.OpenRead(full.FilePath))
+        {
+            var files = zip.Entries.Where(entry => entry.FullName.StartsWith(MetadataBackupService.ArchiveFilePrefix, StringComparison.Ordinal))
+                .Select(entry => entry.FullName[MetadataBackupService.ArchiveFilePrefix.Length..]).Order(StringComparer.Ordinal);
+            Assert.Equal(fixture.Files.Select(file => file.Path).Order(StringComparer.Ordinal), files);
+        }
+        var identical = await Review(fixture, full);
+        Assert.All(identical.Plan.Entries, row => Assert.Equal(GogArchiveRestoreState.Identical, row.State));
+
+        var receipt = fixture.Files.First(file => file.Path.Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
+        File.Delete(PathInArchive(root, receipt.Path));
+        var selective = await Review(fixture, full);
+        Assert.Equal(receipt.Path, Assert.Single(selective.Plan.Entries, row => row.CanSelect).Key);
+        var one = await fixture.Service.RestoreArchiveMetadataAsync(selective, fixture.Settings, [receipt.Path]);
+        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(one.Entries).Outcome);
+        Assert.Equal(receipt.Bytes, File.ReadAllBytes(PathInArchive(root, receipt.Path)));
+
+        foreach (var file in fixture.Files)
+            File.Delete(PathInArchive(root, file.Path));
+        var lost = await Review(fixture, full);
+        Assert.Equal(GogArchiveManifestStatus.Missing, lost.Plan.TargetStatus);
+        Assert.Equal(3, lost.Plan.Entries.Count(row => row.State == GogArchiveRestoreState.Missing));
+        Assert.Equal(5, lost.Plan.Entries.Count(row => row.State == GogArchiveRestoreState.NeedsAssignment));
+        Assert.All(fixture.Files, file => Assert.False(File.Exists(PathInArchive(root, file.Path))));
+        var recovered = await RestoreAll(fixture, lost);
+        Assert.Equal(GogArchiveRestoreStatus.Finished, recovered.Status);
+        Assert.All(recovered.Entries, row => Assert.Equal(GogArchiveRestoreOutcome.Restored, row.Outcome));
+        Assert.All(fixture.Files, file => Assert.Equal(file.Bytes, File.ReadAllBytes(PathInArchive(root, file.Path))));
+        Assert.Equal(before, SnapshotPayload(root));
+        Assert.False(File.Exists(root.GetPath("app_settings.json")));
+        Assert.False(File.Exists(root.GetPath("retromind_tree.json")));
+    }
+
+    [Fact]
+    public async Task RotationKeepsLastCompleteArchiveThroughOfflineAndIncompleteBackups()
+    {
+        using var root = new TemporaryDirectory();
+        var clock = new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero);
+        var fixture = MakeFixture(root) with { Service = new MetadataBackupService(root.RootPath, () => clock) };
+        var full = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.OnStartup);
+        Directory.Move(root.GetPath("archive"), root.GetPath("offline"));
+        for (var index = 0; index < 12; index++)
+        {
+            clock = clock.AddMinutes(1);
+            var offline = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.OnStartup);
+            Assert.Equal(MetadataArchiveBackupStatus.VolumeMissing, offline.Archive.Status);
+            Assert.Null(offline.Archive.CapturedUtc);
+        }
+        var backups = await fixture.Service.GetBackupsAsync();
+        Assert.Equal(11, backups.Count);
+        Assert.Equal(full.Archive.CapturedUtc, Assert.Single(backups,
+            item => item.Archive.Status == MetadataArchiveBackupStatus.Complete).Archive.CapturedUtc);
+
+        Directory.Move(root.GetPath("offline"), root.GetPath("archive"));
+        var problem = root.CreateFile("archive/Hand named/Nested/.retromind-gog-archive-package-invalid.json", "{");
+        clock = clock.AddMinutes(1);
+        var partial = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.OnStartup);
+        Assert.Equal(MetadataArchiveBackupStatus.Partial, partial.Archive.Status);
+        Assert.Equal(1, partial.Archive.Skipped);
+        Assert.Equal(3, partial.Archive.PackageReceipts);
+        Assert.True(File.Exists(full.FilePath));
+        File.Delete(problem);
+        clock = clock.AddMinutes(1);
+        var current = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.OnStartup);
+        Assert.Equal(clock, current.Archive.CapturedUtc);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, current.Archive.Status);
+        Assert.False(File.Exists(full.FilePath));
+        Assert.Equal(10, (await fixture.Service.GetBackupsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task BackupStatusAndLegacySettingsRestoreKeepTheLiveArchiveBinding()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var v2 = await fixture.Service.CreateBackupAsync(new("[]", "{}"), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.NotConfigured, v2.Archive.Status);
+        EditZip(v2.FilePath, "backup-manifest.json", node =>
+        {
+            node["formatVersion"] = 1;
+            node.Remove("archiveStatus");
+            node.Remove("archiveIndexSha256");
+        });
+        Assert.Equal(MetadataArchiveBackupStatus.Legacy, Assert.Single(await fixture.Service.GetBackupsAsync()).Archive.Status);
+        Assert.Null(await fixture.Service.PreviewArchiveRestoreAsync(v2.FilePath, fixture.Settings));
+        Assert.Equal("{}", (await fixture.Service.ReadBackupAsync(v2.FilePath)).SettingsJson);
+        var restored = JsonSerializer.Deserialize<AppSettings>(DesktopMetadataBackupCoordinator.PreserveArchiveBinding("{}", fixture.Settings))!;
+        Assert.Equal(fixture.Settings.GogArchiveIdentity, restored.Downloads.GogArchiveIdentity);
+        Assert.Equal(fixture.Settings.GogArchiveDirectory, restored.Downloads.GogArchiveDirectory);
+        var withoutLocal = JsonSerializer.Deserialize<AppSettings>(DesktopMetadataBackupCoordinator.PreserveArchiveBinding(
+            Content(fixture.Settings).SettingsJson, null))!;
+        Assert.Null(withoutLocal.Downloads.GogArchiveIdentity);
+
+        var unconfirmed = await fixture.Service.CreateBackupAsync(Content(fixture.Settings with { GogArchiveIdentity = null }),
+            MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Unconfirmed, unconfirmed.Archive.Status);
+        Directory.Move(root.GetPath("archive"), root.GetPath("offline"));
+        root.CreateDirectory("archive");
+        var foreign = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.VolumeDifferent, foreign.Archive.Status);
+        Assert.Empty(Directory.GetFileSystemEntries(root.GetPath("archive")));
+    }
+
+    [Fact]
+    public async Task ARestrictedHistoricalV2ReceiptRetainsItsVerificationAndManagementState()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = GogArchiveAdoptionTests.SingleProduct("newer");
+        const string historical = "ancient";
+        var revision = new string('A', 64);
+        root.CreateFile("archive/Game/setup.sh", historical);
+        root.CreateFile($"archive/Game/.retromind-gog-123-linux-{revision}", string.Empty);
+        var v1 = new GogInstallerPayload(1, revision, [new("setup.sh", historical.Length, Hex(Encoding.UTF8.GetBytes(historical)))]);
+        root.CreateFile($"archive/Game/.retromind-gog-payload-v1-{revision}.json", JsonSerializer.Serialize(v1));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        var inventory = await api.Inventory.ScanAsync(setup.Settings);
+        var historicalPackage = Assert.Single(inventory.Directories.Single(dir => dir.RelativePath == "Game").Packages,
+            package => package.Evidence == GogArchiveEvidence.Historical);
+        var receipt = GogArchiveAdoptionTests.Saved(await GogArchiveAdoptionTests.Adopt(api, setup, new("Game", historicalPackage)));
+        var service = new MetadataBackupService(root.RootPath);
+        var backup = await service.CreateBackupAsync(Content(setup.Settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
+        Assert.Equal(2, backup.Archive.HistoricalFiles);
+        var path = "Game/" + receipt.FileName;
+        var original = File.ReadAllBytes(PathInArchive(root, path));
+        File.Delete(PathInArchive(root, path));
+        var plan = await service.PreviewArchiveRestoreAsync(backup.FilePath, setup.Settings);
+        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single((await service.RestoreArchiveMetadataAsync(plan!, setup.Settings, [path])).Entries).Outcome);
+        Assert.Equal(original, File.ReadAllBytes(PathInArchive(root, path)));
+        var restored = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        Assert.Equal(receipt.VerifiedUtc, restored.VerifiedUtc);
+        Assert.Equal(GogArchiveManagement.HistoricalRestricted, restored.Management);
+        Assert.Null(restored.Language);
+    }
+
+    [Fact]
+    public async Task AConfiguredArchiveCannotAlsoBeTheZipDestination()
+    {
+        using var root = new TemporaryDirectory();
+        var service = new MetadataBackupService(root.RootPath);
+        var settings = GogArchiveVolume.Confirm(new() { GogArchiveDirectory = root.CreateDirectory("Backups") });
+        await Assert.ThrowsAsync<IOException>(() => service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual));
+        Assert.Equal(GogArchiveVolume.MarkerName, Path.GetFileName(Assert.Single(Directory.GetFiles(service.BackupDirectory))));
+    }
+
+    [Fact]
+    public async Task OlderBackupPreservesCorrectedAndRemovedAssignmentsAndNewPackageData()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var store = new GogArchiveManifestStore();
+        Directory.Delete(root.GetPath("archive", "Manual"));
+        root.CreateDirectory("archive", "Corrected");
+        var snapshot = await store.LoadAsync(fixture.Settings);
+        var corrected = await Save(store, fixture.Settings, snapshot, new("200", "DLC", "Corrected", "100"));
+        var removed = await store.RemoveAsync(fixture.Settings, corrected, "300");
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, removed.Status);
+        var receipt = fixture.Files.First(file => file.Path.Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
+        File.WriteAllText(PathInArchive(root, receipt.Path), "protected unknown metadata");
+        var future = WriteReceipt(root, fixture.Settings, new("100", "Game", "Hand named/Nested"),
+            "Hand named/Nested", "future.sh", "later content");
+        var plan = await Review(fixture, backup);
+        Assert.Equal(GogArchiveRestoreState.Conflict, plan.Plan.Entries.Single(entry => entry.Assignment?.ProductId == "200").State);
+        Assert.Equal(GogArchiveRestoreState.MissingDirectory, plan.Plan.Entries.Single(entry => entry.Assignment?.ProductId == "300").State);
+        Assert.Equal(GogArchiveRestoreState.Conflict, plan.Plan.Entries.Single(entry => entry.Key == receipt.Path).State);
+        Assert.DoesNotContain(plan.Plan.Entries, entry => entry.CanSelect);
+        var attempted = await fixture.Service.RestoreArchiveMetadataAsync(plan, fixture.Settings, [receipt.Path, "assignment:200", "assignment:300"]);
+        Assert.Equal(GogArchiveRestoreStatus.Stale, attempted.Status);
+        Assert.Equal("protected unknown metadata", File.ReadAllText(PathInArchive(root, receipt.Path)));
+        Assert.Equal(future.Bytes, File.ReadAllBytes(PathInArchive(root, future.Path)));
+        Assert.False(Directory.Exists(root.GetPath("archive", "Manual")));
+        Assert.Equal("Corrected", (await store.LoadAsync(fixture.Settings)).Assignments.Single(entry => entry.ProductId == "200").RelativePath);
+    }
+
+    [Fact]
+    public async Task ConfirmedRelocationWorksAndAReplacedDestinationNeedsANewPreview()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var chosen = fixture.Files.First(file => file.Path.Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
+        File.Delete(PathInArchive(root, chosen.Path));
+        var originalPlan = await Review(fixture, backup);
+
+        var newPath = root.GetPath("relocated");
+        Directory.Move(root.GetPath("archive"), newPath);
+        var moved = GogArchiveVolume.Confirm(fixture.Settings with { GogArchiveDirectory = newPath });
+        Assert.StartsWith($"v1:{backup.Archive.ArchiveId}:", moved.GogArchiveIdentity);
+        Assert.Equal(GogArchiveRestoreStatus.Stale, (await fixture.Service.RestoreArchiveMetadataAsync(originalPlan, moved, [chosen.Path])).Status);
+        var plan = await fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, moved);
+        Assert.NotNull(plan);
+        var result = await fixture.Service.RestoreArchiveMetadataAsync(plan!, moved, [chosen.Path]);
+        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(result.Entries).Outcome);
+        Assert.Equal(chosen.Bytes, File.ReadAllBytes(Path.Combine(newPath, chosen.Path)));
+
+        var other = GogArchiveVolume.Confirm(new() { GogArchiveDirectory = root.CreateDirectory("other") });
+        var wrong = await fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, other);
+        Assert.Equal(GogArchiveManifestStatus.ArchiveMismatch, wrong!.Plan.TargetStatus);
+        Assert.Empty(wrong.Plan.Entries);
+    }
+
+    [Theory]
+    [InlineData("absolute")]
+    [InlineData("traversal")]
+    [InlineData("duplicate")]
+    [InlineData("archive-id")]
+    [InlineData("manipulated-package")]
+    [InlineData("unknown-version")]
+    public async Task RecomputedZipHashesDoNotAuthorizeUntrustedNamesOrManifests(string damage)
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var before = SnapshotPayload(root);
+        using (var zip = ZipFile.Open(backup.FilePath, ZipArchiveMode.Update))
+        {
+            var index = ReadNode(zip, MetadataBackupService.ArchiveIndexEntryName);
+            var files = index["files"]!.AsArray();
+            var entry = files.First(item => item!["path"]!.GetValue<string>().Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))!;
+            if (damage == "manipulated-package")
+            {
+                var name = MetadataBackupService.ArchiveFilePrefix + entry["path"]!.GetValue<string>();
+                var data = ReadNode(zip, name);
+                data["sourceDirectory"] = "../outside";
+                entry["sha256"] = Replace(zip, name, data);
+            }
+            else if (damage == "archive-id")
+                index["archiveId"] = Guid.NewGuid().ToString("N");
+            else if (damage == "unknown-version")
+                index["version"] = 923;
+            else
+            {
+                var previous = entry["path"]!.GetValue<string>();
+                if (damage == "duplicate")
+                    entry["path"] = files[0]!["path"]!.GetValue<string>();
+                else
+                {
+                    var changed = damage == "absolute" ? "/outside/" + Path.GetFileName(previous) : "../" + Path.GetFileName(previous);
+                    var zipFile = zip.GetEntry(MetadataBackupService.ArchiveFilePrefix + previous)!;
+                    byte[] content;
+                    using (var stream = zipFile.Open())
+                    using (var memory = new MemoryStream())
+                    {
+                        stream.CopyTo(memory);
+                        content = memory.ToArray();
+                    }
+                    zipFile.Delete();
+                    using (var stream = zip.CreateEntry(MetadataBackupService.ArchiveFilePrefix + changed).Open())
+                        stream.Write(content);
+                    entry["path"] = changed;
+                }
+            }
+            var outer = ReadNode(zip, "backup-manifest.json");
+            outer["archiveIndexSha256"] = Replace(zip, MetadataBackupService.ArchiveIndexEntryName, index);
+            Replace(zip, "backup-manifest.json", outer);
+        }
+        Assert.False(Assert.Single(await fixture.Service.GetBackupsAsync()).IsValid);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, fixture.Settings));
+        Assert.Equal(before, SnapshotPayload(root));
+    }
+
+    [Fact]
+    public async Task ExistingMetadataBackupViewRequiresSelectionAndConfirmationForArchiveOnlyRestore()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var chosen = fixture.Files.First(file => file.Path.Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
+        File.Delete(PathInArchive(root, chosen.Path));
+        var confirm = false;
+        using var guard = new GogArchiveManifestTests.OpenMonitor(PayloadPaths(root));
+        var view = new MetadataBackupViewModel(fixture.Service, _ => Task.FromResult(backup),
+            (_, _) => throw new Xunit.Sdk.XunitException("Archive-only restore called the library restore."), false, () => fixture.Settings);
+        view.RequestConfirmation += _ => Task.FromResult(confirm);
+        view.RequestClose += _ => throw new Xunit.Sdk.XunitException("Archive-only restore closed the application.");
+        await view.LoadAsync();
+        Assert.NotEmpty(view.LastArchiveBackup);
+        await view.PreviewArchiveCommand.ExecuteAsync(null);
+        Assert.All(view.ArchiveRows, item => Assert.False(item.Chosen));
+        var row = Assert.Single(view.ArchiveRows, item => item.CanSelect);
+        row.Chosen = true;
+        await view.ApplyArchiveCommand.ExecuteAsync(null);
+        Assert.False(File.Exists(PathInArchive(root, chosen.Path)));
+        confirm = true;
+        await view.ApplyArchiveCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(PathInArchive(root, chosen.Path)));
+        Assert.False(guard.HasActivity());
+    }
+
+    [Fact]
+    public async Task BackupAndRestoreOf320ProductsDoNotOpenPayloadsOrRunInstallerHashes()
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateDirectory("archive");
+        var settings = Confirm(root);
+        var a = new List<GogArchiveAssignment>();
+        var fileCount = 0;
+        for (var index = 0; index < 320; index++)
+        {
+            var path = $"Library/Game {index / 2:D3}";
+            var product = (1000 + index).ToString();
+            var assignment = new GogArchiveAssignment(product, $"Title {index}", path, index % 2 == 0 ? null : (999 + index).ToString());
+            WriteReceipt(root, settings, assignment, path, $"{product}.sh", new string((char)('a' + index % 26), 4096));
+            if (index % 2 == 0)
+                root.CreateFile("archive/" + path + "/MOD.exe", "user data");
+            a.Add(assignment);
+            fileCount++;
+        }
+        WriteManifest(root, settings, a);
+        var service = new MetadataBackupService(root.RootPath);
+        var before = SnapshotPayload(root);
+        var metaBefore = SnapshotMetadata(root);
+        var baseline = GC.GetTotalMemory(false);
+        var clock = Stopwatch.StartNew();
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(PayloadPaths(root));
+        var backup = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        var backupTime = clock.Elapsed;
+        var afterCapture = GC.GetTotalMemory(false);
+        using var zip = ZipFile.OpenRead(backup.FilePath);
+        var archiveCompressedBytes = zip.Entries.Where(entry => entry.FullName.StartsWith("gog-archive/", StringComparison.Ordinal))
+            .Sum(entry => entry.CompressedLength);
+        Assert.Equal(320, backup.Archive.Assignments);
+        Assert.Equal(fileCount, backup.Archive.PackageReceipts);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
+        Assert.Equal(metaBefore, SnapshotMetadata(root));
+        Assert.False(File.Exists(root.GetPath("archive", GogArchiveManifest.LeaseName))); // Backup was read-only even with no lease file.
+        Assert.False(monitor.HasActivity());
+        foreach (var file in Directory.EnumerateFiles(root.GetPath("archive"), GogArchivePackageReceipt.Prefix + "*.json", SearchOption.AllDirectories))
+            File.Delete(file);
+        File.Delete(Primary(root));
+        clock.Restart();
+        var reviewed = (await service.PreviewArchiveRestoreAsync(backup.FilePath, settings))!;
+        var previewTime = clock.Elapsed;
+        var afterPreview = GC.GetTotalMemory(false);
+        var restored = await service.RestoreArchiveMetadataAsync(reviewed, settings, reviewed.Plan.Entries.Select(row => row.Key).ToArray());
+        var restoredTime = clock.Elapsed;
+        var afterRestore = GC.GetTotalMemory(false);
+        Assert.Equal(640, restored.Entries.Count(row => row.Outcome == GogArchiveRestoreOutcome.Restored));
+        Assert.False(monitor.HasActivity());
+        using (File.OpenRead(PayloadPaths(root)[0])) { }
+        Assert.True(monitor.HasActivity());
+        Assert.Equal(before, SnapshotPayload(root));
+        Assert.Equal(metaBefore, SnapshotMetadata(root));
+        output.WriteLine($"320 assignments; 160 product folders; 321 metadata files; {archiveCompressedBytes} compressed archive metadata bytes; " +
+            $"backup {backupTime.TotalMilliseconds:F2} ms; preview {previewTime.TotalMilliseconds:F2} ms; " +
+            $"apply {(restoredTime - previewTime).TotalMilliseconds:F2} ms; managed memory baseline={baseline} " +
+            $"peak={new[] { afterCapture, afterPreview, afterRestore }.Max()}; zero payload opens/hash passes/bytes/API requests");
+    }
+
+    internal sealed record Fixture(DownloadSettings Settings, MetadataBackupService Service, GogArchiveBackupFile[] Files);
+
+    internal static Fixture MakeFixture(TemporaryDirectory root, string? backupRoot = null)
+    {
+        root.CreateDirectory("archive", "Hand named", "Nested");
+        root.CreateDirectory("archive", "Manual");
+        var settings = Confirm(root);
+        var game = new GogArchiveAssignment("100", "Game", "Hand named/Nested");
+        var dlc = new GogArchiveAssignment("200", "DLC", game.RelativePath, "100");
+        var manifest = WriteManifest(root, settings, [game, dlc, new("300", "Manual", "Manual")]);
+        var first = WriteReceipt(root, settings, game, game.RelativePath, "setup.sh", "game");
+        var second = WriteReceipt(root, settings, game, game.RelativePath + "/New", "setup.sh", "new game");
+        var third = WriteReceipt(root, settings, dlc, dlc.RelativePath, "dlc.sh", "extras");
+        var revision = new string('A', 64);
+        var oldPath = game.RelativePath + $"/Versions/Old (100-linux-{revision})";
+        root.CreateFile("archive/" + oldPath + "/old.sh", "old!");
+        var legacy = new GogInstallerPayload(1, revision, [new("old.sh", 4, Hex(Encoding.UTF8.GetBytes("old!")))]);
+        var historical = WriteFile(root, oldPath + $"/{GogArchiveInventory.ReceiptPrefix}{revision}.json", JsonSerializer.SerializeToUtf8Bytes(legacy));
+        var marker = WriteFile(root, oldPath + $"/{GogArchiveInventory.MarkerPrefix}100-linux-{revision}", []);
+        root.CreateFile("archive/" + game.RelativePath + "/MOD.exe", "user content");
+        root.CreateFile("archive/" + game.RelativePath + "/random.json", "{\"Token\":\"secret\"}");
+        root.CreateFile("archive/" + game.RelativePath + "/.retromind-archive.incoming.tmp", "incomplete");
+        root.CreateFile("archive/Unassigned/.retromind-gog-100-linux-" + revision, string.Empty);
+        root.CreateFile("archive/Unassigned/file.bin", "outside registered zone");
+        return new(settings, new MetadataBackupService(backupRoot ?? root.RootPath), [manifest, first, second, third, historical, marker]);
+    }
+
+    internal static MetadataBackupContent Content(DownloadSettings settings) => new("[]", JsonSerializer.Serialize(new AppSettings { Downloads = settings }));
+
+    private static GogArchiveBackupFile WriteManifest(TemporaryDirectory root, DownloadSettings settings,
+        IEnumerable<GogArchiveAssignment> assignments) => WriteFile(root, GogArchiveManifest.FileName,
+        JsonSerializer.SerializeToUtf8Bytes(new GogArchiveManifest(GogArchiveManifest.CurrentSchema,
+            GogArchiveVolume.Validate(settings).ArchiveId!, [.. assignments]), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+    private static GogArchiveBackupFile WriteReceipt(TemporaryDirectory root, DownloadSettings settings,
+        GogArchiveAssignment assignment, string source, string name, string content)
+    {
+        root.CreateFile($"archive/{source}/{name}", content);
+        var directoryPath = PathInArchive(root, source);
+        var identified = StoreDirectoryDeletionHelper.CaptureDirectory(directoryPath);
+        using var directory = new LinuxFileSystemHelper.DirectoryHandle(directoryPath, identified.Entry);
+        var stamp = directory.ObserveFile(name)!.Value;
+        var bytes = Encoding.UTF8.GetBytes(content);
+        var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "group", "same label",
+            [new(null, name, bytes.Length, Convert.ToHexString(MD5.HashData(bytes)))]);
+        var product = new GogArchiveProduct(assignment.ProductId, assignment.ProductTitle!, assignment.BaseProductId);
+        var receipt = GogArchivePackageReceipt.Create(GogArchiveVolume.Validate(settings).ArchiveId!, assignment, source,
+            new(product, variant, GogArchiveEvidence.Current, [new(name, GogArchivePartStatus.Verified, Hex(bytes), stamp)]));
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+        return WriteFile(root, assignment.RelativePath + "/" + receipt.FileName, JsonSerializer.SerializeToUtf8Bytes(receipt, options));
+    }
+
+    private static GogArchiveBackupFile WriteFile(TemporaryDirectory root, string relative, byte[] bytes)
+    {
+        var path = PathInArchive(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+        return new(relative, bytes);
+    }
+
+    internal static string PathInArchive(TemporaryDirectory root, string relative) => Path.Combine(root.GetPath("archive"), relative);
+
+    internal static async Task<PreparedArchiveRestore> Review(Fixture fixture, MetadataBackupInfo backup) =>
+        Assert.IsType<PreparedArchiveRestore>(await fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, fixture.Settings));
+
+    private static Task<GogArchiveRestoreResult> RestoreAll(Fixture fixture, PreparedArchiveRestore reviewed) =>
+        fixture.Service.RestoreArchiveMetadataAsync(reviewed, fixture.Settings,
+            reviewed.Plan.Entries.Where(row => row.CanSelect).Select(row => row.Key).ToArray());
+
+    private static string[] PayloadPaths(TemporaryDirectory root) => Directory.GetFiles(root.GetPath("archive"), "*", SearchOption.AllDirectories)
+        .Where(path => !Path.GetFileName(path).StartsWith(".retromind-", StringComparison.Ordinal)).ToArray();
+
+    private static string[] SnapshotPayload(TemporaryDirectory root) => Snapshot(root, PayloadPaths(root));
+
+    private static string[] SnapshotMetadata(TemporaryDirectory root) => Snapshot(root,
+        Directory.GetFiles(root.GetPath("archive"), ".retromind-*", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(path) != GogArchiveManifest.LeaseName).ToArray());
+
+    private static string[] Snapshot(TemporaryDirectory root, string[] paths) => paths
+        .Select(path => Path.GetRelativePath(root.RootPath, path) + " " + Hex(File.ReadAllBytes(path))).Order(StringComparer.Ordinal).ToArray();
+
+    private static string Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    private static JsonObject ReadNode(ZipArchive zip, string name)
+    {
+        using var stream = zip.GetEntry(name)!.Open();
+        return JsonNode.Parse(stream)!.AsObject();
+    }
+
+    private static string Replace(ZipArchive zip, string name, JsonObject node)
+    {
+        var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
+        zip.GetEntry(name)!.Delete();
+        using var stream = zip.CreateEntry(name).Open();
+        stream.Write(bytes);
+        return Hex(bytes);
+    }
+
+    private static void EditZip(string path, string name, Action<JsonObject> edit)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        var data = ReadNode(zip, name);
+        edit(data);
+        Replace(zip, name, data);
+    }
+}

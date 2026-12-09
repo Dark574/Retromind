@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services;
 
@@ -34,7 +35,10 @@ public sealed record MetadataBackupInfo(
     string RetromindVersion,
     long ArchiveSizeBytes,
     bool IsValid,
-    string? ValidationError = null);
+    string? ValidationError = null)
+{
+    public MetadataArchiveBackupInfo Archive { get; init; } = new(MetadataArchiveBackupStatus.Legacy);
+}
 
 public sealed record MetadataBackupContent(string LibraryJson, string SettingsJson);
 
@@ -42,9 +46,9 @@ public sealed record MetadataBackupContent(string LibraryJson, string SettingsJs
 /// Creates and validates small, versioned backups of Retromind's library and settings JSON.
 /// Media, games, themes and portable HOME data are intentionally outside this backup scope.
 /// </summary>
-public sealed class MetadataBackupService
+public sealed partial class MetadataBackupService
 {
-    private const int BackupFormatVersion = 1;
+    private const int BackupFormatVersion = 2;
     private const int AutomaticBackupRetention = 10;
     internal const long MaximumJsonEntryBytes = 512L * 1024 * 1024;
     private const long MaximumManifestBytes = 64L * 1024;
@@ -52,10 +56,12 @@ public sealed class MetadataBackupService
     private const string LibraryEntryName = "retromind_tree.json";
     private const string SettingsEntryName = "app_settings.json";
     private const string ManifestEntryName = "backup-manifest.json";
+    private const string BackupLeaseName = ".retromind-metadata-backup.lock";
 
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowDuplicateProperties = false,
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }
     };
@@ -63,19 +69,24 @@ public sealed class MetadataBackupService
     private readonly string _dataRoot;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _ioGate = new(1, 1);
+    private readonly GogArchiveManifestStore _archiveStore;
+    private readonly Action<MetadataBackupCheckpoint, string>? _checkpoint;
 
     public MetadataBackupService()
         : this(AppPaths.DataRoot)
     {
     }
 
-    internal MetadataBackupService(string dataRoot, Func<DateTimeOffset>? utcNow = null)
+    internal MetadataBackupService(string dataRoot, Func<DateTimeOffset>? utcNow = null,
+        GogArchiveManifestStore? archiveStore = null, Action<MetadataBackupCheckpoint, string>? checkpoint = null)
     {
         if (string.IsNullOrWhiteSpace(dataRoot))
             throw new ArgumentException("A data root is required.", nameof(dataRoot));
 
         _dataRoot = Path.GetFullPath(dataRoot);
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+        _archiveStore = archiveStore ?? new GogArchiveManifestStore();
+        _checkpoint = checkpoint;
     }
 
     public string BackupDirectory => Path.Combine(_dataRoot, "Backups");
@@ -97,52 +108,68 @@ public sealed class MetadataBackupService
 
         ValidateJson(content.LibraryJson, LibraryEntryName);
         ValidateJson(content.SettingsJson, SettingsEntryName);
+        // The archive lease is released before acquiring the backup IO gate or opening the ZIP destination.
+        var archiveCapture = await CaptureArchiveAsync(content.SettingsJson, cancellationToken).ConfigureAwait(false);
 
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        string? temporaryPath = null;
+        string? temporaryName = null;
         LinuxFileSystemHelper.EntryIdentity? temporaryEntry = null;
-        StoreDirectoryDeletionHelper.DirectoryIdentity directory = default;
+        LinuxFileSystemHelper.DirectoryHandle? destination = null;
         try
         {
-            directory = StoreDirectoryDeletionHelper.PrepareDirectory(BackupDirectory);
+            var directory = StoreDirectoryDeletionHelper.PrepareDirectory(BackupDirectory);
+            destination = new(directory.Path, directory.Entry);
 
             var createdUtc = _utcNow().ToUniversalTime();
             var finalPath = BuildUniqueArchivePath(createdUtc);
-            temporaryPath = Path.Combine(
-                directory.Path,
-                $".{Path.GetFileName(finalPath)}.{Guid.NewGuid():N}.tmp");
+            var finalName = Path.GetFileName(finalPath);
+            temporaryName = $".{finalName}.{Guid.NewGuid():N}.tmp";
 
             directory.Verify();
-            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite,
-                             FileShare.None, bufferSize: 81920, useAsync: true))
+            await using (var stream = destination.OpenRegularFile(temporaryName, FileMode.CreateNew, FileAccess.Write, null,
+                             out var opened))
             {
-                temporaryEntry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true);
-                await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, cancellationToken).ConfigureAwait(false);
+                temporaryEntry = opened;
+                await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, archiveCapture, cancellationToken).ConfigureAwait(false);
+                _checkpoint?.Invoke(MetadataBackupCheckpoint.BeforeFileSync, finalPath);
+                stream.Flush(flushToDisk: true);
             }
 
             // Never publish a partially written or unreadable archive.
             var validated = await ReadBackupCoreAsync(
-                    temporaryPath,
+                    destination, temporaryName, temporaryEntry.Value,
                     materializeContent: false,
                     cancellationToken)
                 .ConfigureAwait(false);
+            using var publication = await TakeBackupLeaseAsync(directory, destination, cancellationToken).ConfigureAwait(false);
+            _checkpoint?.Invoke(MetadataBackupCheckpoint.BeforePublish, finalPath);
             cancellationToken.ThrowIfCancellationRequested();
-            if (temporaryEntry == null || StoreDirectoryDeletionHelper.ReadRegularChild(directory, temporaryPath, singleLink: true) != temporaryEntry ||
-                StoreDirectoryDeletionHelper.ReadRegularChild(directory, finalPath) != null)
-                throw new IOException($"The backup directory changed before publication: '{finalPath}'.");
-            File.Move(temporaryPath, finalPath, overwrite: false);
-            temporaryPath = null;
+            VerifyBackupLease(directory, destination, publication);
+            // Another instance may have published the same timestamp while this ZIP was being written.
+            if (destination.ReadEntry(finalName, out _) != null)
+            {
+                finalPath = BuildUniqueArchivePath(createdUtc);
+                finalName = Path.GetFileName(finalPath);
+            }
+            destination.PublishNew(temporaryName, temporaryEntry.Value, finalName);
+            temporaryName = null;
+            _checkpoint?.Invoke(MetadataBackupCheckpoint.BeforeDirectorySync, finalPath);
+            destination.Flush();
+            VerifyBackupLease(directory, destination, publication);
 
-            var createdBackup = CreateBackupInfo(finalPath, validated.Manifest);
-            await PruneAutomaticBackupsCoreAsync(directory, createdBackup, cancellationToken).ConfigureAwait(false);
+            var createdBackup = CreateBackupInfo(finalPath, validated);
+            await PruneAutomaticBackupsCoreAsync(directory, destination, publication, createdBackup, cancellationToken).ConfigureAwait(false);
             // Recheck file metadata after retention without unpacking the archive again.
-            return CreateBackupInfo(finalPath, validated.Manifest);
+            return CreateBackupInfo(finalPath, validated);
         }
         finally
         {
-            if (temporaryPath != null && temporaryEntry != null)
-                TryDeleteFile(directory, temporaryPath, temporaryEntry, temporary: true);
-
+            if (temporaryName != null && temporaryEntry != null && destination != null)
+            {
+                try { destination.RemoveTemporary(temporaryName, temporaryEntry.Value); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            destination?.Dispose();
             _ioGate.Release();
         }
     }
@@ -157,6 +184,7 @@ public sealed class MetadataBackupService
                 return Array.Empty<MetadataBackupInfo>();
 
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
+            using var anchored = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, directory.Entry);
             var backups = new List<MetadataBackupInfo>();
             foreach (var path in Directory.EnumerateFiles(
                          BackupDirectory,
@@ -166,9 +194,9 @@ public sealed class MetadataBackupService
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path) == null)
+                    if (anchored.ReadRegularFile(Path.GetFileName(path)) is not { } entry)
                         continue;
-                    backups.Add(await ReadBackupInfoCoreAsync(path, cancellationToken).ConfigureAwait(false));
+                    backups.Add(await ReadBackupInfoCoreAsync(anchored, path, entry, cancellationToken).ConfigureAwait(false));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -200,25 +228,9 @@ public sealed class MetadataBackupService
         string backupPath,
         CancellationToken cancellationToken = default)
     {
-        var safePath = ResolveManagedBackupPath(backupPath);
-        await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
-            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, safePath) == null)
-                throw new FileNotFoundException("The selected backup is missing.", safePath);
-            var validated = await ReadBackupCoreAsync(
-                    safePath,
-                    materializeContent: true,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            return validated.Content
-                   ?? throw new InvalidDataException("The metadata backup content was not loaded.");
-        }
-        finally
-        {
-            _ioGate.Release();
-        }
+        var validated = await ReadManagedBackupAsync(backupPath, materializeContent: true, materializeArchive: false, cancellationToken)
+            .ConfigureAwait(false);
+        return validated.Content ?? throw new InvalidDataException("The metadata backup content was not loaded.");
     }
 
     public async Task DeleteBackupAsync(
@@ -234,8 +246,17 @@ public sealed class MetadataBackupService
             if (!Directory.Exists(BackupDirectory))
                 return;
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(BackupDirectory);
-            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, safePath) != null)
-                File.Delete(safePath);
+            using var anchored = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, directory.Entry);
+            var name = Path.GetFileName(safePath);
+            if (anchored.ReadRegularFile(name) == null)
+                return;
+            using var lease = await TakeBackupLeaseAsync(directory, anchored, cancellationToken).ConfigureAwait(false);
+            if (anchored.ReadRegularFile(name) is { } entry)
+            {
+                VerifyBackupLease(directory, anchored, lease);
+                anchored.RemoveTemporary(name, entry);
+                anchored.Flush();
+            }
         }
         finally
         {
@@ -245,14 +266,16 @@ public sealed class MetadataBackupService
 
     private async Task PruneAutomaticBackupsCoreAsync(
         StoreDirectoryDeletionHelper.DirectoryIdentity directory,
+        LinuxFileSystemHelper.DirectoryHandle anchored, FileStream lease,
         MetadataBackupInfo createdBackup,
         CancellationToken cancellationToken)
     {
         if (!Directory.Exists(BackupDirectory))
             return;
 
-        directory.Verify();
+        VerifyBackupLease(directory, anchored, lease);
         var automaticBackups = new List<(MetadataBackupInfo Backup, LinuxFileSystemHelper.EntryIdentity Entry)>();
+        var completeBackups = new List<MetadataBackupInfo>();
         foreach (var path in Directory.EnumerateFiles(
                      BackupDirectory,
                      ArchivePrefix + "*.zip",
@@ -261,13 +284,15 @@ public sealed class MetadataBackupService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path) is not { } entry)
+                if (anchored.ReadRegularFile(Path.GetFileName(path)) is not { } entry)
                     continue;
                 // Reuse only the archive validated and published by this creation operation.
                 // Existing archives must be checked again in case their contents changed.
                 var backup = string.Equals(path, createdBackup.FilePath, StringComparison.Ordinal)
                     ? createdBackup
-                    : await ReadBackupInfoCoreAsync(path, cancellationToken).ConfigureAwait(false);
+                    : await ReadBackupInfoCoreAsync(anchored, path, entry, cancellationToken).ConfigureAwait(false);
+                if (backup.Archive.Status == MetadataArchiveBackupStatus.Complete)
+                    completeBackups.Add(backup);
                 if (backup.Reason is MetadataBackupReason.BeforeBulkEdit or
                     MetadataBackupReason.BeforeBulkScrape or
                     MetadataBackupReason.OnStartup)
@@ -279,31 +304,41 @@ public sealed class MetadataBackupService
             }
         }
 
+        var retainedArchives = completeBackups.GroupBy(backup => backup.Archive.ArchiveId, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(backup => backup.Archive.CapturedUtc)
+                .ThenByDescending(backup => backup.FileName, StringComparer.Ordinal).First().FilePath)
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var (obsolete, entry) in automaticBackups
                      .OrderByDescending(backup => backup.Backup.CreatedUtc)
                      .ThenByDescending(backup => backup.Backup.FileName, StringComparer.Ordinal)
                      .Skip(AutomaticBackupRetention))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            TryDeleteFile(directory, obsolete.FilePath, entry);
+            if (!retainedArchives.Contains(obsolete.FilePath))
+            {
+                VerifyBackupLease(directory, anchored, lease);
+                try { anchored.RemoveTemporary(obsolete.FileName, entry); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 
     private static async Task<MetadataBackupInfo> ReadBackupInfoCoreAsync(
-        string path,
+        LinuxFileSystemHelper.DirectoryHandle directory, string path, LinuxFileSystemHelper.EntryIdentity entry,
         CancellationToken cancellationToken)
     {
         var validated = await ReadBackupCoreAsync(
-                path,
+                directory, Path.GetFileName(path), entry,
                 materializeContent: false,
                 cancellationToken)
             .ConfigureAwait(false);
-        return CreateBackupInfo(path, validated.Manifest);
+        return CreateBackupInfo(path, validated);
     }
 
-    private static MetadataBackupInfo CreateBackupInfo(string path, MetadataBackupManifest manifest)
+    private static MetadataBackupInfo CreateBackupInfo(string path, ValidatedBackup validated)
     {
         var file = new FileInfo(path);
+        var manifest = validated.Manifest;
         return new MetadataBackupInfo(
             file.FullName,
             file.Name,
@@ -311,31 +346,28 @@ public sealed class MetadataBackupService
             manifest.Reason,
             manifest.RetromindVersion,
             file.Length,
-            IsValid: true);
+            IsValid: true) { Archive = validated.ArchiveInfo };
     }
 
     private static Task<ValidatedBackup> ReadBackupCoreAsync(
-        string path,
+        LinuxFileSystemHelper.DirectoryHandle directory, string name, LinuxFileSystemHelper.EntryIdentity entry,
         bool materializeContent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool materializeArchive = false)
         // ZIP processing, hashing and JSON parsing must also stay off the UI thread
         // when the asynchronous reads complete synchronously from filesystem caches.
         => Task.Run(
-            () => ReadBackupArchiveAsync(path, materializeContent, cancellationToken),
+            () => ReadBackupArchiveAsync(directory, name, entry, materializeContent, materializeArchive, cancellationToken),
             cancellationToken);
 
     private static async Task<ValidatedBackup> ReadBackupArchiveAsync(
-        string path,
-        bool materializeContent,
+        LinuxFileSystemHelper.DirectoryHandle directory, string name, LinuxFileSystemHelper.EntryIdentity entry,
+        bool materializeContent, bool materializeArchive,
         CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            useAsync: true);
+        var stamp = directory.ObserveFile(name);
+        await using var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, entry, out _);
+        if (directory.ObserveOpenedFile(stream) != stamp)
+            throw new IOException("The selected backup changed before it was read.");
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
 
         var manifest = await ReadAndValidateManifestAsync(archive, cancellationToken).ConfigureAwait(false);
@@ -360,9 +392,12 @@ public sealed class MetadataBackupService
         var content = materializeContent
             ? new MetadataBackupContent(libraryJson!, settingsJson!)
             : null;
-        return new ValidatedBackup(
-            manifest,
-            content);
+        var archiveData = await ReadArchiveSectionAsync(archive, manifest, cancellationToken).ConfigureAwait(false);
+        if (directory.ObserveFile(name) != stamp || directory.ObserveOpenedFile(stream) != stamp)
+            throw new IOException("The selected backup changed while it was read.");
+        return new ValidatedBackup(manifest, content, archiveData?.Info ?? new(manifest.FormatVersion == 1
+                ? MetadataArchiveBackupStatus.Legacy : manifest.ArchiveStatus),
+            materializeArchive ? archiveData : null);
     }
 
     private static async Task<MetadataBackupManifest> ReadAndValidateManifestAsync(
@@ -378,7 +413,7 @@ public sealed class MetadataBackupService
         var manifest = JsonSerializer.Deserialize<MetadataBackupManifest>(manifestBytes, ManifestJsonOptions)
                        ?? throw new InvalidDataException("The backup manifest is empty.");
 
-        if (manifest.FormatVersion != BackupFormatVersion)
+        if (manifest.FormatVersion is not (1 or BackupFormatVersion))
         {
             throw new InvalidDataException(
                 $"Unsupported metadata backup format {manifest.FormatVersion.ToString(CultureInfo.InvariantCulture)}.");
@@ -494,6 +529,7 @@ public sealed class MetadataBackupService
         MetadataBackupContent content,
         MetadataBackupReason reason,
         DateTimeOffset createdUtc,
+        GogArchiveBackupCapture archiveCapture,
         CancellationToken cancellationToken)
     {
         var libraryBytes = Encoding.UTF8.GetBytes(content.LibraryJson);
@@ -501,6 +537,7 @@ public sealed class MetadataBackupService
         EnsureEntrySize(LibraryEntryName, libraryBytes.LongLength, MaximumJsonEntryBytes);
         EnsureEntrySize(SettingsEntryName, settingsBytes.LongLength, MaximumJsonEntryBytes);
 
+        var indexBytes = WriteArchiveIndex(archiveCapture.Data);
         var manifest = new MetadataBackupManifest
         {
             FormatVersion = BackupFormatVersion,
@@ -508,7 +545,9 @@ public sealed class MetadataBackupService
             Reason = reason,
             RetromindVersion = ResolveRetromindVersion(),
             LibrarySha256 = ComputeSha256(libraryBytes),
-            SettingsSha256 = ComputeSha256(settingsBytes)
+            SettingsSha256 = ComputeSha256(settingsBytes),
+            ArchiveStatus = archiveCapture.Status,
+            ArchiveIndexSha256 = indexBytes == null ? null : ComputeSha256(indexBytes)
         };
 
         await WriteArchiveAsync(
@@ -516,6 +555,7 @@ public sealed class MetadataBackupService
                 libraryBytes,
                 settingsBytes,
                 JsonSerializer.SerializeToUtf8Bytes(manifest, ManifestJsonOptions),
+                archiveCapture.Data, indexBytes,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -531,6 +571,7 @@ public sealed class MetadataBackupService
         byte[] libraryBytes,
         byte[] settingsBytes,
         byte[] manifestBytes,
+        GogArchiveBackupData? data, byte[]? indexBytes,
         CancellationToken cancellationToken)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
@@ -538,6 +579,12 @@ public sealed class MetadataBackupService
         await WriteEntryAsync(archive, LibraryEntryName, libraryBytes, cancellationToken).ConfigureAwait(false);
         await WriteEntryAsync(archive, SettingsEntryName, settingsBytes, cancellationToken).ConfigureAwait(false);
         await WriteEntryAsync(archive, ManifestEntryName, manifestBytes, cancellationToken).ConfigureAwait(false);
+        if (data != null && indexBytes != null)
+        {
+            await WriteEntryAsync(archive, ArchiveIndexEntryName, indexBytes, cancellationToken).ConfigureAwait(false);
+            foreach (var file in data.Files)
+                await WriteEntryAsync(archive, ArchiveFilePrefix + file.Path, file.Bytes, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task WriteEntryAsync(
@@ -634,19 +681,45 @@ public sealed class MetadataBackupService
            ?? typeof(MetadataBackupService).Assembly.GetName().Version?.ToString()
            ?? "unknown";
 
-    private static void TryDeleteFile(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path,
-        LinuxFileSystemHelper.EntryIdentity? expected, bool temporary = false)
+    private static async Task<FileStream> TakeBackupLeaseAsync(StoreDirectoryDeletionHelper.DirectoryIdentity directory,
+        LinuxFileSystemHelper.DirectoryHandle anchored, CancellationToken ct)
     {
-        try
+        while (true)
         {
-            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: temporary);
-            if (entry != null && entry == expected)
-                File.Delete(path);
+            ct.ThrowIfCancellationRequested();
+            directory.Verify();
+            var expected = anchored.ReadRegularFile(BackupLeaseName);
+            FileStream lease;
+            try
+            {
+                lease = anchored.OpenRegularFile(BackupLeaseName, expected == null ? FileMode.CreateNew : FileMode.Open,
+                    FileAccess.ReadWrite, expected, out _);
+            }
+            catch (IOException) when (expected == null && anchored.ReadRegularFile(BackupLeaseName) != null) { continue; }
+            try
+            {
+                if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(lease))
+                {
+                    VerifyBackupLease(directory, anchored, lease);
+                    return lease;
+                }
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
+            lease.Dispose();
+            await Task.Delay(30, ct).ConfigureAwait(false);
         }
-        catch
-        {
-            // Best effort for failed temporary files and automatic retention.
-        }
+    }
+
+    private static void VerifyBackupLease(StoreDirectoryDeletionHelper.DirectoryIdentity directory,
+        LinuxFileSystemHelper.DirectoryHandle anchored, FileStream lease)
+    {
+        directory.Verify();
+        if (anchored.ReadRegularFile(BackupLeaseName) != anchored.ObserveOpenedFile(lease).Identity)
+            throw new IOException("The metadata backup lease was replaced.");
     }
 
     private sealed class MetadataBackupManifest
@@ -657,9 +730,13 @@ public sealed class MetadataBackupService
         public string RetromindVersion { get; init; } = string.Empty;
         public string LibrarySha256 { get; init; } = string.Empty;
         public string SettingsSha256 { get; init; } = string.Empty;
+        public MetadataArchiveBackupStatus ArchiveStatus { get; init; }
+        public string? ArchiveIndexSha256 { get; init; }
     }
 
     private sealed record ValidatedBackup(
         MetadataBackupManifest Manifest,
-        MetadataBackupContent? Content);
+        MetadataBackupContent? Content, MetadataArchiveBackupInfo ArchiveInfo, GogArchiveBackupData? ArchiveData);
 }
+
+internal enum MetadataBackupCheckpoint { BeforeFileSync, BeforePublish, BeforeDirectorySync }

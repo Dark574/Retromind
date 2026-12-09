@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed partial class GogArchiveManifestStore
+{
+    internal Task<GogArchiveRestorePlan> PreviewBackupRestoreAsync(DownloadSettings selection, GogArchiveBackupData backup,
+        CancellationToken ct) => Task.Run(() =>
+        {
+            try
+            {
+                using var archive = Open(selection);
+                if (archive.Id != backup.Manifest.ArchiveId)
+                    return Unavailable(GogArchiveManifestStatus.ArchiveMismatch);
+                return ReviewRestore(archive, backup, ct).Plan;
+            }
+            catch (Exception ex) when (IsFileError(ex)) { return Unavailable(StatusFor(ex)); }
+
+            GogArchiveRestorePlan Unavailable(GogArchiveManifestStatus status) =>
+                new(backup, status, null, null, null, [], new Dictionary<string, LinuxFileSystemHelper.EntryIdentity?>());
+        }, ct);
+
+    internal Task<GogArchiveRestoreResult> RestoreBackupAsync(DownloadSettings selection, GogArchiveRestorePlan plan,
+        IReadOnlyCollection<string> selected, CancellationToken ct) =>
+        Task.Run(() => RestoreBackup(selection, plan, selected.ToHashSet(StringComparer.Ordinal), ct), ct);
+
+    private static (GogArchiveRestorePlan Plan, GogArchiveManifest? Current,
+        Dictionary<string, LinuxFileSystemHelper.EntryIdentity?> Directories) ReviewRestore(Archive archive,
+        GogArchiveBackupData backup, CancellationToken ct)
+    {
+        archive.Verify();
+        var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+        var current = ReadDocument(archive, GogArchiveManifest.FileName);
+        var targetCanRestore = current.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
+        var assigned = (current.Document?.Assignments ?? []).ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+        var directories = new Dictionary<string, LinuxFileSystemHelper.EntryIdentity?>(StringComparer.Ordinal);
+        var rows = new List<GogArchiveRestoreEntry>();
+        var assignmentRows = new Dictionary<string, GogArchiveRestoreEntry>(StringComparer.Ordinal);
+        foreach (var assignment in backup.Manifest.Assignments)
+        {
+            ct.ThrowIfCancellationRequested();
+            var row = new GogArchiveRestoreEntry(AssignmentKey(assignment.ProductId), assignment.RelativePath, CheckAssignment(assignment), assignment);
+            assignmentRows.Add(assignment.ProductId, row);
+            rows.Add(row);
+        }
+        foreach (var file in backup.Files.Where(file => file.Path != GogArchiveManifest.FileName))
+        {
+            ct.ThrowIfCancellationRequested();
+            var binding = backup.Bindings[file.Path];
+            GogArchiveRestoreState state;
+            try { state = CheckFile(file, binding); }
+            catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { state = GogArchiveRestoreState.Protected; }
+            rows.Add(new(file.Path, file.Path, state));
+        }
+        archive.Verify();
+        if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
+            throw new IOException("The archive manifest changed during restore review.");
+        return (new(backup, current.Status, archive.Root, archive.Directory.Identity, manifestStamp, rows, directories), current.Document, directories);
+
+        GogArchiveRestoreState CheckAssignment(GogArchiveAssignment assignment)
+        {
+            if (!targetCanRestore)
+                return GogArchiveRestoreState.Protected;
+            if (assigned.TryGetValue(assignment.ProductId, out var existing) && !SameBinding(existing, assignment))
+                return GogArchiveRestoreState.Conflict;
+            try
+            {
+                if (FindDirectory(assignment.RelativePath) == null)
+                    return GogArchiveRestoreState.MissingDirectory;
+                if (existing != null)
+                    return GogArchiveRestoreState.Identical;
+                if (Validate(archive, new(GogArchiveManifest.CurrentSchema, archive.Id,
+                    assigned.Values.Append(assignment).ToImmutableArray())) != GogArchiveManifestStatus.Ready)
+                    return GogArchiveRestoreState.Conflict;
+                return GogArchiveRestoreState.Missing;
+            }
+            catch (Exception ex) when (IsFileError(ex)) { return GogArchiveRestoreState.Protected; }
+        }
+
+        GogArchiveRestoreState CheckFile(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
+        {
+            // Inspect the named metadata only. In particular, never open files listed inside a receipt.
+            if (FindDirectory(binding.SourceDirectory) == null || FindDirectory(binding.Directory) is not { } expected)
+                return GogArchiveRestoreState.MissingDirectory;
+            using var directory = archive.OpenDirectory(binding.Directory);
+            if (directory == null || directory.Identity != expected)
+                throw new IOException("The archive restore destination changed.");
+            if (directory.ObserveFile(binding.Name) is { } existing)
+            {
+                // Compare exact bytes. A damaged or unrecognized file is still protected as existing content.
+                if (existing.Size != file.Bytes.Length)
+                    return GogArchiveRestoreState.Conflict;
+                return ReadStableMetadata(directory, binding.Name, file.Bytes.Length, existing).AsSpan().SequenceEqual(file.Bytes)
+                    ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
+            }
+            return assignmentRows[binding.Assignments[0].ProductId].State switch
+            {
+                GogArchiveRestoreState.Identical => GogArchiveRestoreState.Missing,
+                GogArchiveRestoreState.Missing => GogArchiveRestoreState.NeedsAssignment,
+                GogArchiveRestoreState.Conflict => GogArchiveRestoreState.Conflict,
+                GogArchiveRestoreState.MissingDirectory => GogArchiveRestoreState.MissingDirectory,
+                _ => GogArchiveRestoreState.Protected
+            };
+        }
+
+        LinuxFileSystemHelper.EntryIdentity? FindDirectory(string path)
+        {
+            if (!directories.TryGetValue(path, out var identity))
+                directories.Add(path, identity = archive.FindDirectory(path));
+            return identity;
+        }
+    }
+
+    private GogArchiveRestoreResult RestoreBackup(DownloadSettings selection, GogArchiveRestorePlan plan,
+        HashSet<string> selected, CancellationToken ct)
+    {
+        var results = new List<GogArchiveRestoredEntry>();
+        var reviewed = plan.Entries.Where(row => row.CanSelect && selected.Contains(row.Key)).ToArray();
+        if (reviewed.Length == 0 || reviewed.Length != selected.Count)
+            return new(GogArchiveRestoreStatus.Stale, results);
+        try
+        {
+            using var archive = Open(selection);
+            if (archive.Id != plan.Backup.Manifest.ArchiveId || archive.Directory.Identity != plan.DirectoryIdentity ||
+                !FileSystemPathIdentity.Equals(archive.Root, plan.Root) ||
+                archive.Directory.ObserveFile(GogArchiveManifest.FileName) != plan.ManifestStamp)
+                return new(GogArchiveRestoreStatus.Stale, results);
+            using var lease = archive.TryLease();
+            if (lease == null)
+                return new(GogArchiveRestoreStatus.Busy, results);
+            var latest = ReviewRestore(archive, plan.Backup, ct);
+            if (latest.Plan.TargetStatus != plan.TargetStatus || latest.Plan.ManifestStamp != plan.ManifestStamp)
+                return new(GogArchiveRestoreStatus.Stale, results);
+            var now = latest.Plan.Entries.ToDictionary(row => row.Key, StringComparer.Ordinal);
+            var missingAssignments = reviewed.Where(row => row.Assignment != null &&
+                now[row.Key].State == GogArchiveRestoreState.Missing && DirectoryStillReviewed(row.Path))
+                .ToArray();
+            var committed = (latest.Current?.Assignments ?? []).ToDictionary(item => item.ProductId, StringComparer.Ordinal);
+            var manifestStamp = plan.ManifestStamp;
+            if (missingAssignments.Length > 0)
+            {
+                foreach (var row in missingAssignments)
+                    committed.Add(row.Assignment!.ProductId, row.Assignment);
+                var next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id, committed.Values
+                    .OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
+                var matchingAll = latest.Current == null && next.Assignments.Length == plan.Backup.Manifest.Assignments.Length;
+                var bytes = matchingAll ? plan.Backup.Files.First(file => file.Path == GogArchiveManifest.FileName).Bytes :
+                    JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
+                var visible = false;
+                try
+                {
+                    if (bytes.Length > MaxManifestBytes || Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                        throw new IOException("The selected archive assignments conflict.");
+                    Write(archive, GogArchiveManifest.FileName, manifestStamp?.Identity, bytes, () => visible = true, () =>
+                    {
+                        VerifyManifest();
+                        foreach (var row in missingAssignments)
+                            VerifyDirectory(row.Path);
+                        if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                            throw new IOException("The archive assignments changed before publication.");
+                    }, destination: manifestStamp == null ? archive.Directory : null);
+                    manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName) ??
+                        throw new IOException("The restored archive manifest is not visible.");
+                    var written = ReadDocument(archive, GogArchiveManifest.FileName);
+                    if (written.Document == null || !written.Document.Assignments.OrderBy(item => item.ProductId, StringComparer.Ordinal)
+                        .SequenceEqual(next.Assignments) || archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
+                        throw new IOException("The restored archive assignments changed after publication.");
+                    results.AddRange(missingAssignments.Select(row => new GogArchiveRestoredEntry(row.Key, GogArchiveRestoreOutcome.Restored)));
+                }
+                catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
+                {
+                    results.AddRange(missingAssignments.Select(row => new GogArchiveRestoredEntry(row.Key,
+                        visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed)));
+                    return Finish(GogArchiveRestoreStatus.Failed);
+                }
+            }
+
+            var files = plan.Backup.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
+            foreach (var row in reviewed.Where(row => row.Assignment == null))
+            {
+                ct.ThrowIfCancellationRequested();
+                var binding = plan.Backup.Bindings[row.Key];
+                if (!now[row.Key].CanSelect || !DirectoryStillReviewed(binding.Directory) || !DirectoryStillReviewed(binding.SourceDirectory) ||
+                    binding.Assignments.Any(assignment =>
+                    !committed.TryGetValue(assignment.ProductId, out var entry) || !SameBinding(assignment, entry)))
+                {
+                    results.Add(new(row.Key, GogArchiveRestoreOutcome.Skipped));
+                    continue;
+                }
+                var visible = false;
+                try
+                {
+                    VerifyManifest();
+                    using var directory = archive.OpenDirectory(binding.Directory);
+                    if (directory == null || directory.Identity != latest.Directories.GetValueOrDefault(binding.Directory))
+                        throw new IOException("The archive restore directory changed.");
+                    Write(archive, binding.Name, null, files[row.Key].Bytes, () => visible = true, () =>
+                    {
+                        VerifyManifest();
+                        VerifyDirectory(binding.Directory);
+                        if (binding.SourceDirectory != binding.Directory)
+                            VerifyDirectory(binding.SourceDirectory);
+                    }, directory);
+                    VerifyManifest(observeCancellation: false);
+                    VerifyDirectory(binding.Directory);
+                    if (binding.SourceDirectory != binding.Directory)
+                        VerifyDirectory(binding.SourceDirectory);
+                    results.Add(new(row.Key, GogArchiveRestoreOutcome.Restored));
+                }
+                catch (GogArchiveVolumeException)
+                {
+                    results.Add(new(row.Key, visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed));
+                    return Finish(GogArchiveRestoreStatus.Failed);
+                }
+                catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
+                {
+                    results.Add(new(row.Key, visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed));
+                }
+            }
+            return Finish(GogArchiveRestoreStatus.Finished);
+
+            bool DirectoryStillReviewed(string path) => plan.Directories.GetValueOrDefault(path) is { } reviewedDirectory &&
+                latest.Directories.GetValueOrDefault(path) == reviewedDirectory;
+
+            void VerifyManifest(bool observeCancellation = true)
+            {
+                if (observeCancellation)
+                    ct.ThrowIfCancellationRequested();
+                archive.VerifyLease();
+                if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
+                    throw new IOException("The archive manifest changed during restore.");
+            }
+
+            void VerifyDirectory(string path)
+            {
+                if (latest.Directories.GetValueOrDefault(path) is not { } expected || archive.FindDirectory(path) != expected)
+                    throw new IOException("The archive restore directory changed.");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Finish(GogArchiveRestoreStatus.Cancelled); }
+        catch (Exception ex) when (IsFileError(ex)) { return Finish(GogArchiveRestoreStatus.Failed); }
+
+        GogArchiveRestoreResult Finish(GogArchiveRestoreStatus status)
+        {
+            var processed = results.Select(result => result.Key).ToHashSet(StringComparer.Ordinal);
+            results.AddRange(reviewed.Where(row => !processed.Contains(row.Key)).Select(row => new GogArchiveRestoredEntry(row.Key,
+                status == GogArchiveRestoreStatus.Cancelled ? GogArchiveRestoreOutcome.Cancelled : GogArchiveRestoreOutcome.Skipped)));
+            return new(status, results);
+        }
+    }
+
+    private static string AssignmentKey(string productId) => "assignment:" + productId;
+}

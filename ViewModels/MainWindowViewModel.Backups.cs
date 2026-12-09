@@ -35,7 +35,8 @@ public partial class MainWindowViewModel
             _metadataBackupService,
             _metadataBackups.CreateBackupAsync,
             RestoreMetadataBackupAsync,
-            _metadataBackups.ShouldCreateAutomaticBackup(MetadataBackupReason.BeforeRestore));
+            _metadataBackups.ShouldCreateAutomaticBackup(MetadataBackupReason.BeforeRestore),
+            () => _settingsService.HasLoadFailure ? null : _currentSettings.Downloads);
         var dialog = new MetadataBackupView { DataContext = viewModel };
         return await dialog.ShowDialog<bool>(owner);
     }

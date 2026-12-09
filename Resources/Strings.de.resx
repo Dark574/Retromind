@@ -1523,7 +1523,7 @@ Möglicherweise wurde das Programm nicht korrekt gestartet.</value>
     <data name="MetadataBackup.RetentionHint" xml:space="preserve"><value>Die zehn neuesten gültigen automatischen Start-, Massenänderungs- und Massen-Scraping-Backups bleiben erhalten. Ungültige Archive zählen nicht zu diesem Limit. Manuelle, Vor-Wiederherstellungs- und ungültige Backups bleiben erhalten, bis du sie löschst.</value></data>
     <data name="MetadataBackup.Manage" xml:space="preserve"><value>Backups verwalten...</value></data>
     <data name="MetadataBackup.Title" xml:space="preserve"><value>Metadaten-Backups</value></data>
-    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups enthalten Bibliothek und Einstellungen, aber keine Spiele, Bilder, Videos, Musik, Handbücher, Themes oder portable HOME-Daten.</value></data>
+    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups enthalten Bibliothek, Einstellungen und verfügbare GOG-Archivmetadaten. Installer- und Mediendateien sind ausgenommen.</value></data>
     <data name="MetadataBackup.Created" xml:space="preserve"><value>Erstellt</value></data>
     <data name="MetadataBackup.Reason" xml:space="preserve"><value>Grund</value></data>
     <data name="MetadataBackup.Version" xml:space="preserve"><value>Version</value></data>
@@ -2712,5 +2712,119 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.ReceiptSource.Historical" xml:space="preserve">
     <value>Historischer Paketnachweis</value>
+  </data>
+  <data name="MetadataBackup.Archive.Preview" xml:space="preserve">
+    <value>GOG-Wiederherstellungsvorschau</value>
+  </data>
+  <data name="MetadataBackup.Archive.Apply" xml:space="preserve">
+    <value>Ausgewählte Archivmetadaten wiederherstellen</value>
+  </data>
+  <data name="MetadataBackup.Archive.SelectMissing" xml:space="preserve">
+    <value>Fehlende Metadaten auswählen</value>
+  </data>
+  <data name="MetadataBackup.Archive.LastComplete" xml:space="preserve">
+    <value>Letzte vollständige GOG-Archivsicherung vom {0:g} · {1}</value>
+  </data>
+  <data name="MetadataBackup.Archive.NoComplete" xml:space="preserve">
+    <value>Keine vollständige GOG-Archivsicherung vorhanden.</value>
+  </data>
+  <data name="MetadataBackup.Archive.NoPreview" xml:space="preserve">
+    <value>Die Archivsicherung oder ein bestätigtes Zielmedium ist nicht verfügbar.</value>
+  </data>
+  <data name="MetadataBackup.Archive.ReviewSummary" xml:space="preserve">
+    <value>{0:g} · Archiv {1} · {2} Zuordnungen · {3} Paketbelege · {4} historische Dateien</value>
+  </data>
+  <data name="MetadataBackup.Archive.SkippedSource" xml:space="preserve">
+    <value>{0} Einträge konnten nicht gesichert werden</value>
+  </data>
+  <data name="MetadataBackup.Archive.ReviewNotice" xml:space="preserve">
+    <value>Wähle die zu ergänzenden Einträge aus. Die Sicherung kann später absichtlich entfernte Zuordnungen enthalten. Wiederhergestellte Belege behalten das ursprüngliche Prüfdatum. Die aktuelle Dateiintegrität bleibt ungeprüft.</value>
+  </data>
+  <data name="MetadataBackup.Archive.PreviewCancelled" xml:space="preserve">
+    <value>Die Wiederherstellungsvorschau wurde abgebrochen.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Confirm" xml:space="preserve">
+    <value>Die {0} ausgewählten GOG-Archivmetadateneinträge wiederherstellen?</value>
+  </data>
+  <data name="MetadataBackup.Archive.ResultSummary" xml:space="preserve">
+    <value>{0} wiederhergestellt · {1} fehlgeschlagen oder ungewiss · {2} übersprungen oder abgebrochen</value>
+  </data>
+  <data name="MetadataBackup.Archive.Recorded" xml:space="preserve">
+    <value>{0:g} · {1} Zuordnungen · {2} Paketbelege</value>
+  </data>
+  <data name="MetadataBackup.Archive.Assignment" xml:space="preserve">
+    <value>{0} · Verzeichniszuordnung zu {1}</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Legacy" xml:space="preserve">
+    <value>Sicherung aus einer älteren Retromind-Version ohne GOG-Archivmetadaten.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.NotConfigured" xml:space="preserve">
+    <value>Kein GOG-Archiv konfiguriert.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Complete" xml:space="preserve">
+    <value>GOG-Archivmetadaten vollständig gesichert.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.VolumeMissing" xml:space="preserve">
+    <value>GOG-Archivmedium nicht angeschlossen oder nicht verfügbar.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Unconfirmed" xml:space="preserve">
+    <value>GOG-Archivmedium in den Download-Einstellungen bestätigen.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.VolumeDifferent" xml:space="preserve">
+    <value>Das angeschlossene GOG-Archivmedium weicht vom bestätigten Medium ab.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Partial" xml:space="preserve">
+    <value>GOG-Archivmetadaten sind teilweise beschädigt, fehlen oder sind nicht lesbar.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Failed" xml:space="preserve">
+    <value>GOG-Archivmetadaten konnten nicht gesichert werden.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Missing" xml:space="preserve">
+    <value>Fehlt · wiederherstellbar</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.NeedsAssignment" xml:space="preserve">
+    <value>Fehlt · erfordert eine Zuordnung</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Identical" xml:space="preserve">
+    <value>Identisch oder bereits zugeordnet</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Conflict" xml:space="preserve">
+    <value>Widersprüchliche Metadaten</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.MissingDirectory" xml:space="preserve">
+    <value>Verzeichnis fehlt</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Protected" xml:space="preserve">
+    <value>Geschützter Eintrag</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Finished" xml:space="preserve">
+    <value>Wiederherstellung der Archivmetadaten abgeschlossen.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Stale" xml:space="preserve">
+    <value>Sicherung oder Archiv wurden geändert. Öffne eine neue Vorschau.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Busy" xml:space="preserve">
+    <value>Ein anderer Vorgang hält die Archivsperre.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Cancelled" xml:space="preserve">
+    <value>Archivwiederherstellung abgebrochen.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Failed" xml:space="preserve">
+    <value>Archivwiederherstellung konnte nicht abgeschlossen werden.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
+    <value>Wiederhergestellt</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Skipped" xml:space="preserve">
+    <value>Übersprungen</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Failed" xml:space="preserve">
+    <value>Fehlgeschlagen</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Uncertain" xml:space="preserve">
+    <value>Publikation ungewiss</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Cancelled" xml:space="preserve">
+    <value>Abgebrochen</value>
   </data>
 </root>

@@ -14,8 +14,6 @@ public sealed partial class GogArchiveInventory
 {
     private sealed partial class Scan
     {
-        private const string ReceiptPrefix = ".retromind-gog-payload-v1-";
-        private const string MarkerPrefix = ".retromind-gog-";
 
         private sealed record ArchiveFile(string Name, long Size, DateTime WriteTime,
             LinuxFileSystemHelper.EntryIdentity Identity);

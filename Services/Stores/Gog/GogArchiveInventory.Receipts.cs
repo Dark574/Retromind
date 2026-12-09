@@ -9,10 +9,12 @@ namespace Retromind.Services.Stores.Gog;
 
 public sealed partial class GogArchiveInventory
 {
+    internal const string ReceiptPrefix = ".retromind-gog-payload-v1-";
+    internal const string MarkerPrefix = ".retromind-gog-";
+    internal readonly record struct PackageKey(string Product, GogInstallPlatform Platform, string Revision);
+
     private sealed partial class Scan
     {
-        private readonly record struct PackageKey(string Product, GogInstallPlatform Platform, string Revision);
-
         private async Task ReadHistoricalAsync(Folder folder)
         {
             ct.ThrowIfCancellationRequested();
@@ -179,45 +181,45 @@ public sealed partial class GogArchiveInventory
                 SharesProductWithAnotherDirectory = row.EffectiveProducts.Any(product => repeated.Contains(product.Id))
             }).ToArray();
         }
-
-        private static PackageKey? TryReadFolderKey(string path)
-        {
-            var components = path.Split(Path.DirectorySeparatorChar);
-            if (components.Length == 3 && GogInstallService.IsArchiveProductId(components[0]) &&
-                ParsePlatform(components[1]) is { } platform && IsHash(components[2]))
-                return new PackageKey(components[0], platform, components[2]);
-
-            if (components.Length >= 3 && components[^2] == "Versions" && components[^1].EndsWith(')'))
-            {
-                var start = components[^1].LastIndexOf(" (", StringComparison.Ordinal);
-                if (start >= 0)
-                    return TryReadPackageKey(components[^1][(start + 2)..^1], string.Empty);
-            }
-            return null;
-        }
-
-        private static PackageKey? TryReadPackageKey(string name, string prefix)
-        {
-            if (!name.StartsWith(prefix, StringComparison.Ordinal))
-                return null;
-            var parts = name[prefix.Length..].Split('-');
-            if (parts.Length != 3 || !GogInstallService.IsArchiveProductId(parts[0]) ||
-                ParsePlatform(parts[1]) is not { } platform || !IsHash(parts[2]))
-                return null;
-            return new PackageKey(parts[0], platform, parts[2]);
-        }
-
-        private static GogInstallPlatform? ParsePlatform(string value) => value switch
-        {
-            "windows" => GogInstallPlatform.Windows,
-            "linux" => GogInstallPlatform.Linux,
-            _ => null
-        };
-
-        private static bool IsHash(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-
-        private static bool IsFileName(string? name) => !string.IsNullOrWhiteSpace(name) &&
-            name is not ("." or "..") && name.IndexOfAny(['/', '\\', '\0']) < 0 &&
-            !name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase);
     }
+
+    internal static PackageKey? TryReadFolderKey(string path)
+    {
+        var components = path.Split(Path.DirectorySeparatorChar);
+        if (components.Length == 3 && GogInstallService.IsArchiveProductId(components[0]) &&
+            ParsePlatform(components[1]) is { } platform && IsHash(components[2]))
+            return new PackageKey(components[0], platform, components[2]);
+
+        if (components.Length >= 3 && components[^2] == "Versions" && components[^1].EndsWith(')'))
+        {
+            var start = components[^1].LastIndexOf(" (", StringComparison.Ordinal);
+            if (start >= 0)
+                return TryReadPackageKey(components[^1][(start + 2)..^1], string.Empty);
+        }
+        return null;
+    }
+
+    internal static PackageKey? TryReadPackageKey(string name, string prefix)
+    {
+        if (!name.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+        var parts = name[prefix.Length..].Split('-');
+        if (parts.Length != 3 || !GogInstallService.IsArchiveProductId(parts[0]) ||
+            ParsePlatform(parts[1]) is not { } platform || !IsHash(parts[2]))
+            return null;
+        return new PackageKey(parts[0], platform, parts[2]);
+    }
+
+    private static GogInstallPlatform? ParsePlatform(string value) => value switch
+    {
+        "windows" => GogInstallPlatform.Windows,
+        "linux" => GogInstallPlatform.Linux,
+        _ => null
+    };
+
+    private static bool IsHash(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+
+    private static bool IsFileName(string? name) => !string.IsNullOrWhiteSpace(name) &&
+        name is not ("." or "..") && name.IndexOfAny(['/', '\\', '\0']) < 0 &&
+        !name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase);
 }

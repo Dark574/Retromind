@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Retromind.Models;
 using Retromind.Services;
 
 namespace Retromind.ViewModels;
@@ -40,6 +41,8 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(RestoreBackupCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteBackupCommand))]
     [NotifyPropertyChangedFor(nameof(SelectedBackupDetail))]
+    [NotifyPropertyChangedFor(nameof(SelectedArchiveStatus))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewArchiveCommand))]
     private MetadataBackupRow? _selectedBackup;
 
     [ObservableProperty]
@@ -47,6 +50,9 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(RestoreBackupCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteBackupCommand))]
     [NotifyCanExecuteChangedFor(nameof(CloseCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewArchiveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ApplyArchiveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SelectMissingArchiveEntriesCommand))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -89,12 +95,14 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         MetadataBackupService backupService,
         Func<MetadataBackupReason, Task<MetadataBackupInfo>>? createCurrentBackup,
         Func<MetadataBackupInfo, MetadataRestoreMode, Task> restoreBackup,
-        bool createsSafetyBackupBeforeRestore)
+        bool createsSafetyBackupBeforeRestore,
+        Func<DownloadSettings?>? currentArchiveSelection = null)
     {
         _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
         _createCurrentBackup = createCurrentBackup;
         _restoreBackup = restoreBackup ?? throw new ArgumentNullException(nameof(restoreBackup));
         _createsSafetyBackupBeforeRestore = createsSafetyBackupBeforeRestore;
+        _currentArchiveSelection = currentArchiveSelection;
 
         RestoreModes =
         [
@@ -115,6 +123,12 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
             DeleteSelectedBackupAsync,
             () => !IsBusy && SelectedBackup != null && _createCurrentBackup != null);
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke(false), () => !IsBusy);
+        PreviewArchiveCommand = new AsyncRelayCommand(PreviewArchiveAsync, CanPreviewArchive);
+        ApplyArchiveCommand = new AsyncRelayCommand(ApplyArchiveAsync, CanApplyArchive);
+        SelectMissingArchiveEntriesCommand = new RelayCommand(SelectMissingArchiveEntries, CanSelectArchiveEntries);
+        CancelArchiveCommand = new RelayCommand(CancelArchive, () => PreviewArchiveCommand.CanBeCanceled || ApplyArchiveCommand.CanBeCanceled);
+        PreviewArchiveCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
+        ApplyArchiveCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
@@ -202,6 +216,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
                                      selectedPath,
                                      StringComparison.Ordinal))
                              ?? Backups.FirstOrDefault();
+        OnPropertyChanged(nameof(LastArchiveBackup));
     }
 
     private async Task RunBusyAsync(Func<Task> action, bool clearStatus = true)

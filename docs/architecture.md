@@ -337,6 +337,11 @@ keyring writers are coordinated across multiple Retromind processes.
 - listing and retention fully validate archive contents and checksums off the UI thread; invalid archives
   remain visible and are neither counted toward retention nor deleted automatically. Restore validates
   again independently of any earlier listing
+- format 2 can include a versioned GOG archive metadata section. The manifest store captures registered
+  assignments and known package metadata with a shared archive lease before ZIP publication. The metadata
+  backup manager retains the last complete ZIP per archive ID through automatic rotation. Archive-only
+  restore requires a confirmed current medium and an explicit selection of missing entries. Library and
+  settings restore use the existing transaction and preserve an existing live archive binding.
 - the manifest is limited to 64 KiB and each library/settings JSON entry retains a 512 MiB compatibility
   ceiling. Entry streams must end at their declared size and are rejected on the first trailing byte instead
   of being copied without a bound. Listing, retention, and post-write validation hash and parse entries without

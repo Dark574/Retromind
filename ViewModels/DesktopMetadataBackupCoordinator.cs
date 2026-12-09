@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -119,7 +120,9 @@ internal sealed class DesktopMetadataBackupCoordinator
 
             if (restoreMode == MetadataRestoreMode.LibraryAndSettings)
             {
-                await _dataService.RestoreWithSettingsAsync(restored.LibraryJson, restored.SettingsJson, settingsRestore);
+                var archiveSelection = await UiThreadHelper.InvokeAsync(() => _settingsService.HasLoadFailure ? null : _settings.Downloads);
+                var settingsJson = PreserveArchiveBinding(restored.SettingsJson, archiveSelection);
+                await _dataService.RestoreWithSettingsAsync(restored.LibraryJson, settingsJson, settingsRestore);
             }
             else
             {
@@ -136,6 +139,27 @@ internal sealed class DesktopMetadataBackupCoordinator
                 _libraryTracker.StopTracking();
             });
         }, flushCurrentChanges: libraryLoaded);
+    }
+
+    internal static string PreserveArchiveBinding(string json, DownloadSettings? current)
+    {
+        var root = JsonNode.Parse(json)!.AsObject();
+        var downloads = root[nameof(AppSettings.Downloads)] as JsonObject;
+        var path = nameof(DownloadSettings.GogArchiveDirectory);
+        var identity = nameof(DownloadSettings.GogArchiveIdentity);
+        if (current != null && (current.GogArchiveIdentity != null || !string.IsNullOrWhiteSpace(current.GogArchiveDirectory)))
+        {
+            if (downloads == null)
+                root[nameof(AppSettings.Downloads)] = downloads = new JsonObject();
+            downloads[path] = current.GogArchiveDirectory;
+            if (current.GogArchiveIdentity != null)
+                downloads[identity] = current.GogArchiveIdentity;
+            else
+                downloads.Remove(identity);
+        }
+        else if (downloads?.Remove(identity) != true) // A binding from the selected backup cannot confirm the current medium.
+            return json;
+        return root.ToJsonString();
     }
 
     internal bool ShouldCreateAutomaticBackup(MetadataBackupReason reason)

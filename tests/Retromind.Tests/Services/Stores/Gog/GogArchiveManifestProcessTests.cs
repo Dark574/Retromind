@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Retromind.Models;
+using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using static Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests;
@@ -124,6 +125,33 @@ public sealed class GogArchiveManifestProcessTests
         Assert.Single(GogArchiveAdoptionTests.ReceiptPaths(root));
         Assert.Equal(GogArchiveAdoptionStatus.AlreadyRecorded,
             Assert.Single((await GogArchiveAdoptionTests.Adopt(api, setup)).Items).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnIndependentManifestOrPackageWriterBlocksOnlyTheArchivePartOfAMetadataBackup(bool package)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = GogArchiveAdoptionTests.SingleProduct("game");
+        root.CreateFile("archive/Game/setup.sh", "game");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("123", "Old", "Game"));
+        var service = new MetadataBackupService(root.RootPath);
+        using var probe = StartProbe(root, setup.Settings, "BeforeRename", package);
+        try
+        {
+            await WaitForCheckpointAsync(probe);
+            var during = await service.CreateBackupAsync(GogArchiveBackupTests.Content(setup.Settings), MetadataBackupReason.Manual);
+            Assert.Equal(MetadataArchiveBackupStatus.Failed, during.Archive.Status);
+            Assert.True(during.IsValid);
+            await probe.StandardInput.WriteLineAsync("publish");
+            await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, probe.ExitCode);
+        }
+        finally { await StopProbeAsync(probe); }
+        var after = await service.CreateBackupAsync(GogArchiveBackupTests.Content(setup.Settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, after.Archive.Status);
+        Assert.Equal(package ? 1 : 0, after.Archive.PackageReceipts);
     }
 
     internal static async Task<int> RunProbeAsync(string[] args)

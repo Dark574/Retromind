@@ -14,6 +14,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Save, correct, and remove GOG product-to-folder assignments in the confirmed installer archive.
 - Verify and take over existing GOG installer sets in place, with individual archive receipts and a confirmed recovery option for folder assignments.
 - Browse registered GOG installer generations without scanning installer files, and check for updates on demand.
+- Back up GOG installer archive assignments and receipts with Retromind metadata and restore selected missing entries separately.
 
 
 ### Changed

@@ -276,24 +276,30 @@ internal sealed partial class GogArchiveManifestStore
             stream.ReadExactly(bytes);
             if (stream.ReadByte() != -1 || directory.ReadRegularFile(name) != entry)
                 return (null, GogArchiveReceiptProblem.Unsafe);
-            using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
-                schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
-                return (null, GogArchiveReceiptProblem.Damaged);
-            if (version != GogArchivePackageReceipt.CurrentSchema)
-                return (null, GogArchiveReceiptProblem.UnsupportedVersion);
-            var receipt = json.RootElement.Deserialize<GogArchivePackageReceipt>(JsonOptions);
-            if (receipt == null)
-                return (null, GogArchiveReceiptProblem.Damaged);
-            if (receipt.ArchiveId != archive.Id)
-                return (null, GogArchiveReceiptProblem.ForeignArchive);
-            return ValidateReceipt(receipt, archive.Id, relative, name)
-                ? (receipt, default) : (null, GogArchiveReceiptProblem.Conflicting);
+            return DecodePackage(bytes, archive.Id, relative, name);
         }
         catch (Exception ex) when (ex is JsonException or EndOfStreamException)
         {
             return (null, GogArchiveReceiptProblem.Damaged);
         }
+    }
+
+    private static (GogArchivePackageReceipt? Receipt, GogArchiveReceiptProblem Problem) DecodePackage(byte[] bytes,
+        string archiveId, string relative, string name)
+    {
+        using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
+            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
+            return (null, GogArchiveReceiptProblem.Damaged);
+        if (version != GogArchivePackageReceipt.CurrentSchema)
+            return (null, GogArchiveReceiptProblem.UnsupportedVersion);
+        var receipt = json.RootElement.Deserialize<GogArchivePackageReceipt>(JsonOptions);
+        if (receipt == null)
+            return (null, GogArchiveReceiptProblem.Damaged);
+        if (receipt.ArchiveId != archiveId)
+            return (null, GogArchiveReceiptProblem.ForeignArchive);
+        return ValidateReceipt(receipt, archiveId, relative, name)
+            ? (receipt, default) : (null, GogArchiveReceiptProblem.Conflicting);
     }
 
     private static bool ValidateReceipt(GogArchivePackageReceipt receipt, string archiveId, string relative, string name)

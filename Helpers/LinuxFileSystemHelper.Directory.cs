@@ -161,9 +161,13 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"Could not synchronize the archive directory (errno {Marshal.GetLastPInvokeError()}).");
         }
 
-        internal static bool TryTakeExclusiveLease(FileStream stream)
+        internal static bool TryTakeExclusiveLease(FileStream stream) => TryTakeLease(stream, 2);
+
+        internal static bool TryTakeSharedLease(FileStream stream) => TryTakeLease(stream, 1);
+
+        private static bool TryTakeLease(FileStream stream, int kind)
         {
-            if (FileLock(stream.SafeFileHandle.DangerousGetHandle().ToInt32(), 2 | 4) == 0) // LOCK_EX | LOCK_NB
+            if (FileLock(stream.SafeFileHandle.DangerousGetHandle().ToInt32(), kind | 4) == 0) // LOCK_NB
                 return true;
             var error = Marshal.GetLastPInvokeError();
             if (error == 11) // EWOULDBLOCK

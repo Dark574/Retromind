@@ -10,11 +10,11 @@
         x:DataType="vm:MetadataBackupViewModel"
         Title="{Binding Title}"
         Width="820"
-        Height="520"
+        Height="640"
         MinWidth="680"
         MinHeight="420"
         WindowStartupLocation="CenterOwner"
-        CanResize="False"
+        CanResize="True"
         CanMaximize="False">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="18">
@@ -73,14 +73,29 @@
             </Grid>
         </Border>
 
-        <TextBlock Grid.Row="3"
-                   Text="{Binding StatusText}"
-                   IsVisible="{Binding HasStatusText}"
-                   TextWrapping="Wrap"
-                   Margin="0,10,0,0" />
+        <StackPanel Grid.Row="3" Spacing="5" Margin="0,10,0,0">
+            <TextBlock Text="{Binding SelectedArchiveStatus}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding LastArchiveBackup}" TextWrapping="Wrap" Opacity="0.75" />
+            <StackPanel IsVisible="{Binding HasArchiveReview}" Spacing="6">
+                <TextBlock Text="{Binding ArchiveReviewText}" TextWrapping="Wrap" />
+                <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="175">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MetadataBackupViewModel+ArchiveRestoreRow">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,0">
+                                <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
+                                          AutomationProperties.Name="{Binding Label}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Status}" MaxWidth="165" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+            <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatusText}" TextWrapping="Wrap" />
+        </StackPanel>
 
         <Grid Grid.Row="4"
-              RowDefinitions="Auto,Auto"
+              RowDefinitions="Auto,Auto,Auto"
               RowSpacing="8"
               Margin="0,14,0,0">
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
@@ -116,6 +131,15 @@
                         Command="{Binding CloseCommand}"
                         IsCancel="True" />
             </Grid>
+            <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="5" IsVisible="{Binding CanRestoreArchiveInSession}">
+                <Button Content="{Binding ArchivePreviewText}" Command="{Binding PreviewArchiveCommand}" />
+                <Button Content="{Binding SelectMissingText}" Command="{Binding SelectMissingArchiveEntriesCommand}"
+                        IsVisible="{Binding HasArchiveReview}" />
+                <Button Content="{Binding ApplyArchiveText}" Command="{Binding ApplyArchiveCommand}"
+                        IsVisible="{Binding HasArchiveReview}" />
+                <Button Content="{Binding CancelArchiveText}" Command="{Binding CancelArchiveCommand}"
+                        IsVisible="{Binding IsBusy}" />
+            </WrapPanel>
         </Grid>
     </Grid>
 </Window>

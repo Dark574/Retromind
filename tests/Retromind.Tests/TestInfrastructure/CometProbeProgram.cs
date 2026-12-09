@@ -38,6 +38,9 @@ internal static class CometProbeProgram
                 case "--gog-archive-manifest-probe":
                 case "--gog-archive-package-probe":
                     return await GogArchiveManifestProcessTests.RunProbeAsync(args);
+                case "--gog-archive-metadata-backup-probe":
+                case "--gog-archive-metadata-restore-probe":
+                    return await GogArchiveBackupFailureTests.RunProbeAsync(args);
                 default:
                     return 2;
             }

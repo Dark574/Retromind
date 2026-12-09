@@ -1525,7 +1525,7 @@ The program may not have started correctly.</value>
     <data name="MetadataBackup.RetentionHint" xml:space="preserve"><value>The ten newest valid automatic startup, bulk-edit and bulk-scrape backups are retained. Invalid archives do not count toward this limit. Manual, pre-restore and invalid backups remain until you delete them.</value></data>
     <data name="MetadataBackup.Manage" xml:space="preserve"><value>Manage backups...</value></data>
     <data name="MetadataBackup.Title" xml:space="preserve"><value>Metadata backups</value></data>
-    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups contain the library and settings, but no games, artwork, videos, music, manuals, themes or portable HOME data.</value></data>
+    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups contain the library, settings and available GOG archive metadata. Installer files and media are excluded.</value></data>
     <data name="MetadataBackup.Created" xml:space="preserve"><value>Created</value></data>
     <data name="MetadataBackup.Reason" xml:space="preserve"><value>Reason</value></data>
     <data name="MetadataBackup.Version" xml:space="preserve"><value>Version</value></data>
@@ -2710,5 +2710,119 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.ReceiptSource.Historical" xml:space="preserve">
     <value>Historical package evidence</value>
+  </data>
+  <data name="MetadataBackup.Archive.Preview" xml:space="preserve">
+    <value>Preview GOG archive restore</value>
+  </data>
+  <data name="MetadataBackup.Archive.Apply" xml:space="preserve">
+    <value>Restore selected archive metadata</value>
+  </data>
+  <data name="MetadataBackup.Archive.SelectMissing" xml:space="preserve">
+    <value>Select missing metadata</value>
+  </data>
+  <data name="MetadataBackup.Archive.LastComplete" xml:space="preserve">
+    <value>Latest complete GOG archive backup from {0:g} · {1}</value>
+  </data>
+  <data name="MetadataBackup.Archive.NoComplete" xml:space="preserve">
+    <value>No complete GOG archive backup is available.</value>
+  </data>
+  <data name="MetadataBackup.Archive.NoPreview" xml:space="preserve">
+    <value>The archive backup or a confirmed destination is unavailable.</value>
+  </data>
+  <data name="MetadataBackup.Archive.ReviewSummary" xml:space="preserve">
+    <value>{0:g} · archive {1} · {2} assignments · {3} package receipts · {4} historical files</value>
+  </data>
+  <data name="MetadataBackup.Archive.SkippedSource" xml:space="preserve">
+    <value>{0} entries could not be backed up</value>
+  </data>
+  <data name="MetadataBackup.Archive.ReviewNotice" xml:space="preserve">
+    <value>Select entries to add. The backup may contain assignments that were deliberately removed later. Restored receipts retain their original verification date. Current file integrity remains unchecked.</value>
+  </data>
+  <data name="MetadataBackup.Archive.PreviewCancelled" xml:space="preserve">
+    <value>The archive restore preview was cancelled.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Confirm" xml:space="preserve">
+    <value>Restore the {0} selected GOG archive metadata entries?</value>
+  </data>
+  <data name="MetadataBackup.Archive.ResultSummary" xml:space="preserve">
+    <value>{0} restored · {1} failed or uncertain · {2} skipped or cancelled</value>
+  </data>
+  <data name="MetadataBackup.Archive.Recorded" xml:space="preserve">
+    <value>{0:g} · {1} assignments · {2} package receipts</value>
+  </data>
+  <data name="MetadataBackup.Archive.Assignment" xml:space="preserve">
+    <value>{0} · folder assignment to {1}</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Legacy" xml:space="preserve">
+    <value>Backup from before GOG archive integration.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.NotConfigured" xml:space="preserve">
+    <value>No GOG archive configured.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Complete" xml:space="preserve">
+    <value>GOG archive metadata backed up.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.VolumeMissing" xml:space="preserve">
+    <value>GOG archive medium is disconnected or unavailable.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Unconfirmed" xml:space="preserve">
+    <value>Confirm the GOG archive medium in Download settings.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.VolumeDifferent" xml:space="preserve">
+    <value>The connected GOG archive medium differs from the confirmed one.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Partial" xml:space="preserve">
+    <value>GOG archive metadata is incomplete or unreadable.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Status.Failed" xml:space="preserve">
+    <value>GOG archive metadata could not be backed up.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Missing" xml:space="preserve">
+    <value>Missing · can be restored</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.NeedsAssignment" xml:space="preserve">
+    <value>Missing · requires assignment</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Identical" xml:space="preserve">
+    <value>Identical or already assigned</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Conflict" xml:space="preserve">
+    <value>Conflicting metadata</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.MissingDirectory" xml:space="preserve">
+    <value>Folder missing</value>
+  </data>
+  <data name="MetadataBackup.Archive.Entry.Protected" xml:space="preserve">
+    <value>Protected entry</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Finished" xml:space="preserve">
+    <value>Archive metadata restore finished.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Stale" xml:space="preserve">
+    <value>The backup or archive changed. Open a new preview.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Busy" xml:space="preserve">
+    <value>Another operation holds the archive lock.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Cancelled" xml:space="preserve">
+    <value>Archive restore cancelled.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Result.Failed" xml:space="preserve">
+    <value>Archive restore could not finish.</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
+    <value>Restored</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Skipped" xml:space="preserve">
+    <value>Skipped</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Uncertain" xml:space="preserve">
+    <value>Publication uncertain</value>
+  </data>
+  <data name="MetadataBackup.Archive.Outcome.Cancelled" xml:space="preserve">
+    <value>Cancelled</value>
   </data>
 </root>

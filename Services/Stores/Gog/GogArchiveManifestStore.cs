@@ -232,26 +232,31 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             if (stream.ReadByte() != -1 || archive.Directory.ReadRegularFile(name) != identity)
                 throw new IOException("Archive metadata changed during the read.");
 
-            using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (json.RootElement.ValueKind != JsonValueKind.Object ||
-                !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
-                schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
-                return new(GogArchiveManifestStatus.Damaged, Identity: identity);
-            if (version != GogArchiveManifest.CurrentSchema)
-                return new(GogArchiveManifestStatus.UnsupportedVersion, Identity: identity);
-
-            var manifest = json.RootElement.Deserialize<GogArchiveManifest>(JsonOptions);
-            if (manifest == null || !Guid.TryParseExact(manifest.ArchiveId, "N", out _) || manifest.Assignments.IsDefault)
-                return new(GogArchiveManifestStatus.Damaged, Identity: identity);
-            if (!string.Equals(manifest.ArchiveId, archive.Id, StringComparison.Ordinal))
-                return new(GogArchiveManifestStatus.ArchiveMismatch, Identity: identity);
-            var status = Validate(archive, manifest, verifyDirectories);
-            return new(status, status == GogArchiveManifestStatus.Ready ? manifest : null, identity);
+            var result = DecodeManifest(bytes, archive.Id, verifyDirectories ? archive : null);
+            return result with { Identity = identity };
         }
         catch (Exception ex) when (ex is JsonException or EndOfStreamException)
         {
             return new(GogArchiveManifestStatus.Damaged, Identity: identity);
         }
+    }
+
+    private static DocumentRead DecodeManifest(byte[] bytes, string archiveId, Archive? archive = null)
+    {
+        using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
+            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
+            return new(GogArchiveManifestStatus.Damaged);
+        if (version != GogArchiveManifest.CurrentSchema)
+            return new(GogArchiveManifestStatus.UnsupportedVersion);
+        var manifest = json.RootElement.Deserialize<GogArchiveManifest>(JsonOptions);
+        if (manifest == null || !Guid.TryParseExact(manifest.ArchiveId, "N", out _) || manifest.Assignments.IsDefault)
+            return new(GogArchiveManifestStatus.Damaged);
+        if (manifest.ArchiveId != archiveId)
+            return new(GogArchiveManifestStatus.ArchiveMismatch);
+        var status = Validate(archive, manifest);
+        return new(status, status == GogArchiveManifestStatus.Ready ? manifest : null);
     }
 
     private static bool SameSnapshot(GogArchiveManifestSnapshot latest, GogArchiveManifestSnapshot expected) =>
