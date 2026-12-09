@@ -297,7 +297,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var choices = selected.Select(row =>
         {
             var product = row.Choice!;
-            return new GogArchiveImportChoice(new(product.Id, product.Title == $"GOG {product.Id}" ? null : product.Title,
+            return new GogArchiveImportChoice(new(product.Id, product.HasKnownTitle ? product.Title : null,
                 row.Path, product.BaseProductId), preview.Directories.TryGetValue(row.Path, out var identity) ? identity : null,
                 row.Installer, row.PreviousProductId, row.Remove);
         }).ToArray();

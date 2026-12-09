@@ -41,10 +41,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public bool IsImportPickerOpen { get => _isImportPickerOpen; private set => SetProperty(ref _isImportPickerOpen, value); }
 
-    public bool CanResolveImportTitle => SelectedImportProduct is { NeedsTitle: true, Owned: true };
-    public bool CanResolveImportDlcs => SelectedImportProduct is { IsDlc: false, NeedsTitle: false, Owned: true } option &&
-        _importPreview is { } preview && !preview.Catalog.LoadedDlcLists.Contains(option.Product.Id) &&
-        !preview.Catalog.UnclearParents.Contains(option.Product.Id);
+    public bool CanResolveImportTitle => SelectedImportProduct is { IsDlc: false, NeedsTitle: true, Owned: true };
+    public bool CanResolveImportDlcs => PendingDlcLookupBase() != null;
     public bool CanRemoveImportChoice => SelectedImportRow is { PreviousProductId: not null } or { IsManual: true };
     public bool HasSelectedImportRow => SelectedImportRow != null;
 
@@ -170,58 +168,79 @@ public sealed partial class GogArchiveInventoryViewModel
             ImportStatus += " · " + GogArchiveStrings.Get("Import.ReadOnly", "You can try assignments here. Saving requires a confirmed archive.");
     }
 
+    private GogArchiveProduct? PendingDlcLookupBase()
+    {
+        if (_importPreview is not { } preview || SelectedImportProduct is not { Owned: true } option)
+            return null;
+        var id = option.Product.BaseProductId ?? option.Product.Id;
+        var product = preview.Products.FirstOrDefault(item => item.Id == id);
+        return product is { BaseProductId: null, HasKnownTitle: true } && !preview.Catalog.UnclearParents.Contains(id) &&
+            (!preview.Catalog.LoadedDlcLists.Contains(id) ||
+             preview.Products.Any(item => item.BaseProductId == id && !item.HasKnownTitle)) ? product : null;
+    }
+
     private async Task ResolveImportProductAsync(bool loadDlcs, CancellationToken ct)
     {
-        if (!CanEditImportRow() || SelectedImportProduct is not { } option || _importPreview is not { ReviewPaused: false } preview ||
-            !(loadDlcs ? CanResolveImportDlcs : CanResolveImportTitle))
+        if (!CanEditImportRow() || SelectedImportProduct is not { } option || _importPreview is not { ReviewPaused: false } preview)
             return;
+        var target = loadDlcs ? PendingDlcLookupBase() : CanResolveImportTitle ? option.Product : null;
+        if (target == null)
+            return;
+
         IsPackageBusy = true;
+        if (loadDlcs)
+            ImportStatus = Format("Import.LoadingDlcTitles", "Loading DLC titles for {0}…", target.Title);
         try
         {
             var archiveRoot = GogInstallerArchive.GetArchiveRoot(new DownloadSettings { GogArchiveDirectory = Root });
-            var (catalog, status) = await _inventory.ResolveImportProductAsync(preview, option.Product, loadDlcs, archiveRoot,
+            var (catalog, status) = await _inventory.ResolveImportProductAsync(preview, target, loadDlcs, archiveRoot,
                 GogArchiveInventory.ImportCheckpointPath, ct);
             if (_disposed || !ReferenceEquals(preview, _importPreview))
                 return;
-            if (catalog == null)
-            {
-                ImportStatus = GogArchiveStrings.Get("Catalog." + status, status.ToString());
-                if (status is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
-                    _importPreview = preview with { ReviewPaused = true };
-                if (_inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) is { } retryAt)
-                    ImportStatus += " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime());
-                return;
-            }
-            _importPreview = preview with { Catalog = catalog };
-            if (loadDlcs)
+
+            var paused = status is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited;
+            _importPreview = preview with { Catalog = catalog ?? preview.Catalog, ReviewPaused = paused };
+            ImportStatus = string.Empty;
+            if (catalog != null && loadDlcs)
             {
                 RefreshImportProductOptions();
-                var dlcs = catalog.Products.Where(item => item.BaseProductId == option.Product.Id).ToArray();
-                ImportStatus = Format("Import.DlcsLoaded", "{0} owned DLCs found for {1}.", dlcs.Length, option.Product.Title);
-                if (dlcs.Any(item => item.Title == $"GOG {item.Id}"))
-                    ImportStatus += " " + GogArchiveStrings.Get("Import.DlcTitlesMissing",
-                        "Select a DLC by its ID to load its title.");
+                if (!ImportProductOptions.Any(item => item.Product.Id == target.Id || item.Product.BaseProductId == target.Id))
+                    ImportProductInput = target.Id;
+
+                var dlcs = catalog.Products.Where(item => item.BaseProductId == target.Id).ToArray();
+                var unresolved = dlcs.Count(item => !item.HasKnownTitle);
+                ImportStatus = Format("Import.DlcsLoaded", "{0} owned DLCs found for {1}.", dlcs.Length, target.Title);
+                if (unresolved != 0)
+                    ImportStatus += " " + Format("Import.DlcTitlesMissing", "DLC titles still unknown: {0}.", unresolved);
             }
-            else
+            else if (catalog?.Products.FirstOrDefault(item => item.Id == target.Id) is { HasKnownTitle: true } product)
             {
-                var product = catalog.Products.Single(item => item.Id == option.Product.Id);
                 // Keep the result visible if the old search text no longer matches the loaded title.
                 ImportProductInput = product.Id;
                 RefreshImportProductOptions();
                 SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id);
                 ImportStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
             }
+
+            if (ct.IsCancellationRequested)
+                AddStatus(GogArchiveStrings.Get("Cancelled", "Inventory cancelled."));
+            else if (status != GogArchiveCatalogStatus.Available)
+                AddStatus(GogArchiveStrings.Get("Catalog." + status, status.ToString()));
+            if (_inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) is { } retryAt)
+                AddStatus(Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime()));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             ImportStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
         }
         finally { IsPackageBusy = false; }
+
+        void AddStatus(string text) => ImportStatus = string.IsNullOrEmpty(ImportStatus) ? text : ImportStatus + " · " + text;
     }
 
     private static string ImportProductKind(GogArchiveProduct? product) => product?.BaseProductId != null
         ? GogArchiveStrings.Get("Import.Kind.Dlc", "DLC")
-        : product != null && product.Title != $"GOG {product.Id}"
+        : product is { HasKnownTitle: true }
             ? GogArchiveStrings.Get("Import.Kind.Base", "Base game")
             : GogArchiveStrings.Get("Import.Kind.Unknown", "Unclassified");
 
@@ -234,7 +253,8 @@ public sealed partial class GogArchiveInventoryViewModel
             Owned = owned;
             FamilyTitle = product.BaseProductId is { } id ? baseProduct?.Title ?? $"GOG {id}" : product.Title;
             var parent = product.BaseProductId == null ? string.Empty : Format("Import.BaseProduct", "Base game: {0}", FamilyTitle);
-            Label = ProductLabel(product);
+            Label = product.HasKnownTitle ? ProductLabel(product) :
+                Format("Import.UnresolvedProductTitle", "Title unresolved (GOG {0})", product.Id);
             Details = string.Join(" · ", new[] { ImportProductKind(product), parent,
                 isCandidate ? GogArchiveStrings.Get("Import.Candidate", "Detected candidate") : string.Empty,
                 owned ? string.Empty : GogArchiveStrings.Get("Import.OwnershipUnconfirmed", "Ownership unconfirmed") }
@@ -244,7 +264,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
         internal GogArchiveProduct Product { get; }
         internal bool Owned { get; }
-        internal bool NeedsTitle => Product.Title == $"GOG {Product.Id}";
+        internal bool NeedsTitle => !Product.HasKnownTitle;
         public bool IsCandidate { get; }
         public bool IsDlc => Product.BaseProductId != null;
         internal string FamilyTitle { get; }

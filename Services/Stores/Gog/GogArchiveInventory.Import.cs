@@ -165,7 +165,7 @@ public sealed partial class GogArchiveInventory
             var prefixes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var product in _products.Values)
             {
-                if (product.Title == $"GOG {product.Id}")
+                if (!product.HasKnownTitle)
                     continue;
                 var title = GogArchiveImportNames.Title(product.Title);
                 Index(titles, title, product.Id);
@@ -184,7 +184,7 @@ public sealed partial class GogArchiveInventory
                     var parentTitle = GogArchiveImportNames.Title(parent.Title);
                     var dlcTitle = title.EndsWith(" dlc", StringComparison.Ordinal) ? title[..^4] : title;
                     Index(installerTitles, dlcTitle, product.Id);
-                    if (parent.Title != $"GOG {baseId}")
+                    if (parent.HasKnownTitle)
                         Index(installerTitles, parentTitle + " " + dlcTitle, product.Id);
                     if (GogArchiveImportNames.WithoutSubtitle(parent.Title) is { } shortTitle)
                         Index(installerTitles, shortTitle + " " + dlcTitle, product.Id);

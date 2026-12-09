@@ -65,12 +65,12 @@ public sealed partial class GogArchiveInventory
             if (!GogArchiveImportCheckpoint.IsFresh(state.CatalogFetchedAt))
                 return (null, GogArchiveCatalogStatus.Partial);
 
-            var cached = state.Products.GetValueOrDefault(product.Id);
             var catalog = state.BuildCatalog();
             var current = catalog.Products.FirstOrDefault(item => item.Id == product.Id);
             if (current == null || loadDlcs && (current.BaseProductId != null || catalog.UnclearParents.Contains(current.Id)))
                 return (null, GogArchiveCatalogStatus.Unavailable);
-            if (loadDlcs ? catalog.LoadedDlcLists.Contains(product.Id) : current.Title != $"GOG {product.Id}")
+            if (!loadDlcs && current.HasKnownTitle || loadDlcs && catalog.LoadedDlcLists.Contains(current.Id) &&
+                !catalog.Products.Any(item => item.BaseProductId == current.Id && !item.HasKnownTitle))
                 return (catalog, GogArchiveCatalogStatus.Available);
 
             var session = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
@@ -81,43 +81,83 @@ public sealed partial class GogArchiveInventory
 
             var diagnostics = new GogArchiveImportHttpDiagnostics(loadDlcs ? "ResolveDlcs" : "ResolveTitle");
             var clock = Stopwatch.StartNew();
+            var changed = false;
+            var status = GogArchiveCatalogStatus.Available;
             try
             {
-                var metadata = await installer.ReadArchiveProductAsync(product.Id, session.AccessToken, ct,
-                    metadataOnly: true, observeResponse: diagnostics.Observe).ConfigureAwait(false);
-                if (!auth.IsSameCatalogAccount(session))
-                    return (null, GogArchiveCatalogStatus.AccountChanged);
-                if (!loadDlcs && string.IsNullOrWhiteSpace(metadata.Title))
-                    return (null, GogArchiveCatalogStatus.Partial);
-                var updated = GogArchiveImportProduct.From(metadata, cached);
-                state.Products[product.Id] = loadDlcs ? updated with { DlcLookupCompleted = true } : updated;
-                Save();
-                return (state.BuildCatalog(), GogArchiveCatalogStatus.Available);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && Scan.IsMetadataError(ex))
-            {
-                if (!auth.IsSameCatalogAccount(session))
-                    return (null, GogArchiveCatalogStatus.AccountChanged);
-                if (diagnostics.FirstRestriction is { } restriction)
+                if (!loadDlcs || !catalog.LoadedDlcLists.Contains(current.Id))
                 {
-                    state.Paused = true;
-                    state.BlockedStatus = (int)restriction.Status;
-                    state.RetryAt = restriction.RetryAt;
-                    Save();
-                    return (null, restriction.CatalogStatus ?? GogArchiveCatalogStatus.Partial);
+                    status = await ResolveAsync(current.Id, baseProductId: null, loadDlcList: loadDlcs).ConfigureAwait(false);
+                    if (loadDlcs && status == GogArchiveCatalogStatus.Available)
+                        catalog = state.BuildCatalog();
                 }
-                return (null, GogArchiveCatalogStatus.Partial);
+
+                if (loadDlcs && status is GogArchiveCatalogStatus.Available or GogArchiveCatalogStatus.Partial)
+                {
+                    foreach (var dlc in catalog.Products.Where(item => item.BaseProductId == current.Id && !item.HasKnownTitle)
+                        .OrderBy(item => item.Id, StringComparer.Ordinal))
+                    {
+                        var result = await ResolveAsync(dlc.Id, current.Id, loadDlcList: false).ConfigureAwait(false);
+                        if (result != GogArchiveCatalogStatus.Available)
+                            status = result;
+                        if (result is not (GogArchiveCatalogStatus.Available or GogArchiveCatalogStatus.Partial))
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                status = GogArchiveCatalogStatus.Partial;
             }
             finally
             {
+                if (changed && checkpointFile != null && IsOutsideArchive(checkpointFile, archiveRoot) &&
+                    auth.GetCatalogAccountId(session.Generation) is { Length: > 0 })
+                    state.Save(checkpointFile);
                 diagnostics.Report(errorService, null, clock.Elapsed, ct.IsCancellationRequested);
             }
 
-            void Save()
+            return auth.IsSameCatalogAccount(session)
+                ? (state.BuildCatalog(), status) : (null, GogArchiveCatalogStatus.AccountChanged);
+
+            async Task<GogArchiveCatalogStatus> ResolveAsync(string id, string? baseProductId, bool loadDlcList)
             {
-                if (checkpointFile != null && IsOutsideArchive(checkpointFile, archiveRoot) &&
-                    auth.GetCatalogAccountId(session.Generation) is { Length: > 0 })
-                    state.Save(checkpointFile);
+                ct.ThrowIfCancellationRequested();
+                if (!auth.IsSameCatalogAccount(session))
+                    return GogArchiveCatalogStatus.AccountChanged;
+                try
+                {
+                    var metadata = await installer.ReadArchiveProductAsync(id, session.AccessToken, ct,
+                        metadataOnly: true, observeResponse: diagnostics.Observe).ConfigureAwait(false);
+                    if (!auth.IsSameCatalogAccount(session))
+                        return GogArchiveCatalogStatus.AccountChanged;
+                    if ((!loadDlcList && !GogArchiveProduct.IsKnownTitle(id, metadata.Title)) ||
+                        (baseProductId != null && metadata.BaseProductId is { } reportedParent && reportedParent != baseProductId))
+                        return GogArchiveCatalogStatus.Partial;
+
+                    var cached = state.Products.GetValueOrDefault(id);
+                    var updated = GogArchiveImportProduct.From(metadata, cached);
+                    if (loadDlcList && cached != null && GogArchiveImportCheckpoint.IsFresh(cached.FetchedAt))
+                        updated = updated with { DlcIds = updated.DlcIds.Union(cached.DlcIds, StringComparer.Ordinal).ToArray() };
+                    state.Products[id] = updated with
+                    {
+                        BaseProductId = updated.BaseProductId ?? baseProductId ?? cached?.BaseProductId,
+                        DlcLookupCompleted = loadDlcList || updated.DlcLookupCompleted
+                    };
+                    changed = true;
+                    return GogArchiveCatalogStatus.Available;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested && Scan.IsMetadataError(ex))
+                {
+                    if (diagnostics.FirstRestriction is not { CatalogStatus: { } blocked } restriction)
+                        return GogArchiveCatalogStatus.Partial;
+                    state.Paused = true;
+                    state.PickerPaused = true;
+                    state.BlockedStatus = (int)restriction.Status;
+                    state.RetryAt = restriction.RetryAt;
+                    changed = true;
+                    return blocked;
+                }
             }
         }
         finally { _importGate.Release(); }
@@ -208,6 +248,13 @@ public sealed partial class GogArchiveInventory
 
                 if (!_importOwnershipLoaded)
                     await ReadImportAccountAsync(session).ConfigureAwait(false);
+                if (_review.PickerPaused && work.Action == GogArchiveImportAction.Continue)
+                {
+                    _review.PickerPaused = false;
+                    _review.Paused = false;
+                    _review.BlockedStatus = null;
+                    _review.RetryAt = null;
+                }
                 if (work.Action == GogArchiveImportAction.LeaveOpen && work.Path != null &&
                     !_review.Paused && _folders.ContainsKey(work.Path))
                     _review.LeftOpen.Add(work.Path);
@@ -229,6 +276,7 @@ public sealed partial class GogArchiveInventory
                 if (_review != null)
                 {
                     _review.Paused = true;
+                    _review.PickerPaused = false;
                     _review.BlockedStatus = (int?)restriction?.Status ??
                         (ex is HttpRequestException { StatusCode: { } status } ? (int)status : null);
                     _review.RetryAt = restriction?.RetryAt;

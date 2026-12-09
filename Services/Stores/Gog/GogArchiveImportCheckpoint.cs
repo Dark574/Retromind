@@ -57,6 +57,8 @@ internal sealed class GogArchiveImportCheckpoint
     public string[] PendingPaths { get; set; } = [];
     public HashSet<string> LeftOpen { get; init; } = new(FileSystemPathIdentity.Comparer);
     public bool Paused { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PickerPaused { get; set; }
     public int? BlockedStatus { get; set; }
     public string? BlockedProduct { get; set; }
     public DateTimeOffset? RetryAt { get; set; }
@@ -79,16 +81,12 @@ internal sealed class GogArchiveImportCheckpoint
             var (id, title) = item;
             var baseId = parents.TryGetValue(id, out var matches) && matches.Count == 1 ? matches.Single() : null;
             var providerTitle = fresh.GetValueOrDefault(id)?.Title;
-            if ((string.IsNullOrWhiteSpace(providerTitle) || providerTitle == $"GOG {id}") &&
-                title == $"GOG {id}" && baseId != null)
+            if (!GogArchiveProduct.IsKnownTitle(id, providerTitle) && baseId != null)
                 providerTitle = fresh.GetValueOrDefault(baseId)?.DlcTitles?.GetValueOrDefault(id);
-            return new GogArchiveProduct(id, string.IsNullOrWhiteSpace(providerTitle) ? title : providerTitle, baseId);
+            return new GogArchiveProduct(id, GogArchiveProduct.IsKnownTitle(id, providerTitle) ? providerTitle! : title, baseId);
         }).ToArray();
-        var unnamedFamilies = products.Where(product => product.Title == $"GOG {product.Id}" && product.BaseProductId != null)
-            .Select(product => product.BaseProductId!).ToHashSet(StringComparer.Ordinal);
         return new(products, parents.Where(item => item.Value.Count > 1).Select(item => item.Key).ToHashSet(StringComparer.Ordinal),
-            fresh.Where(item => item.Value.DlcLookupCompleted ||
-                    item.Value.DlcTitles != null && !unnamedFamilies.Contains(item.Key))
+            fresh.Where(item => item.Value.DlcLookupCompleted || item.Value.DlcTitles != null)
                 .Select(item => item.Key).ToHashSet(StringComparer.Ordinal));
 
         void AddParent(string child, string parent)

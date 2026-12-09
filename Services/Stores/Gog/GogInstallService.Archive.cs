@@ -9,7 +9,13 @@ using System.Threading.Tasks;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed record GogArchiveProduct(string Id, string Title, string? BaseProductId);
+internal sealed record GogArchiveProduct(string Id, string Title, string? BaseProductId)
+{
+    internal bool HasKnownTitle => IsKnownTitle(Id, Title);
+
+    internal static bool IsKnownTitle(string id, string? title) =>
+        !string.IsNullOrWhiteSpace(title) && !string.Equals(title.Trim(), $"GOG {id}", StringComparison.OrdinalIgnoreCase);
+}
 internal sealed record GogArchiveFileMetadata(string? Id, string? Name, long? Size, string? Md5);
 internal sealed record GogArchiveVariant(GogInstallPlatform Platform, string Language, string? GroupId,
     string Version, IReadOnlyList<GogArchiveFileMetadata> Files);

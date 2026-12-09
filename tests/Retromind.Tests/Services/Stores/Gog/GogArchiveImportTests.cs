@@ -636,7 +636,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ReadOnlyPickerUsesCompleteLibraryAndLoadsOnlyASelectedMissingDlcTitle()
+    public async Task ReadOnlyPickerLoadsAllMissingTitlesForTheSelectedDlcFamily()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "12", "13"], ["11"]);
@@ -663,11 +663,17 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions);
         Assert.Equal("11", vm.SelectedImportProduct.Product.BaseProductId);
         Assert.Equal(requests, api.RequestPaths);
-        await vm.ResolveImportTitle.ExecuteAsync(null);
-        Assert.Equal(requests.Append("/products/12"), api.RequestPaths);
-        Assert.Equal("Extra Story", vm.SelectedImportProduct!.Product.Title);
+        Assert.True(vm.SelectedImportProduct.NeedsTitle);
         Assert.False(vm.ResolveImportTitle.CanExecute(null));
-
+        Assert.False(vm.SelectedImportRow.Chosen);
+        await vm.ResolveImportDlcs.ExecuteAsync(null);
+        Assert.Equal(requests.Concat(["/products/12", "/products/13"]), api.RequestPaths);
+        Assert.Equal("Extra Story", vm.SelectedImportProduct!.Product.Title);
+        Assert.False(vm.ResolveImportDlcs.CanExecute(null));
+        vm.ImportProductInput = "Other DLC";
+        Assert.Equal("13", Assert.Single(vm.ImportProductOptions).Product.Id);
+        vm.ImportProductInput = "Extra Story";
+        vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions);
         vm.UseImportChoice.Execute(null);
         Assert.True(vm.SelectedImportRow.Chosen);
         Assert.Equal("Extra Story", vm.SelectedImportRow.Products);
@@ -682,6 +688,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Chained Echoes", "Ashes of Elrant", "chained_echoes_ashes_of_elrant_1_342_84153.sh", "missing")]
     [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "legacy")]
+    [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "idsOnly")]
     [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "empty")]
     [InlineData("Battlefleet Gothic: Armada", "Space Marines", "setup_battlefleet_gothic_armada_-_space_marines_1.0.12_(64bit)_(41732).exe", "expanded")]
     public async Task ManualDlcPickerReusesCatalogAndFetchesOnlyTheSelectedBaseGame(string baseTitle, string dlcTitle,
@@ -763,7 +770,14 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(installer, Assert.Single(assignment.BoundInstallers).FileName);
         Assert.Empty(manifest.Assignments[0].BoundInstallers);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
-        Assert.Equal(cache == "expanded" ? [] : new[] { "/products/" + baseId }, api.RequestPaths);
+        string[] expected = cache switch
+        {
+            "expanded" => [],
+            "empty" => ["/products/" + ownedDlc],
+            "idsOnly" => ["/products/" + baseId, "/products/" + ownedDlc],
+            _ => ["/products/" + baseId]
+        };
+        Assert.Equal(expected, api.RequestPaths);
         Assert.Equal(0, api.DownlinksRequested);
         Assert.Equal(0, api.ChecksumsRequested);
 
@@ -771,14 +785,117 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         {
             var fixture = new Api([baseId, ownedDlc], [baseId]);
             fixture.AddProduct(baseId, baseTitle, []);
+            fixture.AddProduct(ownedDlc, dlcTitle, []);
             fixture.Responses["/products/" + baseId] = () => new(HttpStatusCode.OK)
             {
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     id = baseId, title = baseTitle, downloads = new { installers = Array.Empty<object>() },
-                    expanded_dlcs = new[] { new { id = ownedDlc, title = dlcTitle }, new { id = unownedDlc, title = "Unowned Extra" } }
+                    expanded_dlcs = new[] { new { id = ownedDlc, title = cache == "idsOnly" ? null : dlcTitle },
+                        new { id = unownedDlc, title = "Unowned Extra" } }
                 }), Encoding.UTF8, "application/json")
             };
+            return fixture;
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task DlcTitleLookupSavesPartialResultsAndRespectsOwnershipAndProviderRestrictions(HttpStatusCode failure)
+    {
+        const string baseId = "1482783682";
+        const string preNamed = "1158431875";
+        const string firstMissing = "1314028793";
+        const string failing = "1489389825";
+        const string lastMissing = "1733220395";
+        const string unowned = "1895718372";
+        const string otherGame = "2000000001";
+        const string otherDlc = "2000000002";
+        using var root = new TemporaryDirectory();
+        using var api = NewApi();
+        root.CreateFile("archive/BATTLETECH/battletech_flashpoint_1_9_1_686r_36568.sh", "fixture");
+        root.CreateFile("archive/Other Game/custom.exe", "fixture");
+        var before = Snapshot(root);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var checkpoint = root.GetPath("profile/import.json");
+        await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        var cached = GogArchiveImportCheckpoint.Load(checkpoint)!;
+        cached.Products[baseId] = new("BATTLETECH", null, [preNamed, firstMissing, failing, lastMissing, unowned], [],
+            DateTimeOffset.UtcNow, DlcTitles: new Dictionary<string, string> { [preNamed] = "Expanded DLC" }, DlcLookupCompleted: true);
+        cached.Products[otherGame] = new("Other Game", null, [otherDlc], [], DateTimeOffset.UtcNow);
+        cached.Save(checkpoint);
+
+        using var active = NewApi();
+        await active.SignInAsync();
+        active.Responses["/products/" + failing] = () =>
+        {
+            var response = new HttpResponseMessage(failure);
+            if (failure == HttpStatusCode.TooManyRequests)
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(2));
+            return response;
+        };
+        var preview = await active.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        var product = Assert.Single(preview.Products, item => item.Id == baseId);
+        Assert.DoesNotContain(preview.Rows, row => row.Status == GogArchiveImportStatus.Suggested &&
+            row.Products.Any(item => item.BaseProductId == baseId));
+        Assert.Empty(active.RequestPaths);
+        Assert.Equal(0, preview.Metrics.InstallerOpens);
+        var (catalog, status) = await active.Inventory.ResolveImportProductAsync(preview, product, loadDlcs: true,
+            setup.Settings.GogArchiveDirectory!, checkpoint, CancellationToken.None);
+
+        Assert.NotNull(catalog);
+        var reportsRestriction = failure != HttpStatusCode.NotFound;
+        string[] expected = reportsRestriction ? ["/products/" + firstMissing, "/products/" + failing]
+            : ["/products/" + firstMissing, "/products/" + failing, "/products/" + lastMissing];
+        Assert.Equal(expected, active.RequestPaths);
+        Assert.Equal(failure switch
+        {
+            HttpStatusCode.NotFound => GogArchiveCatalogStatus.Partial,
+            HttpStatusCode.TooManyRequests => GogArchiveCatalogStatus.RateLimited,
+            _ => GogArchiveCatalogStatus.AccessDenied
+        }, status);
+        Assert.Equal("Expanded DLC", Assert.Single(catalog.Products, item => item.Id == preNamed).Title);
+        Assert.Equal("First resolved title", Assert.Single(catalog.Products, item => item.Id == firstMissing).Title);
+        Assert.False(Assert.Single(catalog.Products, item => item.Id == failing).HasKnownTitle);
+        Assert.Equal(!reportsRestriction, Assert.Single(catalog.Products, item => item.Id == lastMissing).HasKnownTitle);
+        Assert.DoesNotContain(catalog.Products, item => item.Id == unowned);
+        Assert.False(Assert.Single(catalog.Products, item => item.Id == otherDlc).HasKnownTitle);
+        Assert.Equal(before, Snapshot(root));
+
+        using var reopened = NewApi();
+        await reopened.SignInAsync();
+        var afterRestart = await reopened.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        Assert.Equal("First resolved title", Assert.Single(afterRestart.Products, item => item.Id == firstMissing).Title);
+        Assert.Equal(reportsRestriction, afterRestart.ReviewPaused);
+        if (failure == HttpStatusCode.TooManyRequests)
+            Assert.True(afterRestart.RetryAt > DateTimeOffset.UtcNow);
+        if (failure == HttpStatusCode.Forbidden)
+        {
+            var resumed = await reopened.Inventory.PreviewImportAsync(setup.Store, setup.Settings,
+                work: new(GogArchiveImportAction.Continue), checkpointFile: checkpoint);
+            Assert.False(resumed.ReviewPaused);
+            Assert.Empty(reopened.RequestPaths);
+            reopened.AddProduct(failing, "Previously blocked title", []);
+            var (complete, completedStatus) = await reopened.Inventory.ResolveImportProductAsync(resumed, product,
+                loadDlcs: true, setup.Settings.GogArchiveDirectory!, checkpoint, CancellationToken.None);
+            Assert.Equal(GogArchiveCatalogStatus.Available, completedStatus);
+            Assert.NotNull(complete);
+            Assert.All(complete.Products.Where(item => item.BaseProductId == baseId), item => Assert.True(item.HasKnownTitle));
+            Assert.Equal(new[] { "/products/" + failing, "/products/" + lastMissing }, reopened.RequestPaths);
+        }
+        else
+            Assert.Empty(reopened.RequestPaths);
+
+        Api NewApi()
+        {
+            var fixture = new Api([baseId, preNamed, firstMissing, failing, lastMissing, otherGame, otherDlc], [baseId, otherGame]);
+            fixture.AddProduct(baseId, "BATTLETECH", []);
+            fixture.AddProduct(firstMissing, "First resolved title", []);
+            fixture.AddProduct(lastMissing, "Last resolved title", []);
+            fixture.AddProduct(otherGame, "Other Game", []);
             return fixture;
         }
     }

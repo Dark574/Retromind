@@ -3104,15 +3104,21 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Die vorgemerkte Zuordnungsänderung wurde verworfen.</value>
   </data>
   <data name="GogArchive.Import.FetchDlcs" xml:space="preserve">
-    <value>DLCs zu diesem Spiel laden</value>
+    <value>DLCs und Titel zu diesem Spiel laden</value>
   </data>
   <data name="GogArchive.Import.DlcsLoaded" xml:space="preserve">
     <value>{0} DLCs im Konto für {1} gefunden.</value>
   </data>
   <data name="GogArchive.Import.DlcTitlesMissing" xml:space="preserve">
-    <value>Bei DLCs ohne Titel kannst du den Eintrag mit der angezeigten ID wählen und den Titel nachladen.</value>
+    <value>Noch nicht aufgelöste DLC-Titel: {0}.</value>
   </data>
   <data name="GogArchive.Import.OwnershipUnconfirmed" xml:space="preserve">
     <value>Besitz nicht bestätigt</value>
+  </data>
+  <data name="GogArchive.Import.UnresolvedProductTitle" xml:space="preserve">
+    <value>Titel nicht aufgelöst (GOG {0})</value>
+  </data>
+  <data name="GogArchive.Import.LoadingDlcTitles" xml:space="preserve">
+    <value>DLC-Titel für {0} werden geladen …</value>
   </data>
 </root>
