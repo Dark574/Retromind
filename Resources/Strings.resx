@@ -2942,6 +2942,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Confirm this archive in Download settings to save assignments.</value>
   </data>
+  <data name="GogArchive.Import.Interrupted" xml:space="preserve">
+    <value>GOG interrupted the metadata check (HTTP {0}). Results gathered so far are shown.</value>
+  </data>
   <data name="GogArchive.Import.InvalidChoice" xml:space="preserve">
     <value>Choose a scanned folder and a unique title or product ID with no existing assignment.</value>
   </data>

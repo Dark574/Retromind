@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,6 +15,114 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveImportTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, GogArchiveCatalogStatus.AccessDenied)]
+    [InlineData(HttpStatusCode.Forbidden, GogArchiveCatalogStatus.AccessDenied)]
+    [InlineData(HttpStatusCode.TooManyRequests, GogArchiveCatalogStatus.RateLimited)]
+    public async Task ProductRestrictionStopsRequestsButKeepsSuggestionsAndSafeHttpEvidence(
+        HttpStatusCode status, object expected)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
+        root.CreateFile("archive/First/setup_first.exe", "data");
+        api.AddProduct("11", "First", [], api.Group("windows", "en", "en1", "1", api.Part("setup_first.exe", "data")));
+        api.AddProduct("12", "Blocked", [], api.Group("windows", "en", "en1", "1", api.Part("blocked.exe", "data")));
+        api.AddProduct("13", "Later", [], api.Group("windows", "en", "en1", "1", api.Part("later.exe", "data")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var products = new List<string>();
+        api.InspectRequest = request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.StartsWith("/products/", StringComparison.Ordinal))
+                return;
+            Assert.Equal("https", request.RequestUri.Scheme);
+            Assert.Equal("api.gog.com", request.RequestUri.Host);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal("fixture-token-1", request.Headers.Authorization?.Parameter);
+            products.Add(request.RequestUri.AbsolutePath);
+        };
+        api.Responses["/products/12"] = () =>
+        {
+            var response = new HttpResponseMessage(status)
+            {
+                Content = new StringContent("synthetic private body"),
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromMinutes(3)) }
+            };
+            response.Headers.TryAddWithoutValidation("RateLimit-Limit", "200");
+            response.Headers.TryAddWithoutValidation("RateLimit-Remaining", "0");
+            response.Headers.TryAddWithoutValidation("RateLimit-Policy", "opaque-partition-key");
+            return response;
+        };
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+
+        Assert.Equal((GogArchiveCatalogStatus)expected, preview.CatalogStatus);
+        Assert.Contains(preview.Rows, row => row.Status == GogArchiveImportStatus.Suggested && row.Products.Single().Id == "11");
+        Assert.Equal(new[] { "/products/11", "/products/12" }, products);
+        Assert.Equal("/products/12", api.RequestPaths[^1]);
+        Assert.Equal(0, preview.Metrics.InstallerOpens);
+        Assert.True(preview.HttpRestriction?.RetryAt > DateTimeOffset.UtcNow);
+        var report = Assert.Single(api.InventoryErrors.Reports);
+        Assert.Null(report.Exception);
+        var context = Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(report.Context);
+        Assert.Equal("api.gog.com/products/{id}", context["Endpoint"]);
+        Assert.Equal("12", context["ProductId"]);
+        Assert.Equal(((int)status).ToString(), context["HttpStatus"]);
+        Assert.Equal("3", context["SuccessfulResponsesBefore"]);
+        Assert.Equal("1", context["SuccessfulProductResponsesBefore"]);
+        Assert.Equal("True", context["BearerSent"]);
+        Assert.Equal("180", context["Retry-After"]);
+        Assert.Equal("200", context["RateLimit-Limit"]);
+        Assert.Equal("0", context["RateLimit-Remaining"]);
+        Assert.Equal("present", context["RateLimit-Policy"]);
+        var serialized = JsonSerializer.Serialize(report);
+        Assert.DoesNotContain("fixture-token", serialized);
+        Assert.DoesNotContain("synthetic private body", serialized);
+        Assert.DoesNotContain("opaque-partition-key", serialized);
+    }
+
+    [Fact]
+    public async Task InterruptedDownlinkPreservesEarlierNamesFromTheSameGroup()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        root.CreateFile("archive/Custom box/custom-name.exe", "part one");
+        api.AddProduct("11", "Example Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("custom-name.exe", "part one"), api.Part("second.bin", "second")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        api.Failures["/downlink/2"] = HttpStatusCode.TooManyRequests;
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+
+        Assert.Contains("429", vm.ImportStatus);
+        Assert.Single(vm.ImportRows, row => row.Path == "Custom box" && row.Status == GogArchiveImportStatus.Suggested);
+        Assert.Equal("/downlink/2", api.RequestPaths[^1]);
+        Assert.Equal(GogArchiveManifestStatus.Missing, (await setup.Store.LoadAsync(setup.Settings)).Status);
+    }
+
+    [Fact]
+    public async Task MissingProductKeepsPriorSuggestionsAndPermitsLaterProducts()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
+        root.CreateFile("archive/First/setup_first.exe", "first");
+        root.CreateFile("archive/Last/setup_last.exe", "last");
+        api.AddProduct("11", "First", [], api.Group("windows", "en", "en1", "1", api.Part("setup_first.exe", "first")));
+        api.AddProduct("13", "Last", [], api.Group("windows", "en", "en1", "1", api.Part("setup_last.exe", "last")));
+        api.Failures["/products/12"] = HttpStatusCode.NotFound;
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+
+        Assert.Equal(GogArchiveCatalogStatus.Partial, preview.CatalogStatus);
+        Assert.Equal(new[] { "11", "13" }, preview.Rows.Where(row => row.Status == GogArchiveImportStatus.Suggested)
+            .Select(row => row.Products.Single().Id));
+        Assert.Contains("/products/13", api.RequestPaths);
+        Assert.Null(preview.HttpRestriction);
+        Assert.Equal("404", Assert.Single(api.InventoryErrors.Reports).Context!["HttpStatus"]);
+    }
+
     [Fact]
     public async Task PreviewUsesNamesAndScopedHintsWithoutOpeningAnyInstaller()
     {

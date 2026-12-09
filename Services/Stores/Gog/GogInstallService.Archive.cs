@@ -28,12 +28,12 @@ public sealed partial class GogInstallService
         bool HasCompleteVariantList, bool HasUnknownPlatform, string? BaseProductId);
 
     internal async Task<HashSet<string>> ReadOwnedProductIdsAsync(string accessToken, CancellationToken ct,
-        bool requireOwnedList = false, bool metadataOnly = false)
+        bool requireOwnedList = false, bool metadataOnly = false, GogArchiveResponseObserver? observeResponse = null)
     {
         var uri = new Uri(EmbedBaseUri, "user/data/games");
         using var request = CreateAuthorizedRequest(uri, accessToken);
         using var response = metadataOnly
-            ? await SendArchiveMetadataAsync(request, ct).ConfigureAwait(false)
+            ? await SendArchiveMetadataAsync(request, ct, GogArchiveApiEndpoint.Ownership, observeResponse).ConfigureAwait(false)
             : await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -53,12 +53,12 @@ public sealed partial class GogInstallService
     }
 
     internal async Task<ArchiveProductMetadata> ReadArchiveProductAsync(string productId, string accessToken,
-        CancellationToken ct, bool metadataOnly = false)
+        CancellationToken ct, bool metadataOnly = false, GogArchiveResponseObserver? observeResponse = null)
     {
         var uri = new Uri(ApiBaseUri, $"products/{Uri.EscapeDataString(productId)}?expand=downloads,expanded_dlcs");
         using var request = CreateAuthorizedRequest(uri, accessToken);
         using var response = metadataOnly
-            ? await SendArchiveMetadataAsync(request, ct).ConfigureAwait(false)
+            ? await SendArchiveMetadataAsync(request, ct, GogArchiveApiEndpoint.Product, observeResponse).ConfigureAwait(false)
             : await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         using var json = await ParseArchiveJsonAsync(response, metadataOnly, ct).ConfigureAwait(false);

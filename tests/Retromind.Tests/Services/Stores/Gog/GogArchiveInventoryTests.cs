@@ -748,6 +748,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         internal int DownlinksRequested { get; private set; }
         internal int ChecksumsRequested { get; private set; }
         internal Func<string, CancellationToken, Task>? BeforeRequest { get; set; }
+        internal Action<HttpRequestMessage>? InspectRequest { get; set; }
+        internal RecordingErrorService InventoryErrors { get; } = new();
 
         internal Fixture(string[] owned, string[] games, bool signedIn = true)
         {
@@ -756,7 +758,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             _signedIn = signedIn;
             _client = new HttpClient(this, disposeHandler: false);
             Auth = new GogAuthService(_secrets, new GogOAuthClient(_client), new GogPkceService(), new RecordingErrorService());
-            Inventory = new GogArchiveInventory(Auth, new GogLibraryService(Auth, _client), new GogInstallService(Auth, _client, _client, _client));
+            Inventory = new GogArchiveInventory(Auth, new GogLibraryService(Auth, _client),
+                new GogInstallService(Auth, _client, _client, _client), InventoryErrors);
         }
 
         internal async Task SignInAsync(string account = "primary")
@@ -817,6 +820,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             }
             MetadataRequests++;
             RequestPaths.Add(path);
+            InspectRequest?.Invoke(request);
             if (BeforeRequest != null)
                 await BeforeRequest(path, ct);
             if (Responses.TryGetValue(path, out var respond))

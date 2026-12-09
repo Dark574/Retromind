@@ -41,7 +41,8 @@ public sealed class GogLibraryService
     }
 
     internal async Task<IReadOnlyList<StoreGameRecord>> GetOwnedGamesAsync(
-        GogAuthService.CatalogSession session, CancellationToken ct, Action? requestStarted = null, bool refresh = false)
+        GogAuthService.CatalogSession session, CancellationToken ct, Action? requestStarted = null, bool refresh = false,
+        GogArchiveResponseObserver? observeResponse = null)
     {
         var cache = _catalogs.GetValue(session.Generation, static _ => new CatalogCache());
         if (!refresh && cache.Snapshot is { } snapshot && snapshot.ExpiresAt > DateTimeOffset.UtcNow)
@@ -65,7 +66,8 @@ public sealed class GogLibraryService
             while (page <= totalPages && page <= maxPages)
             {
                 requestStarted?.Invoke();
-                var pageRoot = await GetFilteredProductsPageAsync(session.AccessToken, page, refresh, ct).ConfigureAwait(false);
+                var pageRoot = await GetFilteredProductsPageAsync(session.AccessToken, page, refresh, ct, observeResponse)
+                    .ConfigureAwait(false);
                 if (!_authService.IsCurrentCatalogSession(session))
                     return [];
 
@@ -124,7 +126,8 @@ public sealed class GogLibraryService
         }
     }
 
-    private async Task<JsonElement> GetFilteredProductsPageAsync(string accessToken, int page, bool strict, CancellationToken ct)
+    private async Task<JsonElement> GetFilteredProductsPageAsync(string accessToken, int page, bool strict, CancellationToken ct,
+        GogArchiveResponseObserver? observeResponse)
     {
         var requestUri = new Uri($"{FilteredProductsEndpoint}?mediaType=1&page={page}");
 
@@ -133,6 +136,7 @@ public sealed class GogLibraryService
         request.Headers.Accept.ParseAdd("application/json");
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+        observeResponse?.Invoke(GogArchiveApiEndpoint.Library, request, response);
         if (strict)
         {
             GogArchiveRateLimit.ThrowIfLimited(response);

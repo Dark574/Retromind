@@ -41,13 +41,15 @@ public sealed partial class GogInstallService
         HttpClient archiveMetadataClient) : this(authService, httpClient, downloadHttpClient) =>
         _archiveMetadataOverride = archiveMetadataClient;
 
-    private async Task<HttpResponseMessage> SendArchiveMetadataAsync(HttpRequestMessage request, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendArchiveMetadataAsync(HttpRequestMessage request, CancellationToken ct,
+        GogArchiveApiEndpoint endpoint, GogArchiveResponseObserver? observeResponse)
     {
         if (request.Headers.UserAgent.Count == 0)
             foreach (var userAgent in _httpClient.DefaultRequestHeaders.UserAgent)
                 request.Headers.UserAgent.Add(userAgent);
         var response = await (_archiveMetadataOverride ?? ArchiveMetadataClient)
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        observeResponse?.Invoke(endpoint, request, response);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             using (response)
@@ -86,7 +88,7 @@ public sealed partial class GogInstallService
 
     internal async Task<GogArchiveFileMetadata> ReadComparisonPartAsync(ArchivePart part, string accessToken,
         IDictionary<string, GogDownloadChecksum?> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct,
-        bool nameOnly = false)
+        bool nameOnly = false, GogArchiveResponseObserver? observeResponse = null)
     {
         var result = new GogArchiveFileMetadata(null, null, null, null);
         if (string.IsNullOrWhiteSpace(part.Downlink))
@@ -94,7 +96,8 @@ public sealed partial class GogInstallService
 
         using var request = CreateAuthorizedRequest(RequireArchiveDownlinkUri(part.Downlink), accessToken);
         downlinkStarted();
-        using var response = await SendArchiveMetadataAsync(request, ct).ConfigureAwait(false);
+        using var response = await SendArchiveMetadataAsync(request, ct, GogArchiveApiEndpoint.Downlink, observeResponse)
+            .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var link = ParseResolvedDownlink(System.Text.Encoding.UTF8.GetString(
             await ReadArchiveJsonAsync(response, ct).ConfigureAwait(false)));
@@ -117,7 +120,8 @@ public sealed partial class GogInstallService
             checksums.Add(uri.AbsoluteUri, null);
             checksumStarted();
             using var xmlRequest = new HttpRequestMessage(HttpMethod.Get, uri);
-            using var xmlResponse = await SendArchiveMetadataAsync(xmlRequest, ct).ConfigureAwait(false);
+            using var xmlResponse = await SendArchiveMetadataAsync(xmlRequest, ct, GogArchiveApiEndpoint.Checksum, observeResponse)
+                .ConfigureAwait(false);
             xmlResponse.EnsureSuccessStatusCode();
             var mediaType = xmlResponse.Content.Headers.ContentType?.MediaType;
             var mislabeledXml = IsMislabeledChecksumXml(xmlResponse, uri, name, part.Size);

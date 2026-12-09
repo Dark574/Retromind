@@ -163,7 +163,14 @@ public sealed partial class GogArchiveInventoryViewModel
                 counts[GogArchiveImportStatus.Confirmed].Count());
             if (preview.ReadStatus != GogArchiveReadStatus.Available)
                 ImportStatus += " · " + GogArchiveStrings.Get("Read." + preview.ReadStatus, preview.ReadStatus.ToString());
-            if (preview.CatalogStatus != GogArchiveCatalogStatus.Available)
+            if (preview.HttpRestriction is { } restriction)
+            {
+                ImportStatus += " · " + Format("Import.Interrupted", "GOG interrupted the metadata check (HTTP {0}). Results gathered so far are shown.",
+                    (int)restriction.Status);
+                if (restriction.RetryAt is { } retryAt)
+                    ImportStatus += " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime());
+            }
+            else if (preview.CatalogStatus != GogArchiveCatalogStatus.Available)
                 ImportStatus += " · " + GogArchiveStrings.Get("Catalog." + preview.CatalogStatus, preview.CatalogStatus.ToString());
             if (ConfirmedSelectionFor(root) == null)
                 ImportStatus += " · " + GogArchiveStrings.Get("Import.ReadOnly", "Confirm this archive in Download settings to save assignments.");

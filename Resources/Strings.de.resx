@@ -2944,6 +2944,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Bestätige dieses Archiv in den Download-Einstellungen, um Zuordnungen zu speichern.</value>
   </data>
+  <data name="GogArchive.Import.Interrupted" xml:space="preserve">
+    <value>GOG hat die Metadatenprüfung unterbrochen (HTTP {0}). Die bisherigen Ergebnisse werden angezeigt.</value>
+  </data>
   <data name="GogArchive.Import.InvalidChoice" xml:space="preserve">
     <value>Wähle einen erfassten Ordner und einen eindeutigen Titel oder eine Produkt-ID ohne bestehende Zuordnung.</value>
   </data>

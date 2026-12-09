@@ -22,7 +22,7 @@ internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, L
 internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manifest, object AccountGeneration,
     GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, IReadOnlyList<GogArchiveProduct> Products,
     IReadOnlyList<GogArchiveImportRow> Rows, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity> Directories,
-    GogArchiveInventoryMetrics Metrics);
+    GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction);
 
 public sealed partial class GogArchiveInventory
 {
@@ -33,9 +33,14 @@ public sealed partial class GogArchiveInventory
         return Task.Run(async () =>
         {
             var manifest = await store.LoadAsync(settings, ct).ConfigureAwait(false);
-            return await new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), progress,
-                completedDirectories: null, adoption: null, ct).PreviewImportAsync(store, settings, manifest, account)
-                .ConfigureAwait(false);
+            var diagnostics = new GogArchiveImportHttpDiagnostics();
+            try
+            {
+                return await new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), progress,
+                    completedDirectories: null, adoption: null, ct, diagnostics).PreviewImportAsync(store, settings, manifest, account)
+                    .ConfigureAwait(false);
+            }
+            finally { diagnostics.Report(errorService); }
         }, ct);
     }
 
@@ -85,7 +90,7 @@ public sealed partial class GogArchiveInventory
                 Report(GogArchiveScanPhase.Suggesting, true);
                 var rows = BuildImportRows(manifest);
                 VerifyArchive(session);
-                if (_catalogStatus is GogArchiveCatalogStatus.AccountChanged or GogArchiveCatalogStatus.AccessDenied)
+                if (_catalogStatus == GogArchiveCatalogStatus.AccountChanged)
                     rows = BuildImportRows(manifest);
                 return Result(_readStatus, rows);
             }
@@ -97,7 +102,7 @@ public sealed partial class GogArchiveInventory
             GogArchiveImportPreview Result(GogArchiveReadStatus state, IReadOnlyList<GogArchiveImportRow> rows) =>
                 new(manifest, resolvedAccount, state, _catalogStatus, CatalogProducts(), rows,
                     _folders.ToDictionary(item => item.Key, item => item.Value.Directory.Entry, FileSystemPathIdentity.Comparer),
-                    Finish(state, [], []).Metrics);
+                    Finish(state, [], []).Metrics, importHttp?.FirstRestriction);
         }
 
         private void IndexImportHints()
@@ -208,7 +213,8 @@ public sealed partial class GogArchiveInventory
             var rows = manifest.Assignments.Select(entry => new GogArchiveImportRow(entry.RelativePath,
                 GogArchiveImportStatus.Confirmed, [new(entry.ProductId, entry.ProductTitle ?? Product(entry.ProductId).Title, entry.BaseProductId)],
                 GogArchiveImportHint.None)).ToList();
-            var hasCatalog = _catalogStatus is GogArchiveCatalogStatus.Available or GogArchiveCatalogStatus.Partial;
+            var hasCatalog = _catalogStatus is GogArchiveCatalogStatus.Available or GogArchiveCatalogStatus.Partial or
+                GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited;
             foreach (var folder in _folders.Values)
             {
                 ct.ThrowIfCancellationRequested();
