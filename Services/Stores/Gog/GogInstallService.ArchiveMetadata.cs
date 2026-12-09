@@ -27,6 +27,8 @@ internal sealed class GogArchiveRateLimit(DateTimeOffset? retryAt) : HttpRequest
 
 public sealed partial class GogInstallService
 {
+    private const int MaxMislabeledChecksumBytes = 64 * 1024;
+
     private static readonly HttpClient ArchiveMetadataClient = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -117,13 +119,15 @@ public sealed partial class GogInstallService
             using var xmlResponse = await SendArchiveMetadataAsync(xmlRequest, ct).ConfigureAwait(false);
             xmlResponse.EnsureSuccessStatusCode();
             var mediaType = xmlResponse.Content.Headers.ContentType?.MediaType;
-            if (string.Equals(mediaType, "application/xml", StringComparison.OrdinalIgnoreCase) ||
+            var mislabeledXml = IsMislabeledChecksumXml(xmlResponse, uri, name, part.Size);
+            if (mislabeledXml || string.Equals(mediaType, "application/xml", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(mediaType, "text/xml", StringComparison.OrdinalIgnoreCase) ||
                 mediaType?.EndsWith("+xml", StringComparison.OrdinalIgnoreCase) == true)
             {
                 try
                 {
-                    var xml = await ReadLimitedChecksumMetadataAsync(xmlResponse.Content, ct).ConfigureAwait(false);
+                    var xml = await ReadLimitedChecksumMetadataAsync(xmlResponse.Content, ct,
+                        maximumBytes: mislabeledXml ? xmlResponse.Content.Headers.ContentLength : null).ConfigureAwait(false);
                     using var stream = new MemoryStream(xml, writable: false);
                     using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
                     if (TryParseDownloadChecksum(reader, out var parsed))
@@ -134,5 +138,17 @@ public sealed partial class GogInstallService
             checksums[uri.AbsoluteUri] = checksum;
         }
         return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5 };
+    }
+
+    private static bool IsMislabeledChecksumXml(HttpResponseMessage response, Uri checksumUri,
+        string installerName, long? catalogSize)
+    {
+        var headers = response.Content.Headers;
+        // GOG may serve the named XML checksum document as binary/octet-stream.
+        return string.Equals(headers.ContentType?.MediaType, "binary/octet-stream", StringComparison.OrdinalIgnoreCase) &&
+            response.StatusCode == HttpStatusCode.OK && response.Headers.Location == null &&
+            headers.ContentRange == null && headers.ContentDisposition == null && headers.ContentEncoding.Count == 0 &&
+            headers.ContentLength is > 0 and <= MaxMislabeledChecksumBytes && headers.ContentLength < catalogSize &&
+            string.Equals(Uri.UnescapeDataString(checksumUri.Segments[^1]), installerName + ".xml", StringComparison.OrdinalIgnoreCase);
     }
 }

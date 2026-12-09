@@ -731,10 +731,13 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
     <data name="Gog.LibraryLoadFailed" xml:space="preserve"><value>GOG-Bibliothek konnte nicht geladen werden.</value></data>
     <data name="Gog.LibraryEmpty" xml:space="preserve"><value>Keine GOG-Spiele gefunden.</value></data>
     <data name="Gog.CallbackInvalidUri" xml:space="preserve"><value>Der eingegebene Wert ist keine gültige URL.</value></data>
-    <data name="Gog.BrowserFallbackHint" xml:space="preserve"><value>Schließe die Anmeldung im Browser ab. Kopiere danach die finale URL aus der Adresszeile des Browsers und füge sie hier ein.</value></data>
+    <data name="Gog.BrowserFallbackHint" xml:space="preserve"><value>Falls sich der Browser nicht öffnet, kopiere die Anmelde-URL und öffne sie in deinem Browser. Kopiere nach der Anmeldung die finale URL aus der Adresszeile und füge sie hier ein.</value></data>
     <data name="Gog.CallbackUrlLabel" xml:space="preserve"><value>Finale Callback-URL</value></data>
     <data name="Gog.CallbackUnexpectedEndpoint" xml:space="preserve"><value>Die URL entspricht nicht der erwarteten GOG-Callback-Adresse.</value></data>
     <data name="Gog.ReopenBrowser" xml:space="preserve"><value>Browser erneut öffnen</value></data>
+    <data name="Gog.CopyAuthorizationUrl" xml:space="preserve"><value>Anmelde-URL kopieren</value></data>
+    <data name="Gog.AuthorizationUrlCopied" xml:space="preserve"><value>Anmelde-URL kopiert.</value></data>
+    <data name="Gog.AuthorizationUrlCopyFailed" xml:space="preserve"><value>Die Anmelde-URL konnte nicht kopiert werden.</value></data>
     <data name="Gog.BrowserOpenFailed" xml:space="preserve"><value>Der Systembrowser konnte nicht geöffnet werden.</value></data>
     <data name="Gog.GameFallbackTitleFormat" xml:space="preserve"><value>GOG {0}</value></data>
     <data name="Gog.Picker.NoNewForNode" xml:space="preserve"><value>Die Auswahl enthielt keine neuen GOG-Spiele für diese Kategorie.</value></data>

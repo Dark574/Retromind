@@ -10,7 +10,7 @@
         ShowInTaskbar="False">
 
     <Grid Margin="20"
-          RowDefinitions="Auto,Auto,Auto"
+          RowDefinitions="Auto,Auto,Auto,Auto"
           RowSpacing="12">
         <TextBlock x:Name="MessageTextBlock"
                    Grid.Row="0"
@@ -18,6 +18,19 @@
                    TextWrapping="Wrap" />
 
         <StackPanel Grid.Row="1" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button x:Name="ReopenBrowserButton"
+                        IsEnabled="False"
+                        Click="OnReopenBrowserClick" />
+                <Button x:Name="CopyAuthorizationUrlButton"
+                        IsEnabled="False"
+                        Click="OnCopyAuthorizationUrlClick" />
+            </StackPanel>
+            <TextBlock x:Name="BrowserStatusTextBlock" TextWrapping="Wrap" IsVisible="False" />
+            <TextBlock x:Name="ClipboardStatusTextBlock" TextWrapping="Wrap" IsVisible="False" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Spacing="6">
             <TextBlock x:Name="CallbackUrlLabel" />
             <TextBox x:Name="CallbackUrlBox"
                      PlaceholderText="https://embed.gog.com/on_login_success?..." />
@@ -27,18 +40,13 @@
                        IsVisible="False" />
         </StackPanel>
 
-        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-            <Button x:Name="ReopenBrowserButton"
-                    Grid.Column="0"
-                    Click="OnReopenBrowserClick" />
-            <Button Grid.Column="2"
-                    Content="{x:Static p:Strings.Button_Ok}"
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="{x:Static p:Strings.Button_Ok}"
                     IsDefault="True"
                     Click="OnOkClick" />
-            <Button Grid.Column="3"
-                    Content="{x:Static p:Strings.Button_Cancel}"
+            <Button Content="{x:Static p:Strings.Button_Cancel}"
                     IsCancel="True"
                     Click="OnCancelClick" />
-        </Grid>
+        </StackPanel>
     </Grid>
 </Window>

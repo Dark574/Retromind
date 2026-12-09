@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
@@ -12,17 +13,20 @@ namespace Retromind.Views;
 
 public partial class GogBrowserCallbackView : Window
 {
-    private readonly Uri _authorizeUri;
+    private readonly Uri? _authorizeUri;
     private readonly Uri _expectedCallbackUri;
+    private CancellationToken _browserCancellation;
     private TextBox _callbackUrlBox = null!;
     private TextBlock _messageTextBlock = null!;
     private TextBlock _callbackUrlLabel = null!;
     private Button _reopenBrowserButton = null!;
+    private Button _copyAuthorizationUrlButton = null!;
+    private TextBlock _browserStatusTextBlock = null!;
+    private TextBlock _clipboardStatusTextBlock = null!;
     private TextBlock _validationTextBlock = null!;
 
     public GogBrowserCallbackView()
     {
-        _authorizeUri = new Uri("https://auth.gog.com/auth");
         _expectedCallbackUri = new Uri("https://embed.gog.com/on_login_success?origin=client");
         InitializeComponent();
         ApplyLocalizedText();
@@ -33,6 +37,8 @@ public partial class GogBrowserCallbackView : Window
     {
         _authorizeUri = authorizeUri;
         _expectedCallbackUri = expectedCallbackUri;
+        _reopenBrowserButton.IsEnabled = true;
+        _copyAuthorizationUrlButton.IsEnabled = true;
     }
 
     public Uri? CallbackUri { get; private set; }
@@ -40,6 +46,8 @@ public partial class GogBrowserCallbackView : Window
     public async Task<Uri?> CaptureAsync(Window owner, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        using var browserCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _browserCancellation = browserCancellation.Token;
         using var cancellationRegistration = ct.Register(() =>
             Dispatcher.UIThread.Post(() =>
             {
@@ -47,15 +55,23 @@ public partial class GogBrowserCallbackView : Window
                     Close(false);
             }));
 
-        var accepted = await ShowDialog<bool>(owner);
-        ct.ThrowIfCancellationRequested();
-        return accepted ? CallbackUri : null;
+        try
+        {
+            var accepted = await ShowDialog<bool>(owner);
+            ct.ThrowIfCancellationRequested();
+            return accepted ? CallbackUri : null;
+        }
+        finally
+        {
+            await browserCancellation.CancelAsync();
+        }
     }
 
-    protected override void OnOpened(EventArgs e)
+    protected override async void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
         _callbackUrlBox.Focus();
+        await OpenBrowserAsync();
     }
 
     private void OnOkClick(object? sender, RoutedEventArgs e)
@@ -82,15 +98,58 @@ public partial class GogBrowserCallbackView : Window
         Close(false);
     }
 
-    private void OnReopenBrowserClick(object? sender, RoutedEventArgs e)
+    private async void OnReopenBrowserClick(object? sender, RoutedEventArgs e)
     {
-        if (SystemBrowserLauncher.TryOpen(_authorizeUri, out _))
-        {
-            HideValidationMessage();
-            return;
-        }
+        await OpenBrowserAsync();
+    }
 
-        ShowValidationMessage(T("Gog.BrowserOpenFailed", "The system browser could not be opened."));
+    private async Task OpenBrowserAsync()
+    {
+        if (_authorizeUri == null)
+            return;
+
+        try
+        {
+            _browserStatusTextBlock.IsVisible = false;
+            if (!await SystemBrowserLauncher.TryOpenQuietlyAsync(_authorizeUri, _browserCancellation) &&
+                !_browserCancellation.IsCancellationRequested)
+            {
+                _browserStatusTextBlock.Text = T("Gog.BrowserOpenFailed", "The system browser could not be opened.");
+                _browserStatusTextBlock.IsVisible = true;
+            }
+        }
+        catch (OperationCanceledException) when (_browserCancellation.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async void OnCopyAuthorizationUrlClick(object? sender, RoutedEventArgs e)
+    {
+        if (_authorizeUri == null)
+            return;
+
+        var clipboard = Clipboard;
+        var copied = await CopyAuthorizationUrlAsync(_authorizeUri, clipboard == null ? null : clipboard.SetTextAsync);
+        _clipboardStatusTextBlock.Text = copied
+            ? T("Gog.AuthorizationUrlCopied", "Sign-in URL copied.")
+            : T("Gog.AuthorizationUrlCopyFailed", "The sign-in URL could not be copied.");
+        _clipboardStatusTextBlock.IsVisible = true;
+    }
+
+    internal static async Task<bool> CopyAuthorizationUrlAsync(Uri authorizeUri, Func<string, Task>? writeText)
+    {
+        if (writeText == null)
+            return false;
+
+        try
+        {
+            await writeText(authorizeUri.AbsoluteUri);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private void ApplyLocalizedText()
@@ -98,21 +157,16 @@ public partial class GogBrowserCallbackView : Window
         Title = T("Gog.EmbeddedLoginTitle", "GOG sign-in");
         _messageTextBlock.Text = T(
             "Gog.BrowserFallbackHint",
-            "Complete sign-in in your browser. Then copy the final URL from the browser address bar and paste it here.");
+            "If the browser does not open, copy the sign-in URL and open it in your browser. After signing in, copy the final URL from the address bar and paste it here.");
         _callbackUrlLabel.Text = T("Gog.CallbackUrlLabel", "Final callback URL");
         _reopenBrowserButton.Content = T("Gog.ReopenBrowser", "Reopen browser");
+        _copyAuthorizationUrlButton.Content = T("Gog.CopyAuthorizationUrl", "Copy sign-in URL");
     }
 
     private void ShowValidationMessage(string message)
     {
         _validationTextBlock.Text = message;
         _validationTextBlock.IsVisible = true;
-    }
-
-    private void HideValidationMessage()
-    {
-        _validationTextBlock.Text = string.Empty;
-        _validationTextBlock.IsVisible = false;
     }
 
     private void InitializeComponent()
@@ -122,6 +176,9 @@ public partial class GogBrowserCallbackView : Window
         _messageTextBlock = FindRequiredControl<TextBlock>("MessageTextBlock");
         _callbackUrlLabel = FindRequiredControl<TextBlock>("CallbackUrlLabel");
         _reopenBrowserButton = FindRequiredControl<Button>("ReopenBrowserButton");
+        _copyAuthorizationUrlButton = FindRequiredControl<Button>("CopyAuthorizationUrlButton");
+        _browserStatusTextBlock = FindRequiredControl<TextBlock>("BrowserStatusTextBlock");
+        _clipboardStatusTextBlock = FindRequiredControl<TextBlock>("ClipboardStatusTextBlock");
         _validationTextBlock = FindRequiredControl<TextBlock>("ValidationTextBlock");
     }
 

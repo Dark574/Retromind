@@ -139,11 +139,11 @@ public sealed partial class GogInstallService
         Action requestStarted, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(part.Downlink))
-            return new GogArchiveFileMetadata(part.Id, null, part.Size, null);
+            return new GogArchiveFileMetadata(part.Id, null, null, null);
         requestStarted();
         var link = await ResolveDownlinkAsync(part.Downlink, accessToken, ct).ConfigureAwait(false);
         if (link == null)
-            return new GogArchiveFileMetadata(part.Id, null, part.Size, null);
+            return new GogArchiveFileMetadata(part.Id, null, null, null);
 
         var name = ResolveFileName(link.DownloadUrl, string.Empty);
         if (string.IsNullOrWhiteSpace(name) || !string.Equals(
@@ -165,7 +165,7 @@ public sealed partial class GogInstallService
             }
         }
 
-        return new GogArchiveFileMetadata(part.Id, name.Length == 0 ? null : name, checksum?.TotalSize ?? part.Size, checksum?.Md5);
+        return new GogArchiveFileMetadata(part.Id, name.Length == 0 ? null : name, checksum?.TotalSize, checksum?.Md5);
     }
 
     internal static bool IsArchiveProductId(string? id) =>

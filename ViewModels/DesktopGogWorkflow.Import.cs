@@ -222,13 +222,13 @@ internal sealed partial class DesktopGogWorkflow
             }
             catch (TimeoutException ex)
             {
-                Debug.WriteLine($"[GOG] Interactive sign-in timed out: {ex.Message}");
+                Debug.WriteLine($"[GOG] Interactive sign-in timed out ({ex.GetType().Name}).");
                 await ShowConfirmDialog(owner, T("Gog.SignInTimeout", "GOG sign-in timed out. Please retry."));
                 return;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[GOG] Interactive sign-in failed: {ex.Message}");
+                Debug.WriteLine($"[GOG] Interactive sign-in failed ({ex.GetType().Name}).");
                 await ShowConfirmDialog(
                     owner,
                     GetGogSignInErrorMessage(ex));
@@ -463,9 +463,6 @@ internal sealed partial class DesktopGogWorkflow
         System.Threading.CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-
-        if (!SystemBrowserLauncher.TryOpen(authorizeUri, out var browserError))
-            throw new InvalidOperationException("Could not open system browser for GOG login.", browserError);
 
         var redirectUri = ResolveRedirectUriFromAuthorizeUri(authorizeUri);
         var dialog = new GogBrowserCallbackView(authorizeUri, redirectUri);

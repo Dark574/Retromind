@@ -653,6 +653,68 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         output.WriteLine("Cancellation at the start of verification returned without an inventory and left path/hash snapshot unchanged.");
     }
 
+    [Theory]
+    [InlineData(2_161_488, 2_097_152)]
+    [InlineData(1_014_992, 1_048_576)]
+    public async Task InitialInventoryFindsStandaloneExeDespiteRoundedCatalogSize(int size, long catalogSize)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Fixture(["123"], ["123"]);
+        var content = new string('a', size);
+        root.CreateFile("Unrelated/setup.exe", content);
+        api.AddProduct("123", "Example Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", content, catalogSize: catalogSize)));
+
+        var scan = await api.ScanAsync(root.RootPath);
+
+        var package = Assert.Single(Find(scan, "Unrelated").Packages);
+        Assert.Equal(GogArchiveEvidence.Current, package.Evidence);
+        Assert.Equal(size, Assert.Single(package.Variant.Files).Size);
+        Assert.Equal(GogArchivePartStatus.Verified, Assert.Single(package.Parts).Status);
+    }
+
+    [Fact]
+    public async Task RoundedSizeFindsLargeBinButExactProviderSizeStillGatesVerification()
+    {
+        const long catalog = 4_293_918_720;
+        const long local = 4_294_967_294;
+        using var root = new TemporaryDirectory();
+        using var api = new Fixture(["123"], ["123"]);
+        var path = root.CreateFile("Unrelated/setup-1.bin", string.Empty);
+        using (var stream = File.OpenWrite(path))
+            stream.SetLength(local);
+        api.AddProduct("123", "Example Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup-1.bin", "synthetic fixture", catalogSize: catalog, checksumSize: local + 1)));
+
+        var scan = await api.ScanAsync(root.RootPath);
+
+        var package = Assert.Single(Find(scan, "Unrelated").Packages);
+        Assert.Equal(GogArchiveEvidence.DifferentFromCurrent, package.Evidence);
+        Assert.Equal(GogArchivePartStatus.Different, Assert.Single(package.Parts).Status);
+        Assert.Equal(0, scan.Metrics.BytesRead);
+    }
+
+    [Fact]
+    public async Task ReusedCatalogFileAndGroupIdsKeepTheirDistinctDownlinks()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Fixture(["123", "456"], ["123", "456"]);
+        root.CreateFile("First/setup.exe", "first");
+        root.CreateFile("Second/setup.exe", "second");
+        api.AddProduct("123", "First", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", "first", fileId: "installer0")));
+        api.AddProduct("456", "Second", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", "second", fileId: "installer0")));
+
+        var scan = await api.ScanAsync(root.RootPath);
+
+        Assert.Contains(Find(scan, "First").Packages, package => package.Product.Id == "123" &&
+            package.Evidence == GogArchiveEvidence.Current);
+        Assert.Contains(Find(scan, "Second").Packages, package => package.Product.Id == "456" &&
+            package.Evidence == GogArchiveEvidence.Current);
+        Assert.Equal(2, api.DownlinksRequested);
+    }
+
     private static GogArchiveDirectoryResult Find(GogArchiveInventoryResult inventory, string path) =>
         Assert.Single(inventory.Directories, folder => folder.RelativePath == path);
 
@@ -716,7 +778,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         internal object Group(string platform, string language, string id, string version, params object[] files) =>
             new { os = platform, language, id, version, files, count = files.Length };
 
-        internal object Part(string name, string content, bool checksum = true)
+        internal object Part(string name, string content, bool checksum = true, long? catalogSize = null,
+            long? checksumSize = null, string? fileId = null)
         {
             var id = ++_partId;
             var bytes = Encoding.UTF8.GetBytes(content);
@@ -726,8 +789,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             _responses.Add("/downlink/" + id, JsonSerializer.Serialize(new { downlink = url, checksum = checksumUrl }));
             if (checksum)
                 _responses.Add("/checksum/" + id,
-                    $"<file md5=\"{Convert.ToHexString(MD5.HashData(bytes))}\" total_size=\"{bytes.Length}\" />");
-            return new { id, size = bytes.Length, downlink };
+                    $"<file md5=\"{Convert.ToHexString(MD5.HashData(bytes))}\" total_size=\"{checksumSize ?? bytes.Length}\" />");
+            return new { id = (object?)fileId ?? id, size = catalogSize ?? bytes.Length, downlink };
         }
 
         internal void AddProduct(string id, string title, string[] children, params object[] installers)

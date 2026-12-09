@@ -734,10 +734,13 @@ Legendary removes the files belonging to this DLC from the shared game folder. T
     <data name="Gog.LibraryLoadFailed" xml:space="preserve"><value>GOG library could not be loaded.</value></data>
     <data name="Gog.LibraryEmpty" xml:space="preserve"><value>No GOG games found.</value></data>
     <data name="Gog.CallbackInvalidUri" xml:space="preserve"><value>The entered value is not a valid URL.</value></data>
-    <data name="Gog.BrowserFallbackHint" xml:space="preserve"><value>Complete sign-in in your browser. Then copy the final URL from the browser address bar and paste it here.</value></data>
+    <data name="Gog.BrowserFallbackHint" xml:space="preserve"><value>If the browser does not open, copy the sign-in URL and open it in your browser. After signing in, copy the final URL from the address bar and paste it here.</value></data>
     <data name="Gog.CallbackUrlLabel" xml:space="preserve"><value>Final callback URL</value></data>
     <data name="Gog.CallbackUnexpectedEndpoint" xml:space="preserve"><value>The URL does not match the expected GOG callback address.</value></data>
     <data name="Gog.ReopenBrowser" xml:space="preserve"><value>Reopen browser</value></data>
+    <data name="Gog.CopyAuthorizationUrl" xml:space="preserve"><value>Copy sign-in URL</value></data>
+    <data name="Gog.AuthorizationUrlCopied" xml:space="preserve"><value>Sign-in URL copied.</value></data>
+    <data name="Gog.AuthorizationUrlCopyFailed" xml:space="preserve"><value>The sign-in URL could not be copied.</value></data>
     <data name="Gog.BrowserOpenFailed" xml:space="preserve"><value>The system browser could not be opened.</value></data>
     <data name="Gog.GameFallbackTitleFormat" xml:space="preserve"><value>GOG {0}</value></data>
     <data name="Gog.Picker.NoNewForNode" xml:space="preserve"><value>Selection did not contain new GOG games for this category.</value></data>

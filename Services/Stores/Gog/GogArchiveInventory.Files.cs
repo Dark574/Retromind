@@ -14,6 +14,7 @@ public sealed partial class GogArchiveInventory
 {
     private sealed partial class Scan
     {
+        private const long CatalogSizeUnit = 1024L * 1024;
 
         private sealed record ArchiveFile(string Name, long Size, DateTime WriteTime,
             LinuxFileSystemHelper.EntryIdentity Identity);
@@ -91,15 +92,30 @@ public sealed partial class GogArchiveInventory
                     return;
 
                 _installerCandidates++;
-                if (!_sizes.TryGetValue(info.Length, out var folders))
-                    _sizes.Add(info.Length, folders = []);
-                folders.Add(folder);
+                IndexSize(_sizes, info.Length, folder);
+                // GOG catalog entries in the live sample used whole MiB, usually rounded down.
+                var remainder = info.Length % CatalogSizeUnit;
+                if (remainder > 0)
+                {
+                    if (info.Length > remainder)
+                        IndexSize(_roundedSizes, info.Length - remainder, folder);
+                    var increment = CatalogSizeUnit - remainder;
+                    if (long.MaxValue - info.Length >= increment)
+                        IndexSize(_roundedSizes, info.Length + increment, folder);
+                }
             }
             catch (Exception ex) when (IsReadError(ex))
             {
                 folder.Skipped.Add(name);
                 _readStatus = GogArchiveReadStatus.Partial;
             }
+        }
+
+        private static void IndexSize(Dictionary<long, HashSet<Folder>> index, long size, Folder folder)
+        {
+            if (!index.TryGetValue(size, out var folders))
+                index.Add(size, folders = []);
+            folders.Add(folder);
         }
 
         private void VerifyFolder(string path)
@@ -239,8 +255,14 @@ public sealed partial class GogArchiveInventory
             if (product.BaseProductId is { } baseId && _productHints.TryGetValue(baseId, out var baseFolders))
                 result.UnionWith(baseFolders.Where(folder => folder.Files.Keys.Any(LooksLikeInstaller)));
             foreach (var part in group.Parts)
-                if (part.Size is > 0 && _sizes.TryGetValue(part.Size.Value, out var matches))
-                    result.UnionWith(matches);
+            {
+                if (part.Size is not > 0)
+                    continue;
+                if (_sizes.TryGetValue(part.Size.Value, out var exact))
+                    result.UnionWith(exact);
+                if (_roundedSizes.TryGetValue(part.Size.Value, out var rounded))
+                    result.UnionWith(rounded);
+            }
             return result;
         }
 

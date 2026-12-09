@@ -76,6 +76,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         private readonly Dictionary<string, GogInstallService.ArchiveProductMetadata> _metadata = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogArchiveFileMetadata> _parts = new(StringComparer.Ordinal);
         private readonly Dictionary<long, HashSet<Folder>> _sizes = [];
+        private readonly Dictionary<long, HashSet<Folder>> _roundedSizes = [];
         private readonly Dictionary<string, HashSet<Folder>> _productHints = new(StringComparer.Ordinal);
         private GogArchiveVolume? _volume;
         private StoreDirectoryDeletionHelper.DirectoryIdentity _root;
@@ -214,19 +215,19 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                             {
                                 if (_catalogStatus == GogArchiveCatalogStatus.Available)
                                     _catalogStatus = GogArchiveCatalogStatus.Partial;
-                                files.Add(new GogArchiveFileMetadata(part.Id, null, part.Size, null));
+                                files.Add(new GogArchiveFileMetadata(part.Id, null, null, null));
                                 continue;
                             }
 
                             if (_parts.TryGetValue(key, out var cached))
                             {
-                                files.Add(cached with { Id = part.Id, Size = cached.Size ?? part.Size });
+                                files.Add(cached with { Id = part.Id });
                                 continue;
                             }
 
-                            var file = await installer.ReadArchivePartAsync(part with { Size = null }, token, RequestStarted, ct).ConfigureAwait(false);
+                            var file = await installer.ReadArchivePartAsync(part, token, RequestStarted, ct).ConfigureAwait(false);
                             _parts.Add(key, file);
-                            files.Add(file with { Size = file.Size ?? part.Size });
+                            files.Add(file);
                             if (file.Md5 == null && _catalogStatus == GogArchiveCatalogStatus.Available)
                                 _catalogStatus = GogArchiveCatalogStatus.Partial;
                         }
@@ -235,8 +236,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                             _catalogStatus = CatalogStatus(ex, GogArchiveCatalogStatus.Partial);
                             if (_catalogStatus is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
                                 return;
-                            var file = new GogArchiveFileMetadata(part.Id, null, part.Size, null);
-                            _parts.TryAdd(part.Downlink!, file with { Size = null });
+                            var file = new GogArchiveFileMetadata(part.Id, null, null, null);
+                            _parts.TryAdd(part.Downlink!, file);
                             files.Add(file);
                         }
                     }

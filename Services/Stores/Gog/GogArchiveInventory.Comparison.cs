@@ -291,7 +291,7 @@ public sealed partial class GogArchiveInventory
         private async Task<GogArchiveFileMetadata> PartAsync(GogInstallService.ArchivePart part)
         {
             if (part.Downlink is not { Length: > 0 } key)
-                return new(null, null, part.Size, null);
+                return new(null, null, null, null);
             if (!_parts.TryGetValue(key, out var result))
             {
                 try
@@ -306,7 +306,7 @@ public sealed partial class GogArchiveInventory
                 }
                 _parts.Add(key, result);
             }
-            return result with { Size = result.Size ?? part.Size };
+            return result;
         }
 
         private async Task<GogAuthService.CatalogSession?> SessionAsync()

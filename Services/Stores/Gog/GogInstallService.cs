@@ -1324,10 +1324,12 @@ public sealed partial class GogInstallService
 
     private async Task<byte[]> ReadLimitedChecksumMetadataAsync(
         HttpContent content,
-        CancellationToken ct)
+        CancellationToken ct,
+        long? maximumBytes = null)
     {
+        var limit = Math.Min(maximumBytes ?? _maxChecksumMetadataBytes, _maxChecksumMetadataBytes);
         var contentLength = content.Headers.ContentLength;
-        if (contentLength is > 0 && contentLength.Value > _maxChecksumMetadataBytes)
+        if (contentLength > limit)
         {
             throw new InvalidDataException("GOG installer checksum metadata is too large.");
         }
@@ -1337,7 +1339,7 @@ public sealed partial class GogInstallService
         var buffer = new byte[16 * 1024];
         while (true)
         {
-            var remainingBytes = _maxChecksumMetadataBytes - destination.Length;
+            var remainingBytes = limit - destination.Length;
             var bytesToRead = remainingBytes >= buffer.Length
                 ? buffer.Length
                 : checked((int)remainingBytes + 1);
@@ -1348,7 +1350,7 @@ public sealed partial class GogInstallService
                     throw new InvalidDataException("GOG installer checksum metadata is incomplete.");
                 return destination.ToArray();
             }
-            if (bytesRead > _maxChecksumMetadataBytes - destination.Length)
+            if (bytesRead > remainingBytes)
                 throw new InvalidDataException("GOG installer checksum metadata is too large.");
 
             destination.Write(buffer, 0, bytesRead);

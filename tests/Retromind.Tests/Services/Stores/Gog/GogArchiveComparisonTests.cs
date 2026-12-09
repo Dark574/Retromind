@@ -304,6 +304,111 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task AdoptionAndUpdateComparisonUseTheChecksumSizeForRoundedOffers()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        var content = new string('a', 1_014_992);
+        root.CreateFile("archive/Game/setup.exe", content);
+        api.AddProduct("123", "Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", content, catalogSize: 1_048_576)));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+
+        var receipt = Saved(await Adopt(api, setup));
+        var result = await Compare(api, setup);
+
+        var part = Assert.Single(receipt.Files);
+        Assert.Equal(1_014_992, part.Size);
+        Assert.Equal(1_014_992, part.ProviderSize);
+        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(result.Variants).Status);
+    }
+
+    [Theory]
+    [InlineData("windows", "setup.exe", 320, 1_048_576L, 1_014_992L)]
+    [InlineData("windows", "setup-1.bin", 43_370, 4_293_918_720L, 4_294_967_294L)]
+    [InlineData("windows", "setup-2.bin", 19_308, 1_917_845_504L, 1_918_100_000L)]
+    [InlineData("linux", "setup.sh", 62_049, 6_204_424_192L, 6_205_000_000L)]
+    public async Task AcceptsLiveSizedXmlChecksumWithGogBinaryMediaType(string platform, string name,
+        int documentSize, long catalogSize, long exactSize)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        root.CreateDirectory("archive/Game");
+        api.AddProduct("123", "Game", [], api.Group(platform, "en", "en1", "1",
+            api.Part(name, "fixture", catalogSize: catalogSize)));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        var checksumPath = $"/checksums/{name}.xml";
+        const string md5 = "41BEBE5F3C4183F0B88F4DAE4D7B5B1D";
+        var header = $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><file name=\"{name}\" md5=\"{md5}\" total_size=\"{exactSize}\">";
+        const string footer = "</file>";
+        var xml = header + new string(' ', documentSize - header.Length - footer.Length) + footer;
+        api.Responses["/downlink/1"] = () => MetadataDownlink(name, checksumPath);
+        api.Responses[checksumPath] = () => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(xml, Encoding.UTF8, "binary/octet-stream")
+        };
+
+        var result = await Compare(api, setup);
+
+        var row = Assert.Single(result.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.OfferWithoutReceipt, row.Status);
+        var part = Assert.Single(row.Plan!.Offer.Files);
+        Assert.Equal(name, part.Name);
+        Assert.Equal(exactSize, part.Size);
+        Assert.Equal(md5, part.Md5);
+        Assert.Equal(1, result.Metrics.ChecksumRequests);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("/checksums/other.exe.xml", 320, 1_048_576L)]
+    [InlineData("/checksums/setup.exe.xml", 65_537, 1_048_576L)]
+    [InlineData("/checksums/setup.exe.xml", 320, 320L)]
+    public async Task LeavesBinaryContentUnreadOutsideTheChecksumDocumentGuards(
+        string checksumPath, int documentSize, long catalogSize)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        root.CreateDirectory("archive/Game");
+        api.AddProduct("123", "Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", "fixture", catalogSize: catalogSize)));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        api.Responses["/downlink/1"] = () => MetadataDownlink("setup.exe", checksumPath);
+        api.Responses[checksumPath] = () => new(HttpStatusCode.OK)
+        {
+            Content = new InstallerBody("binary/octet-stream", documentSize)
+        };
+
+        var result = await Compare(api, setup);
+
+        var row = Assert.Single(result.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, row.Status);
+        Assert.Null(row.Plan);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CatalogSizeDoesNotReplaceMissingExactSizeInUpdateComparison()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        api.AddProduct("123", "Game", [], api.Group("windows", "en", "group", "1", api.Part("setup.exe", "game"),
+            api.Part("setup-1.bin", "part one")));
+        var setup = await AdoptWindows(root, api);
+        var md5 = Convert.ToHexString(MD5.HashData("game"u8));
+        api.Responses["/checksum/1"] = () => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent($"<file md5=\"{md5}\"/>", Encoding.UTF8, "application/xml")
+        };
+
+        var result = await Compare(api, setup);
+
+        var variant = Assert.Single(result.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, variant.Status);
+        Assert.Null(variant.Plan);
+    }
+
     [Theory]
     [InlineData("account")]
     [InlineData("manifest")]
@@ -366,6 +471,50 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
             result.Status);
         Assert.Empty(result.Variants);
         Assert.Empty(result.AccountProducts);
+    }
+
+    [Fact]
+    public async Task DesktopReportsProgressAndAllowsCancellationDuringASequentialRequest()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        api.AddProduct("123", "Game", [], api.Group("windows", "en", "en1", "1",
+            api.Part("setup.exe", "game"), api.Part("setup-1.bin", "part one")));
+        var setup = await AdoptWindows(root, api);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+
+        var pendingRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.BeforeRequest = async (path, ct) =>
+        {
+            if (path == "/checksum/1")
+            {
+                pendingRequest.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+        };
+        var progress = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(vm.OverviewStatus) && vm.OverviewStatus.Contains(" / ", StringComparison.Ordinal))
+                progress.TrySetResult();
+        };
+
+        var comparison = vm.CheckUpdates.ExecuteAsync(null);
+        await Task.WhenAll(pendingRequest.Task, progress.Task).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(vm.IsWorking);
+        Assert.False(vm.CheckUpdates.CanExecute(null));
+        Assert.True(vm.Cancel.CanExecute(null));
+        vm.Cancel.Execute(null);
+        await comparison.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(vm.IsWorking);
+        Assert.False(vm.Cancel.CanExecute(null));
+        Assert.Equal("/checksum/1", api.RequestPaths[^1]);
+        Assert.DoesNotContain(vm.OverviewProducts.SelectMany(row => row.Variants),
+            row => row.Status == GogArchiveUpdateStatus.UpdateAvailable);
     }
 
     [Fact]
@@ -496,6 +645,13 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         Content = new StringContent(value, Encoding.UTF8, "application/json")
     };
 
+    private static HttpResponseMessage MetadataDownlink(string name, string checksumPath) =>
+        Json(JsonSerializer.Serialize(new
+        {
+            downlink = "https://cdn.example.invalid/files/" + name,
+            checksum = "https://cdn.example.invalid" + checksumPath + "?signature=synthetic-fixture"
+        }));
+
     private static string[] SnapshotEverything(TemporaryDirectory root)
     {
         var archive = root.GetPath("archive");
@@ -506,9 +662,20 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
 
     private sealed class InstallerBody : HttpContent
     {
-        internal InstallerBody() => Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        private readonly long _length;
+
+        internal InstallerBody(string mediaType = "application/octet-stream", long length = 1024)
+        {
+            Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+            _length = length;
+        }
+
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
             throw new Xunit.Sdk.XunitException("The metadata comparison tried to read an installer response body.");
-        protected override bool TryComputeLength(out long length) { length = 1024; return true; }
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _length;
+            return true;
+        }
     }
 }

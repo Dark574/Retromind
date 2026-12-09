@@ -849,7 +849,7 @@ internal sealed partial class DesktopGogWorkflow
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[GOG] Interactive sign-in failed (install): {ex.Message}");
+            Debug.WriteLine($"[GOG] Interactive sign-in failed (install, {ex.GetType().Name}).");
             await ShowInfoDialog(owner, GetGogSignInErrorMessage(ex));
             return false;
         }
