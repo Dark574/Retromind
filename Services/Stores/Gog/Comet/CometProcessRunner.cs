@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -81,6 +82,9 @@ internal sealed class CometProcessRunner
             credentials.Username);
         var outputCts = new CancellationTokenSource();
         var readiness = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StreamWriter? stdin = null;
+        StreamReader? stdout = null;
+        StreamReader? stderr = null;
         Task stdoutTask = Task.CompletedTask;
         Task stderrTask = Task.CompletedTask;
         try
@@ -92,17 +96,18 @@ internal sealed class CometProcessRunner
                 startProcess(lifetime);
             var exitTask = lifetime.Exit;
 
-            stdoutTask = DrainOutputAsync(process.StandardOutput, readiness, outputCts.Token);
-            stderrTask = DrainOutputAsync(
-                process.StandardError,
-                readiness,
-                outputCts.Token,
-                diagnosticLog.AppendError);
-            await process.StandardInput.BaseStream
+            // Accessing the redirected streams transfers disposal responsibility from Process.
+            stdout = process.StandardOutput;
+            stdoutTask = DrainOutputAsync(stdout, readiness, outputCts.Token);
+            stderr = process.StandardError;
+            stderrTask = DrainOutputAsync(stderr, readiness, outputCts.Token, diagnosticLog.AppendError);
+            stdin = process.StandardInput;
+            await stdin.BaseStream
                 .WriteAsync(credentialBytes.AsMemory(), ct)
                 .ConfigureAwait(false);
-            await process.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
-            process.StandardInput.Close();
+            await stdin.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+            stdin.Dispose();
+            stdin = null;
 
             using var startupCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             startupCts.CancelAfter(_startupTimeout);
@@ -117,6 +122,8 @@ internal sealed class CometProcessRunner
                 return new CometProcessSession(
                     process,
                     lifetime,
+                    stdout,
+                    stderr,
                     stdoutTask,
                     stderrTask,
                     outputCts,
@@ -135,12 +142,16 @@ internal sealed class CometProcessRunner
         }
         catch
         {
-            lifetime.RequestStop();
-            outputCts.Cancel();
-            await ObserveTasksAsync(lifetime.Exit, stdoutTask, stderrTask).ConfigureAwait(false);
-            outputCts.Dispose();
-            diagnosticLog.Dispose();
-            lifetime.Dispose();
+            try
+            {
+                await ReleaseResourcesAsync(lifetime, stdout, stderr, Task.WhenAll(stdoutTask, stderrTask),
+                    outputCts, diagnosticLog, abortingStartup: true, stdin).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // Preserve startup cancellation and diagnostics, without logging any credential data.
+                Debug.WriteLine($"[Comet] Cleanup after startup failed: {ex.GetType().Name}");
+            }
             throw;
         }
         finally
@@ -234,19 +245,62 @@ internal sealed class CometProcessRunner
         }
     }
 
-    private static async Task ObserveTasksAsync(params Task[] tasks)
+    private static async Task ReleaseResourcesAsync(
+        CometProcessLifetime lifetime,
+        StreamReader? stdout,
+        StreamReader? stderr,
+        Task readers,
+        CancellationTokenSource outputCts,
+        CometDiagnosticLog diagnosticLog,
+        bool abortingStartup,
+        StreamWriter? stdin = null)
     {
-        foreach (var task in tasks)
+        Exception? failure = null;
+
+        void Attempt(Action release)
         {
             try
             {
-                await task.ConfigureAwait(false);
+                release();
             }
-            catch
+            catch (Exception ex)
             {
-                // The primary startup or shutdown result remains authoritative.
+                failure ??= ex;
             }
         }
+
+        async Task ObserveAsync(Task pending)
+        {
+            try
+            {
+                await pending.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                failure ??= ex;
+            }
+        }
+
+        Attempt(lifetime.RequestStop);
+        if (stdin != null)
+            Attempt(stdin.Dispose);
+        if (abortingStartup)
+            Attempt(outputCts.Cancel);
+        await ObserveAsync(lifetime.Exit).ConfigureAwait(false);
+        if (!abortingStartup)
+            Attempt(outputCts.Cancel);
+        await ObserveAsync(readers).ConfigureAwait(false);
+
+        // The readers and their diagnostic callback have finished using these resources.
+        if (stdout != null)
+            Attempt(stdout.Dispose);
+        if (stderr != null)
+            Attempt(stderr.Dispose);
+        Attempt(outputCts.Dispose);
+        Attempt(diagnosticLog.Dispose);
+        Attempt(lifetime.Dispose);
+        if (failure != null)
+            ExceptionDispatchInfo.Throw(failure);
     }
 
     internal sealed class CometDiagnosticLog : IDisposable
@@ -369,6 +423,8 @@ internal sealed class CometProcessRunner
         private readonly Process _process;
         private readonly CometProcessLifetime _lifetime;
         private readonly Task _exitTask;
+        private readonly StreamReader _stdout;
+        private readonly StreamReader _stderr;
         private readonly Task _stdoutTask;
         private readonly Task _stderrTask;
         private readonly CancellationTokenSource _outputCts;
@@ -379,6 +435,8 @@ internal sealed class CometProcessRunner
         internal CometProcessSession(
             Process process,
             CometProcessLifetime lifetime,
+            StreamReader stdout,
+            StreamReader stderr,
             Task stdoutTask,
             Task stderrTask,
             CancellationTokenSource outputCts,
@@ -387,6 +445,8 @@ internal sealed class CometProcessRunner
             _process = process;
             _lifetime = lifetime;
             _exitTask = lifetime.Exit;
+            _stdout = stdout;
+            _stderr = stderr;
             _stdoutTask = stdoutTask;
             _stderrTask = stderrTask;
             _outputCts = outputCts;
@@ -411,13 +471,8 @@ internal sealed class CometProcessRunner
         {
             try
             {
-                _lifetime.RequestStop();
-                await ObserveTasksAsync(_exitTask).ConfigureAwait(false);
-                _outputCts.Cancel();
-                await ObserveTasksAsync(_stdoutTask, _stderrTask).ConfigureAwait(false);
-                _outputCts.Dispose();
-                _diagnosticLog.Dispose();
-                _lifetime.Dispose();
+                await ReleaseResourcesAsync(_lifetime, _stdout, _stderr, Task.WhenAll(_stdoutTask, _stderrTask),
+                    _outputCts, _diagnosticLog, abortingStartup: false).ConfigureAwait(false);
                 _released.SetResult();
             }
             catch (Exception ex)

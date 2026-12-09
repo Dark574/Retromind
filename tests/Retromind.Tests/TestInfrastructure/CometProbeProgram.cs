@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Retromind.Services;
+using Retromind.Tests.Services.Stores.Gog;
 
 namespace Retromind.Tests.TestInfrastructure;
 
@@ -31,6 +32,9 @@ internal static class CometProbeProgram
                     return 0;
                 case Child:
                     return await RunChildAsync(args[1], args[2], int.Parse(args[3], CultureInfo.InvariantCulture), args[4]);
+                case "--comet-stream-measure":
+                    await CometStreamReleaseTests.MeasureAsync(args[1], int.Parse(args[2], CultureInfo.InvariantCulture));
+                    return 0;
                 default:
                     return 2;
             }
@@ -138,6 +142,9 @@ internal static class CometProbeProgram
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
     }
 
+    internal static void MakeStreamFixture(string path, string profile, string scenario) =>
+        MakeExecutable(path, profile, "streams", 0, scenario);
+
     private static string ShellQuote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
@@ -181,6 +188,17 @@ internal static class CometProbeProgram
         {
             await WaitForFileAsync(profile, "release-game", deadline.Token);
             return 0;
+        }
+
+        if (role == "streams")
+        {
+            await Console.In.ReadToEndAsync(deadline.Token);
+            Console.Error.WriteLine("ERROR synthetic stream fixture");
+            File.WriteAllText(Path.Combine(profile, "streams-input-read"), "");
+            if (scenario == "ready")
+                Console.WriteLine("Listening on port 9977");
+            await WaitForFileAsync(profile, "release-streams", deadline.Token);
+            return scenario == "ready" ? 0 : 74;
         }
 
         if (role == "comet" && string.IsNullOrWhiteSpace(await Console.In.ReadToEndAsync(deadline.Token)))

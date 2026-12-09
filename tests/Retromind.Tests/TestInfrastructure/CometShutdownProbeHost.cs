@@ -353,7 +353,7 @@ internal sealed class CometShutdownProbeHost
     private static T GetField<T>(object target, string name) =>
         (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
 
-    private sealed class OfflineHttp : HttpMessageHandler
+    internal sealed class OfflineHttp : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
