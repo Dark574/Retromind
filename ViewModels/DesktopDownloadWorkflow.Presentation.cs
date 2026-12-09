@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -56,6 +57,26 @@ internal sealed partial class DesktopDownloadWorkflow
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message));
         dialog.DataContext = model;
         dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
+        var waitingForPreview = false;
+        dialog.Closing += async (_, closing) =>
+        {
+            if (waitingForPreview)
+            {
+                closing.Cancel = true;
+                return;
+            }
+            var pending = model.CancelImportPreviewForClose();
+            if (pending.Length == 0)
+                return;
+            closing.Cancel = true;
+            waitingForPreview = true;
+            try { await Task.WhenAll(pending); }
+            finally
+            {
+                waitingForPreview = false;
+                dialog.Close();
+            }
+        };
         _gogArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
         {

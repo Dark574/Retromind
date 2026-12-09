@@ -35,6 +35,7 @@ public sealed partial class GogArchiveInventory
             internal HashSet<string> ImportMarkers { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportReceipts { get; } = new(StringComparer.Ordinal);
             internal List<HashSet<string>> ImportNameHints { get; } = [];
+            internal HashSet<string> ImportStrongNames { get; } = new(StringComparer.Ordinal);
         }
 
         private void Enumerate()

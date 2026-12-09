@@ -118,6 +118,11 @@ public sealed class GogAuthService
     }
 
     internal object CatalogAccountGeneration => _session.Generation;
+    internal string? GetCatalogAccountId(object generation)
+    {
+        var session = _session;
+        return ReferenceEquals(session.Generation, generation) && !session.SignedOut ? session.Token?.UserId : null;
+    }
     internal (object Generation, bool HasToken) CatalogAccountIdentity
     {
         get

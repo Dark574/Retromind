@@ -126,7 +126,7 @@ internal sealed partial class GogArchiveManifestStore
                                         entry.BaseProductId != entry.ProductId) &&
         IsRelativeDirectory(entry.RelativePath);
 
-    private static bool IsRelativeDirectory(string? path)
+    internal static bool IsRelativeDirectory(string? path)
     {
         if (path == ".")
             return true;

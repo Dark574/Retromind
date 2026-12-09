@@ -35,12 +35,19 @@ public static class GogArchiveStrings
     public static string ImportTitle => Get("Import.Title", "Import assistant");
     public static string ImportInstructions => Get("Import.Instructions", "Review folder suggestions, save your selection, then verify the installers in place.");
     public static string ImportFind => Get("Import.Find", "Find folder suggestions");
+    public static string ImportReviewOne => Get("Import.ReviewOne", "Check selected case");
+    public static string ImportReviewOpen => Get("Import.ReviewOpen", "Check open cases");
+    public static string ImportContinueReview => Get("Import.ContinueReview", "Continue metadata check");
+    public static string ImportDiscard => Get("Import.Discard", "Discard preview");
+    public static string ImportLeaveOpen => Get("Import.LeaveOpen", "Leave this case open");
+    public static string ImportProductColumn => Get("Import.ProductColumn", "GOG product");
+    public static string ImportStatusColumn => Get("Import.StatusColumn", "Status");
+    public static string ImportHintsColumn => Get("Import.HintsColumn", "Evidence");
     public static string ImportSelectAll => Get("Import.SelectAll", "Select all clear suggestions");
     public static string ImportResume => Get("Import.Resume", "Continue verification");
     public static string ImportManualFolder => Get("AssignmentPath", "Relative folder path");
     public static string ImportManualProduct => Get("ManualId", "GOG title or product ID");
     public static string ImportUseChoice => Get("Import.UseChoice", "Use this assignment");
-    public static string ImportVerifyAfter => Get("Import.VerifyAfter", "Verify and take over after saving");
     public static string ImportHistorical => Get("Import.Historical", "Include proven historical sets");
     public static string ImportSave => Get("Import.Save", "Confirm and save selection");
 }

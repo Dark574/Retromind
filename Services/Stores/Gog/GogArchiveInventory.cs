@@ -55,15 +55,24 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         IReadOnlyDictionary<string, string>? manualMappings = null,
         IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,
         IProgress<IReadOnlyList<GogArchiveDirectoryResult>>? completedDirectories = null,
-        GogArchiveAdoptionSession? adoption = null, object? expectedAccount = null)
+        GogArchiveAdoptionSession? adoption = null, object? expectedAccount = null,
+        GogArchiveImportHttpDiagnostics? diagnostics = null)
     {
         // Snapshot caller-owned input before moving directory enumeration and hashing off the UI thread.
         var mappings = manualMappings == null
             ? new Dictionary<string, string>(FileSystemPathIdentity.Comparer)
             : new Dictionary<string, string>(manualMappings, FileSystemPathIdentity.Comparer);
         var accountGeneration = expectedAccount ?? auth.CatalogAccountGeneration;
-        return Task.Run(() => new Scan(auth, library, installer, mappings, progress, completedDirectories, adoption, ct)
-            .RunAsync(selection, accountGeneration), ct);
+        return Task.Run(async () =>
+        {
+            var scan = new Scan(auth, library, installer, mappings, progress, completedDirectories, adoption, ct, diagnostics);
+            try { return await scan.RunAsync(selection, accountGeneration).ConfigureAwait(false); }
+            finally
+            {
+                if (diagnostics != null)
+                    diagnostics.VerificationMetrics = scan.Metrics();
+            }
+        }, ct);
     }
 
     private sealed partial class Scan(GogAuthService auth, GogLibraryService library, GogInstallService installer,
@@ -81,7 +90,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         private readonly Dictionary<string, HashSet<Folder>> _productHints = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogDownloadChecksum?> _importChecksums = new(StringComparer.Ordinal);
         private bool _previewImport;
-        private bool UsesImportMetadata => _previewImport || adoption?.IsImport == true;
+        private bool UsesImportMetadata => adoption?.IsImport == true;
         private GogArchiveVolume? _volume;
         private StoreDirectoryDeletionHelper.DirectoryIdentity _root;
         private GogArchiveCatalogStatus _catalogStatus = GogArchiveCatalogStatus.Unavailable;
@@ -191,6 +200,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             var parents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var id in ids.Order(StringComparer.Ordinal))
             {
+                if (adoption?.IsImport == true && !adoption.IncludesProduct(id))
+                    continue;
                 try
                 {
                     token = await AccessTokenAsync(session).ConfigureAwait(false);
@@ -216,7 +227,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 }
             }
 
-            if (!_previewImport && _catalogStatus == GogArchiveCatalogStatus.AccessDenied)
+            if (_catalogStatus == GogArchiveCatalogStatus.AccessDenied)
                 return;
             foreach (var id in ids)
                 _products.Add(id, new GogArchiveProduct(id, titles.GetValueOrDefault(id) ?? $"GOG {id}",
@@ -224,8 +235,6 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             if (UsesImportMetadata)
                 _unclearParents.UnionWith(parents.Where(item => item.Value.Count > 1).Select(item => item.Key));
             IndexProductHints();
-            if (_previewImport)
-                IndexImportHints();
             if (_catalogStatus is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
                 return;
             Report(UsesImportMetadata ? GogArchiveScanPhase.Catalog : GogArchiveScanPhase.Verifying, true);
@@ -271,22 +280,18 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
 
                             var file = UsesImportMetadata
                                 ? await installer.ReadComparisonPartAsync(part, token, _importChecksums, ImportRequestStarted,
-                                    ImportRequestStarted, ct, nameOnly: _previewImport, observeResponse: observeResponse).ConfigureAwait(false)
+                                    ImportRequestStarted, ct, observeResponse: observeResponse).ConfigureAwait(false)
                                 : await installer.ReadArchivePartAsync(part, token, RequestStarted, ct).ConfigureAwait(false);
                             _parts.Add(key, file);
                             files.Add(file with { Id = part.Id });
-                            if (!_previewImport && file.Md5 == null && _catalogStatus == GogArchiveCatalogStatus.Available)
+                            if (file.Md5 == null && _catalogStatus == GogArchiveCatalogStatus.Available)
                                 _catalogStatus = GogArchiveCatalogStatus.Partial;
                         }
                         catch (Exception ex) when (!ct.IsCancellationRequested && IsMetadataError(ex))
                         {
                             _catalogStatus = CatalogStatus(ex, GogArchiveCatalogStatus.Partial);
                             if (_catalogStatus is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
-                            {
-                                if (_previewImport)
-                                    AddCandidates(candidates, product, group, files);
                                 return;
-                            }
                             var file = new GogArchiveFileMetadata(part.Id, null, null, null);
                             _parts.TryAdd(part.Downlink!, file);
                             files.Add(file);
@@ -424,10 +429,10 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         }
 
         private GogArchiveInventoryResult Finish(GogArchiveReadStatus status, IReadOnlyList<GogArchiveProduct> products,
-            IReadOnlyList<GogArchiveDirectoryResult> directories) =>
-            new(status, _catalogStatus, products, directories,
-                new GogArchiveInventoryMetrics(_folders.Count, _files, _installerCandidates, _installerOpens, _receiptOpens,
-                    _hashPasses, _bytesRead, _requests, _clock.Elapsed));
+            IReadOnlyList<GogArchiveDirectoryResult> directories) => new(status, _catalogStatus, products, directories, Metrics());
+
+        internal GogArchiveInventoryMetrics Metrics() => new(_folders.Count, _files, _installerCandidates, _installerOpens,
+            _receiptOpens, _hashPasses, _bytesRead, _requests, _clock.Elapsed);
 
         private static bool IsReadError(Exception error) => error is IOException or UnauthorizedAccessException or ArgumentException;
         private static bool IsMetadataError(Exception error) =>

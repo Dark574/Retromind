@@ -144,7 +144,10 @@ public sealed partial class GogArchiveInventory
                 GogArchiveAdoptionStatus.Rejected)], null);
 
         var account = importProducts == null ? null : auth.CatalogAccountGeneration;
+        var diagnostics = importProducts == null ? null : new GogArchiveImportHttpDiagnostics();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         GogArchiveAdoptionSession? session = null;
+        GogArchiveAdoptionResult? result = null;
         try
         {
             var index = await store.ReadPackagesAsync(settings, snapshot, ct).ConfigureAwait(false);
@@ -154,17 +157,18 @@ public sealed partial class GogArchiveInventory
             session = new GogArchiveAdoptionSession(store, settings, snapshot, index, selection, progress, importProducts,
                 importProducts != null && includeHistorical);
             var outcome = await ScanAsync(settings, progress: scanProgress, ct: ct, adoption: session,
-                expectedAccount: account).ConfigureAwait(false);
+                expectedAccount: account, diagnostics: diagnostics).ConfigureAwait(false);
             if (selection != null && session.Items.Count == 0)
                 session.Items.Add(new(selection.Package.Product.Id, selection.Source, GogArchiveAdoptionStatus.Rejected));
             if (importProducts != null && outcome.ReadStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
                 session.IncludeUnverifiedAssignments();
-            return new(session.Items.ToArray(), outcome.Metrics, ReadStatus: outcome.ReadStatus,
+            return result = new(session.Items.ToArray(), outcome.Metrics, ReadStatus: outcome.ReadStatus,
                 CatalogStatus: outcome.CatalogStatus);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return new(session?.Items.ToArray() ?? [], null, Cancelled: true);
+            return result = new(session?.Items.ToArray() ?? [], diagnostics?.VerificationMetrics, Cancelled: true);
         }
+        finally { diagnostics?.Report(errorService, null, elapsed.Elapsed, ct.IsCancellationRequested, result); }
     }
 }

@@ -65,9 +65,12 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
-            FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled);
+            FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
+            ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
+            LeaveImportOpen.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
-                     CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport })
+                     CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport, ReviewImportChoice,
+                     ReviewOpenImports, ContinueImportReview, LeaveImportOpen })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>

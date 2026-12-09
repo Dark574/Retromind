@@ -2873,7 +2873,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Importassistent</value>
   </data>
   <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Prüfe die Ordnervorschläge, speichere deine Auswahl und verifiziere die Installer am bisherigen Speicherort.</value>
+    <value>Ordnerzuordnungen und Installer-Prüfung erfolgen getrennt. Auch eindeutig zugeordnete Ordner können ungeprüfte Installer enthalten.</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Ordnervorschläge ermitteln</value>
@@ -2882,13 +2882,10 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Alle eindeutigen Vorschläge auswählen</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
-    <value>Verifikation fortsetzen</value>
+    <value>Verifizieren und übernehmen</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
     <value>Diese Zuordnung wählen</value>
-  </data>
-  <data name="GogArchive.Import.VerifyAfter" xml:space="preserve">
-    <value>Nach dem Speichern verifizieren und übernehmen</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
     <value>Auswahl bestätigen und speichern</value>
@@ -2907,6 +2904,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.Status.Unknown" xml:space="preserve">
     <value>Unbekanntes Produkt</value>
+  </data>
+  <data name="GogArchive.Import.Status.NotAssessed" xml:space="preserve">
+    <value>Nicht bewertbar (Metadaten fehlen)</value>
   </data>
   <data name="GogArchive.Import.Status.Conflict" xml:space="preserve">
     <value>Widersprüchliche Hinweise oder Zuordnung</value>
@@ -2939,7 +2939,67 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>{0} Ordner · {1} Einträge · {2} GOG-Abfragen</value>
   </data>
   <data name="GogArchive.Import.PreviewSummary" xml:space="preserve">
-    <value>{0} eindeutig · {1} mehrdeutig · {2} unbekannt · {3} Widersprüche · {4} bestätigt</value>
+    <value>{0} eindeutig · {1} mehrdeutig · {2} unbekannt · {3} Widersprüche · {4} bestätigt · {5} nicht bewertbar</value>
+  </data>
+  <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
+    <value>Auswahl nachprüfen</value>
+  </data>
+  <data name="GogArchive.Import.ReviewOpen" xml:space="preserve">
+    <value>Offene Fälle nachprüfen</value>
+  </data>
+  <data name="GogArchive.Import.ContinueReview" xml:space="preserve">
+    <value>Nachprüfung fortsetzen</value>
+  </data>
+  <data name="GogArchive.Import.Discard" xml:space="preserve">
+    <value>Vorschau verwerfen</value>
+  </data>
+  <data name="GogArchive.Import.LeaveOpen" xml:space="preserve">
+    <value>Diesen Fall offenlassen</value>
+  </data>
+  <data name="GogArchive.Import.ProductColumn" xml:space="preserve">
+    <value>GOG-Produkt</value>
+  </data>
+  <data name="GogArchive.Import.StatusColumn" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="GogArchive.Import.HintsColumn" xml:space="preserve">
+    <value>Hinweise</value>
+  </data>
+  <data name="GogArchive.Import.BlockedProduct" xml:space="preserve">
+    <value>Offenes GOG-Produkt {0}</value>
+  </data>
+  <data name="GogArchive.Import.PreviewCounts" xml:space="preserve">
+    <value>{0} Ordner gelesen · {1} Ergebnisordner · {2} Produktzeilen · {3} vorläufig · {4} HTTP-Anfragen ({5} Antworten)</value>
+  </data>
+  <data name="GogArchive.Import.Status.Provisional" xml:space="preserve">
+    <value>Vorläufiger Vorschlag</value>
+  </data>
+  <data name="GogArchive.Import.Reason.WeakEvidence" xml:space="preserve">
+    <value>Die Hinweise reichen für die Sammelauswahl noch nicht aus.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.CompetingProducts" xml:space="preserve">
+    <value>Mehrere GOG-Produkte kommen anhand der vorhandenen Hinweise infrage.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.FamilyUnclear" xml:space="preserve">
+    <value>Die Beziehung zwischen Basisprodukt und DLC oder Edition ist ungeklärt.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.ConflictingEvidence" xml:space="preserve">
+    <value>Die Hinweise zeigen auf nachweislich unterschiedliche Produktfamilien.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.ExistingAssignment" xml:space="preserve">
+    <value>Das Produkt ist bereits einem anderen Verzeichnis zugeordnet.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.MultipleFolders" xml:space="preserve">
+    <value>Mehrere Verzeichnisse kommen für dieses GOG-Produkt infrage.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.MissingMetadata" xml:space="preserve">
+    <value>Für diesen Fall fehlen aussagekräftige GOG-Metadaten.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.Interrupted" xml:space="preserve">
+    <value>Die Nachprüfung wurde unterbrochen.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
+    <value>Dieser Fall wurde bewusst offengelassen.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Bestätige dieses Archiv in den Download-Einstellungen, um Zuordnungen zu speichern.</value>
@@ -2959,9 +3019,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
     <value>{0} ausgewählte Ordnerzuordnungen im Archivmanifest speichern?</value>
   </data>
-  <data name="GogArchive.Import.ConfirmAndVerify" xml:space="preserve">
-    <value>{0} ausgewählte Ordnerzuordnungen speichern und die Installer am bisherigen Speicherort verifizieren?</value>
-  </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
     <value>{0} Ordnerzuordnungen gespeichert.</value>
   </data>
@@ -2972,7 +3029,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
-    <value>Installer-Sätze für {0} bestätigte Zuordnungen verifizieren? Vorhandene Belege werden berücksichtigt.</value>
+    <value>Installer für {0} bestätigte Zuordnungen verifizieren und erfolgreich geprüfte Sätze übernehmen? Vorhandene Belege werden geprüft.</value>
   </data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Bestätigte Installer-Sätze werden verifiziert …</value>

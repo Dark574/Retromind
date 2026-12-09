@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -9,49 +10,71 @@ using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogArchiveImportStatus { Confirmed, Suggested, Ambiguous, Unknown, Conflict }
+internal enum GogArchiveImportStatus { Confirmed, Suggested, Ambiguous, Unknown, Conflict, NotAssessed, Provisional }
+internal enum GogArchiveImportReason
+{
+    None, WeakEvidence, CompetingProducts, FamilyUnclear, ConflictingEvidence, ExistingAssignment, MultipleFolders,
+    MissingMetadata, Interrupted, LeftOpen
+}
+internal enum GogArchiveImportAction { Preview, Review, Continue, LeaveOpen }
+internal sealed record GogArchiveImportWork(GogArchiveImportAction Action, string? Path = null);
 
 [Flags]
 internal enum GogArchiveImportHint { None = 0, Directory = 1, InstallerName = 2, ProviderName = 4, Marker = 8, Receipt = 16 }
 
 internal sealed record GogArchiveImportRow(string Path, GogArchiveImportStatus Status,
-    IReadOnlyList<GogArchiveProduct> Products, GogArchiveImportHint Hints);
+    IReadOnlyList<GogArchiveProduct> Products, GogArchiveImportHint Hints, GogArchiveImportReason Reason = default);
 
 internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, LinuxFileSystemHelper.EntryIdentity DirectoryIdentity);
 
 internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manifest, object AccountGeneration,
     GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, IReadOnlyList<GogArchiveProduct> Products,
     IReadOnlyList<GogArchiveImportRow> Rows, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity> Directories,
-    GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction);
+    GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction,
+    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses);
 
 public sealed partial class GogArchiveInventory
 {
     internal Task<GogArchiveImportPreview> PreviewImportAsync(GogArchiveManifestStore store, DownloadSettings settings,
-        IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default)
+        IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,
+        GogArchiveImportWork? work = null, string? checkpointFile = null)
     {
         var account = auth.CatalogAccountGeneration;
         return Task.Run(async () =>
         {
-            var manifest = await store.LoadAsync(settings, ct).ConfigureAwait(false);
-            var diagnostics = new GogArchiveImportHttpDiagnostics();
+            await _importGate.WaitAsync(ct).ConfigureAwait(false);
+            var elapsed = Stopwatch.StartNew();
+            var action = work ?? new GogArchiveImportWork(GogArchiveImportAction.Preview);
+            var diagnostics = new GogArchiveImportHttpDiagnostics(action.Action.ToString());
+            GogArchiveImportPreview? preview = null;
             try
             {
-                return await new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), progress,
-                    completedDirectories: null, adoption: null, ct, diagnostics).PreviewImportAsync(store, settings, manifest, account)
+                var manifest = await store.LoadAsync(settings, ct).ConfigureAwait(false);
+                preview = await new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), progress,
+                    completedDirectories: null, adoption: null, ct, diagnostics)
+                    .PreviewImportAsync(this, store, settings, manifest, account, action, checkpointFile)
                     .ConfigureAwait(false);
+                return preview;
             }
-            finally { diagnostics.Report(errorService); }
+            finally
+            {
+                _importGate.Release();
+                diagnostics.Report(errorService, preview, elapsed.Elapsed, ct.IsCancellationRequested);
+            }
         }, ct);
     }
 
     private sealed partial class Scan
     {
         private readonly HashSet<string> _unclearParents = new(StringComparer.Ordinal);
+        private bool _importOwnershipLoaded;
 
-        internal async Task<GogArchiveImportPreview> PreviewImportAsync(GogArchiveManifestStore store,
-            DownloadSettings settings, GogArchiveManifestSnapshot manifest, object account)
+        internal async Task<GogArchiveImportPreview> PreviewImportAsync(GogArchiveInventory owner, GogArchiveManifestStore store,
+            DownloadSettings settings, GogArchiveManifestSnapshot manifest, object account, GogArchiveImportWork work,
+            string? checkpointFile)
         {
             _previewImport = true;
+            _owner = owner;
             var resolvedAccount = account;
             try
             {
@@ -84,14 +107,17 @@ public sealed partial class GogArchiveInventory
                         _readStatus = GogArchiveReadStatus.Partial;
                 }
 
-                var session = await LoadCatalogAsync(account).ConfigureAwait(false);
-                VerifyArchive(session);
+                var session = await LoadImportAsync(settings, manifest, account, work, checkpointFile).ConfigureAwait(false);
                 resolvedAccount = session?.Generation ?? account;
+                _root.Verify();
+                VerifyFolder(_root.Path);
+                InvalidateCatalogIfNeeded(session);
                 Report(GogArchiveScanPhase.Suggesting, true);
                 var rows = BuildImportRows(manifest);
-                VerifyArchive(session);
+                InvalidateCatalogIfNeeded(session);
                 if (_catalogStatus == GogArchiveCatalogStatus.AccountChanged)
                     rows = BuildImportRows(manifest);
+                SaveImportResults(rows, work, session);
                 return Result(_readStatus, rows);
             }
             catch (Exception ex) when (IsReadError(ex))
@@ -102,7 +128,9 @@ public sealed partial class GogArchiveInventory
             GogArchiveImportPreview Result(GogArchiveReadStatus state, IReadOnlyList<GogArchiveImportRow> rows) =>
                 new(manifest, resolvedAccount, state, _catalogStatus, CatalogProducts(), rows,
                     _folders.ToDictionary(item => item.Key, item => item.Value.Directory.Entry, FileSystemPathIdentity.Comparer),
-                    Finish(state, [], []).Metrics, importHttp?.FirstRestriction);
+                    Finish(state, [], []).Metrics, importHttp?.FirstRestriction, _review?.RetryAt,
+                    _review?.Paused == true || _review?.PendingPaths.Length > 0, _review?.BlockedProduct,
+                    ct.IsCancellationRequested, importHttp?.Responses ?? 0);
         }
 
         private void IndexImportHints()
@@ -127,15 +155,16 @@ public sealed partial class GogArchiveInventory
 
             foreach (var folder in _folders.Values)
             {
-                ct.ThrowIfCancellationRequested();
                 var key = SearchKey(Path.GetFileName(folder.RelativePath));
                 var variant = ImportTitleKey(key);
-                if (titles.TryGetValue(key, out var exact) || variants.TryGetValue(variant, out exact))
+                if (titles.TryGetValue(key, out var exact))
                 {
-                    folder.ImportDirectoryHintExact = true;
+                    folder.ImportDirectoryHintExact = exact.Count == 1;
                     folder.ImportDirectoryHints.UnionWith(exact);
                 }
-                else if (prefixes.TryGetValue(variant, out var prefix))
+                if (variants.TryGetValue(variant, out var aliases))
+                    folder.ImportDirectoryHints.UnionWith(aliases);
+                if (folder.ImportDirectoryHints.Count == 0 && prefixes.TryGetValue(variant, out var prefix))
                     folder.ImportDirectoryHints.UnionWith(prefix);
 
                 if (TryReadFolderId(Path.GetFileName(folder.RelativePath)) is { } pathId && _products.ContainsKey(pathId))
@@ -144,35 +173,30 @@ public sealed partial class GogArchiveInventory
                 {
                     if (!LooksLikeInstaller(file.Name))
                         continue;
-                    var stem = Path.GetFileNameWithoutExtension(file.Name);
-                    var nameKey = SearchKey(stem);
-                    if (nameKey.StartsWith("setup ", StringComparison.Ordinal) || nameKey.StartsWith("gog ", StringComparison.Ordinal))
-                        nameKey = nameKey[(nameKey.IndexOf(' ') + 1)..];
+                    var name = SearchKey(Path.GetFileNameWithoutExtension(file.Name));
+                    if (name.StartsWith("setup ", StringComparison.Ordinal) || name.StartsWith("gog ", StringComparison.Ordinal))
+                        name = name[(name.IndexOf(' ') + 1)..];
                     else if (Path.GetExtension(file.Name).ToLowerInvariant() is not (".sh" or ".run"))
                         continue;
-                    // Prefer the longest title match. The rest can be a version, part or language label.
-                    while (nameKey.Length > 0)
+
+                    var candidate = name;
+                    while (candidate.Length > 0)
                     {
-                        if (titles.TryGetValue(nameKey, out var names) || variants.TryGetValue(nameKey, out names))
+                        titles.TryGetValue(candidate, out var direct);
+                        variants.TryGetValue(ImportTitleKey(candidate), out var related);
+                        if (direct != null || related != null)
                         {
-                            folder.ImportNameHints.Add(names);
+                            var ids = new HashSet<string>(direct ?? [], StringComparer.Ordinal);
+                            ids.UnionWith(related ?? []);
+                            folder.ImportNameHints.Add(ids);
+                            if (ids.Count == 1 && direct?.Count == 1 && IsInstallerSuffix(name[candidate.Length..]))
+                                folder.ImportStrongNames.Add(ids.Single());
                             break;
                         }
-                        var split = nameKey.LastIndexOf(' ');
-                        nameKey = split < 0 ? string.Empty : nameKey[..split];
+                        var split = candidate.LastIndexOf(' ');
+                        candidate = split < 0 ? string.Empty : candidate[..split];
                     }
                 }
-            }
-
-            foreach (var folder in _folders.Values)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!folder.Files.Keys.Any(LooksLikeInstaller))
-                    continue;
-                foreach (var id in Ancestors(folder).SelectMany(parent => parent.ImportDirectoryHints)
-                    .Concat(folder.ImportMarkers).Concat(folder.ImportReceipts).Concat(folder.ImportNameHints.SelectMany(ids => ids)))
-                    if (_products.ContainsKey(id))
-                        AddHint(folder, id);
             }
 
             static void Index(Dictionary<string, HashSet<string>> index, string key, string id)
@@ -183,11 +207,33 @@ public sealed partial class GogArchiveInventory
             }
         }
 
+        private static bool IsInstallerSuffix(string suffix)
+        {
+            var words = suffix.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words is [var numeral] && numeral.Length == 1 && numeral[0] is >= '2' and <= '9')
+                return false;
+            foreach (var word in words)
+            {
+                var number = word.StartsWith('v') ? word.AsSpan(1) : word.AsSpan();
+                if (number.Length > 0 && number.IndexOfAnyExceptInRange('0', '9') < 0)
+                    continue;
+                if (word is not ("gog" or "win" or "windows" or "linux" or "x64" or "x86" or "bit" or "en" or "de" or "fr"
+                    or "es" or "it" or "pl" or "english" or "german" or "french" or "spanish" or "italian" or "polish"))
+                    return false;
+            }
+            return true;
+        }
+
         private static string ImportTitleKey(string key)
         {
             // Standalone I can label the first entry in a series. II and later remain significant.
             key = string.Join(' ', key.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Where((word, index) => index == 0 || word != "i"));
+                .Where((word, index) => index == 0 || word != "i")
+                .Select((word, index) => index == 0 ? word : word switch
+                {
+                    "ii" => "2", "iii" => "3", "iv" => "4", "v" => "5", "vi" => "6",
+                    "vii" => "7", "viii" => "8", "ix" => "9", "x" => "10", _ => word
+                }));
             foreach (var suffix in new[] { " game of the year edition", " game of the year", " goty edition", " goty" })
                 if (key.EndsWith(suffix, StringComparison.Ordinal))
                     return key[..^suffix.Length];
@@ -211,13 +257,10 @@ public sealed partial class GogArchiveInventory
             var byId = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var byPath = manifest.Assignments.ToLookup(entry => entry.RelativePath, FileSystemPathIdentity.Comparer);
             var rows = manifest.Assignments.Select(entry => new GogArchiveImportRow(entry.RelativePath,
-                GogArchiveImportStatus.Confirmed, [new(entry.ProductId, entry.ProductTitle ?? Product(entry.ProductId).Title, entry.BaseProductId)],
-                GogArchiveImportHint.None)).ToList();
-            var hasCatalog = _catalogStatus is GogArchiveCatalogStatus.Available or GogArchiveCatalogStatus.Partial or
-                GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited;
+                GogArchiveImportStatus.Confirmed, [Product(entry.ProductId)], GogArchiveImportHint.None)).ToList();
+            var hasCatalog = _catalogStatus != GogArchiveCatalogStatus.AccountChanged && _products.Count > 0;
             foreach (var folder in _folders.Values)
             {
-                ct.ThrowIfCancellationRequested();
                 if (!folder.Files.Keys.Any(LooksLikeInstaller) && !folder.Skipped.Any(LooksLikeInstaller) &&
                     folder.ImportReceipts.Count == 0 && folder.ImportMarkers.Count == 0)
                     continue;
@@ -234,7 +277,9 @@ public sealed partial class GogArchiveInventory
                 {
                     evidence.AddRange(folder.ImportNameHints.Select(ids => ((IEnumerable<string>)ids, GogArchiveImportHint.InstallerName)));
                     evidence.AddRange(folder.Candidates
-                        .SelectMany(candidate => candidate.Variant.Files.Where(file => file.Name != null && folder.Files.ContainsKey(file.Name))
+                        .SelectMany(candidate => candidate.Variant.Files.Where(file => file.Name != null &&
+                            folder.Files.TryGetValue(file.Name, out var local) &&
+                            MatchesImportSize(file.Size, local.Size, HasPackageHint(folder, candidate.Product.Id)))
                             .Select(file => (Name: file.Name!, Id: candidate.Product.Id)))
                         .GroupBy(file => file.Name, FileSystemPathIdentity.Comparer)
                         .Select(parts => (parts.Select(part => part.Id), GogArchiveImportHint.ProviderName)));
@@ -246,45 +291,73 @@ public sealed partial class GogArchiveInventory
 
                 var ids = evidence.SelectMany(entry => entry.Ids).Distinct(StringComparer.Ordinal).ToArray();
                 var hints = evidence.Aggregate(GogArchiveImportHint.None, (all, entry) => all | entry.Hint);
+                if (ids.Length == 0)
+                {
+                    if (containing.Length == 0)
+                        AddIssue(GogArchiveImportStatus.NotAssessed, MissingReason(), []);
+                    continue;
+                }
+
                 var families = ids.Select(Family).ToHashSet(StringComparer.Ordinal);
                 var common = new HashSet<string>(families, StringComparer.Ordinal);
                 foreach (var entry in evidence)
                     common.IntersectWith(entry.Ids.Select(Family));
-                var existing = containing.Select(entry => entry.BaseProductId ?? entry.ProductId).ToHashSet(StringComparer.Ordinal);
-                if ((families.Count > 0 && common.Count == 0) || existing.Count > 0 && families.Any(family => !existing.Contains(family)))
+
+                if (common.Count == 0 || ids.Any(id => _unclearParents.Contains(id)) ||
+                    containing.Length > 0 && !containing.Any(saved => common.Contains(Family(saved.ProductId))))
                 {
-                    AddIssue(GogArchiveImportStatus.Conflict, ids.Concat(containing.Select(entry => entry.ProductId)));
-                    continue;
-                }
-                if (common.Count > 1 || ids.Any(_unclearParents.Contains))
-                {
-                    AddIssue(GogArchiveImportStatus.Ambiguous, ids);
-                    continue;
-                }
-                if (common.Count == 0)
-                {
-                    if (containing.Length == 0)
-                        AddIssue(GogArchiveImportStatus.Unknown, []);
+                    var involved = ids.Concat(containing.Select(entry => entry.ProductId)).Distinct(StringComparer.Ordinal).ToArray();
+                    var actualConflict = common.Count == 0 && involved.All(FamilyKnown) ||
+                        folder.ImportReceipts.Count > 0 && folder.ImportMarkers.Count > 0 &&
+                        !folder.ImportReceipts.Overlaps(folder.ImportMarkers) && involved.All(FamilyKnown);
+                    AddIssue(actualConflict ? GogArchiveImportStatus.Conflict : GogArchiveImportStatus.NotAssessed,
+                        actualConflict ? GogArchiveImportReason.ConflictingEvidence : GogArchiveImportReason.FamilyUnclear, involved);
                     continue;
                 }
 
-                var family = common.Single();
-                var anchor = containing.FirstOrDefault()?.RelativePath ??
-                    ancestors.FirstOrDefault(parent => parent.ImportDirectoryHints.Count > 0 &&
-                        parent.ImportDirectoryHints.All(id => Family(id) == family))?.RelativePath ?? folder.RelativePath;
+                var family = common.Count == 1 ? common.Single() : null;
+                var competing = family == null || families.Count > 1 && !ids.Where(id => Family(id) != family).All(FamilyKnown);
+                if (competing)
+                {
+                    AddIssue(GogArchiveImportStatus.Ambiguous, GogArchiveImportReason.CompetingProducts, ids);
+                    continue;
+                }
+
+                var anchor = containing.FirstOrDefault()?.RelativePath ?? nameMatch?.RelativePath ?? folder.RelativePath;
                 foreach (var id in ids.Where(id => Family(id) == family))
                 {
-                    var status = byId.TryGetValue(id, out var saved)
-                        ? GogArchiveImportStatus.Conflict
-                        : hasCatalog && _products.ContainsKey(id) ? GogArchiveImportStatus.Suggested : GogArchiveImportStatus.Unknown;
-                    if (saved != null && Contains(saved.RelativePath, folder.RelativePath))
+                    if (byId.TryGetValue(id, out var saved))
+                    {
+                        if (!Contains(saved.RelativePath, folder.RelativePath))
+                            rows.Add(new(folder.RelativePath, GogArchiveImportStatus.Conflict, [Product(id)], hints,
+                                GogArchiveImportReason.ExistingAssignment));
                         continue;
-                    rows.Add(new(anchor, status, [Product(id)], hints));
+                    }
+
+                    var providerNames = folder.Candidates.Any(candidate => candidate.Product.Id == id &&
+                        candidate.Variant.Files.Any(part => part.Name != null && folder.Files.TryGetValue(part.Name, out var file) &&
+                            MatchesImportSize(part.Size, file.Size, HasPackageHint(folder, id))));
+                    var sameDirectoryProduct = nameMatch is { ImportDirectoryHintExact: true } &&
+                        nameMatch.ImportDirectoryHints.Count == 1 && nameMatch.ImportDirectoryHints.Select(Family).Contains(family);
+                    var strong = folder.ImportReceipts.Contains(id) ||
+                        folder.ImportStrongNames.Contains(id) && (sameDirectoryProduct || folder.ImportMarkers.Contains(id) || providerNames) ||
+                        providerNames && (sameDirectoryProduct || folder.ImportMarkers.Contains(id));
+                    var (status, reason) = EvaluateCandidate(id, strong);
+                    if (id != family && !folder.ImportStrongNames.Contains(id) && !providerNames &&
+                        !folder.ImportReceipts.Contains(id) && !folder.ImportMarkers.Contains(id))
+                        continue;
+                    if (id == family && ids.Any(other => other != id && Family(other) == id) &&
+                        !folder.ImportStrongNames.Contains(id) && !providerNames && !folder.ImportReceipts.Contains(id) &&
+                        !folder.ImportMarkers.Contains(id))
+                        continue;
+                    var destination = status == GogArchiveImportStatus.Suggested ? anchor : folder.RelativePath;
+                    rows.Add(new(destination, status, [Product(id)], hints, reason));
                 }
 
-                void AddIssue(GogArchiveImportStatus status, IEnumerable<string> options) =>
+                void AddIssue(GogArchiveImportStatus status, GogArchiveImportReason reason, IEnumerable<string> options) =>
                     rows.Add(new(folder.RelativePath, status, options.Distinct(StringComparer.Ordinal).Select(Product)
-                        .OrderBy(item => item.Title, StringComparer.CurrentCulture).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(), hints));
+                        .OrderBy(item => item.Title, StringComparer.CurrentCulture).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
+                        hints, reason));
             }
 
             var combined = rows.GroupBy(row => (row.Path, row.Status, Ids: string.Join(',', row.Products.Select(product => product.Id))))
@@ -292,18 +365,42 @@ public sealed partial class GogArchiveInventory
                 .ToArray();
             var repeated = combined.Where(row => row.Status == GogArchiveImportStatus.Suggested)
                 .GroupBy(row => row.Products[0].Id).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
-            var conflicts = combined.Where(row => row.Status == GogArchiveImportStatus.Conflict)
-                .Select(row => row.Path).ToHashSet(FileSystemPathIdentity.Comparer);
-            var conflictParents = conflicts.Where(_folders.ContainsKey).SelectMany(path => Ancestors(_folders[path]))
-                .Select(folder => folder.RelativePath).ToHashSet(FileSystemPathIdentity.Comparer);
-            return combined.Select(row => row.Status != GogArchiveImportStatus.Suggested ? row :
-                _folders.TryGetValue(row.Path, out var folder) && Ancestors(folder).Any(parent => conflicts.Contains(parent.RelativePath)) ||
-                conflictParents.Contains(row.Path) ? row with { Status = GogArchiveImportStatus.Conflict } :
-                repeated.Contains(row.Products[0].Id) ? row with { Status = GogArchiveImportStatus.Ambiguous } : row)
+            var pendingPaths = _review?.Paused == true ? _review.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer) : null;
+            return combined.Select(row =>
+                row.Status != GogArchiveImportStatus.Confirmed && _review?.LeftOpen.Contains(row.Path) == true
+                    ? row with { Status = GogArchiveImportStatus.NotAssessed, Reason = GogArchiveImportReason.LeftOpen }
+                    : row.Status == GogArchiveImportStatus.Provisional && pendingPaths?.Contains(row.Path) == true
+                        ? row with { Status = GogArchiveImportStatus.NotAssessed, Reason = GogArchiveImportReason.Interrupted }
+                    : row.Status == GogArchiveImportStatus.Suggested && repeated.Contains(row.Products[0].Id)
+                        ? row with { Status = GogArchiveImportStatus.Ambiguous, Reason = GogArchiveImportReason.MultipleFolders }
+                        : row)
                 .OrderBy(row => row.Status).ThenBy(row => row.Path, FileSystemPathIdentity.Comparer).ToArray();
 
-            GogArchiveProduct Product(string id) => _products.GetValueOrDefault(id) ??
-                new(id, byId.GetValueOrDefault(id)?.ProductTitle ?? $"GOG {id}", byId.GetValueOrDefault(id)?.BaseProductId);
+            GogArchiveProduct Product(string id)
+            {
+                var assignment = byId.GetValueOrDefault(id);
+                var product = _products.GetValueOrDefault(id);
+                return new(id, assignment?.ProductTitle ?? product?.Title ?? $"GOG {id}", assignment?.BaseProductId ?? product?.BaseProductId);
+            }
+            GogArchiveImportReason MissingReason() => _review?.Paused == true
+                ? GogArchiveImportReason.Interrupted : GogArchiveImportReason.MissingMetadata;
+            (GogArchiveImportStatus Status, GogArchiveImportReason Reason) EvaluateCandidate(string id, bool strong)
+            {
+                if (!_importOwnershipLoaded)
+                    return (GogArchiveImportStatus.NotAssessed, MissingReason());
+                if (!_products.ContainsKey(id))
+                    return (GogArchiveImportStatus.Unknown, GogArchiveImportReason.MissingMetadata);
+                if (strong)
+                    return (GogArchiveImportStatus.Suggested, GogArchiveImportReason.None);
+                if (_review is { Paused: true } pending && pending.BlockedProduct == id)
+                    return (GogArchiveImportStatus.NotAssessed, GogArchiveImportReason.Interrupted);
+                if (_review?.Products.GetValueOrDefault(id)?.Missing == true)
+                    return (GogArchiveImportStatus.NotAssessed, GogArchiveImportReason.MissingMetadata);
+                return (GogArchiveImportStatus.Provisional, GogArchiveImportReason.WeakEvidence);
+            }
+            bool FamilyKnown(string id) => Product(id).BaseProductId != null ||
+                _review?.Products.GetValueOrDefault(id) is { Missing: false, DlcIds.Length: > 0 } data &&
+                GogArchiveImportCheckpoint.IsFresh(data.FetchedAt);
             string Family(string id) => Product(id).BaseProductId ?? id;
             static bool Contains(string root, string source) => GogArchiveManifestStore.ContainsDirectory(root, source);
         }

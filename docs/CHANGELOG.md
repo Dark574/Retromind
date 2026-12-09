@@ -20,10 +20,12 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Open GOG archive suggestions with a quick preview, check open cases separately, and resume interrupted checks from the last saved results. Confirming folder assignments leaves installer verification as a separate action.
 
 
 ### Fixed
 - Keep the GOG archive import suggestions available when GOG interrupts metadata requests.
+- Show when missing GOG metadata prevents the archive import assistant from identifying an installer folder.
 - Recognize valid GOG installer checksums in archive update checks when the provider serves the XML as a binary file.
 - Find and verify GOG installers even when the catalog lists their size rounded to whole MiB.
 - Copy the GOG sign-in link and complete sign-in in a separately opened browser if the system browser fails to open.

@@ -2871,7 +2871,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Import assistant</value>
   </data>
   <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Review folder suggestions, save your selection, then verify the installers in place.</value>
+    <value>Folder assignments and installer verification are separate steps. Assigned folders can contain unverified installers.</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Find folder suggestions</value>
@@ -2880,13 +2880,10 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Select all clear suggestions</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
-    <value>Continue verification</value>
+    <value>Verify and take over installers</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
     <value>Use this assignment</value>
-  </data>
-  <data name="GogArchive.Import.VerifyAfter" xml:space="preserve">
-    <value>Verify and take over after saving</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
     <value>Confirm and save selection</value>
@@ -2905,6 +2902,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.Status.Unknown" xml:space="preserve">
     <value>Unknown product</value>
+  </data>
+  <data name="GogArchive.Import.Status.NotAssessed" xml:space="preserve">
+    <value>Not assessed (metadata unavailable)</value>
   </data>
   <data name="GogArchive.Import.Status.Conflict" xml:space="preserve">
     <value>Conflicting evidence or assignment</value>
@@ -2937,7 +2937,67 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>{0} folders · {1} entries · {2} GOG requests</value>
   </data>
   <data name="GogArchive.Import.PreviewSummary" xml:space="preserve">
-    <value>{0} suggested · {1} ambiguous · {2} unknown · {3} conflicts · {4} confirmed</value>
+    <value>{0} suggested · {1} ambiguous · {2} unknown · {3} conflicts · {4} confirmed · {5} not assessed</value>
+  </data>
+  <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
+    <value>Check selected case</value>
+  </data>
+  <data name="GogArchive.Import.ReviewOpen" xml:space="preserve">
+    <value>Check open cases</value>
+  </data>
+  <data name="GogArchive.Import.ContinueReview" xml:space="preserve">
+    <value>Continue metadata check</value>
+  </data>
+  <data name="GogArchive.Import.Discard" xml:space="preserve">
+    <value>Discard preview</value>
+  </data>
+  <data name="GogArchive.Import.LeaveOpen" xml:space="preserve">
+    <value>Leave this case open</value>
+  </data>
+  <data name="GogArchive.Import.ProductColumn" xml:space="preserve">
+    <value>GOG product</value>
+  </data>
+  <data name="GogArchive.Import.StatusColumn" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="GogArchive.Import.HintsColumn" xml:space="preserve">
+    <value>Evidence</value>
+  </data>
+  <data name="GogArchive.Import.BlockedProduct" xml:space="preserve">
+    <value>Pending GOG product {0}</value>
+  </data>
+  <data name="GogArchive.Import.PreviewCounts" xml:space="preserve">
+    <value>{0} folders read · {1} result folders · {2} product rows · {3} provisional · {4} HTTP requests ({5} responses)</value>
+  </data>
+  <data name="GogArchive.Import.Status.Provisional" xml:space="preserve">
+    <value>Provisional suggestion</value>
+  </data>
+  <data name="GogArchive.Import.Reason.WeakEvidence" xml:space="preserve">
+    <value>The evidence needs review before bulk selection.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.CompetingProducts" xml:space="preserve">
+    <value>The available evidence matches several GOG products.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.FamilyUnclear" xml:space="preserve">
+    <value>The relationship between the base product and the DLC or edition is unresolved.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.ConflictingEvidence" xml:space="preserve">
+    <value>The evidence points to demonstrably different product families.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.ExistingAssignment" xml:space="preserve">
+    <value>The product is already assigned to a different folder.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.MultipleFolders" xml:space="preserve">
+    <value>Several folders match this GOG product.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.MissingMetadata" xml:space="preserve">
+    <value>This case needs additional GOG metadata.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.Interrupted" xml:space="preserve">
+    <value>The metadata check was interrupted.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
+    <value>This case was deliberately left open.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Confirm this archive in Download settings to save assignments.</value>
@@ -2957,9 +3017,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
     <value>Save {0} selected folder assignments in the archive manifest?</value>
   </data>
-  <data name="GogArchive.Import.ConfirmAndVerify" xml:space="preserve">
-    <value>Save {0} selected folder assignments and verify their installer sets in place?</value>
-  </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
     <value>{0} folder assignments saved.</value>
   </data>
@@ -2970,7 +3027,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Record historical sets with matching receipts under restricted management as well.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
-    <value>Verify installer sets for {0} confirmed assignments? Existing receipts will be checked.</value>
+    <value>Verify installers for {0} confirmed assignments and take over the sets that pass? Existing receipts will be checked.</value>
   </data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Verifying confirmed installer sets…</value>
