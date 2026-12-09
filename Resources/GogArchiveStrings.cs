@@ -49,7 +49,7 @@ public static class GogArchiveStrings
     public static string ImportLibraryProducts => Get("Import.LibraryProducts", "Candidate products and GOG library");
     public static string ImportUseChoice => Get("Import.UseChoice", "Use this product");
     public static string ImportRemoveChoice => Get("Import.RemoveChoice", "Remove assignment");
-    public static string ImportFetchDlcs => Get("Import.FetchDlcs", "Load DLCs and titles for this game");
+    public static string ImportFetchDlcs => Get("Import.FetchDlcs", "Retry loading DLCs");
     public static string ImportFetchTitle => Get("Import.FetchTitle", "Load GOG title");
     public static string ImportSelectAll => Get("Import.SelectAll", "Select all clear suggestions");
     public static string ImportResume => Get("Import.Resume", "Continue verification");

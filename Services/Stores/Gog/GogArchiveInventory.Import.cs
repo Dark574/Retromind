@@ -37,13 +37,16 @@ internal sealed record GogArchiveImportCatalog(IReadOnlyList<GogArchiveProduct> 
     IReadOnlySet<string> UnclearParents, IReadOnlySet<string> LoadedDlcLists)
 {
     internal static readonly GogArchiveImportCatalog Empty = new([], new HashSet<string>(), new HashSet<string>());
+
+    internal bool NeedsDlcLookup(string id) => !LoadedDlcLists.Contains(id) ||
+        Products.Any(item => item.BaseProductId == id && !item.HasKnownTitle);
 }
 
 internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manifest, object AccountGeneration,
     GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, GogArchiveImportCatalog Catalog,
     IReadOnlyList<GogArchiveImportRow> Rows, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity> Directories,
     GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction,
-    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses)
+    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses, bool PickerPaused)
 {
     internal IReadOnlyList<GogArchiveProduct> Products => Catalog.Products;
 }
@@ -154,7 +157,7 @@ public sealed partial class GogArchiveInventory
                     _folders.ToDictionary(item => item.Key, item => item.Value.Directory.Entry, FileSystemPathIdentity.Comparer),
                     Finish(state, [], []).Metrics, importHttp?.FirstRestriction, _review?.RetryAt,
                     _review?.Paused == true || _review?.PendingPaths.Length > 0, _review?.BlockedProduct,
-                    ct.IsCancellationRequested, importHttp?.Responses ?? 0);
+                    ct.IsCancellationRequested, importHttp?.Responses ?? 0, _review?.PickerPaused == true);
         }
 
         private void IndexImportHints()

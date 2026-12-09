@@ -231,13 +231,18 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <WrapPanel Grid.Row="2" ItemSpacing="6" LineSpacing="4">
-                                        <Button Content="{x:Static p:GogArchiveStrings.ImportUseChoice}" Command="{Binding UseImportChoice}" />
-                                        <Button Content="{x:Static p:GogArchiveStrings.ImportFetchDlcs}" Command="{Binding ResolveImportDlcs}"
-                                                IsVisible="{Binding CanResolveImportDlcs}" />
-                                        <Button Content="{x:Static p:GogArchiveStrings.ImportFetchTitle}" Command="{Binding ResolveImportTitle}"
-                                                IsVisible="{Binding CanResolveImportTitle}" />
-                                    </WrapPanel>
+                                    <StackPanel Grid.Row="2" Spacing="4">
+                                        <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                            <Button Content="{x:Static p:GogArchiveStrings.ImportUseChoice}" Command="{Binding UseImportChoice}" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.ImportFetchDlcs}" Command="{Binding ResolveImportDlcs}"
+                                                    IsVisible="{Binding CanResolveImportDlcs}" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.ImportFetchTitle}" Command="{Binding ResolveImportTitle}"
+                                                    IsVisible="{Binding CanResolveImportTitle}" />
+                                        </WrapPanel>
+                                        <ProgressBar Height="2" IsIndeterminate="True" IsVisible="{Binding IsDlcLookupRunning}" />
+                                        <TextBlock Text="{Binding DlcLookupStatus}" IsVisible="{Binding HasDlcLookupStatus}"
+                                                   FontSize="12" TextWrapping="Wrap" />
+                                    </StackPanel>
                                 </Grid>
                             </Grid>
                             <WrapPanel Grid.Row="2" ItemSpacing="6" LineSpacing="4">

@@ -535,6 +535,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     public async Task DesktopBulkSelectionExcludesAmbiguityAndManualChoiceCanResolveAScannedFolder()
     {
         using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
         root.CreateFile("archive/Clear/setup_clear.exe", "clear");
         root.CreateFile("archive/Shared/setup_shared.exe", "shared");
@@ -570,6 +571,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     public async Task SharedFolderShowsActualSetsAndSupportsIndependentManualChanges()
     {
         using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
         const string main = "setup_game_1.0_(1234).exe";
         const string part = "setup_game_1.0_(1234)-1.bin";
@@ -600,15 +602,15 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal("0", previewRun["InstallerBytesRead"]);
 
         var requests = api.RequestPaths.ToArray();
-        Pick(baseRow, "game", "11");
-        Pick(extraRow, "bon chap", "12");
+        await Pick(baseRow, "game", "11");
+        await Pick(extraRow, "bon chap", "12");
         await vm.SaveImportAssignments.ExecuteAsync(null);
         var stored = await setup.Store.LoadAsync(setup.Settings);
         Assert.Equal(main, Assert.Single(stored.Assignments.Single(item => item.ProductId == "11").BoundInstallers).FileName);
         Assert.Equal(extra, Assert.Single(stored.Assignments.Single(item => item.ProductId == "12").BoundInstallers).FileName);
 
         var assignedExtra = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
-        Pick(assignedExtra, "different 13", "13");
+        await Pick(assignedExtra, "different 13", "13");
         await vm.SaveImportAssignments.ExecuteAsync(null);
         stored = await setup.Store.LoadAsync(setup.Settings);
         Assert.Equal(new[] { "11", "13" }, stored.Assignments.Select(item => item.ProductId));
@@ -619,16 +621,18 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         await vm.SaveImportAssignments.ExecuteAsync(null);
         Assert.Equal(main, Assert.Single(Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments).BoundInstallers).FileName);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
-        Assert.Equal(requests, api.RequestPaths);
+        Assert.Equal(requests.Concat(["/products/11", "/products/13"]), api.RequestPaths);
         Assert.Equal(before, Snapshot(root));
 
-        void Pick(GogArchiveInventoryViewModel.ImportRow row, string query, string id)
+        async Task Pick(GogArchiveInventoryViewModel.ImportRow row, string query, string id)
         {
             vm.SelectedImportRow = row;
             Assert.True(vm.OpenImportPicker.CanExecute(null));
             vm.OpenImportPicker.Execute(null);
             vm.ImportProductInput = query;
             vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == id);
+            if (vm.ResolveImportDlcs.ExecutionTask is { } lookup)
+                await lookup;
             Assert.True(vm.UseImportChoice.CanExecute(null));
             vm.UseImportChoice.Execute(null);
             Assert.True(row.Chosen);
@@ -639,6 +643,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     public async Task ReadOnlyPickerLoadsAllMissingTitlesForTheSelectedDlcFamily()
     {
         using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11", "12", "13"], ["11"]);
         root.CreateFile("archive/Game/setup_game_1.0_(1234).exe", "game");
         root.CreateFile("archive/Game/setup_game_extra_1.0_(1234).exe", "extra");
@@ -666,9 +671,13 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.True(vm.SelectedImportProduct.NeedsTitle);
         Assert.False(vm.ResolveImportTitle.CanExecute(null));
         Assert.False(vm.SelectedImportRow.Chosen);
-        await vm.ResolveImportDlcs.ExecuteAsync(null);
+        Assert.False(vm.CanResolveImportDlcs);
+        vm.ImportProductInput = "game";
+        vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "11");
+        await vm.ResolveImportDlcs.ExecutionTask!;
         Assert.Equal(requests.Concat(["/products/12", "/products/13"]), api.RequestPaths);
-        Assert.Equal("Extra Story", vm.SelectedImportProduct!.Product.Title);
+        Assert.Equal("Extra Story", Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "12").Product.Title);
+        Assert.Equal("11", vm.SelectedImportProduct!.Product.Id);
         Assert.False(vm.ResolveImportDlcs.CanExecute(null));
         vm.ImportProductInput = "Other DLC";
         Assert.Equal("13", Assert.Single(vm.ImportProductOptions).Product.Id);
@@ -698,6 +707,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         const string ownedDlc = "122";
         const string unownedDlc = "123";
         using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var seed = NewApi();
         var folder = baseTitle.Replace(':', ' ');
         root.CreateFile($"archive/{folder}/{installer}", "fixture");
@@ -741,10 +751,12 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         }
         vm.OpenImportPicker.Execute(null);
         vm.ImportProductInput = baseTitle;
+        Assert.Empty(api.RequestPaths);
         vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == baseId);
-        Assert.Equal(cache != "expanded", vm.ResolveImportDlcs.CanExecute(null));
         if (cache != "expanded")
-            await vm.ResolveImportDlcs.ExecuteAsync(null);
+            await vm.ResolveImportDlcs.ExecutionTask!;
+        else
+            Assert.Null(vm.ResolveImportDlcs.ExecutionTask);
 
         Assert.Equal(new[] { baseId, ownedDlc }, vm.ImportProductOptions.Select(item => item.Product.Id));
         Assert.False(vm.ResolveImportDlcs.CanExecute(null));
@@ -792,11 +804,160 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
                 {
                     id = baseId, title = baseTitle, downloads = new { installers = Array.Empty<object>() },
                     expanded_dlcs = new[] { new { id = ownedDlc, title = cache == "idsOnly" ? null : dlcTitle },
-                        new { id = unownedDlc, title = "Unowned Extra" } }
+                        new { id = unownedDlc, title = (string?)"Unowned Extra" } }
                 }), Encoding.UTF8, "application/json")
             };
             return fixture;
         }
+    }
+
+    [Fact]
+    public async Task DlcPickerKeepsTheLatestExplicitSelectionAndReusesInFlightAndCachedResults()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11", "12", "21", "22", "31"], ["11", "21", "31"]);
+        root.CreateFile("archive/Unknown/setup_unknown.exe", "fixture");
+        api.AddProduct("11", "First Game", ["12"]);
+        api.AddProduct("12", "First Expansion", []);
+        api.AddProduct("21", "Second Game", ["22"]);
+        api.AddProduct("22", "Second Expansion", []);
+        api.AddProduct("31", "Third Game", []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseNext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.BeforeRequest = async (path, ct) =>
+        {
+            if (path == "/products/11")
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            if (path == "/products/21")
+            {
+                nextStarted.TrySetResult();
+                await releaseNext.Task.WaitAsync(ct);
+            }
+        };
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => throw new InvalidOperationException("The product picker must not ask to save."), setup.Store);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        var baseline = api.RequestPaths.ToArray();
+        vm.SelectedImportRow = Assert.Single(vm.ImportRows);
+        vm.OpenImportPicker.Execute(null);
+        vm.ImportProductInput = "game";
+        Assert.Null(vm.SelectedImportProduct);
+        Assert.Equal(baseline, api.RequestPaths);
+
+        try
+        {
+            Pick("11");
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var operation = vm.ResolveImportDlcs.ExecutionTask!;
+            Assert.True(vm.IsDlcLookupRunning);
+            Assert.False(vm.IsTargetLocked);
+            Assert.False(vm.CanResolveImportDlcs);
+
+            Pick("31");
+            Pick("11");
+            Pick("21");
+            vm.ImportProductInput = "Second Game";
+            Assert.Same(operation, vm.ResolveImportDlcs.ExecutionTask);
+            Assert.Equal(baseline.Append("/products/11"), api.RequestPaths);
+            release.TrySetResult();
+
+            await nextStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Second Game", vm.ImportProductInput);
+            Assert.Equal("21", vm.SelectedImportProduct!.Product.Id);
+            Assert.DoesNotContain(vm.ImportProductOptions, item => item.Product.Id == "12");
+            releaseNext.TrySetResult();
+            await operation.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            release.TrySetResult();
+            releaseNext.TrySetResult();
+        }
+
+        Assert.False(vm.IsDlcLookupRunning);
+        Assert.Equal("Second Game", vm.ImportProductInput);
+        Assert.Equal(new[] { "21", "22" }, vm.ImportProductOptions.Select(item => item.Product.Id));
+        Assert.False(vm.SelectedImportRow.Chosen);
+        vm.ImportProductInput = "game";
+        Pick("11");
+        Pick("21");
+        Assert.Equal(baseline.Concat(["/products/11", "/products/12", "/products/21", "/products/22"]), api.RequestPaths);
+        Assert.Empty((await setup.Store.LoadAsync(setup.Settings)).Assignments);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+
+        void Pick(string id) => vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, option => option.Product.Id == id);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task DlcPickerOnlyRetriesAnIncompleteLookupOnRequest(HttpStatusCode failure)
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11", "12", "13"], ["11"]);
+        root.CreateFile("archive/Game/setup_game_expansion_1.0_(1234).exe", "fixture");
+        api.AddProduct("11", "Game", ["12", "13"]);
+        api.AddProduct("12", "First Expansion", []);
+        api.AddProduct("13", "Second Expansion", []);
+        api.Responses["/products/13"] = () =>
+        {
+            var response = new HttpResponseMessage(failure);
+            if (failure == HttpStatusCode.TooManyRequests)
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(2));
+            return response;
+        };
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => throw new InvalidOperationException("The product picker must not ask to save."), setup.Store);
+
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        var baseline = api.RequestPaths.ToArray();
+        vm.SelectedImportRow = Assert.Single(vm.ImportRows);
+        vm.OpenImportPicker.Execute(null);
+        vm.ImportProductInput = "game";
+        Assert.Empty(api.RequestPaths.Skip(baseline.Length));
+        Assert.False(vm.CanResolveImportDlcs);
+        PickBase();
+        await vm.ResolveImportDlcs.ExecutionTask!;
+        var attempted = baseline.Concat(["/products/11", "/products/12", "/products/13"]).ToArray();
+        Assert.Equal(attempted, api.RequestPaths);
+        Assert.True(vm.CanResolveImportDlcs);
+        Assert.True(vm.HasDlcLookupStatus);
+        Assert.Equal("First Expansion", Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "12").Product.Title);
+
+        vm.ImportProductInput = "First Expansion";
+        Assert.Single(vm.ImportProductOptions);
+        vm.ImportProductInput = "game";
+        PickBase();
+        Assert.Equal(attempted, api.RequestPaths);
+        api.Responses.Remove("/products/13");
+        Assert.True(vm.ResolveImportDlcs.CanExecute(null));
+        await vm.ResolveImportDlcs.ExecuteAsync(null);
+
+        if (failure == HttpStatusCode.TooManyRequests)
+        {
+            Assert.Equal(attempted, api.RequestPaths);
+            Assert.True(vm.CanResolveImportDlcs);
+        }
+        else
+        {
+            Assert.Equal(attempted.Append("/products/13"), api.RequestPaths);
+            Assert.False(vm.CanResolveImportDlcs);
+            Assert.Equal("Second Expansion", Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "13").Product.Title);
+        }
+        Assert.False(vm.SelectedImportRow.Chosen);
+        Assert.Empty((await setup.Store.LoadAsync(setup.Settings)).Assignments);
+
+        void PickBase() => vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "11");
     }
 
     [Theory]

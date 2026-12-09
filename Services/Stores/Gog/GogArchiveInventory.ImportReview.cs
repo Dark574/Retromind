@@ -46,7 +46,7 @@ public sealed partial class GogArchiveInventory
 
     internal async Task<(GogArchiveImportCatalog? Catalog, GogArchiveCatalogStatus Status)> ResolveImportProductAsync(
         GogArchiveImportPreview preview, GogArchiveProduct product, bool loadDlcs, string archiveRoot, string? checkpointFile,
-        CancellationToken ct)
+        CancellationToken ct, bool retryPicker = false)
     {
         await _importGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -59,7 +59,7 @@ public sealed partial class GogArchiveInventory
                 return (null, GogArchiveCatalogStatus.Unavailable);
             if (state.RetryAt > DateTimeOffset.UtcNow)
                 return (null, GogArchiveCatalogStatus.RateLimited);
-            if (state.Paused)
+            if (state.Paused && !(retryPicker && loadDlcs && state.PickerPaused && state.BlockedStatus != 401))
                 return (null, state.BlockedStatus is 401 or 403 ? GogArchiveCatalogStatus.AccessDenied : GogArchiveCatalogStatus.Partial);
 
             if (!GogArchiveImportCheckpoint.IsFresh(state.CatalogFetchedAt))
@@ -69,8 +69,7 @@ public sealed partial class GogArchiveInventory
             var current = catalog.Products.FirstOrDefault(item => item.Id == product.Id);
             if (current == null || loadDlcs && (current.BaseProductId != null || catalog.UnclearParents.Contains(current.Id)))
                 return (null, GogArchiveCatalogStatus.Unavailable);
-            if (!loadDlcs && current.HasKnownTitle || loadDlcs && catalog.LoadedDlcLists.Contains(current.Id) &&
-                !catalog.Products.Any(item => item.BaseProductId == current.Id && !item.HasKnownTitle))
+            if (!loadDlcs && current.HasKnownTitle || loadDlcs && !catalog.NeedsDlcLookup(current.Id))
                 return (catalog, GogArchiveCatalogStatus.Available);
 
             var session = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
@@ -81,7 +80,14 @@ public sealed partial class GogArchiveInventory
 
             var diagnostics = new GogArchiveImportHttpDiagnostics(loadDlcs ? "ResolveDlcs" : "ResolveTitle");
             var clock = Stopwatch.StartNew();
-            var changed = false;
+            var changed = state.Paused;
+            if (changed)
+            {
+                state.Paused = false;
+                state.PickerPaused = false;
+                state.BlockedStatus = null;
+                state.RetryAt = null;
+            }
             var status = GogArchiveCatalogStatus.Available;
             try
             {

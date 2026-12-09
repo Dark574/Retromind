@@ -16,6 +16,10 @@ public sealed partial class GogArchiveInventoryViewModel
     private IReadOnlyList<ImportProductOption> _importProductOptions = [];
     private ImportProductOption? _selectedImportProduct;
     private bool _isImportPickerOpen;
+    private bool _refreshingImportProductOptions;
+    private string? _automaticDlcSelectionId;
+    private bool _isDlcLookupRunning;
+    private readonly Dictionary<string, string> _incompleteDlcLookups = new(StringComparer.Ordinal);
 
     public IRelayCommand OpenImportPicker { get; private set; } = null!;
     public IRelayCommand RemoveImportChoice { get; private set; } = null!;
@@ -34,15 +38,42 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _selectedImportProduct;
         set
         {
-            if (SetProperty(ref _selectedImportProduct, value))
-                RefreshImportPickerCommands();
+            var previousId = _selectedImportProduct?.Product.Id;
+            if (!SetProperty(ref _selectedImportProduct, value) || _refreshingImportProductOptions)
+                return;
+
+            if (previousId != value?.Product.Id)
+                _automaticDlcSelectionId = value is { IsDlc: false, Owned: true } ? value.Product.Id : null;
+            RefreshImportPickerCommands();
+            if (AutomaticDlcTarget() != null && !IsDlcLookupRunning)
+                ResolveImportDlcs.Execute(null);
         }
     }
 
     public bool IsImportPickerOpen { get => _isImportPickerOpen; private set => SetProperty(ref _isImportPickerOpen, value); }
 
     public bool CanResolveImportTitle => SelectedImportProduct is { IsDlc: false, NeedsTitle: true, Owned: true };
-    public bool CanResolveImportDlcs => PendingDlcLookupBase() != null;
+    public bool CanResolveImportDlcs => !IsDlcLookupRunning && PendingDlcLookupBase() is { } target &&
+        (_incompleteDlcLookups.ContainsKey(target.Id) || _importPreview?.PickerPaused == true);
+    public bool IsDlcLookupRunning => _isDlcLookupRunning;
+    public string DlcLookupStatus
+    {
+        get
+        {
+            if (IsDlcLookupRunning)
+                return GogArchiveStrings.Get("Import.LoadingDlcTitles", "Loading DLC information…");
+            if (PendingDlcLookupBase() is not { } target)
+                return string.Empty;
+            if (_importPreview is { PickerPaused: true } preview)
+            {
+                var status = GogArchiveStrings.Get("Catalog." + preview.CatalogStatus, preview.CatalogStatus.ToString());
+                return preview.RetryAt is { } retryAt
+                    ? status + " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime()) : status;
+            }
+            return _incompleteDlcLookups.GetValueOrDefault(target.Id) ?? string.Empty;
+        }
+    }
+    public bool HasDlcLookupStatus => DlcLookupStatus.Length != 0;
     public bool CanRemoveImportChoice => SelectedImportRow is { PreviousProductId: not null } or { IsManual: true };
     public bool HasSelectedImportRow => SelectedImportRow != null;
 
@@ -76,10 +107,10 @@ public sealed partial class GogArchiveInventoryViewModel
             IsImportPickerOpen = false;
             RefreshImportPickerCommands();
         }, () => CanEditImportRow() && CanRemoveImportChoice);
-        ResolveImportTitle = new AsyncRelayCommand(ct => ResolveImportProductAsync(loadDlcs: false, ct), () =>
-            CanEditImportRow() && _importPreview is { ReviewPaused: false } && CanResolveImportTitle);
-        ResolveImportDlcs = new AsyncRelayCommand(ct => ResolveImportProductAsync(loadDlcs: true, ct), () =>
-            CanEditImportRow() && _importPreview is { ReviewPaused: false } && CanResolveImportDlcs);
+        ResolveImportTitle = new AsyncRelayCommand(ResolveImportTitleAsync, () =>
+            CanEditImportRow() && !IsDlcLookupRunning && _importPreview is { ReviewPaused: false } && CanResolveImportTitle);
+        ResolveImportDlcs = new AsyncRelayCommand(ResolveImportDlcsAsync, () => !IsDlcLookupRunning &&
+            (AutomaticDlcTarget() != null || RetryDlcTarget() != null));
     }
 
     private bool CanEditImportRow() => CanReadImport() && _importPreview is { } preview &&
@@ -90,6 +121,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ResetImportPicker()
     {
         IsImportPickerOpen = false;
+        _automaticDlcSelectionId = null;
         SelectedImportProduct = null;
         ImportProductInput = string.Empty;
         RefreshImportProductOptions();
@@ -105,6 +137,9 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ImportPickerLabel));
         OnPropertyChanged(nameof(CanResolveImportTitle));
         OnPropertyChanged(nameof(CanResolveImportDlcs));
+        OnPropertyChanged(nameof(IsDlcLookupRunning));
+        OnPropertyChanged(nameof(DlcLookupStatus));
+        OnPropertyChanged(nameof(HasDlcLookupStatus));
         OnPropertyChanged(nameof(CanRemoveImportChoice));
         OnPropertyChanged(nameof(HasSelectedImportRow));
     }
@@ -126,15 +161,22 @@ public sealed partial class GogArchiveInventoryViewModel
             .Select(item => new ImportProductOption(item, library.GetValueOrDefault(item.BaseProductId ?? string.Empty),
                 candidates.Contains(item.Id), library.ContainsKey(item.Id)))
             .Where(option => words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
-        ImportProductOptions = matches.GroupBy(option => option.Product.BaseProductId ?? option.Product.Id, StringComparer.Ordinal)
-            .OrderByDescending(group => group.Any(option => option.IsCandidate))
-            .ThenBy(group => library.GetValueOrDefault(group.Key)?.Title ?? group.First().FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(group => group.Key, StringComparer.Ordinal)
-            .SelectMany(group => group.OrderBy(option => option.IsDlc)
-                .ThenByDescending(option => option.IsCandidate)
-                .ThenBy(option => option.Product.Title, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(option => option.Product.Id, StringComparer.Ordinal)).ToArray();
-        SelectedImportProduct = ImportProductOptions.FirstOrDefault(option => option.Product.Id == selected);
+        _refreshingImportProductOptions = true;
+        try
+        {
+            ImportProductOptions = matches.GroupBy(option => option.Product.BaseProductId ?? option.Product.Id, StringComparer.Ordinal)
+                .OrderByDescending(group => group.Any(option => option.IsCandidate))
+                .ThenBy(group => library.GetValueOrDefault(group.Key)?.Title ?? group.First().FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(group => group.Key, StringComparer.Ordinal)
+                .SelectMany(group => group.OrderBy(option => option.IsDlc)
+                    .ThenByDescending(option => option.IsCandidate)
+                    .ThenBy(option => option.Product.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(option => option.Product.Id, StringComparer.Ordinal)).ToArray();
+            SelectedImportProduct = ImportProductOptions.FirstOrDefault(option => option.Product.Id == selected);
+        }
+        finally { _refreshingImportProductOptions = false; }
+        if (SelectedImportProduct == null)
+            _automaticDlcSelectionId = null;
         RefreshImportPickerCommands();
     }
 
@@ -170,72 +212,137 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private GogArchiveProduct? PendingDlcLookupBase()
     {
-        if (_importPreview is not { } preview || SelectedImportProduct is not { Owned: true } option)
+        if (!IsImportPickerOpen || _importPreview is not { } preview || SelectedImportProduct is not { Owned: true } option)
             return null;
         var id = option.Product.BaseProductId ?? option.Product.Id;
         var product = preview.Products.FirstOrDefault(item => item.Id == id);
         return product is { BaseProductId: null, HasKnownTitle: true } && !preview.Catalog.UnclearParents.Contains(id) &&
-            (!preview.Catalog.LoadedDlcLists.Contains(id) ||
-             preview.Products.Any(item => item.BaseProductId == id && !item.HasKnownTitle)) ? product : null;
+            preview.Catalog.NeedsDlcLookup(id) ? product : null;
     }
 
-    private async Task ResolveImportProductAsync(bool loadDlcs, CancellationToken ct)
+    private GogArchiveProduct? AutomaticDlcTarget()
     {
-        if (!CanEditImportRow() || SelectedImportProduct is not { } option || _importPreview is not { ReviewPaused: false } preview)
+        if (_automaticDlcSelectionId == null || !CanEditImportRow() || _importPreview is not { ReviewPaused: false })
+            return null;
+        var target = PendingDlcLookupBase();
+        return target?.Id == _automaticDlcSelectionId && !_incompleteDlcLookups.ContainsKey(target.Id) ? target : null;
+    }
+
+    private GogArchiveProduct? RetryDlcTarget() =>
+        CanEditImportRow() && _importPreview is { } preview && (!preview.ReviewPaused || preview.PickerPaused) &&
+        CanResolveImportDlcs ? PendingDlcLookupBase() : null;
+
+    private async Task ResolveImportDlcsAsync(CancellationToken ct)
+    {
+        if (IsDlcLookupRunning)
             return;
-        var target = loadDlcs ? PendingDlcLookupBase() : CanResolveImportTitle ? option.Product : null;
+        var retry = RetryDlcTarget();
+        var target = retry ?? AutomaticDlcTarget();
         if (target == null)
             return;
 
-        IsPackageBusy = true;
-        if (loadDlcs)
-            ImportStatus = Format("Import.LoadingDlcTitles", "Loading DLC titles for {0}…", target.Title);
+        _isDlcLookupRunning = true;
+        RefreshImportPickerCommands();
+        DiscardImportReview.NotifyCanExecuteChanged();
         try
         {
-            var archiveRoot = GogInstallerArchive.GetArchiveRoot(new DownloadSettings { GogArchiveDirectory = Root });
-            var (catalog, status) = await _inventory.ResolveImportProductAsync(preview, target, loadDlcs, archiveRoot,
-                GogArchiveInventory.ImportCheckpointPath, ct);
-            if (_disposed || !ReferenceEquals(preview, _importPreview))
-                return;
-
-            var paused = status is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited;
-            _importPreview = preview with { Catalog = catalog ?? preview.Catalog, ReviewPaused = paused };
-            ImportStatus = string.Empty;
-            if (catalog != null && loadDlcs)
+            // Let the list finish updating its selection before refreshing its catalog.
+            await Task.Yield();
+            if (retry != null && (!CanEditImportRow() || PendingDlcLookupBase()?.Id != retry.Id))
+                retry = null;
+            target = retry ?? AutomaticDlcTarget();
+            while (target != null && _importPreview is { } preview && !ct.IsCancellationRequested)
             {
+                var (catalog, status) = await FetchImportProductAsync(preview, target, loadDlcs: true, ct, retry != null);
+                if (!IsCurrentImportPreview(preview))
+                    break;
+
+                ApplyPickerCatalog(preview, catalog, status);
+                var currentCatalog = catalog ?? preview.Catalog;
+                if (currentCatalog.NeedsDlcLookup(target.Id))
+                {
+                    var unresolved = currentCatalog.Products.Count(item => item.BaseProductId == target.Id && !item.HasKnownTitle);
+                    var message = ct.IsCancellationRequested ? GogArchiveStrings.Get("Cancelled", "Inventory cancelled.")
+                        : GogArchiveStrings.Get("Catalog." + status, status.ToString());
+                    if (unresolved != 0)
+                    {
+                        var count = Format("Import.DlcTitlesMissing", "DLC titles still unknown: {0}.", unresolved);
+                        message = status == GogArchiveCatalogStatus.Available ? count : message + " · " + count;
+                    }
+                    _incompleteDlcLookups[target.Id] = message;
+                }
+                else
+                    _incompleteDlcLookups.Remove(target.Id);
+
                 RefreshImportProductOptions();
-                if (!ImportProductOptions.Any(item => item.Product.Id == target.Id || item.Product.BaseProductId == target.Id))
-                    ImportProductInput = target.Id;
-
-                var dlcs = catalog.Products.Where(item => item.BaseProductId == target.Id).ToArray();
-                var unresolved = dlcs.Count(item => !item.HasKnownTitle);
-                ImportStatus = Format("Import.DlcsLoaded", "{0} owned DLCs found for {1}.", dlcs.Length, target.Title);
-                if (unresolved != 0)
-                    ImportStatus += " " + Format("Import.DlcTitlesMissing", "DLC titles still unknown: {0}.", unresolved);
+                // Only an explicit selection made while this request was running can enqueue another family.
+                retry = null;
+                target = AutomaticDlcTarget();
             }
-            else if (catalog?.Products.FirstOrDefault(item => item.Id == target.Id) is { HasKnownTitle: true } product)
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _automaticDlcSelectionId = null;
+        }
+        finally
+        {
+            _isDlcLookupRunning = false;
+            RefreshImportPickerCommands();
+            DiscardImportReview.NotifyCanExecuteChanged();
+        }
+    }
+
+    private async Task ResolveImportTitleAsync(CancellationToken ct)
+    {
+        if (!CanEditImportRow() || IsDlcLookupRunning || !CanResolveImportTitle || SelectedImportProduct is not { } option ||
+            _importPreview is not { ReviewPaused: false } preview)
+            return;
+
+        IsPackageBusy = true;
+        try
+        {
+            var (catalog, status) = await FetchImportProductAsync(preview, option.Product, loadDlcs: false, ct);
+            if (!IsCurrentImportPreview(preview))
+                return;
+            ApplyPickerCatalog(preview, catalog, status);
+            if (catalog?.Products.FirstOrDefault(item => item.Id == option.Product.Id) is { HasKnownTitle: true } product)
             {
-                // Keep the result visible if the old search text no longer matches the loaded title.
                 ImportProductInput = product.Id;
                 RefreshImportProductOptions();
-                SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id);
+                _refreshingImportProductOptions = true;
+                try { SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id); }
+                finally { _refreshingImportProductOptions = false; }
                 ImportStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
             }
-
-            if (ct.IsCancellationRequested)
-                AddStatus(GogArchiveStrings.Get("Cancelled", "Inventory cancelled."));
-            else if (status != GogArchiveCatalogStatus.Available)
-                AddStatus(GogArchiveStrings.Get("Catalog." + status, status.ToString()));
-            if (_inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) is { } retryAt)
-                AddStatus(Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime()));
+            else
+                ImportStatus = GogArchiveStrings.Get("Catalog." + status, status.ToString());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             ImportStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
         }
         finally { IsPackageBusy = false; }
+    }
 
-        void AddStatus(string text) => ImportStatus = string.IsNullOrEmpty(ImportStatus) ? text : ImportStatus + " · " + text;
+    private Task<(GogArchiveImportCatalog? Catalog, GogArchiveCatalogStatus Status)> FetchImportProductAsync(
+        GogArchiveImportPreview preview, GogArchiveProduct product, bool loadDlcs, CancellationToken ct, bool retry = false)
+    {
+        var archiveRoot = GogInstallerArchive.GetArchiveRoot(new DownloadSettings { GogArchiveDirectory = Root });
+        return _inventory.ResolveImportProductAsync(preview, product, loadDlcs, archiveRoot,
+            GogArchiveInventory.ImportCheckpointPath, ct, retry);
+    }
+
+    private bool IsCurrentImportPreview(GogArchiveImportPreview preview) => !_disposed &&
+        ReferenceEquals(preview, _importPreview) && ReferenceEquals(preview.AccountGeneration, _inventory.ComparisonAccountGeneration);
+
+    private void ApplyPickerCatalog(GogArchiveImportPreview preview, GogArchiveImportCatalog? catalog, GogArchiveCatalogStatus status)
+    {
+        var paused = status is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited;
+        _importPreview = preview with
+        {
+            Catalog = catalog ?? preview.Catalog, ReviewPaused = paused, PickerPaused = paused, CatalogStatus = status,
+            RetryAt = paused ? _inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) : null
+        };
     }
 
     private static string ImportProductKind(GogArchiveProduct? product) => product?.BaseProductId != null

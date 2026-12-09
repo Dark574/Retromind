@@ -100,7 +100,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ContinueImportReview = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.Continue), ct), CanReadImport);
         LeaveImportOpen = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.LeaveOpen, SelectedImportRow?.Path), ct),
             () => CanReviewImport() && SelectedImportRow is { CanReview: true });
-        DiscardImportReview = new RelayCommand(DiscardImport, () => CanReadImport() &&
+        DiscardImportReview = new RelayCommand(DiscardImport, () => CanReadImport() && !IsDlcLookupRunning &&
             !(_importPreview?.RetryAt > DateTimeOffset.UtcNow));
         SelectAllImportSuggestions = new RelayCommand(SelectAllSuggested, () => CanSaveImport() &&
             _allImportRows.Any(row => row.Status == GogArchiveImportStatus.Suggested && !row.IsManual));
@@ -165,6 +165,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ResetImportPreview()
     {
         _importPreview = null;
+        _incompleteDlcLookups.Clear();
+        ResolveImportDlcs.Cancel();
         _allImportRows = [];
         ImportRows = [];
         SelectedImportRow = null;
