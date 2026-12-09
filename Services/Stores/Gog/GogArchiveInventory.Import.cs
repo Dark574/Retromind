@@ -33,11 +33,20 @@ internal sealed record GogArchiveLocalInstallerSet(GogArchiveInstallerReference 
 internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, LinuxFileSystemHelper.EntryIdentity? DirectoryIdentity,
     GogArchiveLocalInstallerSet? Installer = null, string? PreviousProductId = null, bool Remove = false);
 
+internal sealed record GogArchiveImportCatalog(IReadOnlyList<GogArchiveProduct> Products,
+    IReadOnlySet<string> UnclearParents, IReadOnlySet<string> LoadedDlcLists)
+{
+    internal static readonly GogArchiveImportCatalog Empty = new([], new HashSet<string>(), new HashSet<string>());
+}
+
 internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manifest, object AccountGeneration,
-    GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, IReadOnlyList<GogArchiveProduct> Products,
+    GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, GogArchiveImportCatalog Catalog,
     IReadOnlyList<GogArchiveImportRow> Rows, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity> Directories,
     GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction,
-    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses);
+    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses)
+{
+    internal IReadOnlyList<GogArchiveProduct> Products => Catalog.Products;
+}
 
 public sealed partial class GogArchiveInventory
 {
@@ -140,7 +149,8 @@ public sealed partial class GogArchiveInventory
             }
 
             GogArchiveImportPreview Result(GogArchiveReadStatus state, IReadOnlyList<GogArchiveImportRow> rows) =>
-                new(manifest, resolvedAccount, state, _catalogStatus, CatalogProducts(), rows,
+                new(manifest, resolvedAccount, state, _catalogStatus,
+                    _catalogStatus == GogArchiveCatalogStatus.AccountChanged ? GogArchiveImportCatalog.Empty : _importCatalog, rows,
                     _folders.ToDictionary(item => item.Key, item => item.Value.Directory.Entry, FileSystemPathIdentity.Comparer),
                     Finish(state, [], []).Metrics, importHttp?.FirstRestriction, _review?.RetryAt,
                     _review?.Paused == true || _review?.PendingPaths.Length > 0, _review?.BlockedProduct,
@@ -249,6 +259,11 @@ public sealed partial class GogArchiveInventory
             if (_review?.Products.GetValueOrDefault(id) is { DlcIds.Length: 0 } metadata &&
                 GogArchiveImportCheckpoint.IsFresh(metadata.FetchedAt))
                 return false;
+            return HasUnmatchedDlcName(folder, product);
+        }
+
+        private static bool HasUnmatchedDlcName(Folder folder, GogArchiveProduct product)
+        {
             var title = GogArchiveImportNames.Title(product.Title);
             var shortTitle = GogArchiveImportNames.WithoutSubtitle(product.Title);
             return folder.ImportUnmatchedInstallerTitles.Any(stem => Matches(stem, title) ||
@@ -315,6 +330,14 @@ public sealed partial class GogArchiveInventory
                 if (folder.ImportReceipts.Count > 0)
                     evidence.Add((folder.ImportReceipts, GogArchiveImportHint.Receipt));
                 var localFamilies = evidence.SelectMany(entry => entry.Ids).Select(Family).ToHashSet(StringComparer.Ordinal);
+                var baseHint = nameMatch is { ImportDirectoryHintExact: true, ImportDirectoryHints.Count: 1 }
+                    ? _products.GetValueOrDefault(nameMatch.ImportDirectoryHints.Single()) : null;
+                if (localFamilies.Count == 0 && baseHint is { BaseProductId: null } && HasUnmatchedDlcName(folder, baseHint))
+                {
+                    rows.Add(new(folder.RelativePath, GogArchiveImportStatus.NotAssessed, [], GogArchiveImportHint.None,
+                        GogArchiveImportReason.AdditionalInstaller, installer, baseHint.Id));
+                    continue;
+                }
                 if (nameMatch != null && (canUseFolderHint || nameMatch.ImportDirectoryHints.Select(Family).Any(localFamilies.Contains)))
                     evidence.Add((nameMatch.ImportDirectoryHints, GogArchiveImportHint.Directory));
                 if (shared)

@@ -135,7 +135,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     internal Task[] CancelImportPreviewForClose()
     {
-        var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle };
+        var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs };
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
         foreach (var command in running)
             command.Cancel();

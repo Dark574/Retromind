@@ -3103,4 +3103,16 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.DraftCleared" xml:space="preserve">
     <value>Die vorgemerkte Zuordnungsänderung wurde verworfen.</value>
   </data>
+  <data name="GogArchive.Import.FetchDlcs" xml:space="preserve">
+    <value>DLCs zu diesem Spiel laden</value>
+  </data>
+  <data name="GogArchive.Import.DlcsLoaded" xml:space="preserve">
+    <value>{0} DLCs im Konto für {1} gefunden.</value>
+  </data>
+  <data name="GogArchive.Import.DlcTitlesMissing" xml:space="preserve">
+    <value>Bei DLCs ohne Titel kannst du den Eintrag mit der angezeigten ID wählen und den Titel nachladen.</value>
+  </data>
+  <data name="GogArchive.Import.OwnershipUnconfirmed" xml:space="preserve">
+    <value>Besitz nicht bestätigt</value>
+  </data>
 </root>

@@ -20,6 +20,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand OpenImportPicker { get; private set; } = null!;
     public IRelayCommand RemoveImportChoice { get; private set; } = null!;
     public IAsyncRelayCommand ResolveImportTitle { get; private set; } = null!;
+    public IAsyncRelayCommand ResolveImportDlcs { get; private set; } = null!;
 
     public ImportColumnLayout ImportColumns { get; } = new();
     public IReadOnlyList<ImportProductOption> ImportProductOptions
@@ -41,6 +42,9 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool IsImportPickerOpen { get => _isImportPickerOpen; private set => SetProperty(ref _isImportPickerOpen, value); }
 
     public bool CanResolveImportTitle => SelectedImportProduct is { NeedsTitle: true, Owned: true };
+    public bool CanResolveImportDlcs => SelectedImportProduct is { IsDlc: false, NeedsTitle: false, Owned: true } option &&
+        _importPreview is { } preview && !preview.Catalog.LoadedDlcLists.Contains(option.Product.Id) &&
+        !preview.Catalog.UnclearParents.Contains(option.Product.Id);
     public bool CanRemoveImportChoice => SelectedImportRow is { PreviousProductId: not null } or { IsManual: true };
     public bool HasSelectedImportRow => SelectedImportRow != null;
 
@@ -74,8 +78,10 @@ public sealed partial class GogArchiveInventoryViewModel
             IsImportPickerOpen = false;
             RefreshImportPickerCommands();
         }, () => CanEditImportRow() && CanRemoveImportChoice);
-        ResolveImportTitle = new AsyncRelayCommand(ResolveImportTitleAsync, () => CanEditImportRow() &&
-            _importPreview is { ReviewPaused: false } && SelectedImportProduct is { NeedsTitle: true, Owned: true });
+        ResolveImportTitle = new AsyncRelayCommand(ct => ResolveImportProductAsync(loadDlcs: false, ct), () =>
+            CanEditImportRow() && _importPreview is { ReviewPaused: false } && CanResolveImportTitle);
+        ResolveImportDlcs = new AsyncRelayCommand(ct => ResolveImportProductAsync(loadDlcs: true, ct), () =>
+            CanEditImportRow() && _importPreview is { ReviewPaused: false } && CanResolveImportDlcs);
     }
 
     private bool CanEditImportRow() => CanReadImport() && _importPreview is { } preview &&
@@ -97,8 +103,10 @@ public sealed partial class GogArchiveInventoryViewModel
         UseImportChoice.NotifyCanExecuteChanged();
         RemoveImportChoice.NotifyCanExecuteChanged();
         ResolveImportTitle.NotifyCanExecuteChanged();
+        ResolveImportDlcs.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ImportPickerLabel));
         OnPropertyChanged(nameof(CanResolveImportTitle));
+        OnPropertyChanged(nameof(CanResolveImportDlcs));
         OnPropertyChanged(nameof(CanRemoveImportChoice));
         OnPropertyChanged(nameof(HasSelectedImportRow));
     }
@@ -115,19 +123,29 @@ public sealed partial class GogArchiveInventoryViewModel
         var words = ImportProductInput.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var library = preview.Products.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var candidates = row.Candidates.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        ImportProductOptions = row.Candidates.Select(item => library.GetValueOrDefault(item.Id, item))
+        var matches = row.Candidates.Select(item => library.GetValueOrDefault(item.Id, item))
             .Concat(preview.Products).DistinctBy(item => item.Id)
             .Select(item => new ImportProductOption(item, library.GetValueOrDefault(item.BaseProductId ?? string.Empty),
                 candidates.Contains(item.Id), library.ContainsKey(item.Id)))
-            .Where(option => words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
-            .OrderByDescending(option => option.IsCandidate).ThenBy(option => option.Product.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(option => option.Product.Id, StringComparer.Ordinal).ToArray();
+            .Where(option => words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+        ImportProductOptions = matches.GroupBy(option => option.Product.BaseProductId ?? option.Product.Id, StringComparer.Ordinal)
+            .OrderByDescending(group => group.Any(option => option.IsCandidate))
+            .ThenBy(group => library.GetValueOrDefault(group.Key)?.Title ?? group.First().FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .SelectMany(group => group.OrderBy(option => option.IsDlc)
+                .ThenByDescending(option => option.IsCandidate)
+                .ThenBy(option => option.Product.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(option => option.Product.Id, StringComparer.Ordinal)).ToArray();
         SelectedImportProduct = ImportProductOptions.FirstOrDefault(option => option.Product.Id == selected);
         RefreshImportPickerCommands();
     }
 
-    private GogArchiveProduct? ProductForImport() => SelectedImportProduct?.Product ??
-        ImportProductOptions.SingleOrDefault(option => option.Product.Id == ImportProductInput.Trim())?.Product;
+    private GogArchiveProduct? ProductForImport()
+    {
+        var option = SelectedImportProduct ??
+            ImportProductOptions.SingleOrDefault(option => option.Product.Id == ImportProductInput.Trim());
+        return option is { Owned: true } ? option.Product : null;
+    }
 
     private void ChooseImportProduct()
     {
@@ -152,19 +170,20 @@ public sealed partial class GogArchiveInventoryViewModel
             ImportStatus += " · " + GogArchiveStrings.Get("Import.ReadOnly", "You can try assignments here. Saving requires a confirmed archive.");
     }
 
-    private async Task ResolveImportTitleAsync(CancellationToken ct)
+    private async Task ResolveImportProductAsync(bool loadDlcs, CancellationToken ct)
     {
-        if (!CanEditImportRow() || SelectedImportProduct is not { NeedsTitle: true } option || _importPreview is not { } preview)
+        if (!CanEditImportRow() || SelectedImportProduct is not { } option || _importPreview is not { ReviewPaused: false } preview ||
+            !(loadDlcs ? CanResolveImportDlcs : CanResolveImportTitle))
             return;
         IsPackageBusy = true;
         try
         {
             var archiveRoot = GogInstallerArchive.GetArchiveRoot(new DownloadSettings { GogArchiveDirectory = Root });
-            var (product, status) = await _inventory.ResolveImportTitleAsync(preview, option.Product, archiveRoot,
+            var (catalog, status) = await _inventory.ResolveImportProductAsync(preview, option.Product, loadDlcs, archiveRoot,
                 GogArchiveInventory.ImportCheckpointPath, ct);
             if (_disposed || !ReferenceEquals(preview, _importPreview))
                 return;
-            if (product == null)
+            if (catalog == null)
             {
                 ImportStatus = GogArchiveStrings.Get("Catalog." + status, status.ToString());
                 if (status is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
@@ -173,11 +192,25 @@ public sealed partial class GogArchiveInventoryViewModel
                     ImportStatus += " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime());
                 return;
             }
-            _importPreview = preview with { Products = preview.Products.Select(item => item.Id == product.Id ? product : item).ToArray() };
-            // Keep the loaded result visible even if the old search text no longer matches the new title.
-            ImportProductInput = product.Id;
-            SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id);
-            ImportStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
+            _importPreview = preview with { Catalog = catalog };
+            if (loadDlcs)
+            {
+                RefreshImportProductOptions();
+                var dlcs = catalog.Products.Where(item => item.BaseProductId == option.Product.Id).ToArray();
+                ImportStatus = Format("Import.DlcsLoaded", "{0} owned DLCs found for {1}.", dlcs.Length, option.Product.Title);
+                if (dlcs.Any(item => item.Title == $"GOG {item.Id}"))
+                    ImportStatus += " " + GogArchiveStrings.Get("Import.DlcTitlesMissing",
+                        "Select a DLC by its ID to load its title.");
+            }
+            else
+            {
+                var product = catalog.Products.Single(item => item.Id == option.Product.Id);
+                // Keep the result visible if the old search text no longer matches the loaded title.
+                ImportProductInput = product.Id;
+                RefreshImportProductOptions();
+                SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id);
+                ImportStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -199,20 +232,22 @@ public sealed partial class GogArchiveInventoryViewModel
             Product = product;
             IsCandidate = isCandidate;
             Owned = owned;
-            var kind = ImportProductKind(product);
-            var parent = product.BaseProductId is { } id
-                ? Format("Import.BaseProduct", "Base game: {0}", baseProduct?.Title ?? $"GOG {id}") : string.Empty;
+            FamilyTitle = product.BaseProductId is { } id ? baseProduct?.Title ?? $"GOG {id}" : product.Title;
+            var parent = product.BaseProductId == null ? string.Empty : Format("Import.BaseProduct", "Base game: {0}", FamilyTitle);
             Label = ProductLabel(product);
-            Details = string.Join(" · ", new[] { kind, parent,
-                isCandidate ? GogArchiveStrings.Get("Import.Candidate", "Detected candidate") : string.Empty }
+            Details = string.Join(" · ", new[] { ImportProductKind(product), parent,
+                isCandidate ? GogArchiveStrings.Get("Import.Candidate", "Detected candidate") : string.Empty,
+                owned ? string.Empty : GogArchiveStrings.Get("Import.OwnershipUnconfirmed", "Ownership unconfirmed") }
                 .Where(text => text.Length != 0));
-            SearchText = $"{Label} {parent}";
+            SearchText = $"{Label} {FamilyTitle} {product.BaseProductId}";
         }
 
         internal GogArchiveProduct Product { get; }
         internal bool Owned { get; }
         internal bool NeedsTitle => Product.Title == $"GOG {Product.Id}";
         public bool IsCandidate { get; }
+        public bool IsDlc => Product.BaseProductId != null;
+        internal string FamilyTitle { get; }
         public string Label { get; }
         public string Details { get; }
         internal string SearchText { get; }

@@ -228,6 +228,8 @@ public sealed partial class GogArchiveInventoryViewModel
         ReviewOpenImports.Cancel();
         ContinueImportReview.Cancel();
         LeaveImportOpen.Cancel();
+        ResolveImportTitle.Cancel();
+        ResolveImportDlcs.Cancel();
         SaveImportAssignments.Cancel();
         ResumeImport.Cancel();
     }

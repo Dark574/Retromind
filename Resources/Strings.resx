@@ -3101,4 +3101,16 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.DraftCleared" xml:space="preserve">
     <value>The draft assignment change was cleared.</value>
   </data>
+  <data name="GogArchive.Import.FetchDlcs" xml:space="preserve">
+    <value>Load DLCs for this game</value>
+  </data>
+  <data name="GogArchive.Import.DlcsLoaded" xml:space="preserve">
+    <value>{0} owned DLCs found for {1}.</value>
+  </data>
+  <data name="GogArchive.Import.DlcTitlesMissing" xml:space="preserve">
+    <value>Select a DLC by its ID to load its title.</value>
+  </data>
+  <data name="GogArchive.Import.OwnershipUnconfirmed" xml:space="preserve">
+    <value>Ownership unconfirmed</value>
+  </data>
 </root>

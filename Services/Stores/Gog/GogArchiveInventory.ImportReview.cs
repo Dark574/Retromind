@@ -44,8 +44,9 @@ public sealed partial class GogArchiveInventory
         return true;
     }
 
-    internal async Task<(GogArchiveProduct? Product, GogArchiveCatalogStatus Status)> ResolveImportTitleAsync(
-        GogArchiveImportPreview preview, GogArchiveProduct product, string archiveRoot, string? checkpointFile, CancellationToken ct)
+    internal async Task<(GogArchiveImportCatalog? Catalog, GogArchiveCatalogStatus Status)> ResolveImportProductAsync(
+        GogArchiveImportPreview preview, GogArchiveProduct product, bool loadDlcs, string archiveRoot, string? checkpointFile,
+        CancellationToken ct)
     {
         await _importGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -61,18 +62,24 @@ public sealed partial class GogArchiveInventory
             if (state.Paused)
                 return (null, state.BlockedStatus is 401 or 403 ? GogArchiveCatalogStatus.AccessDenied : GogArchiveCatalogStatus.Partial);
 
+            if (!GogArchiveImportCheckpoint.IsFresh(state.CatalogFetchedAt))
+                return (null, GogArchiveCatalogStatus.Partial);
+
             var cached = state.Products.GetValueOrDefault(product.Id);
-            if (cached != null && !cached.Missing && GogArchiveImportCheckpoint.IsFresh(cached.FetchedAt) &&
-                !string.IsNullOrWhiteSpace(cached.Title) && cached.Title != $"GOG {product.Id}")
-                return (product with { Title = cached.Title, BaseProductId = cached.BaseProductId ?? product.BaseProductId },
-                    GogArchiveCatalogStatus.Available);
+            var catalog = state.BuildCatalog();
+            var current = catalog.Products.FirstOrDefault(item => item.Id == product.Id);
+            if (current == null || loadDlcs && (current.BaseProductId != null || catalog.UnclearParents.Contains(current.Id)))
+                return (null, GogArchiveCatalogStatus.Unavailable);
+            if (loadDlcs ? catalog.LoadedDlcLists.Contains(product.Id) : current.Title != $"GOG {product.Id}")
+                return (catalog, GogArchiveCatalogStatus.Available);
+
             var session = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
             if (session == null)
                 return (null, GogArchiveCatalogStatus.SignInRequired);
             if (!ReferenceEquals(preview.AccountGeneration, session.Generation))
                 return (null, GogArchiveCatalogStatus.AccountChanged);
 
-            var diagnostics = new GogArchiveImportHttpDiagnostics("ResolveTitle");
+            var diagnostics = new GogArchiveImportHttpDiagnostics(loadDlcs ? "ResolveDlcs" : "ResolveTitle");
             var clock = Stopwatch.StartNew();
             try
             {
@@ -80,14 +87,12 @@ public sealed partial class GogArchiveInventory
                     metadataOnly: true, observeResponse: diagnostics.Observe).ConfigureAwait(false);
                 if (!auth.IsSameCatalogAccount(session))
                     return (null, GogArchiveCatalogStatus.AccountChanged);
-                if (string.IsNullOrWhiteSpace(metadata.Title))
+                if (!loadDlcs && string.IsNullOrWhiteSpace(metadata.Title))
                     return (null, GogArchiveCatalogStatus.Partial);
-                state.Products[product.Id] = cached is { Missing: false } && GogArchiveImportCheckpoint.IsFresh(cached.FetchedAt)
-                    ? cached with { Title = metadata.Title, BaseProductId = metadata.BaseProductId ?? cached.BaseProductId }
-                    : GogArchiveImportProduct.From(metadata);
+                var updated = GogArchiveImportProduct.From(metadata, cached);
+                state.Products[product.Id] = loadDlcs ? updated with { DlcLookupCompleted = true } : updated;
                 Save();
-                return (product with { Title = metadata.Title, BaseProductId = metadata.BaseProductId ?? product.BaseProductId },
-                    GogArchiveCatalogStatus.Available);
+                return (state.BuildCatalog(), GogArchiveCatalogStatus.Available);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && Scan.IsMetadataError(ex))
             {
@@ -133,6 +138,7 @@ public sealed partial class GogArchiveInventory
     {
         private GogArchiveInventory? _owner;
         private GogArchiveImportCheckpoint? _review;
+        private GogArchiveImportCatalog _importCatalog = GogArchiveImportCatalog.Empty;
         private string? _reviewFile;
         private object? _reviewAccount;
         private readonly Stopwatch _lastCheckpoint = Stopwatch.StartNew();
@@ -370,18 +376,7 @@ public sealed partial class GogArchiveInventory
 
             GogArchiveImportProduct Register(GogInstallService.ArchiveProductMetadata metadata, GogArchiveImportProduct? previous)
             {
-                var next = GogArchiveImportProduct.From(metadata);
-                if (previous != null && GogArchiveImportCheckpoint.IsFresh(previous.FetchedAt))
-                    for (var index = 0; index < next.Groups.Length; index++)
-                    {
-                        var group = next.Groups[index];
-                        var matching = previous.Groups.Where(old => old.Id == group.Id && old.Platform == group.Platform &&
-                            old.Language == group.Language && old.Version == group.Version &&
-                            old.Parts.Select(part => (part.Id, part.Size)).SequenceEqual(group.Parts.Select(part => (part.Id, part.Size))))
-                            .Take(2).ToArray();
-                        if (matching.Length == 1)
-                            next.Groups[index] = group with { Parts = matching[0].Parts.ToArray() };
-                    }
+                var next = GogArchiveImportProduct.From(metadata, previous);
                 state.Products[id] = next;
                 PublishImportProgress();
                 return next;
@@ -451,28 +446,12 @@ public sealed partial class GogArchiveInventory
         {
             if (_review is not { } state)
                 return;
-            var parents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var fresh = state.Products.Where(item => !item.Value.Missing && GogArchiveImportCheckpoint.IsFresh(item.Value.FetchedAt)).ToArray();
-            foreach (var (id, metadata) in fresh)
-            {
-                foreach (var child in metadata.DlcIds)
-                    AddParent(child, id);
-                if (metadata.BaseProductId is { } parent)
-                    AddParent(id, parent);
-            }
+            _importCatalog = state.BuildCatalog();
             _unclearParents.Clear();
-            _unclearParents.UnionWith(parents.Where(item => item.Value.Count > 1).Select(item => item.Key));
+            _unclearParents.UnionWith(_importCatalog.UnclearParents);
             _products.Clear();
-            foreach (var (id, title) in state.Titles)
-            {
-                var providerTitle = state.Products.TryGetValue(id, out var item) &&
-                    GogArchiveImportCheckpoint.IsFresh(item.FetchedAt) ? item.Title : null;
-                var baseId = parents.TryGetValue(id, out var matches) && matches.Count == 1 ? matches.Single() : null;
-                if (string.IsNullOrWhiteSpace(providerTitle) && title == $"GOG {id}" && baseId != null &&
-                    state.Products.TryGetValue(baseId, out var parent) && GogArchiveImportCheckpoint.IsFresh(parent.FetchedAt))
-                    providerTitle = parent.DlcTitles?.GetValueOrDefault(id);
-                _products[id] = new(id, string.IsNullOrWhiteSpace(providerTitle) ? title : providerTitle, baseId);
-            }
+            foreach (var product in _importCatalog.Products)
+                _products.Add(product.Id, product);
 
             foreach (var folder in _folders.Values)
             {
@@ -488,7 +467,8 @@ public sealed partial class GogArchiveInventory
 
             var byName = _folders.Values.SelectMany(folder => folder.Files.Keys.Select(name => (name, folder)))
                 .ToLookup(item => item.name, item => item.folder, FileSystemPathIdentity.Comparer);
-            foreach (var (id, metadata) in fresh)
+            foreach (var (id, metadata) in state.Products.Where(item => _products.ContainsKey(item.Key) &&
+                !item.Value.Missing && GogArchiveImportCheckpoint.IsFresh(item.Value.FetchedAt)))
                 foreach (var group in metadata.Groups)
                 {
                     var parts = group.Parts.Where(part => part.Name != null)
@@ -499,15 +479,6 @@ public sealed partial class GogArchiveInventory
                             MatchesImportSize(part.Size, file.Size, HasProviderNameContext(folder, _products[id]))))
                             folder.Candidates.Add((_products[id], candidate, false));
                 }
-
-            void AddParent(string child, string parent)
-            {
-                if (!state.Titles.ContainsKey(child) || !state.Titles.ContainsKey(parent) || child == parent)
-                    return;
-                if (!parents.TryGetValue(child, out var options))
-                    parents.Add(child, options = new(StringComparer.Ordinal));
-                options.Add(parent);
-            }
         }
 
         private void PublishImportProgress()

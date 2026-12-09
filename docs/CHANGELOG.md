@@ -25,6 +25,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Find owned GOG DLCs by title in the import assistant and load missing DLC listings for a selected base game.
 - Recognize more historical GOG installer names, keep version numbers distinct from sequel numbers, and identify named DLC installers stored with their base game.
 - Keep the GOG archive import suggestions available when GOG interrupts metadata requests.
 - Show when missing GOG metadata prevents the archive import assistant from identifying an installer folder.

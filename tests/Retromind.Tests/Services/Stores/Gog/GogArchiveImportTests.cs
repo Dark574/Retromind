@@ -679,6 +679,110 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(before, Snapshot(root));
     }
 
+    [Theory]
+    [InlineData("Chained Echoes", "Ashes of Elrant", "chained_echoes_ashes_of_elrant_1_342_84153.sh", "missing")]
+    [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "legacy")]
+    [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "empty")]
+    [InlineData("Battlefleet Gothic: Armada", "Space Marines", "setup_battlefleet_gothic_armada_-_space_marines_1.0.12_(64bit)_(41732).exe", "expanded")]
+    public async Task ManualDlcPickerReusesCatalogAndFetchesOnlyTheSelectedBaseGame(string baseTitle, string dlcTitle,
+        string installer, string cache)
+    {
+        const string baseId = "121";
+        const string ownedDlc = "122";
+        const string unownedDlc = "123";
+        using var root = new TemporaryDirectory();
+        using var seed = NewApi();
+        var folder = baseTitle.Replace(':', ' ');
+        root.CreateFile($"archive/{folder}/{installer}", "fixture");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, seed, new GogArchiveAssignment(baseId, baseTitle, folder));
+        var checkpoint = root.GetPath("profile/import.json");
+        await seed.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        var savedCache = GogArchiveImportCheckpoint.Load(checkpoint)!;
+        if (cache != "missing")
+        {
+            savedCache.Products[baseId] = new(baseTitle, null, [ownedDlc, unownedDlc], [], DateTimeOffset.UtcNow,
+                DlcTitles: cache switch
+                {
+                    "expanded" => new Dictionary<string, string> { [ownedDlc] = dlcTitle, [unownedDlc] = "Unowned Extra" },
+                    "empty" => new Dictionary<string, string>(),
+                    _ => null
+                });
+            savedCache.Save(checkpoint);
+        }
+
+        using var api = NewApi();
+        await api.SignInAsync();
+        api.InspectRequest = request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/products/" + baseId)
+            {
+                Assert.Contains("expanded_dlcs", request.RequestUri.Query);
+                Assert.Equal("Bearer", request.Headers.Authorization?.Scheme, ignoreCase: true);
+            }
+        };
+        var baseline = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        Assert.Empty(api.RequestPaths);
+        Assert.Equal(0, baseline.Metrics.InstallerOpens);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == installer);
+        if (cache != "expanded")
+        {
+            Assert.Equal(GogArchiveImportStatus.NotAssessed, vm.SelectedImportRow.Status);
+            Assert.Empty(vm.SelectedImportRow.Candidates);
+        }
+        vm.OpenImportPicker.Execute(null);
+        vm.ImportProductInput = baseTitle;
+        vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == baseId);
+        Assert.Equal(cache != "expanded", vm.ResolveImportDlcs.CanExecute(null));
+        if (cache != "expanded")
+            await vm.ResolveImportDlcs.ExecuteAsync(null);
+
+        Assert.Equal(new[] { baseId, ownedDlc }, vm.ImportProductOptions.Select(item => item.Product.Id));
+        Assert.False(vm.ResolveImportDlcs.CanExecute(null));
+        vm.ImportProductInput = dlcTitle;
+        var option = Assert.Single(vm.ImportProductOptions);
+        Assert.Equal(ownedDlc, option.Product.Id);
+        Assert.Equal(baseId, option.Product.BaseProductId);
+        Assert.True(option.IsDlc);
+        Assert.False(vm.SelectedImportRow.Chosen);
+
+        vm.ImportProductInput = unownedDlc;
+        Assert.Empty(vm.ImportProductOptions);
+        vm.ImportProductInput = ownedDlc;
+        vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions);
+        vm.UseImportChoice.Execute(null);
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+
+        var manifest = await setup.Store.LoadAsync(setup.Settings);
+        Assert.Equal(new[] { baseId, ownedDlc }, manifest.Assignments.Select(assignment => assignment.ProductId));
+        var assignment = manifest.Assignments[1];
+        Assert.Equal(baseId, assignment.BaseProductId);
+        Assert.Equal(folder, assignment.RelativePath);
+        Assert.Equal(installer, Assert.Single(assignment.BoundInstallers).FileName);
+        Assert.Empty(manifest.Assignments[0].BoundInstallers);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.Equal(cache == "expanded" ? [] : new[] { "/products/" + baseId }, api.RequestPaths);
+        Assert.Equal(0, api.DownlinksRequested);
+        Assert.Equal(0, api.ChecksumsRequested);
+
+        Api NewApi()
+        {
+            var fixture = new Api([baseId, ownedDlc], [baseId]);
+            fixture.AddProduct(baseId, baseTitle, []);
+            fixture.Responses["/products/" + baseId] = () => new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    id = baseId, title = baseTitle, downloads = new { installers = Array.Empty<object>() },
+                    expanded_dlcs = new[] { new { id = ownedDlc, title = dlcTitle }, new { id = unownedDlc, title = "Unowned Extra" } }
+                }), Encoding.UTF8, "application/json")
+            };
+            return fixture;
+        }
+    }
+
     [Fact]
     public async Task SetScopeDoesNotAuthorizeAnotherVariantAndRejectsReplacingTheSelectedLocalFile()
     {

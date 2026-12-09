@@ -219,7 +219,12 @@
                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportProductOption">
-                                                <StackPanel Spacing="2">
+                                                <StackPanel Spacing="2" Classes.dlc="{Binding IsDlc}">
+                                                    <StackPanel.Styles>
+                                                        <Style Selector="StackPanel.dlc">
+                                                            <Setter Property="Margin" Value="14,0,0,0" />
+                                                        </Style>
+                                                    </StackPanel.Styles>
                                                     <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Label}" TextWrapping="Wrap" />
                                                     <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Opacity="0.8" />
                                                 </StackPanel>
@@ -228,6 +233,8 @@
                                     </ListBox>
                                     <WrapPanel Grid.Row="2" ItemSpacing="6" LineSpacing="4">
                                         <Button Content="{x:Static p:GogArchiveStrings.ImportUseChoice}" Command="{Binding UseImportChoice}" />
+                                        <Button Content="{x:Static p:GogArchiveStrings.ImportFetchDlcs}" Command="{Binding ResolveImportDlcs}"
+                                                IsVisible="{Binding CanResolveImportDlcs}" />
                                         <Button Content="{x:Static p:GogArchiveStrings.ImportFetchTitle}" Command="{Binding ResolveImportTitle}"
                                                 IsVisible="{Binding CanResolveImportTitle}" />
                                     </WrapPanel>

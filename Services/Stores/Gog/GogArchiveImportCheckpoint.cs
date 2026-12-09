@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
@@ -15,13 +16,29 @@ internal sealed record GogArchiveImportGroup(GogInstallPlatform Platform, string
     GogArchiveImportPart[] Parts);
 internal sealed record GogArchiveImportProduct(string Title, string? BaseProductId, string[] DlcIds,
     GogArchiveImportGroup[] Groups, DateTimeOffset FetchedAt, bool Missing = false,
-    IReadOnlyDictionary<string, string>? DlcTitles = null)
+    IReadOnlyDictionary<string, string>? DlcTitles = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DlcLookupCompleted = false)
 {
-    internal static GogArchiveImportProduct From(GogInstallService.ArchiveProductMetadata metadata) =>
-        new(metadata.Title, metadata.BaseProductId, metadata.DlcIds, metadata.Groups.Select(group =>
-            new GogArchiveImportGroup(group.Platform, group.Language, group.Id, group.Version,
-                group.Parts.Select(part => new GogArchiveImportPart(part.Id, part.Size)).ToArray())).ToArray(),
-            DateTimeOffset.UtcNow, DlcTitles: metadata.DlcTitles);
+    internal static GogArchiveImportProduct From(GogInstallService.ArchiveProductMetadata metadata,
+        GogArchiveImportProduct? previous = null)
+    {
+        var groups = metadata.Groups.Select(group => new GogArchiveImportGroup(group.Platform, group.Language, group.Id,
+            group.Version, group.Parts.Select(part => new GogArchiveImportPart(part.Id, part.Size)).ToArray())).ToArray();
+        if (previous != null && GogArchiveImportCheckpoint.IsFresh(previous.FetchedAt))
+            for (var index = 0; index < groups.Length; index++)
+            {
+                var group = groups[index];
+                var matching = previous.Groups.Where(old => old.Id == group.Id && old.Platform == group.Platform &&
+                    old.Language == group.Language && old.Version == group.Version &&
+                    old.Parts.Select(part => (part.Id, part.Size)).SequenceEqual(group.Parts.Select(part => (part.Id, part.Size))))
+                    .Take(2).ToArray();
+                if (matching.Length == 1)
+                    groups[index] = group with { Parts = matching[0].Parts.ToArray() };
+            }
+        return new(metadata.Title, metadata.BaseProductId, metadata.DlcIds, groups, DateTimeOffset.UtcNow,
+            DlcTitles: metadata.DlcTitles, DlcLookupCompleted: previous is { DlcLookupCompleted: true } &&
+                GogArchiveImportCheckpoint.IsFresh(previous.FetchedAt));
+    }
 }
 
 internal sealed class GogArchiveImportCheckpoint
@@ -43,6 +60,46 @@ internal sealed class GogArchiveImportCheckpoint
     public int? BlockedStatus { get; set; }
     public string? BlockedProduct { get; set; }
     public DateTimeOffset? RetryAt { get; set; }
+
+    internal GogArchiveImportCatalog BuildCatalog()
+    {
+        var parents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var fresh = Products.Where(item => !item.Value.Missing && IsFresh(item.Value.FetchedAt))
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+        foreach (var (id, metadata) in fresh)
+        {
+            foreach (var child in metadata.DlcIds)
+                AddParent(child, id);
+            if (metadata.BaseProductId is { } parent)
+                AddParent(id, parent);
+        }
+
+        var products = Titles.Select(item =>
+        {
+            var (id, title) = item;
+            var baseId = parents.TryGetValue(id, out var matches) && matches.Count == 1 ? matches.Single() : null;
+            var providerTitle = fresh.GetValueOrDefault(id)?.Title;
+            if ((string.IsNullOrWhiteSpace(providerTitle) || providerTitle == $"GOG {id}") &&
+                title == $"GOG {id}" && baseId != null)
+                providerTitle = fresh.GetValueOrDefault(baseId)?.DlcTitles?.GetValueOrDefault(id);
+            return new GogArchiveProduct(id, string.IsNullOrWhiteSpace(providerTitle) ? title : providerTitle, baseId);
+        }).ToArray();
+        var unnamedFamilies = products.Where(product => product.Title == $"GOG {product.Id}" && product.BaseProductId != null)
+            .Select(product => product.BaseProductId!).ToHashSet(StringComparer.Ordinal);
+        return new(products, parents.Where(item => item.Value.Count > 1).Select(item => item.Key).ToHashSet(StringComparer.Ordinal),
+            fresh.Where(item => item.Value.DlcLookupCompleted ||
+                    item.Value.DlcTitles != null && !unnamedFamilies.Contains(item.Key))
+                .Select(item => item.Key).ToHashSet(StringComparer.Ordinal));
+
+        void AddParent(string child, string parent)
+        {
+            if (!Titles.ContainsKey(child) || child == parent)
+                return;
+            if (!parents.TryGetValue(child, out var options))
+                parents.Add(child, options = new(StringComparer.Ordinal));
+            options.Add(parent);
+        }
+    }
 
     internal static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
