@@ -160,6 +160,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void OnCatalogAccountChanged() => Dispatcher.UIThread.Post(() =>
     {
+        if (!_disposed)
+            InvalidateImportPreview();
         if (_disposed || _lastComparison is not { } result || ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration))
             return;
         _lastComparison = null;

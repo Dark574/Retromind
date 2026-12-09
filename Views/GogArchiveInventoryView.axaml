@@ -95,6 +95,66 @@
                     </Grid>
                 </Grid>
             </TabItem>
+            <TabItem Header="{x:Static p:GogArchiveStrings.ImportTitle}">
+                <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.ImportInstructions}" TextWrapping="Wrap" />
+                    <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{x:Static p:GogArchiveStrings.ImportFind}" Command="{Binding FindImportSuggestions}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.ImportSelectAll}" Command="{Binding SelectAllImportSuggestions}" />
+                        <ComboBox ItemsSource="{Binding ImportFilters}" SelectedItem="{Binding ImportFilter}"
+                                  ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.ImportResume}" Command="{Binding ResumeImport}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="14">
+                        <ListBox ItemsSource="{Binding ImportRows}" SelectedItem="{Binding SelectedImportRow}"
+                                 IsEnabled="{Binding !IsTargetLocked}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportRow">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <CheckBox IsChecked="{Binding Chosen}" IsEnabled="{Binding CanChoose}"
+                                                  VerticalAlignment="Top" AutomationProperties.Name="{Binding Path}" />
+                                        <StackPanel Grid.Column="1" Spacing="3">
+                                            <TextBlock Text="{Binding Path}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding StatusLabel}" />
+                                            <TextBlock Text="{Binding Products}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Hints}" TextWrapping="Wrap" Opacity="0.75" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                            <StackPanel Spacing="6" IsEnabled="{Binding !IsTargetLocked}">
+                                <TextBlock Text="{x:Static p:GogArchiveStrings.ImportManualFolder}" />
+                                <TextBox Text="{Binding ImportDirectoryInput}"
+                                         AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportManualFolder}" />
+                                <TextBlock Text="{x:Static p:GogArchiveStrings.ImportManualProduct}" />
+                                <AutoCompleteBox Text="{Binding ImportProductInput}" ItemsSource="{Binding ImportProductOptions}"
+                                                 FilterMode="Contains"
+                                                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportManualProduct}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.ImportUseChoice}" Command="{Binding UseImportChoice}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Spacing="6" IsEnabled="{Binding !IsTargetLocked}">
+                                <CheckBox Content="{x:Static p:GogArchiveStrings.ImportVerifyAfter}" IsChecked="{Binding VerifyAfterImport}" />
+                                <CheckBox Content="{x:Static p:GogArchiveStrings.ImportHistorical}" IsChecked="{Binding ImportHistorical}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.ImportSave}" Command="{Binding SaveImportAssignments}" />
+                            </StackPanel>
+                            <ListBox Grid.Row="2" ItemsSource="{Binding ImportResults}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportResultRow">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="{Binding Path}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Product}" />
+                                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Grid>
+                    <TextBlock Grid.Row="3" Text="{Binding ImportStatus}" TextWrapping="Wrap" />
+                </Grid>
+            </TabItem>
             <TabItem Header="{x:Static p:GogArchiveStrings.InventoryActions}">
                 <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,*" RowSpacing="8">
                     <Button Content="{x:Static p:GogArchiveStrings.Scan}" Command="{Binding Scan}" />

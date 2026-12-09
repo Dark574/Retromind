@@ -30,6 +30,11 @@ public sealed partial class GogArchiveInventory
             internal List<(GogArchiveProduct Product, GogArchiveVariant Variant, bool Consistent)> Candidates { get; } = [];
             internal HashSet<string> SuggestedIds { get; } = new(StringComparer.Ordinal);
             internal Dictionary<string, Digest?> Digests { get; } = new(FileSystemPathIdentity.Comparer);
+            internal HashSet<string> ImportDirectoryHints { get; } = new(StringComparer.Ordinal);
+            internal bool ImportDirectoryHintExact { get; set; }
+            internal HashSet<string> ImportMarkers { get; } = new(StringComparer.Ordinal);
+            internal HashSet<string> ImportReceipts { get; } = new(StringComparer.Ordinal);
+            internal List<HashSet<string>> ImportNameHints { get; } = [];
         }
 
         private void Enumerate()
@@ -279,12 +284,22 @@ public sealed partial class GogArchiveInventory
                 variant.Files.All(file => file.Md5 != null);
             if (canVerify && adoption?.PreviouslyRecorded(folder.RelativePath, product, variant) is { } recorded)
             {
-                folder.Packages.Add(new GogArchivePackageResult(product, variant, GogArchiveEvidence.Recorded,
-                    recorded.Files.Select(part => new GogArchivePartResult(part.RelativePath,
-                        GogArchivePartStatus.Recorded, null)).ToArray(), RecordedReceipt: recorded));
+                if (!folder.Packages.Any(package => package.RecordedReceipt?.GenerationId == recorded.GenerationId))
+                    folder.Packages.Add(RecordedPackage(product, variant, recorded));
                 return;
             }
+            if (adoption?.IsImport == true && folder.Packages.Any(package =>
+                package.RecordedReceipt is { Evidence: GogArchiveReceiptEvidence.Historical } historical &&
+                historical.Assignment.ProductId == product.Id && historical.Platform == variant.Platform &&
+                historical.Files.Length == variant.Files.Count &&
+                historical.Files.All(file => expectedNames.Contains(file.RelativePath, FileSystemPathIdentity.Comparer))))
+                return;
 
+            // A complete set is required for publication. In the import, do not read healthy
+            // parts of a set already ruled out by missing names, metadata or an exact size mismatch.
+            var readParts = adoption?.IsImport != true || canVerify && variant.Files.All(part =>
+                folder.Files.TryGetValue(part.Name!, out var file) && file.Size > 0 &&
+                (part.Size == null || part.Size == file.Size));
             var parts = new List<GogArchivePartResult>(variant.Files.Count);
             foreach (var part in variant.Files)
             {
@@ -313,6 +328,11 @@ public sealed partial class GogArchiveInventory
                     continue;
                 }
 
+                if (!readParts)
+                {
+                    parts.Add(new GogArchivePartResult(name, GogArchivePartStatus.Unchecked, null));
+                    continue;
+                }
                 var digest = await ReadDigestAsync(folder, file).ConfigureAwait(false);
                 var matched = digest != null && digest.Md5 == part.Md5;
                 parts.Add(new GogArchivePartResult(name, matched ? GogArchivePartStatus.Verified :
@@ -327,6 +347,29 @@ public sealed partial class GogArchiveInventory
                     ? GogArchiveEvidence.Current : GogArchiveEvidence.Unverified;
             folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts));
         }
+
+        private void AddRecordedImportPackages(Folder folder)
+        {
+            foreach (var receipt in adoption!.RecordedForImport(folder.RelativePath))
+            {
+                var product = _products.GetValueOrDefault(receipt.Assignment.ProductId) ??
+                    new GogArchiveProduct(receipt.Assignment.ProductId, receipt.Assignment.ProductTitle ??
+                        $"GOG {receipt.Assignment.ProductId}", receipt.Assignment.BaseProductId);
+                var variant = new GogArchiveVariant(receipt.Platform, receipt.Language ?? string.Empty,
+                    receipt.GroupId, receipt.VersionLabel ?? string.Empty, receipt.Files.Select(file =>
+                        new GogArchiveFileMetadata(null, file.RelativePath, file.ProviderSize, file.ProviderMd5)).ToArray());
+                folder.Packages.Add(RecordedPackage(product, variant, receipt));
+                foreach (var part in receipt.Files)
+                    if (part.ProviderMd5 is { } md5)
+                        folder.Digests.TryAdd(part.RelativePath, new Digest(md5, part.Sha256, part.FileIdentity));
+            }
+        }
+
+        private static GogArchivePackageResult RecordedPackage(GogArchiveProduct product, GogArchiveVariant variant,
+            GogArchivePackageReceipt receipt) => new(product, variant, GogArchiveEvidence.Recorded,
+            receipt.Files.Select(part => new GogArchivePartResult(part.RelativePath, GogArchivePartStatus.Recorded, null)).ToArray(),
+            LegacyRevision: receipt.Evidence == GogArchiveReceiptEvidence.Historical ? receipt.PackageRevision : null,
+            RecordedReceipt: receipt);
 
         private static bool LooksLikeInstaller(string name) =>
             Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".bin" or ".sh" or ".run" or ".msi";

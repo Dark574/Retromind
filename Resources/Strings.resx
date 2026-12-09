@@ -2861,4 +2861,121 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="MetadataBackup.Archive.Emergency.Quarantine" xml:space="preserve">
     <value>Damaged original kept in {0}</value>
   </data>
+  <data name="GogArchive.Phase.Suggesting" xml:space="preserve">
+    <value>Matching folders</value>
+  </data>
+  <data name="GogArchive.Part.Unchecked" xml:space="preserve">
+    <value>Not read</value>
+  </data>
+  <data name="GogArchive.Import.Title" xml:space="preserve">
+    <value>Import assistant</value>
+  </data>
+  <data name="GogArchive.Import.Instructions" xml:space="preserve">
+    <value>Review folder suggestions, save your selection, then verify the installers in place.</value>
+  </data>
+  <data name="GogArchive.Import.Find" xml:space="preserve">
+    <value>Find folder suggestions</value>
+  </data>
+  <data name="GogArchive.Import.SelectAll" xml:space="preserve">
+    <value>Select all clear suggestions</value>
+  </data>
+  <data name="GogArchive.Import.Resume" xml:space="preserve">
+    <value>Continue verification</value>
+  </data>
+  <data name="GogArchive.Import.UseChoice" xml:space="preserve">
+    <value>Use this assignment</value>
+  </data>
+  <data name="GogArchive.Import.VerifyAfter" xml:space="preserve">
+    <value>Verify and take over after saving</value>
+  </data>
+  <data name="GogArchive.Import.Save" xml:space="preserve">
+    <value>Confirm and save selection</value>
+  </data>
+  <data name="GogArchive.Import.All" xml:space="preserve">
+    <value>All suggestions</value>
+  </data>
+  <data name="GogArchive.Import.Status.Confirmed" xml:space="preserve">
+    <value>Confirmed assignment</value>
+  </data>
+  <data name="GogArchive.Import.Status.Suggested" xml:space="preserve">
+    <value>Clear suggestion</value>
+  </data>
+  <data name="GogArchive.Import.Status.Ambiguous" xml:space="preserve">
+    <value>Ambiguous suggestion</value>
+  </data>
+  <data name="GogArchive.Import.Status.Unknown" xml:space="preserve">
+    <value>Unknown product</value>
+  </data>
+  <data name="GogArchive.Import.Status.Conflict" xml:space="preserve">
+    <value>Conflicting evidence or assignment</value>
+  </data>
+  <data name="GogArchive.Import.Status.Manual" xml:space="preserve">
+    <value>Manually chosen</value>
+  </data>
+  <data name="GogArchive.Import.Hint.Directory" xml:space="preserve">
+    <value>Folder name</value>
+  </data>
+  <data name="GogArchive.Import.Hint.InstallerName" xml:space="preserve">
+    <value>Installer name</value>
+  </data>
+  <data name="GogArchive.Import.Hint.ProviderName" xml:space="preserve">
+    <value>GOG file name</value>
+  </data>
+  <data name="GogArchive.Import.Hint.Marker" xml:space="preserve">
+    <value>Archive marker</value>
+  </data>
+  <data name="GogArchive.Import.Hint.Receipt" xml:space="preserve">
+    <value>Package receipt</value>
+  </data>
+  <data name="GogArchive.Import.AccountChanged" xml:space="preserve">
+    <value>The GOG account changed. Find suggestions again.</value>
+  </data>
+  <data name="GogArchive.Import.Starting" xml:space="preserve">
+    <value>Looking for archive assignments…</value>
+  </data>
+  <data name="GogArchive.Import.PreviewProgress" xml:space="preserve">
+    <value>{0} folders · {1} entries · {2} GOG requests</value>
+  </data>
+  <data name="GogArchive.Import.PreviewSummary" xml:space="preserve">
+    <value>{0} suggested · {1} ambiguous · {2} unknown · {3} conflicts · {4} confirmed</value>
+  </data>
+  <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
+    <value>Confirm this archive in Download settings to save assignments.</value>
+  </data>
+  <data name="GogArchive.Import.InvalidChoice" xml:space="preserve">
+    <value>Choose a scanned folder and a unique title or product ID with no existing assignment.</value>
+  </data>
+  <data name="GogArchive.Import.ManualChoice" xml:space="preserve">
+    <value>{0} selected for {1}. Save to confirm the assignment.</value>
+  </data>
+  <data name="GogArchive.Import.DuplicateChoice" xml:space="preserve">
+    <value>Choose one folder per GOG product before saving.</value>
+  </data>
+  <data name="GogArchive.Import.Confirm" xml:space="preserve">
+    <value>Save {0} selected folder assignments in the archive manifest?</value>
+  </data>
+  <data name="GogArchive.Import.ConfirmAndVerify" xml:space="preserve">
+    <value>Save {0} selected folder assignments and verify their installer sets in place?</value>
+  </data>
+  <data name="GogArchive.Import.Saved" xml:space="preserve">
+    <value>{0} folder assignments saved.</value>
+  </data>
+  <data name="GogArchive.Import.Historical" xml:space="preserve">
+    <value>Include proven historical sets</value>
+  </data>
+  <data name="GogArchive.Import.ConfirmHistorical" xml:space="preserve">
+    <value>Record historical sets with matching receipts under restricted management as well.</value>
+  </data>
+  <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
+    <value>Verify installer sets for {0} confirmed assignments? Existing receipts will be checked.</value>
+  </data>
+  <data name="GogArchive.Import.Verifying" xml:space="preserve">
+    <value>Verifying confirmed installer sets…</value>
+  </data>
+  <data name="GogArchive.Import.VerificationProgress" xml:space="preserve">
+    <value>{0} sets processed · {1:N0} bytes read</value>
+  </data>
+  <data name="GogArchive.Import.Result" xml:space="preserve">
+    <value>{0} recorded · {1} already recorded · {2} require review · {3:N0} bytes read</value>
+  </data>
 </root>

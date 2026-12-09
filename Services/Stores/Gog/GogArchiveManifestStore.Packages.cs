@@ -39,6 +39,24 @@ internal sealed partial class GogArchiveManifestStore
         }
     }, ct);
 
+    internal GogArchiveReceiptIndex ReadImportReceipts(DownloadSettings selection, GogArchiveManifestSnapshot expected,
+        IEnumerable<string> directories, CancellationToken ct)
+    {
+        using var archive = Open(selection);
+        if (!IsSameArchive(archive, expected) || !SameSnapshot(Read(archive), expected))
+            throw new IOException("The archive manifest changed during the import preview.");
+        var receipts = new List<GogArchivePackageReceipt>();
+        var issues = new List<GogArchiveReceiptIssue>();
+        foreach (var path in directories)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsRelativeDirectory(path))
+                ReadPackagesInDirectory(archive, path, receipts, issues, ct);
+        }
+        archive.Verify();
+        return new(receipts, issues);
+    }
+
     internal bool IsRecordedAtCurrentLocation(DownloadSettings selection, GogArchiveManifestSnapshot expected,
         GogArchivePackageReceipt receipt)
     {

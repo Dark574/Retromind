@@ -210,6 +210,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RecoverSelected.NotifyCanExecuteChanged();
         CheckUpdates.NotifyCanExecuteChanged();
         CheckProductOffer.NotifyCanExecuteChanged();
+        RefreshImportCommands();
     }
 
     private void CancelWork()
@@ -222,6 +223,9 @@ public sealed partial class GogArchiveInventoryViewModel
         LoadAssignments.Cancel();
         CheckUpdates.Cancel();
         CheckProductOffer.Cancel();
+        FindImportSuggestions.Cancel();
+        SaveImportAssignments.Cancel();
+        ResumeImport.Cancel();
     }
 
     public sealed class ReceiptRow

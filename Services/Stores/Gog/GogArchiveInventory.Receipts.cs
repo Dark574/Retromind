@@ -40,6 +40,8 @@ public sealed partial class GogArchiveInventory
                     key == folderKey && receipt?.Revision == key.Revision).ToArray();
                 if (bindings.Length == 0)
                     continue;
+                if (adoption?.IsImport == true && !bindings.Any(binding => adoption.IncludesCandidate(folder.RelativePath, binding.Product)))
+                    continue;
                 if (receipt == null)
                 {
                     _readStatus = GogArchiveReadStatus.Partial;
@@ -53,6 +55,8 @@ public sealed partial class GogArchiveInventory
                 if (bindings.Length == 1 && adoption?.PreviouslyRecordedHistory(folder.RelativePath, revision, receipt.Revision) is { } recorded &&
                     bindings.Any(binding => binding.Product == recorded.Assignment.ProductId && binding.Platform == recorded.Platform))
                 {
+                    if (folder.Packages.Any(package => package.RecordedReceipt?.GenerationId == recorded.GenerationId))
+                        continue;
                     var product = _products.GetValueOrDefault(recorded.Assignment.ProductId) ??
                         new GogArchiveProduct(recorded.Assignment.ProductId, string.Empty, recorded.Assignment.BaseProductId);
                     var historical = new GogArchiveVariant(recorded.Platform, string.Empty, null, string.Empty, []);
@@ -62,6 +66,8 @@ public sealed partial class GogArchiveInventory
                     continue;
                 }
 
+                var readParts = adoption?.IsImport != true || receipt.Files.All(part =>
+                    folder.Files.TryGetValue(part.Name, out var file) && file.Size == part.Size);
                 var parts = new List<GogArchivePartResult>(receipt.Files.Length);
                 foreach (var part in receipt.Files)
                 {
@@ -74,6 +80,11 @@ public sealed partial class GogArchiveInventory
                         continue;
                     }
 
+                    if (!readParts && local.Size == part.Size)
+                    {
+                        parts.Add(new GogArchivePartResult(part.Name, GogArchivePartStatus.Unchecked, null));
+                        continue;
+                    }
                     var digest = local.Size == part.Size
                         ? await ReadDigestAsync(folder, local).ConfigureAwait(false) : null;
                     var matched = string.Equals(digest?.Sha256, part.Sha256, StringComparison.OrdinalIgnoreCase);

@@ -85,7 +85,8 @@ public sealed partial class GogInstallService
     }
 
     internal async Task<GogArchiveFileMetadata> ReadComparisonPartAsync(ArchivePart part, string accessToken,
-        IDictionary<string, GogDownloadChecksum?> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct)
+        IDictionary<string, GogDownloadChecksum?> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct,
+        bool nameOnly = false)
     {
         var result = new GogArchiveFileMetadata(null, null, null, null);
         if (string.IsNullOrWhiteSpace(part.Downlink))
@@ -105,7 +106,7 @@ public sealed partial class GogInstallService
             name is "." or ".." || name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase))
             return result;
         result = result with { Name = name };
-        if (!Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+        if (nameOnly || !Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             uri.UserInfo.Length != 0 || !uri.IsDefaultPort || !Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) ||
             Uri.Compare(payload, uri, UriComponents.SchemeAndServer | UriComponents.Path,
                 UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)

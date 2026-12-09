@@ -61,10 +61,13 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         CheckUpdates = new AsyncRelayCommand(ct => CheckArchiveAsync(null, ct), CanCheckArchive);
         CheckProductOffer = new AsyncRelayCommand(ct => CheckArchiveAsync(SelectedOverviewProduct?.Id, ct),
             () => CanCheckArchive() && SelectedOverviewProduct is { Registered: false });
+        ConfigureImport();
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
-            LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled);
-        foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates, CheckProductOffer })
+            LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
+            FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled);
+        foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
+                     CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
@@ -96,6 +99,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Folders = [];
             Selected = null;
             ProductOptions = [];
+            ResetImportPreview();
             SetManifest(null);
             AssignmentPath = string.Empty;
             ManualId = string.Empty;

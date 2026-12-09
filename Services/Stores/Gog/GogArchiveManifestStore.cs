@@ -51,8 +51,18 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         GogArchiveManifestSnapshot expected) =>
         Task.Run(() => Change(selection, expected, productId: null, assignment: null, restore: true));
 
+    internal Task<GogArchiveManifestWriteResult> AddImportAssignmentsAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, IReadOnlyList<GogArchiveImportChoice> choices,
+        Func<bool> isAccountCurrent, CancellationToken ct)
+    {
+        var entries = choices.ToArray();
+        return Task.Run(() => Change(selection, expected, productId: null, assignment: null, restore: false,
+            import: entries, isAccountCurrent: isAccountCurrent, ct: ct), ct);
+    }
+
     private GogArchiveManifestWriteResult Change(DownloadSettings selection, GogArchiveManifestSnapshot expected,
-        string? productId, GogArchiveAssignment? assignment, bool restore)
+        string? productId, GogArchiveAssignment? assignment, bool restore,
+        GogArchiveImportChoice[]? import = null, Func<bool>? isAccountCurrent = null, CancellationToken ct = default)
     {
         // Check before taking the lease to avoid creating coordination files on a newly selected archive.
         if (restore ? expected.Status != GogArchiveManifestStatus.Recoverable :
@@ -62,6 +72,9 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         var primaryPublished = false;
         try
         {
+            ct.ThrowIfCancellationRequested();
+            if (isAccountCurrent?.Invoke() == false)
+                return new(GogArchiveManifestWriteStatus.Stale);
             using var archive = Open(selection);
             if (archive.Directory.Identity != expected.DirectoryIdentity || archive.Id != expected.ArchiveId ||
                 !FileSystemPathIdentity.Equals(archive.Root, expected.Root))
@@ -80,6 +93,19 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             if (restore)
             {
                 next = current.Document!;
+            }
+            else if (import != null)
+            {
+                var ids = current.Assignments.Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
+                if (import.Length == 0 || import.Any(choice => !IsAssignment(choice.Assignment) || !ids.Add(choice.Assignment.ProductId)))
+                    return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                if (!ImportDirectoriesCurrent())
+                    return new(GogArchiveManifestWriteStatus.Stale);
+                next = new(GogArchiveManifest.CurrentSchema, archive.Id, current.Assignments
+                    .Concat(import.Select(choice => choice.Assignment)).OrderBy(entry => entry.ProductId, StringComparer.Ordinal)
+                    .ToImmutableArray());
+                if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                    return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             }
             else
             {
@@ -125,15 +151,20 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
             Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => primaryPublished = true, () =>
             {
+                ct.ThrowIfCancellationRequested();
                 if (!SameSnapshot(Read(archive), current) ||
                     assignment != null && archive.FindDirectory(assignment.RelativePath) != assignedDirectory ||
-                    Validate(archive, next) != GogArchiveManifestStatus.Ready)
+                    Validate(archive, next) != GogArchiveManifestStatus.Ready || !ImportDirectoriesCurrent() ||
+                    isAccountCurrent?.Invoke() == false)
                     throw new IOException("The manifest or an assigned directory changed before publication.");
             });
             var result = Read(archive);
             return result.Status == GogArchiveManifestStatus.Ready
                 ? new(GogArchiveManifestWriteStatus.Saved, result)
                 : new(GogArchiveManifestWriteStatus.Uncertain, result);
+
+            bool ImportDirectoriesCurrent() => import == null || import.All(choice =>
+                archive.FindDirectory(choice.Assignment.RelativePath) == choice.DirectoryIdentity);
         }
         catch (Exception ex) when (IsFileError(ex))
         {
