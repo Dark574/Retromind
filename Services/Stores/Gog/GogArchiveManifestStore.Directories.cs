@@ -94,8 +94,12 @@ internal sealed partial class GogArchiveManifestStore
                 parent.BaseProductId != null)
                 return GogArchiveManifestStatus.Conflict;
 
-            if (!paths.TryAdd(entry.RelativePath, family) && paths[entry.RelativePath] != family)
-                return GogArchiveManifestStatus.Conflict;
+            if (!paths.TryAdd(entry.RelativePath, family))
+            {
+                if (paths[entry.RelativePath] != family)
+                    return GogArchiveManifestStatus.Conflict;
+                continue;
+            }
             if (!verifyDirectories)
                 continue;
 

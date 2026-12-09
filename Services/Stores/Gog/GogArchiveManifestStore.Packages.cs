@@ -214,11 +214,19 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static void ReadPackagesInDirectory(Archive archive, string relative,
-        List<GogArchivePackageReceipt> found, List<GogArchiveReceiptIssue> issues, CancellationToken ct)
+        List<GogArchivePackageReceipt> found, List<GogArchiveReceiptIssue> issues, CancellationToken ct,
+        Dictionary<string, GogArchiveDirectoryObservation>? observations = null)
     {
         using var directory = archive.OpenDirectory(relative);
         if (directory == null)
+        {
+            observations?.Add(relative, new(null, []));
+            if (observations != null)
+                issues.Add(new(relative, GogArchiveReceiptProblem.MissingDirectory));
             return;
+        }
+        var stamp = observations == null ? (LinuxFileSystemHelper.FileStamp?)null : directory.ObserveDirectory();
+        List<GogArchiveReceiptObservation> metadata = [];
         var generations = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in directory.EnumerateNames())
         {
@@ -227,7 +235,14 @@ internal sealed partial class GogArchiveManifestStore
                 continue;
             try
             {
+                var before = observations == null ? null : directory.ObserveFile(name);
                 var (receipt, problem) = ReadPackage(archive, directory, relative, name);
+                if (before is { } inspected)
+                {
+                    if (directory.ObserveFile(name) != inspected)
+                        throw new IOException("A package receipt changed while it was read.");
+                    metadata.Add(new(name, inspected));
+                }
                 if (receipt == null)
                     issues.Add(new(FromDirectory(relative, name), problem));
                 else if (!generations.Add(receipt.GenerationId))
@@ -242,6 +257,9 @@ internal sealed partial class GogArchiveManifestStore
         }
         if (archive.FindDirectory(relative) != directory.Identity)
             throw new IOException("An assigned directory changed during receipt discovery.");
+        if (stamp != null && directory.ObserveDirectory() != stamp)
+            throw new IOException("An assigned directory changed during receipt discovery.");
+        observations?.Add(relative, new(stamp, metadata));
     }
 
     private static (GogArchivePackageReceipt? Receipt, GogArchiveReceiptProblem Problem) ReadPackage(

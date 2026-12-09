@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml;
+using Retromind.Services.Stores.Gog.Auth;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed class GogArchiveRateLimit(DateTimeOffset? retryAt) : HttpRequestException(
+    "GOG rate limited the archive metadata request.", null, HttpStatusCode.TooManyRequests)
+{
+    internal DateTimeOffset? RetryAt { get; } = retryAt;
+
+    internal static void ThrowIfLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.TooManyRequests)
+            return;
+        var retry = response.Headers.RetryAfter;
+        throw new GogArchiveRateLimit(retry?.Delta is { } delta ? DateTimeOffset.UtcNow + delta : retry?.Date);
+    }
+}
+
+public sealed partial class GogInstallService
+{
+    private static readonly HttpClient ArchiveMetadataClient = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        MaxResponseDrainSize = 0
+    }) { Timeout = TimeSpan.FromSeconds(25) };
+
+    private readonly HttpClient? _archiveMetadataOverride;
+
+    internal GogInstallService(GogAuthService authService, HttpClient httpClient, HttpClient downloadHttpClient,
+        HttpClient archiveMetadataClient) : this(authService, httpClient, downloadHttpClient) =>
+        _archiveMetadataOverride = archiveMetadataClient;
+
+    private async Task<HttpResponseMessage> SendArchiveMetadataAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.Headers.UserAgent.Count == 0)
+            foreach (var userAgent in _httpClient.DefaultRequestHeaders.UserAgent)
+                request.Headers.UserAgent.Add(userAgent);
+        var response = await (_archiveMetadataOverride ?? ArchiveMetadataClient)
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            using (response)
+                GogArchiveRateLimit.ThrowIfLimited(response);
+        }
+        return response;
+    }
+
+    private static Uri RequireArchiveDownlinkUri(string endpoint)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            !string.Equals(uri.IdnHost, ApiBaseUri.IdnHost, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The installer download link does not point to the GOG API.");
+        return uri;
+    }
+
+    private async Task<JsonDocument> ParseArchiveJsonAsync(HttpResponseMessage response, bool metadataOnly, CancellationToken ct)
+    {
+        if (!metadataOnly)
+        {
+            await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            return await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        return JsonDocument.Parse(await ReadArchiveJsonAsync(response, ct).ConfigureAwait(false));
+    }
+
+    private Task<byte[]> ReadArchiveJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentType?.MediaType is not { } mediaType ||
+            !mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
+            !mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("GOG did not return JSON installer metadata.");
+        return ReadLimitedChecksumMetadataAsync(response.Content, ct);
+    }
+
+    internal async Task<GogArchiveFileMetadata> ReadComparisonPartAsync(ArchivePart part, string accessToken,
+        IDictionary<string, GogDownloadChecksum?> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct)
+    {
+        var result = new GogArchiveFileMetadata(null, null, null, null);
+        if (string.IsNullOrWhiteSpace(part.Downlink))
+            return result;
+
+        using var request = CreateAuthorizedRequest(RequireArchiveDownlinkUri(part.Downlink), accessToken);
+        downlinkStarted();
+        using var response = await SendArchiveMetadataAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var link = ParseResolvedDownlink(System.Text.Encoding.UTF8.GetString(
+            await ReadArchiveJsonAsync(response, ct).ConfigureAwait(false)));
+        if (link == null)
+            return result;
+
+        var name = ResolveFileName(link.DownloadUrl, string.Empty);
+        if (string.IsNullOrWhiteSpace(name) || GogInstallerStagingPathHelper.SanitizeFileName(name) != name ||
+            name is "." or ".." || name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase))
+            return result;
+        result = result with { Name = name };
+        if (!Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            uri.UserInfo.Length != 0 || !uri.IsDefaultPort || !Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) ||
+            Uri.Compare(payload, uri, UriComponents.SchemeAndServer | UriComponents.Path,
+                UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)
+            return result;
+
+        if (!checksums.TryGetValue(uri.AbsoluteUri, out var checksum))
+        {
+            checksums.Add(uri.AbsoluteUri, null);
+            checksumStarted();
+            using var xmlRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var xmlResponse = await SendArchiveMetadataAsync(xmlRequest, ct).ConfigureAwait(false);
+            xmlResponse.EnsureSuccessStatusCode();
+            var mediaType = xmlResponse.Content.Headers.ContentType?.MediaType;
+            if (string.Equals(mediaType, "application/xml", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(mediaType, "text/xml", StringComparison.OrdinalIgnoreCase) ||
+                mediaType?.EndsWith("+xml", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                try
+                {
+                    var xml = await ReadLimitedChecksumMetadataAsync(xmlResponse.Content, ct).ConfigureAwait(false);
+                    using var stream = new MemoryStream(xml, writable: false);
+                    using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
+                    if (TryParseDownloadChecksum(reader, out var parsed))
+                        checksum = parsed;
+                }
+                catch (Exception ex) when (ex is XmlException or InvalidDataException) { }
+            }
+            checksums[uri.AbsoluteUri] = checksum;
+        }
+        return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5 };
+    }
+}

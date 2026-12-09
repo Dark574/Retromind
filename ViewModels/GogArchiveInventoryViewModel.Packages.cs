@@ -108,7 +108,9 @@ public sealed partial class GogArchiveInventoryViewModel
             var result = await _inventory.AdoptAsync(_manifestStore, settings, snapshot, selection, progress, items, ct);
             if (_disposed || root != Root)
                 return;
-            await RefreshReceiptsAsync(settings, snapshot, CancellationToken.None);
+            await ReadOverviewAsync(settings, root, CancellationToken.None);
+            if (_overview is { } updated)
+                ShowReceipts(updated.Receipts, updated.Issues.Count);
             var outcome = Format("AdoptionSummary", "{0} recorded · {1} already recorded · {2} skipped or failed.",
                 result.Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved),
                 result.Items.Count(item => item.Status == GogArchiveAdoptionStatus.AlreadyRecorded),
@@ -146,9 +148,14 @@ public sealed partial class GogArchiveInventoryViewModel
         var index = await _manifestStore.ReadPackagesAsync(settings, snapshot, ct);
         if (_disposed)
             return;
-        ReceiptRows = index.Receipts.OrderBy(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal)
+        ShowReceipts(index.Receipts, index.Issues.Count);
+    }
+
+    private void ShowReceipts(IReadOnlyList<GogArchivePackageReceipt> receipts, int issues)
+    {
+        ReceiptRows = receipts.OrderBy(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal)
             .ThenByDescending(receipt => receipt.VerifiedUtc).Select(receipt => new ReceiptRow(receipt)).ToArray();
-        PackageStatus = Format("ReceiptCount", "{0} recorded sets · {1} metadata problems", ReceiptRows.Count, index.Issues.Count);
+        PackageStatus = Format("ReceiptCount", "{0} recorded sets · {1} metadata problems", ReceiptRows.Count, issues);
     }
 
     private bool CanFindRecovery() => !IsWorking && !IsManifestBusy && _manifest?.Status is
@@ -201,6 +208,8 @@ public sealed partial class GogArchiveInventoryViewModel
         LoadReceipts.NotifyCanExecuteChanged();
         FindRecovery.NotifyCanExecuteChanged();
         RecoverSelected.NotifyCanExecuteChanged();
+        CheckUpdates.NotifyCanExecuteChanged();
+        CheckProductOffer.NotifyCanExecuteChanged();
     }
 
     private void CancelWork()
@@ -210,6 +219,9 @@ public sealed partial class GogArchiveInventoryViewModel
         AdoptBulk.Cancel();
         LoadReceipts.Cancel();
         FindRecovery.Cancel();
+        LoadAssignments.Cancel();
+        CheckUpdates.Cancel();
+        CheckProductOffer.Cancel();
     }
 
     public sealed class ReceiptRow

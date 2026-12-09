@@ -41,7 +41,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             if (await chooseFolder() is { } path && !_disposed)
             {
                 Root = path;
-                await LoadAssignmentsAsync();
+                await LoadAssignmentsAsync(CancellationToken.None);
             }
         }, () => !IsTargetLocked);
         LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync,
@@ -58,10 +58,15 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         FindRecovery = new AsyncRelayCommand(FindRecoveryAsync, CanFindRecovery);
         RecoverSelected = new AsyncRelayCommand(RecoverSelectedAsync, () =>
             CanFindRecovery() && _recoveryPlan?.Proposals.Count > 0);
+        CheckUpdates = new AsyncRelayCommand(ct => CheckArchiveAsync(null, ct), CanCheckArchive);
+        CheckProductOffer = new AsyncRelayCommand(ct => CheckArchiveAsync(SelectedOverviewProduct?.Id, ct),
+            () => CanCheckArchive() && SelectedOverviewProduct is { Registered: false });
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
-            AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled);
-        foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts })
+            AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
+            LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled);
+        foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates, CheckProductOffer })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
+        _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
         {
             Cancel.NotifyCanExecuteChanged();
@@ -196,6 +201,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
         CancelWork();
         Browse.Cancel();
     }

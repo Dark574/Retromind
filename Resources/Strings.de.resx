@@ -2554,4 +2554,163 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Adoption.Uncertain" xml:space="preserve">
     <value>Publikation ungewiss · Paketbelege neu laden</value>
   </data>
+  <data name="GogArchive.Overview" xml:space="preserve">
+    <value>Archivübersicht</value>
+  </data>
+  <data name="GogArchive.InventoryActions" xml:space="preserve">
+    <value>Bestandsaufnahme und Verwaltung</value>
+  </data>
+  <data name="GogArchive.ReloadOverview" xml:space="preserve">
+    <value>Übersicht neu laden</value>
+  </data>
+  <data name="GogArchive.CheckUpdates" xml:space="preserve">
+    <value>Nach Installer-Updates suchen</value>
+  </data>
+  <data name="GogArchive.CheckProductOffer" xml:space="preserve">
+    <value>GOG-Angebot zur Auswahl prüfen</value>
+  </data>
+  <data name="GogArchive.IntegrityNote" xml:space="preserve">
+    <value>Die Übersicht zeigt die zuletzt dokumentierte Prüfung. Die aktuelle Dateiintegrität ist ungeprüft.</value>
+  </data>
+  <data name="GogArchive.SearchTitles" xml:space="preserve">
+    <value>Nach Spieltitel suchen</value>
+  </data>
+  <data name="GogArchive.AnyStatus" xml:space="preserve">
+    <value>Alle Status</value>
+  </data>
+  <data name="GogArchive.AnyPlatform" xml:space="preserve">
+    <value>Alle Plattformen</value>
+  </data>
+  <data name="GogArchive.AnyLanguage" xml:space="preserve">
+    <value>Alle Sprachen</value>
+  </data>
+  <data name="GogArchive.MetadataProblems" xml:space="preserve">
+    <value>Metadatenprobleme</value>
+  </data>
+  <data name="GogArchive.ComparisonStarting" xml:space="preserve">
+    <value>GOG-Metadaten werden geladen …</value>
+  </data>
+  <data name="GogArchive.ComparisonProgress" xml:space="preserve">
+    <value>{0} / {1} Produkte · {2} GOG-Abfragen</value>
+  </data>
+  <data name="GogArchive.ComparisonRetryAfter" xml:space="preserve">
+    <value>Erneut ab {0:g} versuchen</value>
+  </data>
+  <data name="GogArchive.ComparisonCancelled" xml:space="preserve">
+    <value>Suche nach Installer-Updates abgebrochen.</value>
+  </data>
+  <data name="GogArchive.OverviewSummary" xml:space="preserve">
+    <value>{0} registrierte Produkte · {1} Varianten mit Updates · {2} historische oder ungeklärte Einträge · {3} Metadatenprobleme</value>
+  </data>
+  <data name="GogArchive.OverviewDlc" xml:space="preserve">
+    <value>DLC zu {0}</value>
+  </data>
+  <data name="GogArchive.OverviewProductOffer" xml:space="preserve">
+    <value>Produktangebot</value>
+  </data>
+  <data name="GogArchive.OverviewUnknown" xml:space="preserve">
+    <value>Sprache unbekannt</value>
+  </data>
+  <data name="GogArchive.OverviewOfferVersion" xml:space="preserve">
+    <value>GOG bietet {0} an</value>
+  </data>
+  <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
+    <value>Version unbekannt</value>
+  </data>
+  <data name="GogArchive.OverviewSize" xml:space="preserve">
+    <value>{0:N1} MiB laut Beleg</value>
+  </data>
+  <data name="GogArchive.OverviewVerified" xml:space="preserve">
+    <value>Verifiziert am {0:g}</value>
+  </data>
+  <data name="GogArchive.Comparison.Complete" xml:space="preserve">
+    <value>GOG-Abgleich abgeschlossen.</value>
+  </data>
+  <data name="GogArchive.Comparison.Partial" xml:space="preserve">
+    <value>GOG-Abgleich teilweise abgeschlossen. Einige Provider-Metadaten fehlen.</value>
+  </data>
+  <data name="GogArchive.Comparison.SignInRequired" xml:space="preserve">
+    <value>Für den Abgleich der Installer-Angebote bei GOG anmelden.</value>
+  </data>
+  <data name="GogArchive.Comparison.AccessDenied" xml:space="preserve">
+    <value>GOG hat den Zugriff auf Metadaten verweigert.</value>
+  </data>
+  <data name="GogArchive.Comparison.RateLimited" xml:space="preserve">
+    <value>GOG hat die Abfragerate begrenzt. Der Abgleich wurde angehalten.</value>
+  </data>
+  <data name="GogArchive.Comparison.AccountChanged" xml:space="preserve">
+    <value>Das GOG-Konto hat sich geändert. Der vorherige Abgleich wurde verworfen.</value>
+  </data>
+  <data name="GogArchive.Comparison.ArchiveChanged" xml:space="preserve">
+    <value>Das Archiv hat sich geändert oder ist nicht verfügbar. Der Abgleich wurde verworfen.</value>
+  </data>
+  <data name="GogArchive.Comparison.Unavailable" xml:space="preserve">
+    <value>GOG-Metadaten sind derzeit nicht verfügbar.</value>
+  </data>
+  <data name="GogArchive.Update.Unchecked" xml:space="preserve">
+    <value>Aktualität ungeprüft</value>
+  </data>
+  <data name="GogArchive.Update.Current" xml:space="preserve">
+    <value>Laut Paketbeleg aktuell</value>
+  </data>
+  <data name="GogArchive.Update.UpdateAvailable" xml:space="preserve">
+    <value>Update verfügbar</value>
+  </data>
+  <data name="GogArchive.Update.Historical" xml:space="preserve">
+    <value>Historisch belegt</value>
+  </data>
+  <data name="GogArchive.Update.NoInstallerProven" xml:space="preserve">
+    <value>Kein aktueller Installer nachgewiesen</value>
+  </data>
+  <data name="GogArchive.Update.OfferWithoutReceipt" xml:space="preserve">
+    <value>GOG-Angebot ohne passenden Paketbeleg</value>
+  </data>
+  <data name="GogArchive.Update.Unverifiable" xml:space="preserve">
+    <value>Nicht verifizierbar</value>
+  </data>
+  <data name="GogArchive.Update.PossibleChange" xml:space="preserve">
+    <value>Mögliche Paketänderung</value>
+  </data>
+  <data name="GogArchive.Update.Ambiguous" xml:space="preserve">
+    <value>Mehrdeutige Installer-Variante</value>
+  </data>
+  <data name="GogArchive.Update.NotOffered" xml:space="preserve">
+    <value>Nicht mehr angeboten</value>
+  </data>
+  <data name="GogArchive.Update.NotInAccount" xml:space="preserve">
+    <value>Im aktuellen GOG-Konto nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.Update.NotRegistered" xml:space="preserve">
+    <value>Im Archiv nicht registriert</value>
+  </data>
+  <data name="GogArchive.Update.MetadataError" xml:space="preserve">
+    <value>Metadatenfehler oder Konflikt</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Damaged" xml:space="preserve">
+    <value>Beschädigter Paketbeleg</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.UnsupportedVersion" xml:space="preserve">
+    <value>Unbekanntes Belegschema</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.ForeignArchive" xml:space="preserve">
+    <value>Beleg aus einem fremden Archiv</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Conflicting" xml:space="preserve">
+    <value>Widersprüchlicher Paketbeleg</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Unsafe" xml:space="preserve">
+    <value>Unlesbarer oder unsicherer Beleg</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.PreviousAssignment" xml:space="preserve">
+    <value>Beleg einer früheren Zuordnung</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.MissingDirectory" xml:space="preserve">
+    <value>Zugeordnetes Verzeichnis nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.Provider" xml:space="preserve">
+    <value>GOG-Prüfsummennachweis</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.Historical" xml:space="preserve">
+    <value>Historischer Paketnachweis</value>
+  </data>
 </root>

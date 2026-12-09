@@ -7,17 +7,99 @@
         Title="{x:Static p:DownloadStrings.Archive}"
         Width="1120" Height="750" MinWidth="780" MinHeight="540"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
-    <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+    <Window.Resources>
+        <DataTemplate x:Key="ArchiveFilterLabel" x:DataType="vm:GogArchiveInventoryViewModel+OverviewFilter">
+            <TextBlock Text="{Binding Label}" />
+        </DataTemplate>
+    </Window.Resources>
+    <Grid Margin="18" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBox Text="{Binding Root}" IsReadOnly="{Binding IsTargetLocked}"
                      AutomationProperties.Name="{x:Static p:DownloadStrings.Archive}" />
             <Button Grid.Column="1" Content="{x:Static p:DownloadStrings.Browse}" Command="{Binding Browse}" />
-            <Button Grid.Column="2" Content="{x:Static p:GogArchiveStrings.Scan}" Command="{Binding Scan}" />
-            <Button Grid.Column="3" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
+            <Button Grid.Column="2" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
         </Grid>
-        <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
-        <ProgressBar Grid.Row="2" IsIndeterminate="True" IsVisible="{Binding IsWorking}" />
-        <Grid Grid.Row="3" ColumnDefinitions="2*,3*" ColumnSpacing="14">
+        <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding IsTargetLocked}" />
+        <TabControl Grid.Row="2">
+            <TabItem Header="{x:Static p:GogArchiveStrings.Overview}">
+                <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="9">
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CheckUpdates}" Command="{Binding CheckUpdates}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CheckProductOffer}" Command="{Binding CheckProductOffer}"
+                                IsVisible="{Binding !SelectedOverviewProduct.Registered}" />
+                    </WrapPanel>
+                    <StackPanel Grid.Row="1" Spacing="3">
+                        <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding OverviewSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        <TextBlock Text="{x:Static p:GogArchiveStrings.IntegrityNote}" TextWrapping="Wrap" Opacity="0.75" />
+                    </StackPanel>
+                    <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="6">
+                        <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}"
+                                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="180" />
+                        <ComboBox ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}"
+                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyStatus}" ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                        <ComboBox ItemsSource="{Binding OverviewPlatformOptions}" SelectedItem="{Binding PlatformFilter}"
+                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyPlatform}" ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                        <ComboBox ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
+                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyLanguage}" ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                    </WrapPanel>
+                    <Expander Grid.Row="3" Header="{x:Static p:GogArchiveStrings.MetadataProblems}" IsVisible="{Binding HasOverviewIssues}">
+                        <ListBox ItemsSource="{Binding OverviewIssues}" MaxHeight="110" />
+                    </Expander>
+                    <Grid Grid.Row="4" ColumnDefinitions="2*,3*" ColumnSpacing="14">
+                        <ListBox ItemsSource="{Binding OverviewProducts}" SelectedItem="{Binding SelectedOverviewProduct}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewProductRow">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding FolderSummary}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Opacity="0.75" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Grid Grid.Column="1" RowDefinitions="Auto,2*,2*,3*" RowSpacing="8">
+                            <TextBlock Text="{Binding SelectedOverviewProduct.Problems}" TextWrapping="Wrap"
+                                       IsVisible="{Binding SelectedOverviewProduct.HasProblems, FallbackValue=False}" />
+                            <ListBox Grid.Row="1" ItemsSource="{Binding SelectedOverviewProduct.Variants}" SelectedItem="{Binding SelectedOverviewVariant}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewVariantRow">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="{Binding Variant}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <ListBox Grid.Row="2" ItemsSource="{Binding SelectedOverviewVariant.Generations}"
+                                     SelectedItem="{Binding SelectedOverviewGeneration}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewGenerationRow">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding DocumentedSize}" />
+                                            <TextBlock Text="{Binding Verification}" />
+                                            <TextBlock Text="{Binding Management}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <ScrollViewer Grid.Row="3" IsVisible="{Binding SelectedOverviewGeneration, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                <StackPanel Spacing="5">
+                                    <TextBlock Text="{Binding SelectedOverviewGeneration.Source}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                    <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.FileList}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="{x:Static p:GogArchiveStrings.InventoryActions}">
+                <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <Button Content="{x:Static p:GogArchiveStrings.Scan}" Command="{Binding Scan}" />
+                    <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
+                    <Grid Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="14">
             <Grid RowDefinitions="*,Auto,*,Auto,*" RowSpacing="8">
                 <ListBox ItemsSource="{Binding Folders}" SelectedItem="{Binding Selected}">
                     <ListBox.ItemTemplate>
@@ -119,6 +201,9 @@
                     </Grid>
                 </TabItem>
             </TabControl>
-        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </Grid>
 </Window>

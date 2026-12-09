@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
@@ -111,7 +112,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    private async Task LoadAssignmentsAsync()
+    private async Task LoadAssignmentsAsync(CancellationToken ct)
     {
         if (IsManifestBusy || IsPackageBusy || _disposed)
             return;
@@ -120,12 +121,9 @@ public sealed partial class GogArchiveInventoryViewModel
         IsManifestBusy = true;
         try
         {
-            var snapshot = settings == null
-                ? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed)
-                : await _manifestStore.LoadAsync(settings);
-            if (!_disposed && root == Root)
-                SetManifest(snapshot);
+            await ReadOverviewAsync(settings, root, ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally { IsManifestBusy = false; }
     }
 
@@ -177,7 +175,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             if (result.Status is GogArchiveManifestWriteStatus.Saved or GogArchiveManifestWriteStatus.Stale or
                 GogArchiveManifestWriteStatus.Uncertain)
-                SetManifest(result.Snapshot);
+                await ReadOverviewAsync(settings, root, CancellationToken.None);
+            if (_disposed || root != Root)
+                return;
             var outcome = GogArchiveStrings.Get("Write." + result.Status, result.Status.ToString());
             ManifestStatus = result.Snapshot is { } found && result.Status != GogArchiveManifestWriteStatus.Saved
                 ? outcome + " · " + Describe(found) : outcome;
@@ -188,6 +188,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void SetManifest(GogArchiveManifestSnapshot? snapshot)
     {
         _manifest = snapshot;
+        ResetOverview();
         _recoveryPlan = null;
         RecoveryRows = [];
         ReceiptRows = [];

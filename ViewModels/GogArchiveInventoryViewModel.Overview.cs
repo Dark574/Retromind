@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Input;
+using Retromind.Models;
+using Retromind.Resources;
+using Retromind.Services.Stores.Gog;
+
+namespace Retromind.ViewModels;
+
+public sealed partial class GogArchiveInventoryViewModel
+{
+    private GogArchiveOverview? _overview;
+    private GogArchiveComparison? _lastComparison;
+    private string _overviewStatus = string.Empty;
+    private string _overviewSummary = string.Empty;
+    private string _titleSearch = string.Empty;
+    private OverviewFilter? _statusFilter, _platformFilter, _languageFilter;
+    private IReadOnlyList<OverviewProductRow> _overviewProducts = [], _visibleProducts = [];
+    private IReadOnlyList<OverviewFilter> _languageOptions = [];
+    private IReadOnlyList<string> _overviewIssues = [];
+    private OverviewProductRow? _selectedOverviewProduct;
+    private OverviewVariantRow? _selectedOverviewVariant;
+    private OverviewGenerationRow? _selectedOverviewGeneration;
+
+    public IAsyncRelayCommand CheckUpdates { get; }
+    public IAsyncRelayCommand CheckProductOffer { get; }
+    public string OverviewStatus { get => _overviewStatus; private set => SetProperty(ref _overviewStatus, value); }
+    public string OverviewSummary { get => _overviewSummary; private set => SetProperty(ref _overviewSummary, value); }
+    public IReadOnlyList<OverviewProductRow> OverviewProducts { get => _visibleProducts; private set => SetProperty(ref _visibleProducts, value); }
+    public IReadOnlyList<string> OverviewIssues { get => _overviewIssues; private set => SetProperty(ref _overviewIssues, value); }
+    public bool HasOverviewIssues => OverviewIssues.Count > 0;
+
+    public string TitleSearch
+    {
+        get => _titleSearch;
+        set { if (SetProperty(ref _titleSearch, value ?? string.Empty)) FilterOverview(); }
+    }
+
+    public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } = new[] { AllFilter("AnyStatus", "All statuses") }
+        .Concat(Enum.GetValues<GogArchiveUpdateStatus>().Select(status => new OverviewFilter(status.ToString(), StatusName(status)))).ToArray();
+    public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
+        .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
+        .ToArray();
+    public IReadOnlyList<OverviewFilter> OverviewLanguageOptions
+    {
+        get => _languageOptions;
+        private set => SetProperty(ref _languageOptions, value);
+    }
+
+    public OverviewFilter? StatusFilter
+    {
+        get => _statusFilter;
+        set { if (SetProperty(ref _statusFilter, value)) FilterOverview(); }
+    }
+    public OverviewFilter? PlatformFilter
+    {
+        get => _platformFilter;
+        set { if (SetProperty(ref _platformFilter, value)) FilterOverview(); }
+    }
+    public OverviewFilter? LanguageFilter
+    {
+        get => _languageFilter;
+        set { if (SetProperty(ref _languageFilter, value)) FilterOverview(); }
+    }
+
+    public OverviewProductRow? SelectedOverviewProduct
+    {
+        get => _selectedOverviewProduct;
+        set
+        {
+            if (!SetProperty(ref _selectedOverviewProduct, value))
+                return;
+            SelectedOverviewVariant = value?.Variants.FirstOrDefault(MatchesVariantFilter) ?? value?.Variants.FirstOrDefault();
+            CheckProductOffer.NotifyCanExecuteChanged();
+        }
+    }
+    public OverviewVariantRow? SelectedOverviewVariant
+    {
+        get => _selectedOverviewVariant;
+        set
+        {
+            if (SetProperty(ref _selectedOverviewVariant, value))
+                SelectedOverviewGeneration = value?.Generations.FirstOrDefault();
+        }
+    }
+    public OverviewGenerationRow? SelectedOverviewGeneration
+    {
+        get => _selectedOverviewGeneration;
+        set => SetProperty(ref _selectedOverviewGeneration, value);
+    }
+
+    private static OverviewFilter AllFilter(string key, string fallback) => new(null, GogArchiveStrings.Get(key, fallback));
+
+    private bool CanCheckArchive() => !_disposed && !IsWorking && !IsManifestBusy && _overview?.CanCompare == true;
+
+    private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct)
+    {
+        var overview = settings == null ? null : await _manifestStore.LoadOverviewAsync(settings, ct);
+        if (_disposed || root != Root || ct.IsCancellationRequested)
+            return;
+        var manifest = overview?.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
+        SetManifest(manifest);
+        _overview = overview;
+        OverviewStatus = Describe(manifest);
+        RebuildOverview();
+        RefreshPackageCommands();
+    }
+
+    private async Task CheckArchiveAsync(string? extraProductId, CancellationToken ct)
+    {
+        if (!CanCheckArchive() || _overview is not { } overview || ConfirmedSelectionFor(Root) is not { } settings)
+            return;
+        var root = Root;
+        IsPackageBusy = true;
+        OverviewStatus = GogArchiveStrings.Get("ComparisonStarting", "Loading GOG metadata…");
+        var progress = new Progress<GogArchiveComparisonProgress>(value =>
+        {
+            if (!_disposed && root == Root && IsPackageBusy && !ct.IsCancellationRequested && ReferenceEquals(_overview, overview))
+                OverviewStatus = Format("ComparisonProgress", "{0} / {1} products · {2} GOG requests",
+                    value.ProductsCompared, value.ProductsToCompare, value.Requests);
+        });
+        try
+        {
+            var result = await _inventory.CompareArchiveAsync(_manifestStore, settings, overview, extraProductId, progress, ct);
+            if (_disposed || root != Root || !ReferenceEquals(_overview, overview))
+                return;
+            if (result.Status == GogArchiveComparisonStatus.ArchiveChanged || !Equals(settings, ConfirmedSelectionFor(root)))
+            {
+                await ReadOverviewAsync(ConfirmedSelectionFor(root), root, ct);
+                if (!_disposed && root == Root)
+                    OverviewStatus = ComparisonName(GogArchiveComparisonStatus.ArchiveChanged) + " · " + ManifestStatus;
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            var sameAccount = ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration);
+            _lastComparison = sameAccount && result.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial
+                ? result : null;
+            RebuildOverview();
+            OverviewStatus = ComparisonName(sameAccount ? result.Status : GogArchiveComparisonStatus.AccountChanged);
+            if (result.RetryAt is { } retry && sameAccount)
+                OverviewStatus += " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retry.ToLocalTime());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (!_disposed && root == Root)
+            {
+                _lastComparison = null;
+                RebuildOverview();
+                OverviewStatus = GogArchiveStrings.Get("ComparisonCancelled", "Installer update check cancelled.");
+            }
+        }
+        finally { IsPackageBusy = false; }
+    }
+
+    private void OnCatalogAccountChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_disposed || _lastComparison is not { } result || ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration))
+            return;
+        _lastComparison = null;
+        RebuildOverview();
+        OverviewStatus = ComparisonName(GogArchiveComparisonStatus.AccountChanged);
+    });
+
+    private void ResetOverview()
+    {
+        _overview = null;
+        _lastComparison = null;
+        OverviewStatus = string.Empty;
+        RebuildOverview();
+    }
+
+    private void RebuildOverview()
+    {
+        var assignments = _overview?.CanCompare == true ? _overview.Manifest.Assignments : [];
+        var byId = assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+        var account = (_lastComparison?.AccountProducts ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
+        var receipts = (_overview?.Receipts ?? []).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
+        var comparisons = (_lastComparison?.Variants ?? []).ToLookup(comparison => comparison.ProductId, StringComparer.Ordinal);
+        var issues = _overview?.Issues ?? [];
+        var issuesByPath = issues.Where(item => item.ProductId == null).ToLookup(item =>
+            item.Problem == GogArchiveReceiptProblem.MissingDirectory ? item.RelativePath : Path.GetDirectoryName(item.RelativePath) is
+                { Length: > 0 } directory ? directory : ".", StringComparer.Ordinal);
+        var issuesByProduct = issues.Where(item => item.ProductId != null).ToLookup(item => item.ProductId!, StringComparer.Ordinal);
+        var rows = new List<OverviewProductRow>();
+        foreach (var id in byId.Keys.Concat(account.Keys).Distinct(StringComparer.Ordinal))
+        {
+            var assignment = byId.GetValueOrDefault(id);
+            var parent = assignment != null ? assignment.BaseProductId : account[id].BaseProductId;
+            var title = Title(id);
+            var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
+            var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
+            var variants = prior.Select(group => group.Key).Concat(listed.Keys).Distinct().Select(key =>
+                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key), prior[key])).ToList();
+            if (variants.Count == 0)
+                variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
+                    GogArchiveUpdateStatus.NoInstallerProven), []));
+            var problems = issuesByProduct[id].Concat(assignment == null ? [] : issuesByPath[assignment.RelativePath]).ToArray();
+            rows.Add(new(id, title, assignment?.RelativePath, parent == null ? null : Title(parent),
+                parent == null ? title : Title(parent), parent ?? id,
+                variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems));
+        }
+        _overviewProducts = rows.OrderBy(row => row.Family, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
+            .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var language = LanguageFilter?.Key;
+        OverviewLanguageOptions = new[] { AllFilter("AnyLanguage", "All languages") }.Concat(rows
+            .SelectMany(row => row.Variants).Select(row => row.Language).OfType<string>().Distinct(StringComparer.Ordinal).Order()
+            .Select(value => new OverviewFilter(value, value))).ToArray();
+        LanguageFilter = OverviewLanguageOptions.FirstOrDefault(filter => filter.Key == language) ?? OverviewLanguageOptions[0];
+        OverviewIssues = issues.Select(DescribeIssue).ToArray();
+        OnPropertyChanged(nameof(HasOverviewIssues));
+        OverviewSummary = _overview?.CanCompare == true ? Format("OverviewSummary",
+            "{0} registered products · {1} updateable variants · {2} historical or unclear entries · {3} metadata problems",
+            byId.Count, rows.Sum(row => row.Variants.Count(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable)),
+            rows.Where(row => row.Registered).Sum(row => row.Variants.Count(variant => variant.Status is GogArchiveUpdateStatus.Historical
+                or GogArchiveUpdateStatus.NoInstallerProven or GogArchiveUpdateStatus.Unverifiable or GogArchiveUpdateStatus.PossibleChange
+                or GogArchiveUpdateStatus.Ambiguous or GogArchiveUpdateStatus.OfferWithoutReceipt)), issues.Count) : string.Empty;
+        FilterOverview();
+
+        string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ?? $"GOG {id}";
+    }
+
+    private void FilterOverview()
+    {
+        var selected = SelectedOverviewProduct?.Id;
+        var search = TitleSearch.Trim();
+        OverviewProducts = _overviewProducts.Where(row => (search.Length == 0 || row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                || row.Family.Contains(search, StringComparison.CurrentCultureIgnoreCase) || row.Id.Contains(search, StringComparison.Ordinal)) &&
+            (row.Variants.Any(MatchesVariantFilter) || StatusFilter?.Key == nameof(GogArchiveUpdateStatus.MetadataError) &&
+                row.HasProblems && row.Variants.Any(MatchesPlatformAndLanguage))).ToArray();
+        SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
+        if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
+            (SelectedOverviewVariant == null || !MatchesVariantFilter(SelectedOverviewVariant)))
+            SelectedOverviewVariant = match;
+    }
+
+    private bool MatchesPlatformAndLanguage(OverviewVariantRow row) =>
+        (PlatformFilter?.Key == null || row.Platform?.ToString() == PlatformFilter.Key) &&
+        (LanguageFilter?.Key == null || row.Language == LanguageFilter.Key);
+
+    private bool MatchesVariantFilter(OverviewVariantRow row) => MatchesPlatformAndLanguage(row) &&
+        (StatusFilter?.Key == null || row.Status.ToString() == StatusFilter.Key);
+
+    private static string ComparisonName(GogArchiveComparisonStatus status) =>
+        GogArchiveStrings.Get("Comparison." + status, status.ToString());
+    private static string StatusName(GogArchiveUpdateStatus status) => GogArchiveStrings.Get("Update." + status, status.ToString());
+    private static string DescribeIssue(GogArchiveReceiptIssue issue) =>
+        GogArchiveStrings.Get("ReceiptProblem." + issue.Problem, issue.Problem.ToString()) + " · " + issue.RelativePath;
+
+    public sealed record OverviewFilter(string? Key, string Label);
+
+    public sealed class OverviewProductRow
+    {
+        internal OverviewProductRow(string id, string title, string? folder, string? parent, string family, string familyId,
+            IReadOnlyList<OverviewVariantRow> variants, IReadOnlyList<GogArchiveReceiptIssue> issues)
+        {
+            Id = id;
+            Title = title;
+            Registered = folder != null;
+            Folder = folder ?? StatusName(GogArchiveUpdateStatus.NotRegistered);
+            FolderSummary = parent == null ? Folder : Format("OverviewDlc", "DLC for {0}", parent) + " · " + Folder;
+            Family = family;
+            FamilyId = familyId;
+            Variants = variants;
+            HasProblems = issues.Count > 0;
+            Summary = string.Join(" · ", variants.Select(row => row.StatusLabel).Concat(HasProblems ?
+                [StatusName(GogArchiveUpdateStatus.MetadataError)] : []).Distinct());
+            Problems = string.Join(Environment.NewLine, issues.Select(DescribeIssue));
+        }
+
+        internal string Family { get; }
+        internal string FamilyId { get; }
+        public string Id { get; }
+        public string Title { get; }
+        public string Folder { get; }
+        public string FolderSummary { get; }
+        public string Summary { get; }
+        public string Problems { get; }
+        public bool HasProblems { get; }
+        public bool Registered { get; }
+        public IReadOnlyList<OverviewVariantRow> Variants { get; }
+    }
+
+    public sealed class OverviewVariantRow
+    {
+        internal OverviewVariantRow(GogInstallPlatform? platform, string? language, GogArchiveVariantComparison? comparison,
+            IEnumerable<GogArchivePackageReceipt> receipts)
+        {
+            Platform = platform;
+            Language = language;
+            Generations = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).Select(receipt => new OverviewGenerationRow(receipt)).ToArray();
+            Status = comparison?.Status ?? (language == null ? GogArchiveUpdateStatus.Historical : GogArchiveUpdateStatus.Unchecked);
+            Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
+                (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
+            StatusLabel = StatusName(Status);
+            Details = comparison?.CurrentVersion is { Length: > 0 } current ? StatusLabel + " · " +
+                Format("OverviewOfferVersion", "GOG offers {0}", current) : StatusLabel;
+        }
+
+        internal GogInstallPlatform? Platform { get; }
+        internal string? Language { get; }
+        internal GogArchiveUpdateStatus Status { get; }
+        public string Variant { get; }
+        public string StatusLabel { get; }
+        public string Details { get; }
+        public IReadOnlyList<OverviewGenerationRow> Generations { get; }
+    }
+
+    public sealed class OverviewGenerationRow
+    {
+        private readonly GogArchivePackageReceipt _receipt;
+
+        internal OverviewGenerationRow(GogArchivePackageReceipt receipt)
+        {
+            _receipt = receipt;
+            Title = (string.IsNullOrWhiteSpace(receipt.VersionLabel) ? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version")
+                : receipt.VersionLabel) + " · " + receipt.GenerationId[..12];
+            DocumentedSize = Format("OverviewSize", "{0:N1} MiB documented", receipt.Files.Sum(file => (double)file.Size) / 1048576d);
+            Verification = Format("OverviewVerified", "Verified {0:g}", receipt.VerifiedUtc.ToLocalTime());
+            Management = GogArchiveStrings.Get("ReceiptSource." + receipt.Evidence, receipt.Evidence.ToString()) + " · " +
+                GogArchiveStrings.Get("Management." + receipt.Management, receipt.Management.ToString());
+            Source = receipt.SourceDirectory;
+        }
+
+        public string Title { get; }
+        public string DocumentedSize { get; }
+        public string Verification { get; }
+        public string Management { get; }
+        public string Source { get; }
+        public string FileList => string.Join(Environment.NewLine, _receipt.Files.Select(file =>
+            file.RelativePath + " · " + file.Size.ToString("N0", CultureInfo.CurrentCulture) + " B" +
+            Environment.NewLine + "SHA-256 " + file.Sha256 + (file.ProviderMd5 == null ? string.Empty :
+                Environment.NewLine + "MD5 " + file.ProviderMd5)));
+    }
+}

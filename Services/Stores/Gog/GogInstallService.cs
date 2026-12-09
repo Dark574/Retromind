@@ -788,14 +788,7 @@ public sealed partial class GogInstallService
         string accessToken,
         CancellationToken ct)
     {
-        if (!Uri.TryCreate(downlinkEndpoint, UriKind.Absolute, out var downlinkUri) ||
-            downlinkUri.Scheme != Uri.UriSchemeHttps || !downlinkUri.IsDefaultPort ||
-            !string.Equals(downlinkUri.IdnHost, ApiBaseUri.IdnHost, StringComparison.OrdinalIgnoreCase) ||
-            downlinkUri.UserInfo.Length != 0)
-        {
-            throw new InvalidDataException("The installer download link does not point to the GOG API.");
-        }
-
+        var downlinkUri = RequireArchiveDownlinkUri(downlinkEndpoint);
         using var request = CreateAuthorizedRequest(downlinkUri, accessToken);
         using var response = await _httpClient
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)

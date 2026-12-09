@@ -118,6 +118,24 @@ public sealed class GogAuthService
     }
 
     internal object CatalogAccountGeneration => _session.Generation;
+    internal (object Generation, bool HasToken) CatalogAccountIdentity
+    {
+        get
+        {
+            var session = _session;
+            return (session.Generation, session.Token != null);
+        }
+    }
+
+    internal event Action? CatalogAccountChanged;
+
+    private void PublishSession(SessionState next)
+    {
+        var previous = _session;
+        _session = next;
+        if (!ReferenceEquals(previous.Generation, next.Generation))
+            CatalogAccountChanged?.Invoke();
+    }
 
     internal bool IsSameCatalogAccount(CatalogSession catalogSession) =>
         ReferenceEquals(catalogSession.Generation, CatalogAccountGeneration);
@@ -242,7 +260,7 @@ public sealed class GogAuthService
                     string.Equals(previous.Token?.UserId, token.UserId, StringComparison.Ordinal);
                 if (!sameAccount)
                     _currentAccountInfo = null;
-                _session = new(token, sameAccount ? previous.Generation : new object());
+                PublishSession(new(token, sameAccount ? previous.Generation : new object()));
                 return true;
             }
             catch (OperationCanceledException)
@@ -269,7 +287,7 @@ public sealed class GogAuthService
         await _sessionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _session = new(null, new object(), SignedOut: true);
+            PublishSession(new(null, new object(), SignedOut: true));
             _currentAccountInfo = null;
 
             if (forgetPersistentToken)
@@ -380,7 +398,7 @@ public sealed class GogAuthService
             var result = accountInfo ?? new StoreAccountInfo("gog-user", null, null);
             ct.ThrowIfCancellationRequested();
             _currentAccountInfo = accountInfo; // Never retain an earlier account's profile on login fallback.
-            _session = new(token, new object());
+            PublishSession(new(token, new object()));
             return result;
         }
         finally { _sessionGate.Release(); }

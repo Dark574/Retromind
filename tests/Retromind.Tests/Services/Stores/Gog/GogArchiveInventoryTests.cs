@@ -679,6 +679,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         internal GogArchiveInventory Inventory { get; }
         internal GogAuthService Auth { get; }
         internal Dictionary<string, HttpStatusCode> Failures { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, Func<HttpResponseMessage>> Responses { get; } = new(StringComparer.Ordinal);
+        internal List<string> RequestPaths { get; } = [];
         internal List<string> ProductsRequested { get; } = [];
         internal int MetadataRequests { get; private set; }
         internal int DownlinksRequested { get; private set; }
@@ -692,7 +694,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             _signedIn = signedIn;
             _client = new HttpClient(this, disposeHandler: false);
             Auth = new GogAuthService(_secrets, new GogOAuthClient(_client), new GogPkceService(), new RecordingErrorService());
-            Inventory = new GogArchiveInventory(Auth, new GogLibraryService(Auth, _client), new GogInstallService(Auth, _client, _client));
+            Inventory = new GogArchiveInventory(Auth, new GogLibraryService(Auth, _client), new GogInstallService(Auth, _client, _client, _client));
         }
 
         internal async Task SignInAsync(string account = "primary")
@@ -751,8 +753,11 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
                 }));
             }
             MetadataRequests++;
+            RequestPaths.Add(path);
             if (BeforeRequest != null)
                 await BeforeRequest(path, ct);
+            if (Responses.TryGetValue(path, out var respond))
+                return respond();
             if (Failures.TryGetValue(path, out var failure))
                 return new HttpResponseMessage(failure);
             if (path == "/account/getFilteredProducts")

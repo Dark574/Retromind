@@ -69,8 +69,8 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
                 (part.Size == null || part.Size == file.Size)));
 }
 
-internal enum GogArchiveReceiptProblem { Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe }
-internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem);
+internal enum GogArchiveReceiptProblem { Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe, PreviousAssignment, MissingDirectory }
+internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem, string? ProductId = null);
 internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageReceipt> Receipts,
     IReadOnlyList<GogArchiveReceiptIssue> Issues);
 

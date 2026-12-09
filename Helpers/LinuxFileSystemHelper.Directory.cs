@@ -77,7 +77,10 @@ internal static partial class LinuxFileSystemHelper
         internal FileStamp ObserveOpenedFile(FileStream stream) =>
             Observe(stream.SafeFileHandle, "", EmptyPath) ?? throw new IOException("The opened archive file vanished.");
 
-        private FileStamp? Observe(SafeFileHandle fd, string name, int flags)
+        internal FileStamp ObserveDirectory() => Observe(_handle, "", EmptyPath, directory: true) ??
+            throw new IOException("The opened archive directory vanished.");
+
+        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, bool directory = false)
         {
             const uint fields = IdentityFields | 0x0200 | 0x0080 | 0x0040; // size, change time, modification time
             if (Statx(fd.DangerousGetHandle().ToInt32(), name, flags, fields, out var status) != 0)
@@ -88,8 +91,9 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"Could not inspect archive file '{name}' (errno {error}).");
             }
             var identity = ReadIdentity(status, fields, name);
-            if (!identity.IsRegularFile || identity.MountId != Identity.MountId || status.NumberOfLinks != 1)
-                throw new IOException($"The archive file is linked, mounted or not regular: '{name}'.");
+            if (identity.MountId != Identity.MountId ||
+                (directory ? identity != Identity : !identity.IsRegularFile || status.NumberOfLinks != 1))
+                throw new IOException($"The archive entry is linked, mounted or has an unexpected type: '{name}'.");
             return new FileStamp(identity, checked((long)status.Size), status.ChangeTimeSeconds, status.ChangeTimeNanoseconds,
                 status.WriteTimeSeconds, status.WriteTimeNanoseconds);
         }

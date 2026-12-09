@@ -2552,4 +2552,163 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Adoption.Uncertain" xml:space="preserve">
     <value>Publication uncertain · reload receipts</value>
   </data>
+  <data name="GogArchive.Overview" xml:space="preserve">
+    <value>Archive overview</value>
+  </data>
+  <data name="GogArchive.InventoryActions" xml:space="preserve">
+    <value>Inventory and management</value>
+  </data>
+  <data name="GogArchive.ReloadOverview" xml:space="preserve">
+    <value>Reload overview</value>
+  </data>
+  <data name="GogArchive.CheckUpdates" xml:space="preserve">
+    <value>Check for installer updates</value>
+  </data>
+  <data name="GogArchive.CheckProductOffer" xml:space="preserve">
+    <value>Check selected GOG offer</value>
+  </data>
+  <data name="GogArchive.IntegrityNote" xml:space="preserve">
+    <value>The overview shows the last documented verification. Current file integrity is unchecked.</value>
+  </data>
+  <data name="GogArchive.SearchTitles" xml:space="preserve">
+    <value>Find a game by title</value>
+  </data>
+  <data name="GogArchive.AnyStatus" xml:space="preserve">
+    <value>All statuses</value>
+  </data>
+  <data name="GogArchive.AnyPlatform" xml:space="preserve">
+    <value>All platforms</value>
+  </data>
+  <data name="GogArchive.AnyLanguage" xml:space="preserve">
+    <value>All languages</value>
+  </data>
+  <data name="GogArchive.MetadataProblems" xml:space="preserve">
+    <value>Metadata problems</value>
+  </data>
+  <data name="GogArchive.ComparisonStarting" xml:space="preserve">
+    <value>Loading GOG metadata…</value>
+  </data>
+  <data name="GogArchive.ComparisonProgress" xml:space="preserve">
+    <value>{0} / {1} products · {2} GOG requests</value>
+  </data>
+  <data name="GogArchive.ComparisonRetryAfter" xml:space="preserve">
+    <value>Retry after {0:g}</value>
+  </data>
+  <data name="GogArchive.ComparisonCancelled" xml:space="preserve">
+    <value>Installer update check cancelled.</value>
+  </data>
+  <data name="GogArchive.OverviewSummary" xml:space="preserve">
+    <value>{0} registered products · {1} updateable variants · {2} historical or unclear entries · {3} metadata problems</value>
+  </data>
+  <data name="GogArchive.OverviewDlc" xml:space="preserve">
+    <value>DLC for {0}</value>
+  </data>
+  <data name="GogArchive.OverviewProductOffer" xml:space="preserve">
+    <value>Product offer</value>
+  </data>
+  <data name="GogArchive.OverviewUnknown" xml:space="preserve">
+    <value>Unknown language</value>
+  </data>
+  <data name="GogArchive.OverviewOfferVersion" xml:space="preserve">
+    <value>GOG offers {0}</value>
+  </data>
+  <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
+    <value>Unknown version</value>
+  </data>
+  <data name="GogArchive.OverviewSize" xml:space="preserve">
+    <value>{0:N1} MiB documented</value>
+  </data>
+  <data name="GogArchive.OverviewVerified" xml:space="preserve">
+    <value>Verified {0:g}</value>
+  </data>
+  <data name="GogArchive.Comparison.Complete" xml:space="preserve">
+    <value>GOG comparison complete.</value>
+  </data>
+  <data name="GogArchive.Comparison.Partial" xml:space="preserve">
+    <value>GOG comparison partly complete. Some provider metadata is unavailable.</value>
+  </data>
+  <data name="GogArchive.Comparison.SignInRequired" xml:space="preserve">
+    <value>Sign in to GOG to compare installer offers.</value>
+  </data>
+  <data name="GogArchive.Comparison.AccessDenied" xml:space="preserve">
+    <value>GOG denied access to metadata.</value>
+  </data>
+  <data name="GogArchive.Comparison.RateLimited" xml:space="preserve">
+    <value>GOG has limited the request rate. The check was stopped.</value>
+  </data>
+  <data name="GogArchive.Comparison.AccountChanged" xml:space="preserve">
+    <value>The GOG account changed. The previous comparison was discarded.</value>
+  </data>
+  <data name="GogArchive.Comparison.ArchiveChanged" xml:space="preserve">
+    <value>The archive changed or became unavailable. The comparison was discarded.</value>
+  </data>
+  <data name="GogArchive.Comparison.Unavailable" xml:space="preserve">
+    <value>GOG metadata is currently unavailable.</value>
+  </data>
+  <data name="GogArchive.Update.Unchecked" xml:space="preserve">
+    <value>Updates unchecked</value>
+  </data>
+  <data name="GogArchive.Update.Current" xml:space="preserve">
+    <value>Current according to receipt</value>
+  </data>
+  <data name="GogArchive.Update.UpdateAvailable" xml:space="preserve">
+    <value>Update available</value>
+  </data>
+  <data name="GogArchive.Update.Historical" xml:space="preserve">
+    <value>Historically verified</value>
+  </data>
+  <data name="GogArchive.Update.NoInstallerProven" xml:space="preserve">
+    <value>No current installer proven</value>
+  </data>
+  <data name="GogArchive.Update.OfferWithoutReceipt" xml:space="preserve">
+    <value>GOG offer without matching receipt</value>
+  </data>
+  <data name="GogArchive.Update.Unverifiable" xml:space="preserve">
+    <value>Cannot verify</value>
+  </data>
+  <data name="GogArchive.Update.PossibleChange" xml:space="preserve">
+    <value>Possible package change</value>
+  </data>
+  <data name="GogArchive.Update.Ambiguous" xml:space="preserve">
+    <value>Ambiguous installer variant</value>
+  </data>
+  <data name="GogArchive.Update.NotOffered" xml:space="preserve">
+    <value>No longer offered</value>
+  </data>
+  <data name="GogArchive.Update.NotInAccount" xml:space="preserve">
+    <value>Unavailable in this GOG account</value>
+  </data>
+  <data name="GogArchive.Update.NotRegistered" xml:space="preserve">
+    <value>Not registered in the archive</value>
+  </data>
+  <data name="GogArchive.Update.MetadataError" xml:space="preserve">
+    <value>Metadata error or conflict</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Damaged" xml:space="preserve">
+    <value>Damaged package receipt</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.UnsupportedVersion" xml:space="preserve">
+    <value>Unsupported receipt schema</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.ForeignArchive" xml:space="preserve">
+    <value>Receipt for another archive</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Conflicting" xml:space="preserve">
+    <value>Conflicting package receipt</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.Unsafe" xml:space="preserve">
+    <value>Unreadable or unsafe receipt</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.PreviousAssignment" xml:space="preserve">
+    <value>Receipt with a previous assignment</value>
+  </data>
+  <data name="GogArchive.ReceiptProblem.MissingDirectory" xml:space="preserve">
+    <value>Assigned folder unavailable</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.Provider" xml:space="preserve">
+    <value>GOG checksum evidence</value>
+  </data>
+  <data name="GogArchive.ReceiptSource.Historical" xml:space="preserve">
+    <value>Historical package evidence</value>
+  </data>
 </root>
