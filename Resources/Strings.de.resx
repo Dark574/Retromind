@@ -3157,4 +3157,109 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
     <value>GOG hat den Zugriff auf Installer-Metadaten vorübergehend begrenzt.</value>
   </data>
+  <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
+    <value>Bereinigungsvorschau</value>
+  </data>
+  <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
+    <value>Alle Installer-Versionen behalten</value>
+  </data>
+  <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
+    <value>Veraltete Installer nach erfolgreichem Ersatz automatisch entfernen</value>
+  </data>
+  <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
+    <value>Schreibgeschützte Vorschau. Retromind löscht in dieser Etappe keine Dateien.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Note" xml:space="preserve">
+    <value>Dateien ohne Paketbeleg sind geschützt. Die Prüfung gilt für die zum Prüfzeitpunkt beobachteten Dateien und kooperierenden Prozesse.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Check" xml:space="preserve">
+    <value>Vorgänger und Ersatz prüfen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Previous" xml:space="preserve">
+    <value>Vorgängergeneration</value>
+  </data>
+  <data name="GogArchive.Cleanup.Replacement" xml:space="preserve">
+    <value>Ersatzgeneration</value>
+  </data>
+  <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
+    <value>Automatische Bereinigung für künftige belegte Ablösungen in diesem Archiv vormerken? Bestehende Belege und Datumsangaben erteilen keine Freigabe. Diese Etappe zeigt nur eine Vorschau.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
+    <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Summary" xml:space="preserve">
+    <value>{0} mögliche Kandidaten · {1} dokumentierter potenziell freigebbarer Speicher</value>
+  </data>
+  <data name="GogArchive.Cleanup.Size" xml:space="preserve">
+    <value>{0} laut Paketbeleg</value>
+  </data>
+  <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
+    <value>{0} zur Prüfung gelesen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Pending" xml:space="preserve">
+    <value>Potenziell bereinigbar · Sicherheitsprüfung ausstehend</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Passed" xml:space="preserve">
+    <value>Sicherheitsprüfung bestanden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Protected" xml:space="preserve">
+    <value>Geschützt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.MissingReplacement" xml:space="preserve">
+    <value>Ersatz unvollständig, verändert oder nicht ausreichend verifiziert</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.FileChanged" xml:space="preserve">
+    <value>Datei oder Verzeichnis des Vorgängers verändert</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.InUse" xml:space="preserve">
+    <value>Installer oder Archiv wird verwendet</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.MetadataProblem" xml:space="preserve">
+    <value>Metadatenproblem</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
+    <value>Archivmedium nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
+    <value>Keine dokumentierte Ablösung</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
+    <value>Variante oder Installer sind nicht vollständig nachgewiesen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.RestoredReceipt" xml:space="preserve">
+    <value>Der wiederhergestellte Paketbeleg erteilt keine Bereinigungsfreigabe</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.RetentionDisabled" xml:space="preserve">
+    <value>Alle Installer-Versionen werden behalten</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.NoCurrentConsent" xml:space="preserve">
+    <value>Für diese Ablösung liegt keine aktuelle Zustimmung vor</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
+    <value>Übernommene Originaldateien und ältere Belege brauchen eine gesonderte ausdrückliche Zustimmung</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
+    <value>Mindestens eine Datei gehört zu mehreren Installer-Sätzen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.InvalidRelationship" xml:space="preserve">
+    <value>Ablösungsbeziehung ist widersprüchlich</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ArchiveChanged" xml:space="preserve">
+    <value>Die Archivmetadaten sind fehlerhaft oder haben sich geändert. Lade die Vorschau vor einer erneuten Prüfung.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.LeaseMissing" xml:space="preserve">
+    <value>Die vorhandene Archivsperre konnte nicht verifiziert werden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Unspecified" xml:space="preserve">
+    <value>Herkunft in diesem Beleg nicht dokumentiert</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Downloaded" xml:space="preserve">
+    <value>Von Retromind heruntergeladen und veröffentlicht</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Adopted" xml:space="preserve">
+    <value>Am Originalspeicherort geprüft und übernommen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
+    <value>Aus einer Metadatensicherung wiederhergestellt</value>
+  </data>
 </root>

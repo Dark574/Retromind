@@ -83,9 +83,13 @@ public partial class SettingsViewModel
             var path = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (string.Equals(DownloadOptions.GogArchiveDirectory, path, StringComparison.Ordinal))
                 return;
-            DownloadOptions = DownloadOptions with { GogArchiveDirectory = path, GogArchiveIdentity = null };
+            var settings = DownloadOptions;
+            if (!settings.GogCleanupNewProfileDefault)
+                settings = settings.ProtectExistingInstallers();
+            DownloadOptions = settings with { GogArchiveDirectory = path, GogArchiveIdentity = null };
             OnPropertyChanged();
             OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
+            OnPropertyChanged(nameof(GogRetentionStatus));
         }
     }
 
@@ -112,8 +116,9 @@ public partial class SettingsViewModel
                 settings != DownloadOptions)
                 return;
 
-            DownloadOptions = GogArchiveVolume.Confirm(settings);
+            DownloadOptions = GogArchiveVolume.ConfirmWithRetention(settings);
             OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
+            OnPropertyChanged(nameof(GogRetentionStatus));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -125,6 +130,47 @@ public partial class SettingsViewModel
     {
         get => DownloadOptions.KeepGogInstallers;
         set => DownloadOptions = DownloadOptions with { KeepGogInstallers = value };
+    }
+
+    public string GogRetentionStatus => DownloadOptions.GogRetention == GogInstallerRetention.RemoveSuperseded
+        ? GogArchiveStrings.Get("Cleanup.Remove", "Remove superseded installers after successful replacement")
+        : GogArchiveStrings.Get("Cleanup.Keep", "Keep all installer versions");
+
+    [RelayCommand]
+    private void KeepAllGogInstallerVersions()
+    {
+        DownloadOptions = DownloadOptions.ProtectExistingInstallers();
+        OnPropertyChanged(nameof(GogRetentionStatus));
+    }
+
+    [RelayCommand]
+    private async Task AllowGogCleanupAsync()
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
+            (desktop.Windows.LastOrDefault(window => window.IsActive) ?? desktop.MainWindow) is not { } owner)
+            return;
+
+        var settings = DownloadOptions;
+        try
+        {
+            var volume = GogArchiveVolume.Validate(settings);
+            if (volume.ArchiveId is not { } id)
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            if (settings.CleanupConsentFor(id) != null)
+                return;
+            if (!await DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
+                    "Use automatic cleanup for future documented replacements in this archive? Existing dates and receipts do not grant permission. This version only shows a preview.")) ||
+                DownloadOptions != settings)
+                return;
+            volume.VerifyPath(volume.Root);
+            DownloadOptions = settings.AllowFutureCleanup(id);
+            OnPropertyChanged(nameof(GogRetentionStatus));
+        }
+        catch (IOException ex)
+        {
+            await DesktopDialogs.ShowInfoAsync(owner, ex is GogArchiveVolumeException ? ex.Message :
+                GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
+        }
     }
 
     [RelayCommand]

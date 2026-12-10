@@ -212,6 +212,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckProductOffer.NotifyCanExecuteChanged();
         RefreshImportCommands();
         RefreshArchiveDownloadCommands();
+        RefreshCleanupCommands();
         TryRefreshConfiguredArchive();
         TryRefreshPublishedArchive();
     }
@@ -235,6 +236,9 @@ public sealed partial class GogArchiveInventoryViewModel
         ResolveImportDlcs.Cancel();
         SaveImportAssignments.Cancel();
         ResumeImport.Cancel();
+        OpenCleanupPreview.Cancel();
+        LoadCleanupPreview.Cancel();
+        CheckCleanup.Cancel();
     }
 
     public sealed class ReceiptRow

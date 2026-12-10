@@ -131,7 +131,10 @@ internal sealed partial class GogArchiveManifestStore
             using var filesDirectory = archive.OpenDirectory(source);
             if (directory == null || filesDirectory?.Identity != sourceIdentity)
                 return Outcome(GogArchiveAdoptionStatus.Changed);
-            var receipt = GogArchivePackageReceipt.Create(archive.Id, assignment, source, package);
+            var receipt = GogArchivePackageReceipt.Create(archive.Id, assignment, source, package) with
+            {
+                Origin = GogArchiveReceiptOrigin.Adopted, SourceIdentity = sourceIdentity
+            };
             if (!ValidateReceipt(receipt, archive.Id, assignment.RelativePath, receipt.FileName))
                 return Outcome(GogArchiveAdoptionStatus.Rejected);
 
@@ -348,7 +351,16 @@ internal sealed partial class GogArchiveManifestStore
             !IsRelativeDirectory(receipt.SourceDirectory) || !ContainsDirectory(relative, receipt.SourceDirectory) ||
             receipt.VerifiedUtc == default || !Enum.IsDefined(receipt.Platform) || !IsHex(receipt.PackageRevision, 64) ||
             !IsHex(receipt.PayloadRevision, 64) || !IsHex(receipt.GenerationId, 64) ||
-            name != receipt.FileName || receipt.Files.IsDefaultOrEmpty)
+            name != receipt.FileName || receipt.Files.IsDefaultOrEmpty || !Enum.IsDefined(receipt.Origin) ||
+            receipt.Replaces.Length > 128 ||
+            receipt.Replaces.Any(link => link == null || !IsHex(link.GenerationId, 64) ||
+                link.GenerationId == receipt.GenerationId || !IsHex(link.PackageRevision, 64) || !IsHex(link.PayloadRevision, 64)) ||
+            receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
+            receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty ||
+            receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) ||
+            !receipt.Replaces.IsEmpty && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+                receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) ||
+                receipt.SourceIdentity == null))
             return false;
 
         var names = new HashSet<string>(StringComparer.Ordinal);

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -73,6 +74,20 @@ internal sealed class GogArchiveVolume
         {
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
         }
+    }
+
+    internal static DownloadSettings ConfirmWithRetention(DownloadSettings settings)
+    {
+        var root = GogInstallerArchive.GetArchiveRoot(settings);
+        var fresh = settings.GogCleanupNewProfileDefault &&
+            (!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any());
+        var confirmed = Confirm(settings);
+        var archiveId = Validate(confirmed).ArchiveId!;
+        if (confirmed.CleanupConsentFor(archiveId) != null)
+            return confirmed;
+        // After confirmation the volume marker must still be the only entry for the new-profile default.
+        return fresh && Directory.EnumerateFileSystemEntries(root).All(path => Path.GetFileName(path) == MarkerName)
+            ? confirmed.AllowFutureCleanup(archiveId) : confirmed.ProtectExistingInstallers();
     }
 
     internal static DownloadSettings Confirm(DownloadSettings settings)

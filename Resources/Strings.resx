@@ -3155,4 +3155,109 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
     <value>GOG temporarily limited access to installer metadata.</value>
   </data>
+  <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
+    <value>Cleanup preview</value>
+  </data>
+  <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
+    <value>Keep all installer versions</value>
+  </data>
+  <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
+    <value>Remove superseded installers after successful replacement</value>
+  </data>
+  <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
+    <value>Read-only preview. Retromind does not delete files in this version.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Note" xml:space="preserve">
+    <value>Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Check" xml:space="preserve">
+    <value>Check predecessor and replacement</value>
+  </data>
+  <data name="GogArchive.Cleanup.Previous" xml:space="preserve">
+    <value>Predecessor</value>
+  </data>
+  <data name="GogArchive.Cleanup.Replacement" xml:space="preserve">
+    <value>Replacement</value>
+  </data>
+  <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
+    <value>Use automatic cleanup for future documented replacements in this archive? Existing dates and receipts do not grant permission. This version only shows a preview.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
+    <value>Read {0} for the selected installer sets.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Summary" xml:space="preserve">
+    <value>{0} possible candidates · {1} documented space that could be reclaimed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Size" xml:space="preserve">
+    <value>{0} documented</value>
+  </data>
+  <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
+    <value>{0} read for verification</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Pending" xml:space="preserve">
+    <value>Potential candidate · safety check pending</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Passed" xml:space="preserve">
+    <value>Safety check passed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.Protected" xml:space="preserve">
+    <value>Protected</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.MissingReplacement" xml:space="preserve">
+    <value>Replacement incomplete, changed or insufficiently verified</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.FileChanged" xml:space="preserve">
+    <value>Predecessor file or directory changed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.InUse" xml:space="preserve">
+    <value>Installer or archive is in use</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.MetadataProblem" xml:space="preserve">
+    <value>Metadata problem</value>
+  </data>
+  <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
+    <value>Archive volume unavailable</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
+    <value>No documented replacement</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
+    <value>The variant or installer was not fully verified</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.RestoredReceipt" xml:space="preserve">
+    <value>The restored receipt grants no cleanup permission</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.RetentionDisabled" xml:space="preserve">
+    <value>All installer versions are kept</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.NoCurrentConsent" xml:space="preserve">
+    <value>This replacement has no current retention consent</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
+    <value>Original files or earlier receipts require separate explicit consent</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
+    <value>At least one file is referenced by multiple sets</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.InvalidRelationship" xml:space="preserve">
+    <value>Replacement relationship is contradictory</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ArchiveChanged" xml:space="preserve">
+    <value>Archive metadata changed or has problems. Reload before checking again.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.LeaseMissing" xml:space="preserve">
+    <value>The existing archive lock could not be verified</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Unspecified" xml:space="preserve">
+    <value>Origin undocumented in this receipt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Downloaded" xml:space="preserve">
+    <value>Downloaded and published by Retromind</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Adopted" xml:space="preserve">
+    <value>Verified and adopted in place</value>
+  </data>
+  <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
+    <value>Restored from metadata backup</value>
+  </data>
 </root>

@@ -20,7 +20,7 @@
             <Button Grid.Column="2" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
         </Grid>
         <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding IsTargetLocked}" />
-        <TabControl Grid.Row="2">
+        <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedArchiveTab}">
             <TabItem Header="{x:Static p:GogArchiveStrings.Overview}">
                 <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="9">
                     <WrapPanel ItemSpacing="8" LineSpacing="6">
@@ -30,6 +30,7 @@
                         <Button Content="{Binding QueueInstallerLabel}" Command="{Binding QueueInstaller}" />
                         <Button Content="{x:Static p:GogArchiveStrings.QueueMarkedUpdates}" Command="{Binding QueueMarkedUpdates}" />
                         <Button Content="{x:Static p:GogArchiveStrings.QueueAllUpdates}" Command="{Binding QueueAllUpdates}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
                     </WrapPanel>
                     <StackPanel Grid.Row="1" Spacing="3">
                         <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" />
@@ -96,6 +97,55 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}">
+                <Grid Margin="0,8,0,0" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadCleanupPreview}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CleanupCheck}" Command="{Binding CheckCleanup}" />
+                    </WrapPanel>
+                    <StackPanel Grid.Row="1" Spacing="4">
+                        <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupNote}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding CleanupStatus}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ItemsControl Grid.Row="2" ItemsSource="{Binding CleanupIssues}" MaxHeight="88">
+                        <ItemsControl.Template>
+                            <ControlTemplate>
+                                <ScrollViewer><ItemsPresenter /></ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                    </ItemsControl>
+                    <Grid Grid.Row="3" ColumnDefinitions="2*,3*" ColumnSpacing="12">
+                        <ListBox ItemsSource="{Binding CleanupRows}" SelectedItem="{Binding SelectedCleanup}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+CleanupRow">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Variant}" />
+                                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <ScrollViewer Grid.Column="1" IsVisible="{Binding SelectedCleanup, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding SelectedCleanup.Origin}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SelectedCleanup.Reason}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SelectedCleanup.Size}" />
+                                <TextBlock Text="{Binding SelectedCleanup.Checked}" />
+                                <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupPrevious}" FontWeight="SemiBold" />
+                                <SelectableTextBlock Text="{Binding SelectedCleanup.Previous}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Text="{Binding SelectedCleanup.Files}" TextWrapping="Wrap" />
+                                <StackPanel Spacing="4" IsVisible="{Binding SelectedCleanup.HasReplacement}">
+                                    <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReplacement}" FontWeight="SemiBold" />
+                                    <SelectableTextBlock Text="{Binding SelectedCleanup.Replacement}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Text="{Binding SelectedCleanup.ReplacementFiles}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </TabItem>

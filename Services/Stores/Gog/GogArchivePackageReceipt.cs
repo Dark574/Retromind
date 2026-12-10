@@ -4,12 +4,20 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal enum GogArchiveReceiptEvidence { Provider, Historical, LocalDownload }
 internal enum GogArchiveManagement { Confirmed, HistoricalRestricted }
+internal enum GogArchiveReceiptOrigin { Unspecified, Downloaded, Adopted, Restored }
+
+internal sealed record GogArchivePredecessor(string GenerationId, string PackageRevision, string PayloadRevision)
+{
+    internal static GogArchivePredecessor From(GogArchivePackageReceipt receipt) =>
+        new(receipt.GenerationId, receipt.PackageRevision, receipt.PayloadRevision);
+}
 
 internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, string Sha256, string? ProviderMd5, long? ProviderSize,
     LinuxFileSystemHelper.FileStamp FileIdentity);
@@ -18,11 +26,32 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
     string? GroupId, string? VersionLabel, string PackageRevision, string PayloadRevision,
     ImmutableArray<GogArchiveReceiptPart> Files, GogArchiveReceiptEvidence Evidence, DateTimeOffset VerifiedUtc,
-    GogArchiveManagement Management)
+    GogArchiveManagement Management,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    GogArchiveReceiptOrigin Origin = GogArchiveReceiptOrigin.Unspecified,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<GogArchivePredecessor> Predecessors = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? CleanupConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    LinuxFileSystemHelper.EntryIdentity? SourceIdentity = null)
 {
     internal const int CurrentSchema = 2;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
+    internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
+
+    internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>
+        Evidence == GogArchiveReceiptEvidence.Provider && previous.Evidence == GogArchiveReceiptEvidence.Provider &&
+        Management == GogArchiveManagement.Confirmed && previous.Management == GogArchiveManagement.Confirmed &&
+        ArchiveId == previous.ArchiveId && Assignment.ProductId == previous.Assignment.ProductId &&
+        Assignment.BaseProductId == previous.Assignment.BaseProductId && Assignment.RelativePath == previous.Assignment.RelativePath &&
+        Platform == previous.Platform && Language == previous.Language && GroupId is { Length: > 0 } &&
+        GroupId == previous.GroupId && GenerationId != previous.GenerationId &&
+        PackageRevision != previous.PackageRevision && PayloadRevision != previous.PayloadRevision &&
+        !Files.OrderBy(file => file.RelativePath, StringComparer.Ordinal).Select(file => (file.RelativePath, file.Size, file.Sha256))
+            .SequenceEqual(previous.Files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)
+                .Select(file => (file.RelativePath, file.Size, file.Sha256)));
 
     internal static GogArchivePackageReceipt Create(string archiveId, GogArchiveAssignment assignment,
         string source, GogArchivePackageResult package)

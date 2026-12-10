@@ -21,7 +21,7 @@ internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, Archiv
 
 internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
-    string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason)
+    string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason, Guid? CleanupConsent = null)
 {
     internal bool IsValid => Target is { IsConfirmed: true, IsValid: true } && IsDigest(Account) &&
         Product != null && GogInstallService.IsArchiveProductId(Product.Id) && ValidTitle(Product.Title) &&
@@ -33,7 +33,8 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         GroupId is { Length: > 0 and <= 128 } && !GroupId.Any(char.IsControl) &&
         IsDigest(ProviderRevision) && Enum.IsDefined(Reason) && !Generations.IsDefault &&
         Generations.Length <= 128 && Generations.All(IsDigest) &&
-        (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0);
+        CleanupConsent != Guid.Empty && (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0) &&
+        (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant);
 
     internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
         Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language && GroupId == other.GroupId;

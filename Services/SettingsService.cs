@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -117,7 +119,7 @@ public class SettingsService
             try
             {
                 await Task.Run(() => new MetadataRestoreTransaction(AppPaths.DataRoot)
-                    .RestoreAsync(libraryJson, settingsJson)).ConfigureAwait(false);
+                    .RestoreAsync(libraryJson, ProtectRestoredGogRetention(settingsJson))).ConfigureAwait(false);
                 service.AcceptWritten();
             }
             finally
@@ -190,7 +192,20 @@ public class SettingsService
                 {
                     var recovered = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
                     // Preserve the validated fallback even if quarantine or this repair fails.
-                    MetadataFileStorage.TryPublishCopy(BackupPath, FilePath);
+                    var protectedDownloads = recovered.Downloads?.ProtectExistingInstallers();
+                    if (protectedDownloads != null && protectedDownloads != recovered.Downloads)
+                    {
+                        recovered.Downloads = protectedDownloads;
+                        try
+                        {
+                            await MetadataFileStorage.WriteNewAsync(TempPath, Serialize(recovered)).ConfigureAwait(false);
+                            MetadataFileStorage.Publish(TempPath, FilePath);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                        finally { MetadataFileStorage.TryDeleteTemporaryFile(TempPath); }
+                    }
+                    else
+                        MetadataFileStorage.TryPublishCopy(BackupPath, FilePath);
                     return AcceptLoaded(recovered, fromBackup: true);
                 }
                 catch (Exception ex)
@@ -200,7 +215,15 @@ public class SettingsService
             }
 
             if (!mainFileExists && !backupFileExists && !MetadataFileStorage.HasPreviousData(FilePath))
-                return AcceptLoaded(new AppSettings());
+            {
+                var settings = new AppSettings();
+                if (IsNewPortableProfile(SettingsFolder))
+                    settings.Downloads = new DownloadSettings
+                    {
+                        GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupNewProfileDefault = true
+                    };
+                return AcceptLoaded(settings);
+            }
 
             throw RecordLoadFailure(
                 primaryError ?? (!backupFileExists ? new IOException("Previous settings recovery files exist.") : null),
@@ -321,7 +344,23 @@ public class SettingsService
     public async Task RestoreJsonAsync(string json)
     {
         ValidateSerializedSettings(json);
-        await SaveJsonCoreAsync(json, ensureSaveAllowed: null).ConfigureAwait(false);
+        await SaveJsonCoreAsync(ProtectRestoredGogRetention(json), ensureSaveAllowed: null).ConfigureAwait(false);
+    }
+
+    private static bool IsNewPortableProfile(string directory) =>
+        Directory.EnumerateFileSystemEntries(directory).All(entry =>
+            Path.GetFileName(entry) == ApplicationInstanceLock.LockFileName ||
+            File.Exists(entry) && entry.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase));
+
+    private static string ProtectRestoredGogRetention(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject root || root[nameof(AppSettings.Downloads)] is not JsonObject downloads)
+            return json;
+        var changed = false;
+        foreach (var name in new[] { nameof(DownloadSettings.GogRetention), nameof(DownloadSettings.GogCleanupConsent),
+                     nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupNewProfileDefault) })
+            changed |= downloads.Remove(name);
+        return changed ? root.ToJsonString() : json;
     }
 
     internal static void ValidateSerializedSettings(string json)

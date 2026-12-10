@@ -64,15 +64,18 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             () => CanCheckArchive() && SelectedOverviewProduct != null);
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
+        ConfigureCleanup();
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
-            LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled);
+            LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
+            OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport, ReviewImportChoice,
-                     ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs })
+                     ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
+                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
@@ -105,6 +108,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Selected = null;
             ProductOptions = [];
             ResetImportPreview();
+            ResetCleanupPreview();
             SetManifest(null);
             AssignmentPath = string.Empty;
             ManualId = string.Empty;

@@ -153,12 +153,14 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
         Assert.Equal(2, backup.Archive.HistoricalFiles);
         var path = "Game/" + receipt.FileName;
-        var original = File.ReadAllBytes(PathInArchive(root, path));
         File.Delete(PathInArchive(root, path));
         var plan = await service.PreviewArchiveRestoreAsync(backup.FilePath, setup.Settings);
         Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single((await service.RestoreArchiveMetadataAsync(plan!, setup.Settings, [path])).Entries).Outcome);
-        Assert.Equal(original, File.ReadAllBytes(PathInArchive(root, path)));
         var restored = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        Assert.Equal(receipt.GenerationId, restored.GenerationId);
+        Assert.Equal(receipt.Files.ToArray(), restored.Files.ToArray());
+        Assert.Equal(GogArchiveReceiptOrigin.Restored, restored.Origin);
+        Assert.Equal(GogArchiveReceiptEvidence.Historical, restored.Evidence);
         Assert.Equal(receipt.VerifiedUtc, restored.VerifiedUtc);
         Assert.Equal(GogArchiveManagement.HistoricalRestricted, restored.Management);
         Assert.Null(restored.Language);

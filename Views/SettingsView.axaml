@@ -1169,6 +1169,14 @@
                                 </StackPanel>
                                 <CheckBox IsChecked="{Binding KeepGogOfflineInstallers}"
                                           Content="{x:Static p:DownloadStrings.KeepInstallers}" />
+                                <TextBlock Text="{Binding GogRetentionStatus}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupKeep}"
+                                            Command="{Binding KeepAllGogInstallerVersionsCommand}" />
+                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupRemove}"
+                                            Command="{Binding AllowGogCleanupCommand}" />
+                                </WrapPanel>
+                                <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

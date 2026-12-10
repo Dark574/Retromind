@@ -13,6 +13,21 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
+    private static byte[] RestoredMetadata(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
+    {
+        if (binding.Receipt is not { } receipt ||
+            receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null } &&
+            receipt.Replaces.IsEmpty)
+            return file.Bytes;
+        var restored = JsonSerializer.SerializeToUtf8Bytes(receipt with
+        {
+            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null
+        }, JsonOptions);
+        if (restored.Length > MaxReceiptBytes)
+            throw new InvalidDataException("The restored GOG package receipt exceeds the archive limit.");
+        return restored;
+    }
+
     internal Task<GogArchiveRestorePlan> PreviewBackupRestoreAsync(DownloadSettings selection, GogArchiveBackupData backup,
         CancellationToken ct) => Task.Run(() =>
         {
@@ -104,9 +119,11 @@ internal sealed partial class GogArchiveManifestStore
             if (directory.ObserveFile(binding.Name) is { } existing)
             {
                 // Compare exact bytes. A damaged or unrecognized file is still protected as existing content.
-                if (existing.Size != file.Bytes.Length)
+                var restored = RestoredMetadata(file, binding);
+                if (existing.Size != file.Bytes.Length && existing.Size != restored.Length)
                     return GogArchiveRestoreState.Conflict;
-                return ReadStableMetadata(directory, binding.Name, file.Bytes.Length, existing).AsSpan().SequenceEqual(file.Bytes)
+                var current = ReadStableMetadata(directory, binding.Name, Math.Max(file.Bytes.Length, restored.Length), existing);
+                return current.AsSpan().SequenceEqual(file.Bytes) || current.AsSpan().SequenceEqual(restored)
                     ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
             }
             return assignmentRows[binding.Assignments[0].ProductId].State switch
@@ -213,7 +230,7 @@ internal sealed partial class GogArchiveManifestStore
                     using var directory = archive.OpenDirectory(binding.Directory);
                     if (directory == null || directory.Identity != latest.Directories.GetValueOrDefault(binding.Directory))
                         throw new IOException("The archive restore directory changed.");
-                    Write(archive, binding.Name, null, files[row.Key].Bytes, () => visible = true, () =>
+                    Write(archive, binding.Name, null, RestoredMetadata(files[row.Key], binding), () => visible = true, () =>
                     {
                         VerifyManifest();
                         VerifyDirectory(binding.Directory);

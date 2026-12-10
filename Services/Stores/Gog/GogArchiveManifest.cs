@@ -66,6 +66,9 @@ internal enum GogArchiveManifestWriteStatus { Saved, Stale, Busy, InvalidAssignm
 internal sealed record GogArchiveManifestWriteResult(GogArchiveManifestWriteStatus Status,
     GogArchiveManifestSnapshot? Snapshot = null);
 
-internal enum GogArchiveManifestCheckpoint { BeforeFileSync, BeforeRename, AfterRename, BeforeDirectorySync, Synced, BackupCaptured }
+internal enum GogArchiveManifestCheckpoint
+{
+    BeforeFileSync, BeforeRename, AfterRename, BeforeDirectorySync, Synced, BackupCaptured, CleanupFileChecked
+}
 internal enum GogArchiveDirectoryPlanKind { Registered, BaseProduct, New, Collision, BaseProductNeeded, Unavailable }
 internal sealed record GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind Kind, string? RelativePath = null);

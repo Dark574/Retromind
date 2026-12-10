@@ -28,6 +28,14 @@ public static class GogArchiveStrings
     public static string QueueMarkedUpdates => Get("Queue.Marked", "Queue marked updates");
     public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
     public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
+    public static string CleanupPreview => Get("Cleanup.Preview", "Cleanup preview");
+    public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
+    public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
+    public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "Read-only preview. Retromind does not delete files in this version.");
+    public static string CleanupNote => Get("Cleanup.Note", "Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.");
+    public static string CleanupCheck => Get("Cleanup.Check", "Check predecessor and replacement");
+    public static string CleanupPrevious => Get("Cleanup.Previous", "Predecessor");
+    public static string CleanupReplacement => Get("Cleanup.Replacement", "Replacement");
     public static string CheckProductOffer => Get("CheckProductOffer", "Check selected GOG offer");
     public static string IntegrityNote => Get("IntegrityNote", "The overview uses saved receipts. File integrity has not been rechecked.");
     public static string SearchTitles => Get("SearchTitles", "Find a game by title");

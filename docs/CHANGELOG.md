@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Preview the space that could be reclaimed from superseded GOG installers and check a selected predecessor and replacement without changing archive files.
 - Queue new GOG offline installers and updates from the archive overview, including products outside the local library. Save new installer generations and their receipts in the confirmed archive.
 - Review and confirm GOG archive folder suggestions in bulk, then verify existing installers in place and resume using saved package receipts.
 - Scan a GOG offline installer collection from the download manager, including games absent from the Retromind library. Review verified, incomplete, and unidentified installer files.

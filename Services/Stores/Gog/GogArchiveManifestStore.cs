@@ -271,7 +271,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);
             verifyAssignment?.Invoke();
             archive.VerifyLease();
-            if (destination == null)
+            if (destination == null || expected != null)
                 directory.Replace(temporary, created.Value, target, expected);
             else
                 directory.PublishNew(temporary, created.Value, target);
@@ -434,6 +434,34 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             {
                 if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream))
                 {
+                    VerifyLease();
+                    return stream;
+                }
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+            stream.Dispose();
+            return null;
+        }
+
+        internal FileStream? TryExistingLease(bool exclusive, out bool exists)
+        {
+            Verify();
+            var name = GogArchiveManifest.LeaseName;
+            var expected = directory.ReadRegularFile(name);
+            exists = expected != null;
+            if (expected == null)
+                return null;
+            var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, expected, out var opened);
+            try
+            {
+                if (exclusive ? LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream) :
+                    LinuxFileSystemHelper.DirectoryHandle.TryTakeSharedLease(stream))
+                {
+                    _lease = opened;
                     VerifyLease();
                     return stream;
                 }

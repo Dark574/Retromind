@@ -232,7 +232,10 @@ internal sealed partial class GogArchiveManifestStore
             new(GogArchivePackageReceipt.CurrentSchema, archive.Id, string.Empty, assignment, source, package.Platform,
                 package.Language, package.GroupId, package.Version, revision, payload.Revision, files.ToImmutableArray(),
                 GogArchiveReceiptEvidence.LocalDownload, DateTimeOffset.UtcNow, GogArchiveManagement.HistoricalRestricted);
-        receipt = receipt with { GenerationId = receipt.ComputeGenerationId() };
+        receipt = receipt with
+        {
+            GenerationId = receipt.ComputeGenerationId(), Origin = GogArchiveReceiptOrigin.Downloaded, SourceIdentity = final.Identity
+        };
         if (!ValidateReceipt(receipt, archive.Id, assignment.RelativePath, receipt.FileName))
             throw new IOException("The installer package receipt is incomplete.");
         var registered = Read(archive);
@@ -246,19 +249,48 @@ internal sealed partial class GogArchiveManifestStore
             directory.Flush();
         }
         else
+            SaveReceipt(receipt, expected: null);
+        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant })
+            RecordReplacement(order);
+        RequireFiles();
+        return Path.GetFullPath(Path.Combine(archive.Root, source));
+
+        void RecordReplacement(GogArchiveDownload update)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(receipt, JsonOptions);
-            if (bytes.Length > MaxReceiptBytes)
-                throw new IOException("The installer package receipt exceeds the archive limit.");
-            Write(archive, receipt.FileName, null, bytes, () => { }, () =>
+            // The complete replacement and its own receipt must be durable before any predecessor references are visible.
+            var stamp = directory.ObserveFile(receipt.FileName);
+            if (stamp == null || FindReceipt(archive, assignment.RelativePath, receipt.FileName) is not
+                    { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } published ||
+                published.SourceIdentity != final.Identity || published.GroupId != receipt.GroupId)
+                return;
+            // Older edges already document earlier generations of the explicitly selected variant.
+            var replaced = receipts.Where(candidate => published.IsReplacementFor(candidate))
+                .SelectMany(candidate => candidate.Replaces).Select(link => link.GenerationId).ToHashSet(StringComparer.Ordinal);
+            var predecessors = receipts.Where(candidate => update.Generations.Contains(candidate.GenerationId) &&
+                    !replaced.Contains(candidate.GenerationId) && published.IsReplacementFor(candidate))
+                .Select(GogArchivePredecessor.From).ToImmutableArray();
+            if (predecessors.IsEmpty)
+                return;
+            var currentConsent = destination.Settings.CleanupConsentFor(archive.Id);
+            SaveReceipt(published with
+            {
+                Predecessors = predecessors, CleanupConsent = update.CleanupConsent == currentConsent ? currentConsent : null
+            }, stamp);
+        }
+
+        void SaveReceipt(GogArchivePackageReceipt value, LinuxFileSystemHelper.FileStamp? expected)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
+            if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(value, archive.Id, assignment.RelativePath, value.FileName))
+                throw new IOException("The GOG installer package receipt is invalid or exceeds the archive limit.");
+            Write(archive, value.FileName, expected?.Identity, bytes, () => { }, () =>
             {
                 RequireFiles();
-                if (!IsCurrentAssignment(archive, registered, assignment))
+                if (!IsCurrentAssignment(archive, registered, assignment) ||
+                    directory.ObserveFile(value.FileName) != expected)
                     throw new GogArchiveOfferChanged();
             }, directory);
         }
-        RequireFiles();
-        return Path.GetFullPath(Path.Combine(archive.Root, source));
 
         void RequireCurrent()
         {

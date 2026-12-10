@@ -86,7 +86,8 @@ public sealed partial class GogArchiveInventoryViewModel
                         receipt.Evidence == GogArchiveReceiptEvidence.Provider) ? GogArchiveDownloadReason.AdditionalVariant :
                         GogArchiveDownloadReason.ArchiveOffer;
                 var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
-                    group, revision, plan.GenerationIds, reason);
+                    group, revision, plan.GenerationIds, reason,
+                    reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null);
                 if (job.IsValid)
                     jobs.Add(job);
             }
@@ -119,6 +120,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (_disposed || ConfirmedSelectionFor(Root) == null)
             return;
+        ResetCleanupPreview();
         _refreshPublishedArchive = true;
         TryRefreshPublishedArchive();
     }
@@ -134,6 +136,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     internal void RefreshConfiguredArchive()
     {
+        ResetCleanupPreview();
         _refreshConfiguredArchive = true;
         TryRefreshConfiguredArchive();
     }

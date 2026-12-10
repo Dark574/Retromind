@@ -550,11 +550,14 @@ public sealed partial class GogInstallService
                 preparedPayloadRevision != GogInstallerArchive.GetRevision(package))
                 throw new GogInstallerPayloadUnavailableException();
 
+            using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive);
             var cache = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct,
                 preparedPayloadRevision, archiveVolume, registeredArchive).ConfigureAwait(false);
             if (cache == null && legacyGameDirectory != null && legacyGameDirectory != archiveDirectory)
                 cache = await FindArchivedPackageAsync(package, legacyGameDirectory, null, ct,
                     preparedPayloadRevision, archiveVolume).ConfigureAwait(false);
+            if (cache == null)
+                archiveUse?.Dispose();
             if (!providerIdentified && preparedPayloadRevision != null)
             {
                 foreach (var candidate in new[] { stagingDirectory, cache, cachedPackageDirectory }.OfType<string>().Distinct())
@@ -1439,6 +1442,7 @@ public sealed partial class GogInstallService
         if (!providerVerified && preparedPayloadRevision == null)
             return null;
 
+        using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive);
         var candidates = new List<string>();
         if (registeredArchive != null)
             candidates.AddRange(new GogArchiveManifestStore().DownloadedGenerationDirectories(registeredArchive, package, ct));

@@ -10,6 +10,8 @@ public enum AutomaticUpdateMode
     DownloadAndInstall
 }
 
+public enum GogInstallerRetention { KeepAll, RemoveSuperseded }
+
 public sealed record DownloadSettings
 {
     public AutomaticUpdateMode AutomaticUpdates { get; init; } = AutomaticUpdateMode.Disabled;
@@ -21,6 +23,31 @@ public sealed record DownloadSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveIdentity { get; init; }
     public bool KeepGogInstallers { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public GogInstallerRetention GogRetention { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? GogCleanupConsent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GogCleanupArchiveId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GogCleanupNewProfileDefault { get; init; }
+
+    internal Guid? CleanupConsentFor(string archiveId) =>
+        GogRetention == GogInstallerRetention.RemoveSuperseded && GogCleanupArchiveId == archiveId &&
+        GogCleanupConsent is { } consent && consent != Guid.Empty ? consent : null;
+
+    internal DownloadSettings ProtectExistingInstallers() => this with
+    {
+        GogRetention = GogInstallerRetention.KeepAll, GogCleanupConsent = null,
+        GogCleanupArchiveId = null, GogCleanupNewProfileDefault = false
+    };
+
+    internal DownloadSettings AllowFutureCleanup(string archiveId) => this with
+    {
+        GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = Guid.NewGuid(),
+        GogCleanupArchiveId = archiveId, GogCleanupNewProfileDefault = false
+    };
 
     internal long BytesPerSecond => MegabytesPerSecond <= 0
         ? 0

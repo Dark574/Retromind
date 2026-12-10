@@ -9,7 +9,7 @@ namespace Retromind.Helpers;
 /// </summary>
 internal sealed class ApplicationInstanceLock : IDisposable
 {
-    private const string LockFileName = ".retromind.instance.lock";
+    internal const string LockFileName = ".retromind.instance.lock";
 
     private FileStream? _stream;
 
