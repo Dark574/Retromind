@@ -7,6 +7,7 @@ namespace Retromind.Tests.TestInfrastructure;
 internal sealed class RecordingErrorService : IErrorService
 {
     public ConcurrentQueue<ErrorReport> Reports { get; } = new();
+    public IEnumerable<ErrorReport> WarningsAndErrors => Reports.Where(report => report.Severity != ErrorSeverity.Diagnostic);
     public ConcurrentQueue<Func<Task>?> Notifications { get; } = new();
     public bool ThrowOnReport { get; init; }
 

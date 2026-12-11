@@ -60,7 +60,7 @@ public sealed class DesktopGogQueuedInstallationTests
             Assert.Equal(payloadReady ? job.PayloadRevision : null, result.PayloadRevision);
             Assert.Equal([DownloadState.Installing], desktop.StatesAtDialog);
             Assert.Empty(desktop.UnexpectedWindows);
-            Assert.Empty(desktop.Errors.Reports);
+            Assert.Empty(desktop.Errors.WarningsAndErrors);
 
             var success = scenario is "repair-other-revision" or "post-save-fault" or "archive-with-local-proof";
             var saved = StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items));
@@ -119,7 +119,7 @@ public sealed class DesktopGogQueuedInstallationTests
             Assert.Equal(result, ReadStoredJob(temp));
             Assert.Null(StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items)));
             Assert.Equal(0, desktop.Publications);
-            Assert.Equal("Persistence.SaveFailed", Assert.Single(desktop.Errors.Reports).Code);
+            Assert.Equal("Persistence.SaveFailed", Assert.Single(desktop.Errors.WarningsAndErrors).Code);
             Assert.Equal(["applied", "save failed", "save pending"], desktop.PersistenceEvents);
             Assert.Equal(proof.Receipt, desktop.ReceiptWhenSaveFailed);
             Assert.True(Directory.Exists(staging));

@@ -177,7 +177,7 @@ public sealed class DesktopGogUpgradeTests
             await AvaloniaTestDispatcher.InvokeAsync(_ => tracker.StopTracking());
         }
 
-        Assert.Empty(errors.Reports);
+        Assert.Empty(errors.WarningsAndErrors);
         return manager.Snapshot().Select(row => row.Job).ToArray();
     }
 

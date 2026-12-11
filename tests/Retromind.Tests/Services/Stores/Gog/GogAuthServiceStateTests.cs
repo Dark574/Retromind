@@ -54,6 +54,7 @@ public sealed class GogAuthServiceStateTests
         Assert.All(reports, report =>
         {
             Assert.Equal("GogAuth.CatalogSessionChanged", report.Code);
+            Assert.Equal(ErrorSeverity.Diagnostic, report.Severity);
             Assert.Null(report.Exception);
             Assert.Single(report.Context!);
         });
