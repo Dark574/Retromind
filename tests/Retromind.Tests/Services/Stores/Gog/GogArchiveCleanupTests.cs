@@ -393,12 +393,19 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal(0, corrupt.PotentialBytes);
     }
 
-    [Fact]
-    public async Task BackupRestorePreservesTheBytesOfInstallersButCannotRestoreAnEdgeOrConsent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackupRestorePreservesTheBytesOfInstallersButCannotRestoreAnEdgeOrConsent(bool gameInstallation)
     {
         using var fixture = new Fixture();
         var old = await fixture.Publish("11", "v1", "one");
-        var replacement = await fixture.Publish("11", "v2", "two", [old]);
+        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var replacement = gameInstallation
+            ? await fixture.Publish("11", "v2", "two", installedRevision: old.PackageRevision, installAuthorization: authorization)
+            : await fixture.Publish("11", "v2", "two", [old]);
+        if (gameInstallation)
+            Assert.True(await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, authorization, "11", replacement.PackageRevision));
         var before = fixture.PayloadSnapshot();
         var capture = await fixture.Store.CaptureBackupAsync(fixture.Settings, () => DateTimeOffset.UtcNow, default);
         Assert.Equal(MetadataArchiveBackupStatus.Complete, capture.Status);
@@ -413,6 +420,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal(GogArchiveReceiptOrigin.Restored, restored.Origin);
         Assert.Empty(restored.Replaces);
         Assert.Null(restored.CleanupConsent);
+        Assert.Null(restored.InstallCleanup);
         Assert.Equal(0, after.PotentialBytes);
         Assert.Equal(before, fixture.PayloadSnapshot());
         var reviewAgain = await fixture.Store.PreviewBackupRestoreAsync(fixture.Settings, capture.Data!, default);
@@ -522,7 +530,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             GogArchivePackageReceipt[]? previous = null, GogInstallPlatform platform = GogInstallPlatform.Windows,
             string language = "en", string group = "fixture-group", string? parent = null, bool withChecksum = true,
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
-            string? installedRevision = null, string? installerFileName = null)
+            string? installedRevision = null, string? installerFileName = null,
+            GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null)
         {
             var target = await Destination(id, parent);
             var parts = platform == GogInstallPlatform.Windows
@@ -545,9 +554,9 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             var order = previous == null ? null : new GogArchiveDownload(GogArchiveTarget.Capture(Settings), new string('A', 64),
                 target.Product, target.BaseProduct, target.RelativePath, platform, language, group, GogInstallerArchive.GetRevision(package),
                 [.. previous.Select(receipt => receipt.GenerationId)], GogArchiveDownloadReason.UpdateVariant,
-                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null);
+                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation);
             var published = await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
-                installedRevision: installedRevision);
+                installedRevision: installedRevision, installAuthorization: installAuthorization);
             var overview = await Store.LoadOverviewAsync(Settings);
             return Assert.Single(overview.Receipts, receipt => receipt.SourceDirectory == Path.GetRelativePath(Archive, published));
         }

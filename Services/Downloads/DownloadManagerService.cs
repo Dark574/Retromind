@@ -86,8 +86,9 @@ public sealed class DownloadManagerService
                 return;
 
             var reconciled = _jobs.Select(ConfirmPendingInstallation).ToList();
-            if (!_jobs.SequenceEqual(reconciled))
-                Save(reconciled);
+            var completedArchiveInstall = HasNewArchiveInstallCompletion(reconciled);
+            if (!_jobs.SequenceEqual(reconciled) && Save(reconciled))
+                _archiveCleanupRequested |= completedArchiveInstall;
         }
     }
 
@@ -124,7 +125,8 @@ public sealed class DownloadManagerService
                 return;
 
             var job = _jobs.FirstOrDefault(entry => entry.Id == active.Id);
-            if (job is not { Kind: DownloadKind.Update, State: DownloadState.Installing } ||
+            if (job is not { State: DownloadState.Installing } ||
+                job.Kind != DownloadKind.Update && (job.ArchiveInstallConsent == null || job.Revision != installed.Revision) ||
                 job.ItemId != installed.ItemId || job.Store != installed.Store ||
                 (job.Platform != null && job.Platform != installed.Platform) ||
                 (job.StoreGameId != null && job.StoreGameId != installed.StoreGameId))
@@ -142,8 +144,9 @@ public sealed class DownloadManagerService
 
     private static DownloadJob RecoverAppliedInstallation(DownloadJob job)
     {
-        if (job is { Kind: DownloadKind.Update, State: DownloadState.Installing, Reason: DownloadReason.SavePending,
-                PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform })
+        if (job is { State: DownloadState.Installing, Reason: DownloadReason.SavePending,
+                PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform } &&
+            (job.Kind == DownloadKind.Update || job.ArchiveInstallConsent != null && job.Revision == receipt.Revision))
             return ReconcileInstallation(job, new(job.ItemId, job.Store, product, receipt.Revision, platform,
                 Receipt: receipt), librarySaved: false);
 
@@ -174,9 +177,13 @@ public sealed class DownloadManagerService
                 return ConfirmPendingInstallation(ReconcileInstallation(job, installed, librarySaved));
             }).ToList();
 
+            var completedArchiveInstall = HasNewArchiveInstallCompletion(next);
             if (!_jobs.SequenceEqual(next) && Save(next))
+            {
+                _archiveCleanupRequested |= completedArchiveInstall;
                 foreach (var job in next.Where(job => job.State is DownloadState.Completed or DownloadState.Paused))
                     _blockedUntil.Remove(job.Id);
+            }
         }
     }
 
@@ -210,6 +217,7 @@ public sealed class DownloadManagerService
         {
             StoreGameId = installed.Receipt != null ? installed.StoreGameId : job.StoreGameId,
             Platform = installed.Receipt != null ? installed.Platform : job.Platform,
+            ArchiveInstallApplied = job.ArchiveInstallConsent != null && sameRevision && installed.Receipt != null,
             PendingInstallation = librarySaved ? null : installed.Receipt,
             State = updateRemains ? DownloadState.Paused : DownloadState.Completed,
             Revision = updateRemains ? job.Revision : installed.Revision,
@@ -378,9 +386,12 @@ public sealed class DownloadManagerService
                 automatic && (_settings.AutomaticUpdates == AutomaticUpdateMode.Disabled || _automaticUpdateExclusions.Contains(itemId)))
                 return false;
 
-            var job = new DownloadJob(Guid.NewGuid(), itemId, store, kind, revision, automatic,
+            var id = Guid.NewGuid();
+            var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
-                ArchiveTarget: store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null);
+                ArchiveTarget: store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null,
+                ArchiveInstallConsent: store == DownloadStore.Gog
+                    ? GogArchiveInstallAuthorization.Capture(_settings, id)?.Consent : null);
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
@@ -405,7 +416,10 @@ public sealed class DownloadManagerService
         }
     }
 
-    internal int EnqueueArchives(IEnumerable<GogArchiveDownload> plans)
+    internal int EnqueueArchives(IEnumerable<GogArchiveDownload> plans) => EnqueueArchives(plans, null);
+
+    internal int EnqueueArchives(IEnumerable<GogArchiveDownload> plans,
+        IReadOnlySet<(string ItemId, string ProductId, string Revision)>? selectedGameUpdates)
     {
         lock (_gate)
         {
@@ -414,8 +428,22 @@ public sealed class DownloadManagerService
 
             var next = new List<DownloadJob>(_jobs);
             var added = 0;
-            foreach (var plan in plans)
+            foreach (var requested in plans)
             {
+                var plan = requested;
+                if (requested.CleanupConsent != null && selectedGameUpdates?.Any(update =>
+                    update.ProductId == requested.Product.Id && update.Revision == requested.ProviderRevision) == true)
+                {
+                    var installation = next.FirstOrDefault(job => job is { Store: DownloadStore.Gog, Kind: DownloadKind.Update } &&
+                        job.StoreGameId == requested.Product.Id && job.Revision == requested.ProviderRevision &&
+                        selectedGameUpdates.Contains((job.ItemId, requested.Product.Id, requested.ProviderRevision)) &&
+                        (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(requested.Platform)) &&
+                        (!IsHistory(job.State) || job.HasArchiveInstallCompletion));
+                    plan = installation?.ArchiveTarget == requested.Target &&
+                        installation.ArchiveInstallConsent == requested.CleanupConsent
+                        ? requested with { CleanupInstallation = installation.Id } : requested with { CleanupConsent = null };
+                }
+
                 if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
                     next.Any(job => job.ArchiveDownload is { } existing && !IsHistory(job.State) &&
                         (existing.SameVariant(plan) || existing.SamePackage(plan))))
@@ -478,7 +506,7 @@ public sealed class DownloadManagerService
                 {
                     if (job.ArchiveDownload != null || !target.IsValid || archiveApproval != (job, target))
                         return false;
-                    job = job with { ArchiveTarget = target };
+                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null };
                 }
                 else if (archiveApproval != null)
                     return false;
@@ -507,7 +535,7 @@ public sealed class DownloadManagerService
                     break;
                 case DownloadAction.Install when CanRequestInstallation(job, _queuePaused):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
-                        Automatic = false, OverrideWindow = true, InstallRequested = true };
+                        Automatic = false, OverrideWindow = true, InstallRequested = true, ArchiveInstallApplied = false };
                     break;
                 case DownloadAction.Repair when job.State == DownloadState.RepairRequired && !_queuePaused:
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
@@ -580,7 +608,7 @@ public sealed class DownloadManagerService
                         _archiveCleanupRequested = false;
                         if (settings.GogRetention == GogInstallerRetention.RemoveSuperseded &&
                             settings.GogCleanupConsent != null)
-                            completed = _jobs.Where(job => job.PublishedArchiveGeneration != null).ToArray();
+                            completed = _jobs.Where(job => job.PublishedArchiveGeneration != null || job.HasArchiveInstallCompletion).ToArray();
                     }
                     if (completed == null)
                         (next, wait) = SelectJob(settings);
@@ -739,8 +767,9 @@ public sealed class DownloadManagerService
             if (finished is { State: DownloadState.Completed, ArchiveDownload: not null } &&
                 active.InterruptedJob == null && outcome.State == DownloadState.Completed)
                 finished = finished with { PublishedArchiveGeneration = outcome.PublishedArchiveGeneration };
-            if (Update(ConfirmPendingInstallation(finished)) && finished.PublishedArchiveGeneration != null &&
-                _archiveCleanup != null)
+            finished = ConfirmPendingInstallation(finished);
+            if (Update(finished) && _archiveCleanup != null &&
+                (finished.PublishedArchiveGeneration != null || finished.HasArchiveInstallCompletion))
                 _archiveCleanupRequested = true;
             Notify();
         }
@@ -963,6 +992,9 @@ public sealed class DownloadManagerService
         Kind: DownloadKind.OfflineInstaller, Platform: "windows" or "linux",
         ArchiveDownload: null, StoreGameId: not null, Revision.Length: > 0
     });
+
+    private bool HasNewArchiveInstallCompletion(IEnumerable<DownloadJob> next) => _archiveCleanup != null &&
+        next.Zip(_jobs).Any(pair => pair.First.HasArchiveInstallCompletion && !pair.Second.HasArchiveInstallCompletion);
 
     internal static bool CanRequestInstallation(DownloadJob job, bool queuePaused) =>
         job.Kind == DownloadKind.OfflineInstaller

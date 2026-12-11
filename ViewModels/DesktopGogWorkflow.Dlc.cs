@@ -78,11 +78,15 @@ internal sealed partial class DesktopGogWorkflow
         ProcessLogViewModel? existingProgressLog = null,
         PrefixResolution? windowsPrefix = null,
         bool reapplyInstalled = false,
-        Func<string, Task<bool>>? isInstallDirectoryReferenced = null)
+        Func<string, Task<bool>>? isInstallDirectoryReferenced = null,
+        IReadOnlyList<GogDlcInstallationState>? previousInstallations = null,
+        GogArchiveInstallAuthorization? reapplyAuthorization = null)
     {
         if (entries.Count == 0)
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
+        var archiveAuthorization = reapplyInstalled ? reapplyAuthorization :
+            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
         isInstallDirectoryReferenced ??= path => IsInstallDirectoryUsedByAnotherItemAsync(path, item);
         var baseGameId = GogMediaItemStateHelper.TryGetGameId(item);
         var platform = GetPreferredInstalledGogPlatform(item);
@@ -207,6 +211,12 @@ internal sealed partial class DesktopGogWorkflow
                 var installed = item.GogDlcInstallations?.LastOrDefault(state =>
                     state.ProductId == entry.ProductId && state.Platform == GogInstallerArchive.GetPlatformName(platform.Value));
                 var isUpdate = installed is { Incomplete: false };
+                // A clean base-game install resets live DLC states before reapplying them.
+                var previous = isUpdate ? installed : previousInstallations?.LastOrDefault(state =>
+                    state is { Incomplete: false } && state.ProductId == entry.ProductId &&
+                    state.Platform == GogInstallerArchive.GetPlatformName(platform.Value));
+                var previousArchiveRevision = InstalledGogArchiveRevision(previous?.InstalledVersion,
+                    previous?.InstalledProviderSignature);
                 var currentInstaller = new GogDlcInstallerMetadata(platform.Value, installerPackage.Version,
                     entry.CurrentInstallerMetadata?.Signature ?? string.Empty)
                 {
@@ -272,8 +282,8 @@ internal sealed partial class DesktopGogWorkflow
                         ResolvedPrefix: windowsPrefix,
                         IsInstallDirectoryReferenced: isInstallDirectoryReferenced,
                         ConfirmedDirectory: target,
-                        InstalledArchiveRevision: isUpdate ? InstalledGogArchiveRevision(
-                            installed!.InstalledVersion, installed.InstalledProviderSignature) : null),
+                        InstalledArchiveRevision: previousArchiveRevision,
+                        ArchiveInstallAuthorization: archiveAuthorization),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
                 if (!workflowResult.Success && workflowResult.PayloadMayBeIncomplete)
@@ -322,8 +332,15 @@ internal sealed partial class DesktopGogWorkflow
                 Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
                     ? () => AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()))
                     : null;
+                Task? archiveCompletion = null;
+                if (!workflowResult.ArchivePending)
+                    release = ReleaseAfterGogInstallation(release, archiveAuthorization, downloadSettings,
+                        installerPackage, previousArchiveRevision, progressLogVm,
+                        completion => archiveCompletion = completion);
                 if (!await SaveDlcStateAsync(item, applied, target, release))
                     return BuildSavePendingResult();
+                if (archiveCompletion != null)
+                    await archiveCompletion;
 
                 if (workflowResult.ArchivePending)
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(
@@ -423,7 +440,8 @@ internal sealed partial class DesktopGogWorkflow
         ProcessLogViewModel progressLogVm,
         DownloadSettings downloadSettings,
         PrefixResolution? windowsPrefix,
-        Func<string, Task<bool>> isInstallDirectoryReferenced)
+        Func<string, Task<bool>> isInstallDirectoryReferenced,
+        GogArchiveInstallAuthorization? archiveAuthorization)
     {
         var gameId = GogMediaItemStateHelper.TryGetGameId(item);
         var platform = GetPreferredInstalledGogPlatform(item);
@@ -521,7 +539,9 @@ internal sealed partial class DesktopGogWorkflow
                 existingProgressLog: progressLogVm,
                 windowsPrefix: windowsPrefix,
                 reapplyInstalled: true,
-                isInstallDirectoryReferenced: isInstallDirectoryReferenced)
+                isInstallDirectoryReferenced: isInstallDirectoryReferenced,
+                previousInstallations: previouslyInstalledDlcs,
+                reapplyAuthorization: archiveAuthorization)
             : new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
         var updatedCount = plan.Targets.Count(target =>

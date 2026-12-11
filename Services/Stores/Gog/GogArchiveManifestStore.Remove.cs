@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -42,8 +43,8 @@ internal sealed partial class GogArchiveManifestStore
             if (lease == null)
                 return exists ? GogArchiveCleanupRun.Busy : GogArchiveCleanupRun.Protected;
 
-            var preview = await PreviewCleanupAsync(selection, ct).ConfigureAwait(false);
-            var overview = preview.Overview;
+            var clock = Stopwatch.StartNew();
+            var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
             if (overview.Manifest.Status is GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.VolumeMissing)
                 return GogArchiveCleanupRun.VolumeUnavailable;
             if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || overview.Issues.Count != 0 ||
@@ -52,8 +53,26 @@ internal sealed partial class GogArchiveManifestStore
 
             var observations = new Dictionary<string, GogArchiveDirectoryObservation>(overview.Directories, StringComparer.Ordinal);
             overview = overview with { Directories = observations };
+            var installed = completedJobs.Where(job => job.HasArchiveInstallCompletion)
+                .ToLookup(job => job.Id);
+            var receipts = overview.Receipts.ToArray();
+            for (var index = 0; index < receipts.Length; index++)
+            {
+                var receipt = receipts[index];
+                if (receipt.InstallCleanup is not { Completed: false } installation || receipt.CleanupConsent != consent ||
+                    !installed[installation.Operation].Any(job => job.ArchiveInstallConsent == consent &&
+                        job.ArchiveTarget == GogArchiveTarget.Capture(selection) && job.StoreGameId == receipt.Assignment.ProductId &&
+                        job.Platform == GogInstallerArchive.GetPlatformName(receipt.Platform) && job.Revision == receipt.PackageRevision))
+                    continue;
+
+                RequireCurrent();
+                receipts[index] = WriteCleanupReceipt(archive, overview, observations,
+                    receipt with { InstallCleanup = installation with { Completed = true } });
+            }
+            overview = overview with { Receipts = receipts };
+            var preview = BuildCleanupPreview(selection, overview, clock, ct);
             var jobs = completedJobs.Where(job => job is { State: DownloadState.Completed, PublishedArchiveGeneration: not null,
-                ArchiveDownload: { Reason: GogArchiveDownloadReason.UpdateVariant } order } &&
+                ArchiveDownload: { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupInstallation: null } order } &&
                 order.CleanupConsent == consent && order.Target == GogArchiveTarget.Capture(selection))
                 .ToLookup(job => job.PublishedArchiveGeneration!, StringComparer.Ordinal);
             var chosen = approvals?.ToHashSet();
@@ -84,9 +103,12 @@ internal sealed partial class GogArchiveManifestStore
                                 plan.Platform == previous.Platform && plan.Language == previous.Language &&
                                 plan.GroupId == previous.GroupId && plan.ProviderRevision == row.Replacement!.PackageRevision &&
                                 plan.Generations.Contains(previous.GenerationId));
-                            if (proof == null)
+                            var operation = row.Replacement!.InstallCleanup is { Completed: true } installation &&
+                                row.Replacement.Replaces.Contains(GogArchivePredecessor.From(previous))
+                                ? installation.Operation : proof?.Id;
+                            if (operation == null)
                                 continue;
-                            state = new(proof.Id, group.Key, consent, false, []);
+                            state = new(operation.Value, group.Key, consent, false, []);
                             previous = SaveProgress(previous, state);
                         }
                         if (state.Replacement != group.Key || state.Consent != consent)
@@ -315,24 +337,27 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private GogArchivePackageReceipt WriteCleanupProgress(Archive archive, GogArchiveOverview overview,
-        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt receipt, GogArchiveCleanupProgress state)
+        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt receipt, GogArchiveCleanupProgress state) =>
+        WriteCleanupReceipt(archive, overview, observations, receipt with { Cleanup = state });
+
+    private GogArchivePackageReceipt WriteCleanupReceipt(Archive archive, GogArchiveOverview overview,
+        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated)
     {
         if (!MatchesOverview(archive, overview, CancellationToken.None))
             throw new CleanupStateException();
-        using var folder = archive.OpenDirectory(receipt.Assignment.RelativePath) ?? throw new CleanupStateException();
-        var expected = folder.ObserveFile(receipt.FileName) ?? throw new CleanupStateException();
-        var updated = receipt with { Cleanup = state };
+        using var folder = archive.OpenDirectory(updated.Assignment.RelativePath) ?? throw new CleanupStateException();
+        var expected = folder.ObserveFile(updated.FileName) ?? throw new CleanupStateException();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
-        if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
+        if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, updated.Assignment.RelativePath, updated.FileName))
             throw new CleanupStateException();
-        Write(archive, receipt.FileName, expected.Identity, bytes, () => { }, () =>
+        Write(archive, updated.FileName, expected.Identity, bytes, () => { }, () =>
         {
             // The staging metadata file legitimately changed this directory stamp.
-            TrackCleanupDirectory(archive, observations, receipt.Assignment.RelativePath);
+            TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath);
             if (!MatchesOverview(archive, overview, CancellationToken.None))
                 throw new CleanupStateException();
         }, folder);
-        TrackCleanupDirectory(archive, observations, receipt.Assignment.RelativePath, receipt.FileName);
+        TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath, updated.FileName);
         return updated;
     }
 

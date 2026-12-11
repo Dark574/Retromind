@@ -3544,7 +3544,20 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Verifizierter Ersatz</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Veraltete Installer nach künftigen belegten Ablösungen in diesem Archiv automatisch entfernen? Bestehende Belege und Datumsangaben erteilen keine Freigabe.</value>
+    <value>Möchtest du alte Installer automatisch entfernen, sobald ein neuer Installer als Ersatz vollständig geprüft und im Archiv gespeichert wurde?
+
+Das gilt für zukünftige Updates. Beim Aktivieren werden keine Dateien gelöscht.
+
+Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe erforderlich.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmTitle" xml:space="preserve">
+    <value>Alte Installer automatisch löschen?</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
+    <value>Der erfolgreiche Abschluss der Installation ist noch nicht erfasst.</value>
+  </data>
+  <data name="GogArchive.Cleanup.InstallCompletionFailed" xml:space="preserve">
+    <value>Der erfolgreiche Installationsabschluss konnte nicht für die Archivbereinigung erfasst werden. Der vorherige Installer bleibt erhalten.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>

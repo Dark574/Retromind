@@ -52,7 +52,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
 
             return await installer.UseQueuedStagingAsync(package,
                 () => DownloadPackageAsync(request, package, revision, installPath, gameTitle, archiveSession, pinnedDestination, ct,
-                    request.Job.Kind == DownloadKind.Update ? installedRevision : null)).ConfigureAwait(false);
+                    installedRevision)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -176,7 +176,8 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: true,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                    publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision).ConfigureAwait(false);
+                    publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision,
+                    installAuthorization: request.Job.ArchiveInstallAuthorization).ConfigureAwait(false);
             }
 
             return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
@@ -255,7 +256,8 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
                         registeredArchive: registeredArchive, order: order,
                         accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                        publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision)
+                        publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision,
+                        installAuthorization: request.Job.ArchiveInstallAuthorization)
                         .ConfigureAwait(false);
                 }
                 return Ready(offlineOnly, revision, verified.PayloadRevision, order == null ? null : publishedGeneration);

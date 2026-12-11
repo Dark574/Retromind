@@ -159,7 +159,10 @@ public partial class SettingsViewModel
             if (settings.CleanupConsentFor(id) != null && settings.GogCleanupFileSystem != null)
                 return;
             if (!await DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
-                    "Automatically remove eligible superseded installers after future documented replacements in this archive? Existing dates and receipts do not grant permission.")) ||
+                    "Do you want to automatically remove old installers once a replacement has been fully verified and saved in the archive?\n\n" +
+                    "This applies to future updates. Enabling this option does not delete any files.\n\n" +
+                    "Imported original installers still require separate approval before deletion."),
+                    GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Automatically delete old installers?")) ||
                 DownloadOptions != settings)
                 return;
             volume.VerifyPath(volume.Root);

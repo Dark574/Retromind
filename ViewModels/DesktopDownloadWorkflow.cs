@@ -73,6 +73,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
+        gog.ArchiveInstallationCompleted += manager.RequestArchiveCleanup;
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
@@ -139,6 +140,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationCompleted -= manager.CompleteInstalledUpdate;
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
+        gog.ArchiveInstallationCompleted -= manager.RequestArchiveCleanup;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();

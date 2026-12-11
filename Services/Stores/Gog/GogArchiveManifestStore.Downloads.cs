@@ -129,7 +129,8 @@ internal sealed partial class GogArchiveManifestStore
 
     internal async Task<string> PublishDownloadAsync(GogArchiveDestination destination, GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct,
-        Action<string>? publishedGeneration = null, string? installedRevision = null)
+        Action<string>? publishedGeneration = null, string? installedRevision = null,
+        GogArchiveInstallAuthorization? installAuthorization = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -307,39 +308,75 @@ internal sealed partial class GogArchiveManifestStore
             directory.Flush();
         }
         else
-            SaveReceipt(receipt, expected: null);
-        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } update)
-            RecordReplacement(candidate => update.Generations.Contains(candidate.GenerationId), update.CleanupConsent);
-        else if (order == null && prior == null && installedRevision != null)
-            RecordReplacement(candidate => candidate.PackageRevision == installedRevision &&
-                candidate.Cleanup?.HasRemoval != true &&
-                IncludesInstaller(snapshot.Assignments, assignment, candidate.SourceDirectory, candidate.Files.Select(part => part.RelativePath)) &&
-                !receipts.Any(other => other.Replaces.Any(link => link.GenerationId == candidate.GenerationId)), consent: null);
+            SaveReceipt(order == null ? WithReplacement(receipt) : receipt, expected: null);
+        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } &&
+            directory.ObserveFile(receipt.FileName) is { } expected &&
+            FindReceipt(archive, assignment.RelativePath, receipt.FileName) is
+                { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } stored &&
+            stored.SourceIdentity == final.Identity && stored.GroupId == receipt.GroupId &&
+            stored.Files.SequenceEqual(receipt.Files) && stored.PackageRevision == receipt.PackageRevision)
+        {
+            // Explicit updates keep the existing two-phase publication. Reused
+            // receipts can document the link but cannot gain automatic authority.
+            var linked = WithReplacement(stored, allowConsent: prior == null);
+            if (linked != stored)
+                SaveReceipt(linked, expected);
+        }
         RequireFiles();
         publishedGeneration?.Invoke(receipt.GenerationId);
         return Path.GetFullPath(Path.Combine(archive.Root, source));
 
-        void RecordReplacement(Func<GogArchivePackageReceipt, bool> matches, Guid? consent)
+        GogArchivePackageReceipt WithReplacement(GogArchivePackageReceipt published, bool allowConsent = true)
         {
-            // The complete replacement and its own receipt must be durable before any predecessor references are visible.
-            var stamp = directory.ObserveFile(receipt.FileName);
-            if (stamp == null || FindReceipt(archive, assignment.RelativePath, receipt.FileName) is not
-                    { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } published ||
-                published.SourceIdentity != final.Identity || published.GroupId != receipt.GroupId)
-                return;
+            // The verified files are already durable. Record the links and the
+            // authorization together with the new receipt, including on restart.
+            if (order is not { Reason: GogArchiveDownloadReason.UpdateVariant } &&
+                installedRevision == null && installAuthorization == null)
+                return published;
             // Older edges already document earlier generations of the explicitly selected variant.
             var replaced = receipts.Where(candidate => published.IsReplacementFor(candidate))
                 .SelectMany(candidate => candidate.Replaces).Select(link => link.GenerationId).ToHashSet(StringComparer.Ordinal);
-            var predecessors = receipts.Where(candidate => matches(candidate) &&
-                    !replaced.Contains(candidate.GenerationId) && published.IsReplacementFor(candidate))
-                .Select(GogArchivePredecessor.From).ToImmutableArray();
-            if (predecessors.IsEmpty)
-                return;
-            var currentConsent = destination.Settings.CleanupConsentFor(archive.Id);
-            SaveReceipt(published with
+            var predecessors = receipts.Where(candidate => !replaced.Contains(candidate.GenerationId) &&
+                    published.IsReplacementFor(candidate) && (order is { Reason: GogArchiveDownloadReason.UpdateVariant } update
+                        ? update.Generations.Contains(candidate.GenerationId)
+                        : order == null && (installedRevision == null || candidate.PackageRevision == installedRevision) &&
+                            !ByteEvidence(published).SequenceEqual(ByteEvidence(candidate)) &&
+                            candidate.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
+                            candidate.Cleanup?.HasRemoval != true &&
+                            IncludesInstaller(snapshot.Assignments, assignment, candidate.SourceDirectory,
+                                candidate.Files.Select(part => part.RelativePath))))
+                .ToArray();
+            if (predecessors.Length == 0 || order == null && (predecessors.Length != 1 ||
+                installedRevision == null && !HasNewerVersion(published, predecessors[0])))
+                return published;
+
+            var currentConsent = allowConsent ? destination.Settings.CleanupConsentFor(archive.Id) : null;
+            var consent = order != null ? order.CleanupConsent :
+                installAuthorization?.Matches(destination.Settings, archive.Id) == true ? installAuthorization.Consent : null;
+            var installation = order != null ? order.CleanupInstallation : installAuthorization?.Operation;
+            return published with
             {
-                Predecessors = predecessors, CleanupConsent = consent == currentConsent ? currentConsent : null
-            }, stamp);
+                Predecessors = predecessors.Select(GogArchivePredecessor.From).ToImmutableArray(),
+                CleanupConsent = consent == currentConsent ? currentConsent : null,
+                InstallCleanup = consent != null && consent == currentConsent && installation is { } operation
+                    ? new(operation) : null
+            };
+        }
+
+        static IEnumerable<(string Sha256, long Size)> ByteEvidence(GogArchivePackageReceipt value) => value.Files
+            .Select(part => (part.Sha256, part.Size))
+            .OrderBy(part => part.Sha256, StringComparer.Ordinal).ThenBy(part => part.Size);
+
+        static bool HasNewerVersion(GogArchivePackageReceipt current, GogArchivePackageReceipt previous)
+        {
+            // Without an installed fingerprint, use only a uniquely matched
+            // provider variant with reliably ordered official version labels.
+            return Version.TryParse(current.VersionLabel, out var currentVersion) &&
+                Version.TryParse(previous.VersionLabel, out var previousVersion) &&
+                Normalize(currentVersion) > Normalize(previousVersion);
+
+            static Version Normalize(Version version) =>
+                new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
         }
 
         void SaveReceipt(GogArchivePackageReceipt value, LinuxFileSystemHelper.FileStamp? expected)

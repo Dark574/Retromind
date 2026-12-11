@@ -21,7 +21,8 @@ internal sealed partial class GogArchiveManifestStore
             return file.Bytes;
         var restored = JsonSerializer.SerializeToUtf8Bytes(receipt with
         {
-            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null, Cleanup = null
+            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null,
+            Cleanup = null, InstallCleanup = null
         }, JsonOptions);
         if (restored.Length > MaxReceiptBytes)
             throw new InvalidDataException("The restored GOG package receipt exceeds the archive limit.");

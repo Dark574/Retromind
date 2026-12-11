@@ -21,7 +21,8 @@ internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, Archiv
 
 internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
-    string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason, Guid? CleanupConsent = null)
+    string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason, Guid? CleanupConsent = null,
+    Guid? CleanupInstallation = null)
 {
     internal bool IsValid => Target is { IsConfirmed: true, IsValid: true } && IsDigest(Account) &&
         Product != null && GogInstallService.IsArchiveProductId(Product.Id) && ValidTitle(Product.Title) &&
@@ -34,7 +35,8 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         IsDigest(ProviderRevision) && Enum.IsDefined(Reason) && !Generations.IsDefault &&
         Generations.Length <= 128 && Generations.All(IsDigest) &&
         CleanupConsent != Guid.Empty && (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0) &&
-        (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant);
+        (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant) &&
+        (CleanupInstallation == null || CleanupInstallation != Guid.Empty && CleanupConsent != null);
 
     internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
         Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language && GroupId == other.GroupId;
@@ -45,4 +47,18 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
 
     private static bool ValidTitle(string? title) => title is { Length: > 0 and <= 512 } && !title.Any(char.IsControl);
     private static bool IsDigest(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
+}
+
+internal sealed record GogArchiveInstallAuthorization(Guid Operation, GogArchiveTarget Target, Guid Consent)
+{
+    internal static GogArchiveInstallAuthorization? Capture(DownloadSettings settings, Guid operation)
+    {
+        var target = GogArchiveTarget.Capture(settings);
+        return target.IsConfirmed && settings.GogCleanupArchiveId is { } id &&
+            settings.CleanupConsentFor(id) is { } consent
+            ? new(operation, target, consent) : null;
+    }
+
+    internal bool Matches(DownloadSettings settings, string archiveId) =>
+        Target == GogArchiveTarget.Capture(settings) && settings.CleanupConsentFor(archiveId) == Consent;
 }

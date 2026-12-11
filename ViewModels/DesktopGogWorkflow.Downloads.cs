@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -12,6 +13,8 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopGogWorkflow
 {
+    internal event Action? ArchiveInstallationCompleted;
+
     internal async Task<DownloadOutcome> RunQueuedDownloadAsync(GogQueuedDownloadService service, MediaItem item,
         DownloadExecution execution, CancellationToken ct)
     {
@@ -27,7 +30,8 @@ internal sealed partial class DesktopGogWorkflow
             return new(DownloadState.Failed, DownloadReason.InstallerUnavailable);
 
         string? installPath = null;
-        string? revision = null;
+        var revision = GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item)
+            ? InstalledGogArchiveRevision(item) : null;
         if (job.Kind == DownloadKind.Update)
         {
             if (!item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var stored) ||
@@ -41,7 +45,6 @@ internal sealed partial class DesktopGogWorkflow
             if (job.Automatic && sharedGames.Count > 0)
                 return new(DownloadState.Failed, DownloadReason.SharedInstallDirectory);
 
-            revision = InstalledGogArchiveRevision(item);
         }
 
         if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
@@ -86,7 +89,8 @@ internal sealed partial class DesktopGogWorkflow
                 ? null
                 : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!);
             var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
-                queuedPayload: queuedPayload, queuedSettings: execution.Settings);
+                queuedPayload: queuedPayload, queuedSettings: execution.Settings,
+                queuedArchiveAuthorization: job.ArchiveInstallAuthorization);
             return result.Phase switch
             {
                 GogInstallationPhase.StoppedBeforeExecution when !job.RepairRequested =>
@@ -109,6 +113,37 @@ internal sealed partial class DesktopGogWorkflow
 
     private static DownloadOutcome RequireFreshPayload() =>
         new(DownloadState.Queued, DownloadReason.GogPayloadChanged, RedownloadRequired: true);
+
+    private Action? ReleaseAfterGogInstallation(Action? release, GogArchiveInstallAuthorization? authorization,
+        DownloadSettings settings, GogInstallerPackage package, string? predecessor, ProcessLogViewModel log,
+        Action<Task> completionStarted)
+    {
+        if (authorization == null || !settings.KeepGogInstallers ||
+            !GogInstallerFingerprint.HasProviderIdentity(package))
+            return release;
+        var revision = GogInstallerArchive.GetRevision(package);
+        if (revision == predecessor)
+            return release;
+        return () =>
+        {
+            completionStarted(RecordCompletionAsync());
+            release?.Invoke();
+        };
+
+        async Task RecordCompletionAsync()
+        {
+            try
+            {
+                if (await new GogArchiveManifestStore().CompleteInstallCleanupAsync(settings, authorization, package.GameId, revision))
+                    ArchiveInstallationCompleted?.Invoke();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppendProcessLog(log, T("GogArchive.Cleanup.InstallCompletionFailed",
+                    "Archive cleanup could not record the successful installation. The previous installer was kept."));
+            }
+        }
+    }
 
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
         GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null)

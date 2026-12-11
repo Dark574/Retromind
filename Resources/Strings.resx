@@ -3542,7 +3542,20 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Verified replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Automatically remove eligible superseded installers after future documented replacements in this archive? Existing dates and receipts do not grant permission.</value>
+    <value>Do you want to automatically remove old installers once a replacement has been fully verified and saved in the archive?
+
+This applies to future updates. Enabling this option does not delete any files.
+
+Imported original installers still require separate approval before deletion.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmTitle" xml:space="preserve">
+    <value>Automatically delete old installers?</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
+    <value>Successful installation has not yet been recorded.</value>
+  </data>
+  <data name="GogArchive.Cleanup.InstallCompletionFailed" xml:space="preserve">
+    <value>Archive cleanup could not record the successful installation. The previous installer was kept.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>

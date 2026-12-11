@@ -49,7 +49,8 @@ internal sealed record GogInstallerWorkflowRequest(
     Func<string, Task<bool>>? IsInstallDirectoryReferenced = null,
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
     string? PreparedPayloadRevision = null,
-    string? InstalledArchiveRevision = null)
+    string? InstalledArchiveRevision = null,
+    GogArchiveInstallAuthorization? ArchiveInstallAuthorization = null)
 {
     internal bool IsDlc => !string.Equals(StoreGameId, InstallerPackage.GameId, StringComparison.Ordinal);
 }
@@ -300,7 +301,8 @@ public sealed class GogInstallerWorkflowService
                         : null;
                     var archivedDirectory = existing ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
                         cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive,
-                        installedRevision: request.InstalledArchiveRevision).ConfigureAwait(false);
+                        installedRevision: request.InstalledArchiveRevision,
+                        installAuthorization: request.ArchiveInstallAuthorization).ConfigureAwait(false);
                     ClearPendingArchiveBestEffort(request.StagingDirectory, PayloadRevision());
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }

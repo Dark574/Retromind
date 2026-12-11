@@ -49,6 +49,7 @@ internal sealed partial class GogArchiveManifestStore
             var canCheck = false;
             var visited = new HashSet<string>(StringComparer.Ordinal) { receipt.GenerationId };
             var currentConsent = consent != null;
+            var awaitingInstallation = false;
             while (edges[previous.GenerationId].Any())
             {
                 ct.ThrowIfCancellationRequested();
@@ -63,6 +64,7 @@ internal sealed partial class GogArchiveManifestStore
                 }
                 previous = candidates[0].receipt;
                 currentConsent &= previous.CleanupConsent == consent;
+                awaitingInstallation |= previous.InstallCleanup is { Completed: false };
             }
 
             var replacement = ReferenceEquals(previous, receipt) ? null : previous;
@@ -84,13 +86,14 @@ internal sealed partial class GogArchiveManifestStore
                     reason = GogArchiveCleanupReason.SharedFiles;
                 else
                 {
-                    canCheck = true;
                     reason = selection.GogRetention == GogInstallerRetention.KeepAll ? GogArchiveCleanupReason.RetentionDisabled :
                         !currentConsent ? GogArchiveCleanupReason.NoCurrentConsent :
+                        awaitingInstallation ? GogArchiveCleanupReason.AwaitingInstallation :
                         receipt.Origin != GogArchiveReceiptOrigin.Downloaded &&
                         !(receipt.Cleanup is { OriginalApproved: true } approved && approved.Consent == consent &&
                             approved.Replacement == replacement.GenerationId) ? GogArchiveCleanupReason.AdoptedConsentRequired :
                         GogArchiveCleanupReason.None;
+                    canCheck = reason != GogArchiveCleanupReason.AwaitingInstallation;
                     if (reason == GogArchiveCleanupReason.None)
                         status = GogArchiveCleanupStatus.Pending;
                 }

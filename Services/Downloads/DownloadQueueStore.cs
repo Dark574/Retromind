@@ -49,7 +49,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
-            if (jobs.Any(job => job.PublishedArchiveGeneration != null))
+            if (jobs.Any(job => job.PublishedArchiveGeneration != null || job.HasArchiveInstallCompletion))
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
                 parent.Flush();
@@ -103,6 +103,11 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog) &&
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
+        (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
+            job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&
+        (!job.ArchiveInstallApplied || job is
+            { State: DownloadState.Completed, ArchiveInstallConsent: not null, Revision.Length: 64,
+                StoreGameId: not null, Platform: "windows" or "linux" }) &&
         (job.PublishedArchiveGeneration == null || job is
             { State: DownloadState.Completed, ArchiveDownload: not null, PublishedArchiveGeneration.Length: 64 } &&
             job.PublishedArchiveGeneration.All(Uri.IsHexDigit)) &&

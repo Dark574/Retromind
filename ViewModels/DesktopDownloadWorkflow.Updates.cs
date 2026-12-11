@@ -138,18 +138,24 @@ internal sealed partial class DesktopDownloadWorkflow
         if (!await DesktopDialogs.ShowConfirmAsync(owner, prompt) || ct.IsCancellationRequested)
             return 0;
 
-        var added = 0;
-        if (jobs.Length != 0 && gogArchive != null && result.Archive is { } checkedArchive &&
+        var archiveCurrent = jobs.Length != 0 && gogArchive != null && result.Archive is { } checkedArchive &&
             workspace.Settings.Downloads is { } current &&
-            await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, checkedArchive, current, ct))
-            added = manager.EnqueueArchives(jobs);
+            await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, checkedArchive, current, ct);
+        var added = 0;
+        var selectedGameUpdates = new HashSet<(string ItemId, string ProductId, string Revision)>();
         foreach (var game in installed)
         {
             if (workspace.FindParentNode(game.Item) != null && InstalledOffer(game.Item) is { } offer &&
-                offer.Revision == game.Revision && offer.Store == game.Store && offer.StoreId == game.StoreId &&
-                manager.Enqueue(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
-                added++;
+                offer.Revision == game.Revision && offer.Store == game.Store && offer.StoreId == game.StoreId)
+            {
+                if (game.Store == DownloadStore.Gog)
+                    selectedGameUpdates.Add((game.Item.Id, game.StoreId, game.Revision));
+                if (manager.Enqueue(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
+                    added++;
+            }
         }
+        if (archiveCurrent)
+            added += manager.EnqueueArchives(jobs, selectedGameUpdates);
         return added;
     }
 

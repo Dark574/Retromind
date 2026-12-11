@@ -6,9 +6,11 @@ namespace Retromind.Views;
 
 internal static class DesktopDialogs
 {
-    internal static async Task<bool> ShowConfirmAsync(Window owner, string message)
+    internal static async Task<bool> ShowConfirmAsync(Window owner, string message, string? title = null)
     {
         var dialog = new ConfirmView { DataContext = message };
+        if (title != null)
+            dialog.Title = title;
         var result = await dialog.ShowDialog<bool>(owner);
         return result;
     }

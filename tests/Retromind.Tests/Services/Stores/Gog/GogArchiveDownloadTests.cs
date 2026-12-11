@@ -15,26 +15,33 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveDownloadTests
 {
-    [Fact]
-    public async Task RegularQueueUpdateLinksItsInstalledPackageAndShowsProviderCheckWithoutAnOfferRefresh()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegularQueueUpdateLinksItsInstalledPackageAndShowsProviderCheckWithoutAnOfferRefresh(bool cleanup)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11"], ["11"]);
         const string file = "setup.sh";
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var volume = GogArchiveVolume.Validate(settings);
+        if (cleanup)
+            settings = settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
         var store = new GogArchiveManifestStore();
         var service = new GogQueuedDownloadService(api.Installer);
         await api.SignInAsync();
 
-        var previous = await DownloadAsync(1, "one", "initial", null);
-        var update = await DownloadAsync(2, "two", "replacement", previous.ResolvedRevision);
+        var (_, previous) = await DownloadAsync(1, "one", "initial", null);
+        var (job, update) = await DownloadAsync(2, "two", "replacement", previous.ResolvedRevision);
         var overview = await store.LoadOverviewAsync(settings);
         var current = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == update.ResolvedRevision);
         var retired = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == previous.ResolvedRevision);
         Assert.Equal(GogArchivePredecessor.From(retired), Assert.Single(current.Replaces));
-        Assert.Null(current.CleanupConsent);
-        Assert.True(File.Exists(root.GetPath("Offline", retired.SourceDirectory, file)));
+        Assert.Equal(settings.GogCleanupConsent, current.CleanupConsent);
+        var oldPath = root.GetPath("Offline", retired.SourceDirectory, file);
+        await store.RunCleanupAsync(settings, [job with { State = update.State }], () => true);
+        Assert.True(File.Exists(oldPath));
 
         var requests = api.RequestPaths.Count;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
@@ -44,18 +51,27 @@ public sealed class GogArchiveDownloadTests
         Assert.Equal(GogArchiveUpdateStatus.Current, variant.Status);
         Assert.Contains(current.VerifiedUtc.ToLocalTime().ToString("g"), variant.Details);
         Assert.Equal(requests, api.RequestPaths.Count);
+        if (cleanup)
+        {
+            var completed = job with { State = DownloadState.Completed, Revision = current.PackageRevision, ArchiveInstallApplied = true };
+            await store.RunCleanupAsync(settings, [completed], () => true);
+            Assert.False(File.Exists(oldPath));
+            Assert.True(File.Exists(root.GetPath("Offline", current.SourceDirectory, file)));
+        }
 
-        async Task<DownloadOutcome> DownloadAsync(int part, string version, string contents, string? installed)
+        async Task<(DownloadJob Job, DownloadOutcome Result)> DownloadAsync(int part, string version, string contents, string? installed)
         {
             api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", version, api.Part(file, contents)));
             Serve(api, part, file, contents);
-            var request = new DownloadExecution(new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update,
-                "", false, false, false, DownloadState.Queued, ArchiveTarget: GogArchiveTarget.Capture(settings)),
+            var game = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
+                DownloadState.Queued, Platform: "linux", StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(settings),
+                ArchiveInstallConsent: settings.GogCleanupConsent);
+            var request = new DownloadExecution(game,
                 settings, false, _ => { }, () => false);
             var result = await service.DownloadAsync(request, "11", GogInstallPlatform.Linux, null, installed, default, "Game");
             Assert.Equal(DownloadState.InstallationPending, result.State);
             Assert.Equal(DownloadReason.ManualGogInstallation, result.Reason);
-            return result;
+            return (game, result);
         }
     }
 

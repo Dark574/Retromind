@@ -33,7 +33,19 @@ internal sealed record DownloadJob(
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
     StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
     GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null,
-    string? PublishedArchiveGeneration = null);
+    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false)
+{
+    internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
+        ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
+            ? new(Id, target, consent) : null;
+
+    internal bool HasArchiveInstallCompletion => this is
+    {
+        Store: DownloadStore.Gog, State: DownloadState.Completed, Reason: DownloadReason.None,
+        ArchiveInstallApplied: true, ArchiveDownload: null, ArchiveInstallConsent: not null,
+        PendingInstallation: null, StoreGameId: not null, Platform: "windows" or "linux", Revision.Length: 64
+    };
+}
 
 internal readonly record struct DownloadProgress(long Bytes, long? Total, double? BytesPerSecond = null, double? Fraction = null);
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,

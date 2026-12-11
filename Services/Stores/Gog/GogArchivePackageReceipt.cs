@@ -22,6 +22,8 @@ internal sealed record GogArchivePredecessor(string GenerationId, string Package
 internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, string Sha256, string? ProviderMd5, long? ProviderSize,
     LinuxFileSystemHelper.FileStamp FileIdentity);
 
+internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed = false);
+
 internal sealed record GogArchivePackageReceipt(int SchemaVersion, string ArchiveId, string GenerationId,
     GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
     string? GroupId, string? VersionLabel, string PackageRevision, string PayloadRevision,
@@ -36,7 +38,9 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     LinuxFileSystemHelper.EntryIdentity? SourceIdentity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveCleanupProgress? Cleanup = null)
+    GogArchiveCleanupProgress? Cleanup = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchiveInstallCleanup? InstallCleanup = null)
 {
     internal const int CurrentSchema = 2;
     internal const string Prefix = ".retromind-gog-archive-package-";

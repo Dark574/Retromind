@@ -88,7 +88,8 @@ internal sealed partial class DesktopGogWorkflow
         GogInstallOperation operation = GogInstallOperation.Install,
         bool fromQueue = false,
         QueuedGogPayload? queuedPayload = null,
-        DownloadSettings? queuedSettings = null)
+        DownloadSettings? queuedSettings = null,
+        GogArchiveInstallAuthorization? queuedArchiveAuthorization = null)
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
@@ -204,6 +205,10 @@ internal sealed partial class DesktopGogWorkflow
         {
             KeepGogInstallers = installRequest.KeepOfflineInstallers
         };
+        var archiveAuthorization = fromQueue ? queuedArchiveAuthorization :
+            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
+        var previousArchiveRevision = GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item)
+            ? InstalledGogArchiveRevision(item) : null;
         if (operation == GogInstallOperation.Reinstall &&
             installRequest.CleanInstall &&
             installRequest.DlcProductIdsToReinstall != null)
@@ -362,7 +367,8 @@ internal sealed partial class DesktopGogWorkflow
                         IsInstallDirectoryReferenced: destination.IsReferenced,
                         ConfirmedDirectory: destination.Directory,
                         PreparedPayloadRevision: queuedPayload?.PayloadRevision,
-                        InstalledArchiveRevision: operation == GogInstallOperation.Update ? InstalledGogArchiveRevision(item) : null),
+                        InstalledArchiveRevision: previousArchiveRevision,
+                        ArchiveInstallAuthorization: archiveAuthorization),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
                     () => failurePhase = GogInstallationPhase.MayBeIncomplete);
@@ -542,6 +548,11 @@ internal sealed partial class DesktopGogWorkflow
                             AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
                     }
                     : null;
+                Task? archiveCompletion = null;
+                if (!fromQueue && !workflowResult.ArchivePending)
+                    release = ReleaseAfterGogInstallation(release, archiveAuthorization, downloadSettings,
+                        selectedInstallerPackage, previousArchiveRevision, progressLogVm,
+                        completion => archiveCompletion = completion);
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
                     confirmsRepair: operation == GogInstallOperation.Reinstall, release: release);
                 var installation = StoreInstallationReceipt.Read(item);
@@ -551,6 +562,8 @@ internal sealed partial class DesktopGogWorkflow
                     return new(GogInstallationPhase.SavePending, installation);
                 }
 
+                if (archiveCompletion != null)
+                    await archiveCompletion;
                 confirmedResult = new(GogInstallationPhase.Confirmed, installation);
                 if (!workflowResult.ArchivePending)
                 {
@@ -576,7 +589,8 @@ internal sealed partial class DesktopGogWorkflow
                         progressLogVm,
                         downloadSettings,
                         windowsPrefix,
-                        destination.IsReferenced);
+                        destination.IsReferenced,
+                        archiveAuthorization);
                 }
             }
             finally

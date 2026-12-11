@@ -316,16 +316,26 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupUnlinked), false)]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupDirectorySynced), false)]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupResultSaved), true)]
-    public async Task InterruptedStepResumesAfterHistoryRotationAndDoesNotInventSuccessfulRemovals(string boundary, bool attributable)
+    [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupResultSaved), true, true)]
+    public async Task InterruptedStepResumesAfterHistoryRotationAndDoesNotInventSuccessfulRemovals(
+        string boundary, bool attributable, bool gameInstallation = false)
     {
         using var fixture = new Fixture();
         var old = await fixture.Publish("11", "1", "one");
-        var next = await fixture.Publish("11", "2", "two", [old]);
+        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var next = gameInstallation
+            ? await fixture.Publish("11", "2", "two", installedRevision: old.PackageRevision, installAuthorization: authorization)
+            : await fixture.Publish("11", "2", "two", [old]);
         var root = fixture.Root.RootPath;
         using (var queue = new DownloadQueueStore(fixture.Root.GetPath("downloads.json")))
         {
             queue.Load();
-            queue.Save([Completion(fixture.Settings, next, old)]);
+            var completion = gameInstallation
+                ? new DownloadJob(authorization.Operation, "game-item", DownloadStore.Gog, DownloadKind.Update,
+                    next.PackageRevision, false, false, false, DownloadState.Completed, Platform: "windows", StoreGameId: "11",
+                    ArchiveTarget: authorization.Target, ArchiveInstallConsent: authorization.Consent, ArchiveInstallApplied: true)
+                : Completion(fixture.Settings, next, old);
+            queue.Save([completion]);
         }
         fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(fixture.Settings));
         var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
