@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using CommunityToolkit.Mvvm.Input;
+using Retromind.Models;
+using Retromind.Resources;
+using Retromind.Services.Stores.Gog;
+
+namespace Retromind.ViewModels;
+
+public sealed partial class GogArchiveInventoryViewModel
+{
+    private readonly HashSet<string> _expandedFamilies = new(StringComparer.Ordinal);
+    private IReadOnlyList<ArchiveTableRow> _archiveRows = [];
+    private ArchiveTableRow? _selectedArchiveRow;
+    private GogArchiveOfferSnapshot? _knownUpdates;
+
+    public IRelayCommand BackToArchive { get; private set; } = null!;
+    public IRelayCommand OpenAssignments { get; private set; } = null!;
+    public IRelayCommand OpenIntegrity { get; private set; } = null!;
+    public IRelayCommand OpenRecovery { get; private set; } = null!;
+    public IRelayCommand DownloadInstaller { get; private set; } = null!;
+    public IRelayCommand ToggleDlcGroup { get; private set; } = null!;
+    public ImportColumnLayout ArchiveColumns { get; } = new();
+    public bool IsArchiveHome => SelectedArchiveTab == 0;
+    public bool IsCleanupPage => SelectedArchiveTab == 1;
+    public bool IsImportPage => SelectedArchiveTab == 2;
+    public bool IsIntegrityPage => SelectedArchiveTab == 3;
+    public bool IsAssignmentsPage => SelectedArchiveTab == 4;
+    public bool IsRecoveryPage => SelectedArchiveTab == 5;
+    public bool ShowArchiveSetup => _overview?.Manifest.Status != GogArchiveManifestStatus.Ready || RegisteredArchiveProducts == 0;
+    public bool ShowArchiveTable => !ShowArchiveSetup;
+    public bool CanReloadUnavailableArchive => _overview?.Manifest.Status is GogArchiveManifestStatus.VolumeMissing or
+        GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.Unavailable;
+    public int RegisteredArchiveProducts => _overview?.Manifest.Status == GogArchiveManifestStatus.Ready
+        ? _overview.Manifest.Assignments.Length : 0;
+    public int KnownArchiveUpdates => CurrentArchiveUpdates?.Variants.Count(row => row.Status == GogArchiveUpdateStatus.UpdateAvailable) ?? 0;
+    public int ArchiveAttentionCount => _overviewProducts.Count(row => row.Registered && HasAttention(row)) +
+        UnassignedArchiveFindings.Count;
+    public string ArchiveTotals => Format("Manager.Totals", "{0} products · {1} installer updates · {2} need attention",
+        RegisteredArchiveProducts, KnownArchiveUpdates, ArchiveAttentionCount);
+    public string ArchiveCleanupPolicy => _settings().GogRetention == GogInstallerRetention.RemoveSuperseded
+        ? GogArchiveStrings.CleanupRemove : GogArchiveStrings.CleanupKeep;
+    public string ArchiveSetupNotice => _overview?.RequiresRecovery == true
+        ? GogArchiveStrings.Get("Manager.PreviousArchive", "Package receipts exist without a manifest. Restore the archive metadata to continue.")
+        : _overview?.Manifest.Status switch
+        {
+            GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing =>
+                GogArchiveStrings.Get("Manager.Setup", "Import installers already on disk or download installers from your GOG account."),
+            GogArchiveManifestStatus.VolumeMissing or GogArchiveManifestStatus.VolumeDifferent =>
+                GogArchiveStrings.Get("Manager.Reconnect", "Connect the confirmed archive drive. The overview will be available after reloading."),
+            GogArchiveManifestStatus.Recoverable or GogArchiveManifestStatus.Damaged or GogArchiveManifestStatus.Conflict or
+                GogArchiveManifestStatus.ArchiveMismatch or GogArchiveManifestStatus.UnsupportedVersion =>
+                GogArchiveStrings.Get("Manager.RecoverFirst", "Review the archive metadata and the available recovery options."),
+            _ => GogArchiveStrings.Get("Manager.Configure", "Configure and confirm the archive folder in Download settings.")
+        };
+
+    public IReadOnlyList<ArchiveTableRow> ArchiveRows
+    {
+        get => _archiveRows;
+        private set => SetProperty(ref _archiveRows, value);
+    }
+
+    public ArchiveTableRow? SelectedArchiveRow
+    {
+        get => _selectedArchiveRow;
+        set
+        {
+            if (!SetProperty(ref _selectedArchiveRow, value))
+                return;
+            SelectedOverviewProduct = value?.Product;
+            RefreshLocalProduct();
+        }
+    }
+
+    public string SelectedLocalStatus => SelectedOverviewProduct is not { } row ? string.Empty :
+        LocalArchive is { } report ? (FindingsFor(row).Any() ? GogArchiveStrings.Attention :
+            report.Status == GogArchiveLocalStatus.Complete
+                ? GogArchiveStrings.Get("Manager.NoLocalFinding", "No finding for this product in the last local check.")
+                : GogArchiveStrings.Get("Manager.LocalUncertain", "The last local check did not establish the status for this product."))
+            : GogArchiveStrings.Get("Manager.NoLocalCheck", "Run the library check to see local findings.");
+    public IReadOnlyList<string> SelectedLocalFindings => SelectedOverviewProduct is { } row
+        ? FindingsFor(row).Select(DescribeFinding).ToArray() : [];
+    public IReadOnlyList<string> UnassignedArchiveFindings => LocalArchive?.Findings
+        .Where(finding => finding.Kind is GogArchiveLocalFindingKind.UnassignedDirectory or GogArchiveLocalFindingKind.Unreadable ||
+            finding.NeedsAssignment && finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate)
+        .Select(DescribeFinding).ToArray() ?? [];
+    public bool HasUnassignedArchiveFindings => UnassignedArchiveFindings.Count != 0;
+    public bool SelectedNeedsImport => SelectedOverviewProduct is { } row && FindingsFor(row).Any(finding => finding.NeedsAssignment);
+    public bool SelectedCanVerify => SelectedOverviewProduct is { } row && FindingsFor(row).Any(finding => !finding.NeedsAssignment &&
+        finding.Kind is GogArchiveLocalFindingKind.InstallerCandidate or GogArchiveLocalFindingKind.ChangedInstaller);
+
+    private GogArchiveComparison? CurrentArchiveUpdates => _knownUpdates is { } snapshot && _overview is { } current &&
+        ReferenceEquals(snapshot.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration) &&
+        snapshot.Settings == ConfirmedSelectionFor(Root) &&
+        snapshot.Overview.ManifestStamp == current.ManifestStamp &&
+        snapshot.Overview.Manifest.ArchiveId == current.Manifest.ArchiveId &&
+        snapshot.Overview.Receipts.Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal)
+            .SetEquals(current.Receipts.Select(receipt => receipt.GenerationId)) ? snapshot.Comparison : null;
+
+    private void ConfigureArchiveManager(Action? download)
+    {
+        BackToArchive = new RelayCommand(() =>
+        {
+            SelectedArchiveTab = 0;
+            if (LoadAssignments.CanExecute(null))
+                LoadAssignments.Execute(null);
+        });
+        OpenAssignments = new RelayCommand(() => SelectedArchiveTab = 4);
+        OpenIntegrity = new RelayCommand(() => SelectedArchiveTab = 3);
+        OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
+        DownloadInstaller = new RelayCommand(() => download?.Invoke(), () => download != null && CanCheckArchive());
+        ToggleDlcGroup = new RelayCommand<ArchiveTableRow>(row =>
+        {
+            if (row?.HasChildren != true)
+                return;
+            if (!_expandedFamilies.Add(row.Product.FamilyId))
+                _expandedFamilies.Remove(row.Product.FamilyId);
+            RebuildArchiveTable();
+        });
+    }
+
+    internal void SetKnownArchiveUpdates(GogArchiveOfferSnapshot? snapshot)
+    {
+        _knownUpdates = snapshot;
+        RebuildOverview();
+    }
+
+    private void RefreshArchiveNavigation()
+    {
+        OnPropertyChanged(nameof(IsArchiveHome));
+        OnPropertyChanged(nameof(IsCleanupPage));
+        OnPropertyChanged(nameof(IsImportPage));
+        OnPropertyChanged(nameof(IsIntegrityPage));
+        OnPropertyChanged(nameof(IsAssignmentsPage));
+        OnPropertyChanged(nameof(IsRecoveryPage));
+    }
+
+    private void RefreshArchiveHeader()
+    {
+        OnPropertyChanged(nameof(ShowArchiveSetup));
+        OnPropertyChanged(nameof(ShowArchiveTable));
+        OnPropertyChanged(nameof(CanReloadUnavailableArchive));
+        OnPropertyChanged(nameof(RegisteredArchiveProducts));
+        OnPropertyChanged(nameof(KnownArchiveUpdates));
+        OnPropertyChanged(nameof(ArchiveAttentionCount));
+        OnPropertyChanged(nameof(ArchiveTotals));
+        OnPropertyChanged(nameof(ArchiveCleanupPolicy));
+        OnPropertyChanged(nameof(ArchiveSetupNotice));
+        DownloadInstaller?.NotifyCanExecuteChanged();
+    }
+
+    private bool HasAttention(OverviewProductRow row) => row.HasProblems || FindingsFor(row).Any();
+    private IEnumerable<GogArchiveLocalFinding> FindingsFor(OverviewProductRow row) => LocalArchive?.Findings.Where(finding =>
+        finding.Assignment?.ProductId == row.Id || finding.Assignment == null &&
+        finding.Kind is GogArchiveLocalFindingKind.InstallerCandidate or GogArchiveLocalFindingKind.Unreadable &&
+        row.Registered && GogArchiveManifestStore.ContainsDirectory(row.Folder, Path.GetDirectoryName(finding.Path) is { Length: > 0 } dir
+            ? dir : ".")) ?? [];
+    private static string DescribeFinding(GogArchiveLocalFinding finding) =>
+        GogArchiveStrings.LocalFinding(finding.Kind) + " · " + finding.Path;
+
+    private void RefreshLocalProduct()
+    {
+        OnPropertyChanged(nameof(SelectedLocalStatus));
+        OnPropertyChanged(nameof(SelectedLocalFindings));
+        OnPropertyChanged(nameof(UnassignedArchiveFindings));
+        OnPropertyChanged(nameof(HasUnassignedArchiveFindings));
+        OnPropertyChanged(nameof(SelectedNeedsImport));
+        OnPropertyChanged(nameof(SelectedCanVerify));
+    }
+
+    private void RebuildArchiveTable()
+    {
+        var selection = SelectedArchiveRow?.Product.Id;
+        var rows = new List<ArchiveTableRow>();
+        var discoveryFilter = !string.IsNullOrWhiteSpace(TitleSearch) || StatusFilter?.Key != null ||
+            PlatformFilter?.Key != null || LanguageFilter?.Key != null;
+        var found = new HashSet<string>(OverviewProducts.Select(row => row.Id), StringComparer.Ordinal);
+        foreach (var family in _overviewProducts.Where(row => row.Registered).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
+        {
+            var members = family.Where(row => found.Contains(row.Id)).ToArray();
+            if (members.Length == 0)
+                continue;
+            var parent = family.FirstOrDefault(row => row.Id == family.Key);
+            var children = members.Where(row => row.Id != family.Key).ToArray();
+            var expanded = discoveryFilter || _expandedFamilies.Contains(family.Key);
+            if (parent != null)
+                rows.Add(new(parent, ArchiveColumns, children.Length > 0, expanded, false, HasAttention(parent)));
+            if (parent == null || expanded)
+                rows.AddRange(children.Select(child => new ArchiveTableRow(child, ArchiveColumns, false, false, parent != null, HasAttention(child))));
+        }
+        ArchiveRows = rows;
+        SelectedArchiveRow = rows.FirstOrDefault(row => row.Product.Id == selection) ?? rows.FirstOrDefault();
+        RefreshArchiveHeader();
+        RefreshLocalProduct();
+    }
+
+    public sealed class ArchiveTableRow
+    {
+        internal ArchiveTableRow(OverviewProductRow product, ImportColumnLayout columns, bool hasChildren, bool expanded, bool child, bool needsAttention)
+        {
+            Product = product;
+            Columns = columns;
+            HasChildren = hasChildren;
+            Indicator = expanded ? "▾" : "▸";
+            Title = child ? "    " + product.Title : product.Title;
+            Platform = string.Join(" / ", product.Variants.Select(variant => variant.Platform?.ToString()).OfType<string>().Distinct());
+            Version = string.Join(" / ", product.Variants.Select(variant => variant.Generations.FirstOrDefault()?.Version)
+                .Where(version => !string.IsNullOrWhiteSpace(version)).Distinct());
+            Status = needsAttention ? GogArchiveStrings.Attention : product.Summary;
+        }
+
+        public OverviewProductRow Product { get; }
+        public ImportColumnLayout Columns { get; }
+        public string Title { get; }
+        public string Platform { get; }
+        public string Version { get; }
+        public string Status { get; }
+        public bool HasChildren { get; }
+        public string Indicator { get; }
+    }
+}

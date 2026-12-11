@@ -30,7 +30,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null,
         Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null,
         Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
-            Task<GogArchiveCleanupRun>>? runCleanup = null)
+            Task<GogArchiveCleanupRun>>? runCleanup = null, Action? downloadInstaller = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -67,7 +67,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
-        OpenLocalImport = new RelayCommand(() => SelectedArchiveTab = 2);
+        OpenLocalImport = new RelayCommand(OpenImportFromOverview);
+        ConfigureArchiveManager(downloadInstaller);
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
@@ -111,6 +112,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Folders = [];
             Selected = null;
             ProductOptions = [];
+            _preferredImportPath = null;
             ResetImportPreview();
             ResetCleanupPreview();
             SetManifest(null);

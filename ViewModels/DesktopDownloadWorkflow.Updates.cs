@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Resources;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores.Gog;
+using Retromind.Views;
+
+namespace Retromind.ViewModels;
+
+internal sealed partial class DesktopDownloadWorkflow
+{
+    private Window? _updateWindow;
+    private Window? _installerPicker;
+    private GogArchiveOfferSnapshot? _knownArchiveUpdates;
+
+    private void ShowUpdates(Window owner)
+    {
+        if (_updateWindow is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+
+        var dialog = new DownloadUpdatesView();
+        var model = new DownloadUpdatesViewModel(CheckUpdatesAsync, (result, chosen, ct) =>
+            QueueUpdatesAsync(dialog, result, chosen, ct));
+        dialog.DataContext = model;
+        dialog.Opened += (_, _) => model.Check.Execute(null);
+        dialog.Closed += (_, _) => { model.Cancel.Execute(null); _updateWindow = null; };
+        _updateWindow = dialog;
+        dialog.Show(owner);
+    }
+
+    private async Task<DownloadUpdateCheck> CheckUpdatesAsync(CancellationToken ct)
+    {
+        var items = AllItems().Where(item => workspace.FindParentNode(item) != null).ToArray();
+        var gogs = items.Where(GogMediaItemStateHelper.CanCheckUpdates).ToArray();
+        var epics = items.Where(EpicMediaItemStateHelper.CanCheckUpdates).ToArray();
+        var incomplete = false;
+        foreach (var item in gogs)
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await gog.CheckGogUpdatesForItemCoreAsync(item, force: true, ct);
+            if (result is not (GogUpdateResult.UpToDate or GogUpdateResult.UpdateAvailable))
+                incomplete = true;
+        }
+
+        if (epics.Length != 0)
+        {
+            try
+            {
+                if (!await epic.HasUpdateSessionAsync(ct))
+                    incomplete = true;
+                else
+                {
+                    var updates = await epic.GetQueuedUpdateCatalogAsync(ct);
+                    var changed = false;
+                    foreach (var item in epics)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (workspace.FindParentNode(item) == null || EpicMediaItemStateHelper.TryGetGameId(item) is not { } id ||
+                            !updates.TryGetValue(id, out var status) || !epic.IsCurrentUpdateCatalog(updates))
+                        {
+                            incomplete = true;
+                            continue;
+                        }
+                        changed |= epic.ApplyEpicUpdateCheckMetadata(item, status);
+                    }
+                    if (changed)
+                    {
+                        workspace.MarkLibraryDirtyAndSaveSoon();
+                        workspace.RefreshActions();
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { incomplete = true; }
+        }
+
+        var games = gogs.Concat(epics).Select(InstalledOffer).OfType<InstalledUpdateOffer>()
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        if (gogArchive == null || workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
+            return new(games, null, incomplete);
+
+        var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
+        if (!overview.CanCompare)
+            return new(games, null, incomplete, GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()));
+        if (overview.Manifest.Assignments.IsEmpty)
+            return new(games, null, incomplete, GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."));
+
+        var resultArchive = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview, ct: ct);
+        ct.ThrowIfCancellationRequested();
+        var statusText = GogArchiveStrings.Get("Comparison." + resultArchive.Status, resultArchive.Status.ToString());
+        if (resultArchive.RetryAt is { } retry)
+            statusText += " · " + string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", "Retry after {0:g}"), retry.ToLocalTime());
+        _knownArchiveUpdates = workspace.Settings.Downloads == settings &&
+            resultArchive.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial &&
+            ReferenceEquals(resultArchive.AccountGeneration, gogArchive.ComparisonAccountGeneration) ?
+            new(settings, overview, resultArchive) : null;
+        (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.SetKnownArchiveUpdates(_knownArchiveUpdates);
+        return new(games, _knownArchiveUpdates, incomplete, statusText);
+    }
+
+    private static InstalledUpdateOffer? InstalledOffer(MediaItem item)
+    {
+        var store = GogMediaItemStateHelper.HasUpdateAvailable(item) ? DownloadStore.Gog :
+            EpicMediaItemStateHelper.HasUpdateAvailable(item) ? DownloadStore.Epic : (DownloadStore?)null;
+        var id = store == DownloadStore.Gog ? GogMediaItemStateHelper.TryGetGameId(item) :
+            EpicMediaItemStateHelper.TryGetGameId(item);
+        return store is { } provider && id != null &&
+            item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreAvailableRevision) is { Length: > 0 } revision
+            ? new(item, item.Title, provider, id, revision) : null;
+    }
+
+    private async Task<int> QueueUpdatesAsync(Window owner, DownloadUpdateCheck result,
+        IReadOnlyList<DownloadUpdatesViewModel.Row> chosen, CancellationToken ct)
+    {
+        var jobs = Array.Empty<GogArchiveDownload>();
+        if (gogArchive != null && result.Archive is { } snapshot && workspace.Settings.Downloads == snapshot.Settings)
+            jobs = (await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot,
+                chosen.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true))
+                .Select(item => item.Download).ToArray();
+
+        var installed = chosen.Select(row => row.Game).OfType<InstalledUpdateOffer>().ToArray();
+        if (installed.Length + jobs.Length == 0)
+            return 0;
+        var archivePaths = string.Join(Environment.NewLine, jobs.Take(8)
+            .Select(job => $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}"));
+        var prompt = string.Format(GogArchiveStrings.Get("Updates.QueueConfirm", "Queue {0} game updates and {1} installer updates?"),
+            installed.Length, jobs.Length);
+        if (archivePaths.Length != 0)
+            prompt += Environment.NewLine + archivePaths;
+        if (!await DesktopDialogs.ShowConfirmAsync(owner, prompt) || ct.IsCancellationRequested)
+            return 0;
+
+        var added = 0;
+        if (jobs.Length != 0 && gogArchive != null && result.Archive is { } checkedArchive &&
+            workspace.Settings.Downloads is { } current &&
+            await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, checkedArchive, current, ct))
+            added = manager.EnqueueArchives(jobs);
+        foreach (var game in installed)
+        {
+            if (workspace.FindParentNode(game.Item) != null && InstalledOffer(game.Item) is { } offer &&
+                offer.Revision == game.Revision && offer.Store == game.Store && offer.StoreId == game.StoreId &&
+                manager.Enqueue(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
+                added++;
+        }
+        return added;
+    }
+
+    private void ShowInstallerPicker(Window owner)
+    {
+        if (_installerPicker is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+        if (gogArchive == null)
+            return;
+
+        var dialog = new GogInstallerPickerView();
+        var model = new GogInstallerPickerViewModel(LoadAsync, QueueAsync);
+        dialog.DataContext = model;
+        dialog.Opened += (_, _) => model.Load.Execute(null);
+        dialog.Closed += (_, _) => { model.Cancel.Execute(null); _installerPicker = null; };
+        _installerPicker = dialog;
+        dialog.Show(owner);
+
+        async Task<GogArchiveOfferSnapshot?> LoadAsync(GogArchiveOfferSnapshot? known, string? id, CancellationToken ct)
+        {
+            if (workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
+                return null;
+            var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
+            if (!overview.CanCompare)
+                return null;
+            var catalog = known?.Settings == settings &&
+                ReferenceEquals(known.Comparison.AccountGeneration, gogArchive.ComparisonAccountGeneration)
+                ? known.Comparison.AccountProducts : null;
+            var result = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview, id, ct: ct,
+                onlySelected: true, knownCatalog: catalog);
+            return workspace.Settings.Downloads == settings ? new(settings, overview, result) : null;
+        }
+
+        async Task<int> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan, CancellationToken ct)
+        {
+            if (workspace.Settings.Downloads != snapshot.Settings)
+                return 0;
+            var prepared = await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot, [plan], ct);
+            if (prepared.Count != 1)
+                return 0;
+            var selected = prepared[0];
+            var job = selected.Download;
+            var prompt = string.Format(GogArchiveStrings.Get("Queue.Confirm", "Add {0} installer sets to the download queue?"), 1) +
+                Environment.NewLine + $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}";
+            if (selected.CreatesDirectory)
+                prompt += Environment.NewLine + GogArchiveStrings.Get("Queue.CreateDirectory",
+                    "Confirm to create the listed new folders. Assign an existing folder in the import assistant first if applicable.");
+            if (!await DesktopDialogs.ShowConfirmAsync(dialog, prompt) || ct.IsCancellationRequested ||
+                workspace.Settings.Downloads is not { } settings ||
+                !await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, snapshot, settings, ct))
+                return 0;
+            return manager.EnqueueArchives([job]);
+        }
+    }
+}

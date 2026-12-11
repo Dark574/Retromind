@@ -1,0 +1,45 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels" xmlns:p="using:Retromind.Resources"
+        x:Class="Retromind.Views.GogInstallerPickerView" x:DataType="vm:GogInstallerPickerViewModel"
+        Title="{x:Static p:GogArchiveStrings.DownloadInstaller}" Width="970" Height="625" MinWidth="600" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="12">
+        <TextBlock Text="{x:Static p:GogArchiveStrings.DownloadInstaller}" FontSize="23" FontWeight="SemiBold" />
+        <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="16">
+            <TextBox Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.ImportSearchProducts}" />
+            <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.ResolveVariants}" Command="{Binding Resolve}" />
+        </Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="16" IsEnabled="{Binding !Busy}">
+            <ListBox ItemsSource="{Binding Products}" SelectedItem="{Binding SelectedProduct}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportProductOption">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                            <TextBlock Text="{Binding Details}" Opacity="0.7" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <ListBox Grid.Column="1" ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GogInstallerPickerViewModel+Variant">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Status}" Opacity="0.7" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+        <StackPanel Grid.Row="3" Spacing="6">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" />
+        </StackPanel>
+        <WrapPanel Grid.Row="4" HorizontalAlignment="Right" ItemSpacing="8">
+            <Button Content="{x:Static p:GogArchiveStrings.ReloadCatalog}" Command="{Binding Load}" IsVisible="{Binding !Busy}" />
+            <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Busy}" />
+            <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding Queue}" />
+        </WrapPanel>
+    </Grid>
+</Window>

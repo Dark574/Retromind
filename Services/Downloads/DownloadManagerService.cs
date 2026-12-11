@@ -416,7 +416,8 @@ public sealed class DownloadManagerService
             foreach (var plan in plans)
             {
                 if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
-                    next.Any(job => job.ArchiveDownload?.SameVariant(plan) == true && !IsHistory(job.State)))
+                    next.Any(job => job.ArchiveDownload is { } existing && !IsHistory(job.State) &&
+                        (existing.SameVariant(plan) || existing.SamePackage(plan))))
                     continue;
 
                 var job = new DownloadJob(Guid.NewGuid(), "archive-" + plan.Product.Id, DownloadStore.Gog,

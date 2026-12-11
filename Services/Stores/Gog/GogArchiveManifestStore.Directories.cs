@@ -22,6 +22,8 @@ internal sealed partial class GogArchiveManifestStore
                 var snapshot = Read(archive);
                 if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing))
                     return new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.Unavailable);
+                if (snapshot.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
+                    return new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.Unavailable);
                 var plan = Plan(archive, snapshot, product, baseProduct, implicitDestination);
                 archive.Verify();
                 return plan;

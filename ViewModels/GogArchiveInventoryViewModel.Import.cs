@@ -24,6 +24,23 @@ public sealed partial class GogArchiveInventoryViewModel
     private string _importProductInput = string.Empty;
 
     private bool _importHistorical;
+    private bool _showGenericImportFiles;
+    private string? _preferredImportPath;
+
+    private void OpenImportFromOverview()
+    {
+        _preferredImportPath = (SelectedOverviewProduct is { } current
+            ? FindingsFor(current).FirstOrDefault(finding => finding.NeedsAssignment)?.Path : null) ??
+            LocalArchive?.Findings.FirstOrDefault(finding => finding.NeedsAssignment)?.Path;
+        SelectedArchiveTab = 2;
+        FilterImportRows();
+    }
+
+    public bool ShowGenericImportFiles
+    {
+        get => _showGenericImportFiles;
+        set { if (SetProperty(ref _showGenericImportFiles, value)) FilterImportRows(); }
+    }
 
     public IAsyncRelayCommand FindImportSuggestions { get; private set; } = null!;
     public IAsyncRelayCommand ReviewImportChoice { get; private set; } = null!;
@@ -276,9 +293,17 @@ public sealed partial class GogArchiveInventoryViewModel
     private void FilterImportRows()
     {
         var key = ImportFilter?.Key;
-        ImportRows = key == null ? _allImportRows : _allImportRows.Where(row => row.Status.ToString() == key).ToArray();
+        ImportRows = _allImportRows.Where(row => (key == null || row.Status.ToString() == key) &&
+            (ShowGenericImportFiles || !row.IsGenericExecutable)).ToArray();
         if (SelectedImportRow != null && !ImportRows.Contains(SelectedImportRow))
             SelectedImportRow = null;
+        if (_preferredImportPath is { } path && ImportRows.FirstOrDefault(row =>
+            row.OriginalPath == path || GogArchiveManifestStore.ContainsDirectory(row.SourceFolder, path) &&
+            row.LocalFileName == System.IO.Path.GetFileName(path)) is { } preferred)
+        {
+            _preferredImportPath = null;
+            SelectedImportRow = preferred;
+        }
     }
 
     private void SelectAllSuggested()
@@ -359,18 +384,20 @@ public sealed partial class GogArchiveInventoryViewModel
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
         var historical = ImportHistorical;
+        var productId = IsArchiveHome && SelectedCanVerify ? SelectedOverviewProduct?.Id : null;
+        var productIds = manifest.Assignments.Where(entry => productId == null || entry.ProductId == productId)
+            .Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
         SelectedArchiveTab = 2;
         IsPackageBusy = true;
         try
         {
             var prompt = Format("Import.ConfirmResume", "Verify installer sets for {0} confirmed assignments? Existing receipts will be checked.",
-                manifest.Assignments.Length);
+                productIds.Count);
             if (!await _confirm(WithHistoricalConsent(prompt, historical)) || _disposed || ct.IsCancellationRequested || root != Root)
                 return;
             if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration) || !Equals(settings, ConfirmedSelectionFor(root)))
                 return;
-            await VerifyImportAsync(settings, manifest, manifest.Assignments.Select(entry => entry.ProductId)
-                .ToHashSet(StringComparer.Ordinal), root, historical, ct);
+            await VerifyImportAsync(settings, manifest, productIds, root, historical, ct);
         }
         finally { IsPackageBusy = false; }
     }
@@ -459,6 +486,13 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Path => _path;
         public string SourceFolder => Installer?.Reference.Directory ?? Path;
         public string LocalFileName => Installer?.Reference.FileName ?? string.Empty;
+        internal bool IsGenericExecutable => !IsManual && PreviousProductId == null && Status == GogArchiveImportStatus.Unknown &&
+            _row is { Hints: GogArchiveImportHint.None, ReviewProductId: null, Products.Count: 0, Installer.Files.Count: 1 } &&
+            LocalFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            !LocalFileName.Contains("setup", StringComparison.OrdinalIgnoreCase) &&
+            !LocalFileName.Contains("install", StringComparison.OrdinalIgnoreCase) &&
+            !LocalFileName.StartsWith("gog", StringComparison.OrdinalIgnoreCase) &&
+            !LocalFileName.StartsWith("patch", StringComparison.OrdinalIgnoreCase);
         public string LocalInstaller => Installer is { Files.Count: > 1 } set
             ? Format("Import.FileCount", "{0} ({1} files)", LocalFileName, set.Files.Count) : LocalFileName;
         public string LocalFiles => Installer == null ? string.Empty : string.Join(Environment.NewLine, Installer.Files);

@@ -34,7 +34,7 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            () => ShowGogArchive(dialog));
+            () => ShowGogArchive(dialog), () => ShowUpdates(dialog));
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>
@@ -59,8 +59,10 @@ internal sealed partial class DesktopDownloadWorkflow
         var dialog = new GogArchiveInventoryView();
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync);
+            enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
+            downloadInstaller: () => ShowInstallerPicker(dialog));
         model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
+        model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gogArchiveWindow, dialog))

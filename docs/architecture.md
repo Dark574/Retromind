@@ -1495,6 +1495,13 @@ incomplete check is indicated separately. The local check makes no provider requ
 - The desktop download workflow binds the central queue to library IDs, store workflows, settings,
   and the existing game-session guard. `DownloadManagerService` owns queue transitions, timing,
   cancellation and recovery. The download view displays snapshots and submits commands.
+  The explicit update action in the Download Manager presents installed-game updates separately from
+  GOG archive updates. It uses the installed-game provider checkers and the archive comparison against
+  registered receipts. The archive comparison does not require library items. Both sections enqueue
+  through the existing queue, and archive update orders have no installation request.
+  The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
+  catalog on request and resolves offers and owned DLCs for the selected product family. Archive
+  management screens reuse the import, verification, cleanup preview and recovery commands.
   Confirmed base-game installation/update/reinstall results from both store workflows also reconcile matching
   update jobs through the download workflow. Matching uses item/store identity, platform and installed revision;
   offline-installer jobs and different target versions remain untouched. In-flight preflights cannot install

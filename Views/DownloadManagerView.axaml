@@ -38,6 +38,7 @@
                 </WrapPanel>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+                <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding ShowUpdates}" />
                 <Button Content="{x:Static p:DownloadStrings.Archive}" Command="{Binding ShowGogArchive}" />
                 <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
                         ToolTip.Tip="{x:Static p:DownloadStrings.QueuePauseHint}" />

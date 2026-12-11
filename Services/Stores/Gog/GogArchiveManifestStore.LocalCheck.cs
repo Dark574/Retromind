@@ -34,7 +34,7 @@ internal sealed partial class GogArchiveManifestStore
             using var archive = Open(selection);
             if (!WriterIdle(archive))
                 return Result(GogArchiveLocalStatus.Busy);
-            var overview = ReadOverview(archive, ct);
+            var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
             if (!overview.CanCompare)
                 return Result(GogArchiveLocalStatus.Unavailable, manifest: overview.Manifest.Status);
 

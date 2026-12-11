@@ -48,64 +48,29 @@ public sealed partial class GogArchiveInventoryViewModel
         var settings = ConfirmedSelectionFor(Root);
         var comparison = _lastComparison;
         var overview = _overview;
-        if (!CanQueueArchive() || settings == null || comparison == null || overview == null ||
-            _inventory.ArchiveAccount(comparison.AccountGeneration) is not { } account || variants.Count == 0)
+        if (!CanQueueArchive() || settings == null || comparison == null || overview == null || variants.Count == 0)
             return;
 
         var root = Root;
         IsPackageBusy = true;
         try
         {
-            if (!_manifestStore.IsCurrentOverview(settings, overview, ct))
-            {
-                OverviewStatus = ComparisonName(GogArchiveComparisonStatus.ArchiveChanged);
-                return;
-            }
-            var products = comparison.AccountProducts.ToDictionary(product => product.Id, StringComparer.Ordinal);
-            var target = GogArchiveTarget.Capture(settings);
-            var jobs = new List<GogArchiveDownload>(variants.Count);
-            var newDirectories = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var row in variants)
-            {
-                if (row.Plan is not { Offer.GroupId: { Length: > 0 } group } plan ||
-                    plan.ArchiveId != overview.Manifest.ArchiveId || !products.TryGetValue(plan.ProductId, out var product))
-                    continue;
-
-                var parent = plan.BaseProductId == null ? null : products.GetValueOrDefault(plan.BaseProductId);
-                if (product.BaseProductId != plan.BaseProductId)
-                    continue;
-                var directory = await _manifestStore.PlanDirectoryAsync(settings, product, parent, ct);
-                if (directory.RelativePath is not { } path || plan.RelativeDirectory != null && plan.RelativeDirectory != path)
-                    continue;
-                var offer = plan.Offer;
-                var revision = GogArchivePackageReceipt.CurrentRevision(product.Id, new(offer.Platform, offer.Language,
-                    group, offer.VersionLabel, offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)).ToArray()));
-                var reason = plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage ? GogArchiveDownloadReason.UpdateVariant :
-                    plan.GenerationIds.Length != 0 ? GogArchiveDownloadReason.ArchiveOffer :
-                    plan.RelativeDirectory == null ? GogArchiveDownloadReason.FirstArchive :
-                    overview.Receipts.Any(receipt => receipt.Assignment.ProductId == product.Id &&
-                        receipt.Evidence == GogArchiveReceiptEvidence.Provider) ? GogArchiveDownloadReason.AdditionalVariant :
-                        GogArchiveDownloadReason.ArchiveOffer;
-                var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
-                    group, revision, plan.GenerationIds, reason,
-                    reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null);
-                if (job.IsValid)
-                {
-                    jobs.Add(job);
-                    if (directory.Kind == GogArchiveDirectoryPlanKind.New)
-                        newDirectories.Add(path);
-                }
-            }
-            if (jobs.Count == 0)
+            var snapshot = new GogArchiveOfferSnapshot(settings, overview, comparison);
+            var prepared = await GogArchiveDownloadPlanning.PrepareAsync(_inventory, _manifestStore, snapshot,
+                variants.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct);
+            var jobs = prepared.Select(item => item.Download).ToArray();
+            var newDirectories = prepared.Where(item => item.CreatesDirectory).Select(item => item.Download.RelativeDirectory)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if (jobs.Length == 0)
             {
                 OverviewStatus = GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination or installer offer needs review.");
                 return;
             }
 
             var details = jobs.Take(8).Select(job => $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}");
-            var message = Format("Queue.Confirm", "Add {0} installer sets to the download queue?", jobs.Count) +
+            var message = Format("Queue.Confirm", "Add {0} installer sets to the download queue?", jobs.Length) +
                 Environment.NewLine + string.Join(Environment.NewLine, details);
-            if (newDirectories.Count > 0)
+            if (newDirectories.Length > 0)
                 message += Environment.NewLine + GogArchiveStrings.Get("Queue.CreateDirectory",
                     "Confirm to create the listed new folders. To use an existing folder, assign it in the import wizard first.") +
                     Environment.NewLine + string.Join(Environment.NewLine, newDirectories.Order(StringComparer.CurrentCulture));
@@ -115,7 +80,8 @@ public sealed partial class GogArchiveInventoryViewModel
             if (!await _confirm(message) || ct.IsCancellationRequested || _disposed || root != Root ||
                 !ReferenceEquals(comparison, _lastComparison) ||
                 !ReferenceEquals(comparison.AccountGeneration, _inventory.ComparisonAccountGeneration) ||
-                !Equals(settings, ConfirmedSelectionFor(root)) || !_manifestStore.IsCurrentOverview(settings, overview, ct))
+                ConfirmedSelectionFor(root) is not { } current ||
+                !await GogArchiveDownloadPlanning.IsCurrentAsync(_inventory, _manifestStore, snapshot, current, ct))
                 return;
 
             var count = _enqueueArchive!(jobs);

@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels" xmlns:p="using:Retromind.Resources"
+        x:Class="Retromind.Views.DownloadUpdatesView" x:DataType="vm:DownloadUpdatesViewModel"
+        Title="{x:Static p:GogArchiveStrings.Updates}" Width="990" Height="615" MinWidth="640" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Resources>
+        <DataTemplate x:Key="UpdateRow" x:DataType="vm:DownloadUpdatesViewModel+Row">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <CheckBox IsChecked="{Binding Marked, Mode=TwoWay}" AutomationProperties.Name="{Binding Title}" />
+                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           ToolTip.Tip="{Binding Title}" />
+                <TextBlock Grid.Column="2" Text="{Binding Details}" VerticalAlignment="Center" Opacity="0.75" />
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+    <Grid Margin="20" RowDefinitions="Auto,Auto,*,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{x:Static p:GogArchiveStrings.Updates}" FontSize="23" FontWeight="SemiBold" />
+            <WrapPanel Grid.Column="1" ItemSpacing="8">
+                <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding Check}" />
+                <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Busy}" />
+            </WrapPanel>
+        </Grid>
+        <StackPanel Grid.Row="1" Spacing="6">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" />
+        </StackPanel>
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.InstalledUpdates}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.QueueUpdateSelection}" Command="{Binding QueueGame}" />
+            </Grid>
+            <ListBox Grid.Row="1" ItemsSource="{Binding GameRows}" SelectedItem="{Binding SelectedGame}"
+                     ItemTemplate="{StaticResource UpdateRow}" />
+        </Grid>
+        <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*" RowSpacing="5">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.ArchiveUpdates}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <WrapPanel Grid.Column="1" ItemSpacing="8">
+                    <Button Content="{x:Static p:GogArchiveStrings.QueueUpdateSelection}" Command="{Binding QueueArchive}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.QueueAllUpdates}" Command="{Binding QueueAllArchive}" />
+                </WrapPanel>
+            </Grid>
+            <TextBlock Grid.Row="1" Text="{Binding ArchiveStatus}" TextWrapping="Wrap" Opacity="0.8" />
+            <ListBox Grid.Row="2" ItemsSource="{Binding ArchiveRows}" SelectedItem="{Binding SelectedArchive}"
+                     ItemTemplate="{StaticResource UpdateRow}" />
+        </Grid>
+        <Button Grid.Row="4" HorizontalAlignment="Right" Content="{x:Static p:GogArchiveStrings.QueueMarkedSelection}"
+                Command="{Binding QueueSelected}" />
+    </Grid>
+</Window>

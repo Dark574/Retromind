@@ -30,7 +30,7 @@ public sealed partial class GogArchiveInventory
 
     internal Task<GogArchiveComparison> CompareArchiveAsync(GogArchiveManifestStore store, DownloadSettings settings,
         GogArchiveOverview overview, string? extraProductId = null, IProgress<GogArchiveComparisonProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool onlySelected = false, IReadOnlyList<GogArchiveProduct>? knownCatalog = null)
     {
         var account = auth.CatalogAccountIdentity;
         return Task.Run(RunAsync, ct);
@@ -46,7 +46,7 @@ public sealed partial class GogArchiveInventory
                 if (_archiveRetryAt is { } retry && retry > DateTimeOffset.UtcNow)
                     return comparison.Finish(GogArchiveComparisonStatus.RateLimited, retry);
                 GogArchiveComparison result;
-                try { result = await comparison.RunAsync(extraProductId).ConfigureAwait(false); }
+                try { result = await comparison.RunAsync(extraProductId, onlySelected, knownCatalog).ConfigureAwait(false); }
                 catch (GogArchiveRateLimit limited)
                 {
                     _archiveRetryAt = limited.RetryAt;
@@ -94,7 +94,8 @@ public sealed partial class GogArchiveInventory
         private bool _partial;
         private object _generation = account.Generation;
 
-        internal async Task<GogArchiveComparison> RunAsync(string? extraProductId)
+        internal async Task<GogArchiveComparison> RunAsync(string? extraProductId, bool onlySelected,
+            IReadOnlyList<GogArchiveProduct>? knownCatalog)
         {
             CheckAccount();
             if (await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false) is not { } session)
@@ -103,23 +104,37 @@ public sealed partial class GogArchiveInventory
                 _generation = session.Generation; // A saved login may establish the first session in this process.
             CheckAccount();
 
-            var games = await library.GetOwnedGamesAsync(session, ct, () => { _libraryRequests++; Report(); }, refresh: true)
-                .ConfigureAwait(false);
-            _ownershipRequests++;
-            var owned = await installer.ReadOwnedProductIdsAsync(await TokenAsync().ConfigureAwait(false), ct,
-                requireOwnedList: true, metadataOnly: true).ConfigureAwait(false);
-            var titles = games.Where(game => GogInstallService.IsArchiveProductId(game.StoreGameId))
-                .ToDictionary(game => game.StoreGameId, game => game.Title, StringComparer.Ordinal);
-            owned.UnionWith(titles.Keys);
+            Dictionary<string, string> titles;
+            HashSet<string> owned;
+            if (onlySelected && knownCatalog != null)
+            {
+                titles = knownCatalog.Where(product => product.HasKnownTitle)
+                    .ToDictionary(product => product.Id, product => product.Title, StringComparer.Ordinal);
+                owned = knownCatalog.Select(product => product.Id).ToHashSet(StringComparer.Ordinal);
+            }
+            else
+            {
+                var games = await library.GetOwnedGamesAsync(session, ct, () => { _libraryRequests++; Report(); }, refresh: true)
+                    .ConfigureAwait(false);
+                _ownershipRequests++;
+                owned = await installer.ReadOwnedProductIdsAsync(await TokenAsync().ConfigureAwait(false), ct,
+                    requireOwnedList: true, metadataOnly: true).ConfigureAwait(false);
+                titles = games.Where(game => GogInstallService.IsArchiveProductId(game.StoreGameId))
+                    .ToDictionary(game => game.StoreGameId, game => game.Title, StringComparer.Ordinal);
+                owned.UnionWith(titles.Keys);
+            }
 
             var assigned = overview.Manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
-            var inspected = assigned.Keys.ToHashSet(StringComparer.Ordinal);
+            var inspected = onlySelected ? new HashSet<string>(StringComparer.Ordinal) : assigned.Keys.ToHashSet(StringComparer.Ordinal);
             if (extraProductId != null && owned.Contains(extraProductId))
                 inspected.Add(extraProductId);
             _total = inspected.Count;
             Report(force: true);
 
-            foreach (var id in inspected.Concat(assigned.Values.Select(entry => entry.BaseProductId).OfType<string>())
+            var known = (knownCatalog ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
+            var parentIds = onlySelected ? inspected.Select(id => known.GetValueOrDefault(id)?.BaseProductId ??
+                assigned.GetValueOrDefault(id)?.BaseProductId) : assigned.Values.Select(entry => entry.BaseProductId);
+            foreach (var id in inspected.Concat(parentIds.OfType<string>())
                 .Distinct(StringComparer.Ordinal).Where(owned.Contains).Order(StringComparer.Ordinal))
                 if (await ProductAsync(id).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
                     titles[id] = data.Title;
@@ -128,6 +143,16 @@ public sealed partial class GogArchiveInventory
                 .Select(data => data!.BaseProductId!).Where(owned.Contains).Distinct(StringComparer.Ordinal).ToArray())
                 if (await ProductAsync(parent).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
                     titles[parent] = data.Title;
+
+            if (onlySelected && extraProductId != null && _products.GetValueOrDefault(extraProductId) is { } selected)
+                foreach (var child in selected.DlcIds.Where(owned.Contains).Order(StringComparer.Ordinal))
+                {
+                    if (selected.DlcTitles?.GetValueOrDefault(child) is { } title &&
+                        GogArchiveProduct.IsKnownTitle(child, title))
+                        titles[child] = title;
+                    else if (!titles.ContainsKey(child) && await ProductAsync(child).ConfigureAwait(false) is { } detail)
+                        titles[child] = detail.Title;
+                }
 
             var parents = _products.Where(entry => entry.Value != null)
                 .SelectMany(entry => entry.Value!.DlcIds.Select(child => (Child: child, Parent: entry.Key))
@@ -159,7 +184,12 @@ public sealed partial class GogArchiveInventory
             }
 
             var products = owned.Select(id => new GogArchiveProduct(id, titles.GetValueOrDefault(id) ?? $"GOG {id}",
-                parents[id].Distinct(StringComparer.Ordinal).Take(2).ToArray() is [var parent] ? parent : null)).ToArray();
+                parents[id].Distinct(StringComparer.Ordinal).Take(2).ToArray() switch
+                {
+                    [var parent] => parent,
+                    [] => known.GetValueOrDefault(id)?.BaseProductId,
+                    _ => null
+                })).ToArray();
             Report(force: true);
             return Finish(_partial ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete,
                 products: products, variants: _results.ToArray());

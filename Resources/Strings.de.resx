@@ -788,7 +788,7 @@ Fortfahren?</value></data>
   <data name="Gog.Update.BadgeTooltip" xml:space="preserve"><value>GOG-Update verfügbar</value></data>
   <data name="Gog.Install.DeleteStagingAfterSuccessLabel" xml:space="preserve"><value>Staging-Daten nach erfolgreicher Installation löschen</value></data>
   <data name="Gog.Install.DeleteStagingAfterSuccessHint" xml:space="preserve"><value>Entfernt nach erfolgreicher Installation die heruntergeladenen Pakete des Hauptspiels und der automatisch neu installierten DLCs.</value></data>
-  <data name="Gog.Dlc.KeepOfflineInstallersHint" xml:space="preserve"><value>Speichert die Installer für die ausgewählten DLCs im eingestellten GOG-Archiv.</value></data>
+  <data name="Gog.Dlc.KeepOfflineInstallersHint" xml:space="preserve"><value>Speichert neu heruntergeladene Installer dauerhaft im konfigurierten GOG-Archiv. Bereits archivierte Installer werden unabhängig von dieser Einstellung wiederverwendet und bleiben erhalten.</value></data>
   <data name="Gog.Dlc.InstallerFilesPreservedFormat" xml:space="preserve"><value>DLC-Installerdateien aufbewahrt unter: {0}</value></data>
   <data name="Gog.Install.PlatformLinux" xml:space="preserve"><value>Linux</value></data>
     <data name="Gog.Install.PlatformWindows" xml:space="preserve"><value>Windows</value></data>
@@ -1866,10 +1866,10 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
     <value>Durchsuchen …</value>
   </data>
   <data name="Downloads.KeepInstallers" xml:space="preserve">
-    <value>Offline-Installer nach erfolgreicher Installation behalten</value>
+    <value>Neu heruntergeladene Offline-Installer archivieren</value>
   </data>
   <data name="Gog.Install.KeepOfflineInstallersHint" xml:space="preserve">
-    <value>Speichert die Installer für das Hauptspiel und die dabei erneut installierten DLCs im eingestellten GOG-Archiv.</value>
+    <value>Speichert neu heruntergeladene Installer dauerhaft im konfigurierten GOG-Archiv. Bereits archivierte Installer werden unabhängig von dieser Einstellung wiederverwendet und bleiben erhalten.</value>
   </data>
   <data name="Downloads.OfflineInstaller" xml:space="preserve">
     <value>Offline-Installer</value>
@@ -2447,6 +2447,129 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Local.Status.Cancelled" xml:space="preserve">
     <value>Archivprüfung abgebrochen.</value>
+  </data>
+  <data name="GogArchive.Manager.Attention" xml:space="preserve">
+    <value>Handlungsbedarf</value>
+  </data>
+  <data name="GogArchive.Manager.Download" xml:space="preserve">
+    <value>Installer herunterladen</value>
+  </data>
+  <data name="GogArchive.Manager.Import" xml:space="preserve">
+    <value>Vorhandene Installer importieren</value>
+  </data>
+  <data name="GogArchive.Manager.Manage" xml:space="preserve">
+    <value>Verwalten</value>
+  </data>
+  <data name="GogArchive.Manager.Integrity" xml:space="preserve">
+    <value>Integritätsprüfung</value>
+  </data>
+  <data name="GogArchive.Manager.Restore" xml:space="preserve">
+    <value>Archivmetadaten wiederherstellen</value>
+  </data>
+  <data name="GogArchive.Manager.Reconnect" xml:space="preserve">
+    <value>Schließe den bestätigten Archivdatenträger an und lade die Übersicht erneut.</value>
+  </data>
+  <data name="GogArchive.Manager.RecoverFirst" xml:space="preserve">
+    <value>Prüfe die Archivmetadaten und die verfügbaren Wiederherstellungsoptionen.</value>
+  </data>
+  <data name="GogArchive.Manager.PreviousArchiveStatus" xml:space="preserve">
+    <value>Das Manifest fehlt. Es wurden vorhandene Paketbelege gefunden.</value>
+  </data>
+  <data name="GogArchive.Manager.SetupTitle" xml:space="preserve">
+    <value>Installer-Archiv einrichten</value>
+  </data>
+  <data name="GogArchive.Manager.Back" xml:space="preserve">
+    <value>Zurück zur Archivübersicht</value>
+  </data>
+  <data name="GogArchive.Manager.Game" xml:space="preserve">
+    <value>Spiel</value>
+  </data>
+  <data name="GogArchive.Manager.Platform" xml:space="preserve">
+    <value>Plattform</value>
+  </data>
+  <data name="GogArchive.Manager.Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="GogArchive.Manager.ToggleDlcs" xml:space="preserve">
+    <value>DLCs ein- oder ausklappen</value>
+  </data>
+  <data name="GogArchive.Manager.Offer" xml:space="preserve">
+    <value>Aktualität gegenüber GOG</value>
+  </data>
+  <data name="GogArchive.Manager.Technical" xml:space="preserve">
+    <value>Technische Details</value>
+  </data>
+  <data name="GogArchive.Manager.IntegrityScope" xml:space="preserve">
+    <value>Prüft Installer anhand verfügbarer GOG-Prüfsummen oder nachgewiesener historischer Pakete.</value>
+  </data>
+  <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
+    <value>Generische EXE-Dateien anzeigen</value>
+  </data>
+  <data name="GogArchive.Manager.Totals" xml:space="preserve">
+    <value>{0} Produkte · {1} Installer-Updates · {2} Fälle mit Handlungsbedarf</value>
+  </data>
+  <data name="GogArchive.Manager.PreviousArchive" xml:space="preserve">
+    <value>Paketbelege sind vorhanden, das Manifest fehlt. Stelle zuerst die Archivmetadaten wieder her.</value>
+  </data>
+  <data name="GogArchive.Manager.Setup" xml:space="preserve">
+    <value>Importiere vorhandene Installer oder lade Installer aus deiner GOG-Kontobibliothek herunter.</value>
+  </data>
+  <data name="GogArchive.Manager.Configure" xml:space="preserve">
+    <value>Richte den Archivordner in den Download-Einstellungen ein und bestätige ihn dort.</value>
+  </data>
+  <data name="GogArchive.Manager.NoLocalFinding" xml:space="preserve">
+    <value>Die letzte lokale Prüfung meldet für dieses Produkt keinen Befund.</value>
+  </data>
+  <data name="GogArchive.Manager.LocalUncertain" xml:space="preserve">
+    <value>Die letzte lokale Prüfung konnte den Zustand dieses Produkts nicht bestimmen.</value>
+  </data>
+  <data name="GogArchive.Manager.NoLocalCheck" xml:space="preserve">
+    <value>Lokale Befunde stammen aus der Bibliotheksprüfung.</value>
+  </data>
+  <data name="GogArchive.Updates.Title" xml:space="preserve">
+    <value>Aktualisierungen</value>
+  </data>
+  <data name="GogArchive.Updates.Search" xml:space="preserve">
+    <value>Nach Updates suchen</value>
+  </data>
+  <data name="GogArchive.Updates.Installed" xml:space="preserve">
+    <value>Installierte Spiele</value>
+  </data>
+  <data name="GogArchive.Updates.Archive" xml:space="preserve">
+    <value>GOG-Offline-Installer</value>
+  </data>
+  <data name="GogArchive.Updates.QueueOne" xml:space="preserve">
+    <value>Auswahl einreihen</value>
+  </data>
+  <data name="GogArchive.Updates.QueueMarked" xml:space="preserve">
+    <value>Markierte Updates einreihen</value>
+  </data>
+  <data name="GogArchive.Updates.Checking" xml:space="preserve">
+    <value>Suche nach Updates …</value>
+  </data>
+  <data name="GogArchive.Updates.Found" xml:space="preserve">
+    <value>{0} Spielupdates · {1} Installer-Updates</value>
+  </data>
+  <data name="GogArchive.Updates.GamesIncomplete" xml:space="preserve">
+    <value>Einige installierte Spiele konnten nicht geprüft werden.</value>
+  </data>
+  <data name="GogArchive.Updates.Queued" xml:space="preserve">
+    <value>{0} Downloads eingereiht · {1} übersprungen</value>
+  </data>
+  <data name="GogArchive.Updates.NoArchiveProducts" xml:space="preserve">
+    <value>Im Archiv sind noch keine Produkte registriert.</value>
+  </data>
+  <data name="GogArchive.Updates.QueueConfirm" xml:space="preserve">
+    <value>{0} Spielupdates und {1} Installer-Updates einreihen?</value>
+  </data>
+  <data name="GogArchive.Picker.Resolve" xml:space="preserve">
+    <value>Varianten und besessene DLCs anzeigen</value>
+  </data>
+  <data name="GogArchive.Picker.Reload" xml:space="preserve">
+    <value>GOG-Bibliothek neu laden</value>
+  </data>
+  <data name="GogArchive.Picker.Loading" xml:space="preserve">
+    <value>GOG-Produkte und Installer-Angebote werden geladen …</value>
   </data>
   <data name="GogArchive.Manifest.Ready" xml:space="preserve">
     <value>Archivmanifest geladen.</value>

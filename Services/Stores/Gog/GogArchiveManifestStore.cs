@@ -87,6 +87,8 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             var current = Read(archive);
             if (!SameSnapshot(current, expected))
                 return new(GogArchiveManifestWriteStatus.Stale, current);
+            if (current.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
+                return new(GogArchiveManifestWriteStatus.Blocked, current);
 
             GogArchiveManifest next;
             LinuxFileSystemHelper.EntryIdentity? assignedDirectory = null;

@@ -126,6 +126,27 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                     DeferArchive(ex);
                 }
             }
+            else if (GogArchiveTarget.Capture(request.Settings).IsConfirmed)
+            {
+                try
+                {
+                    archiveVolume = GogArchiveVolume.Validate(request.Settings);
+                    registeredArchive = await installer.ResolveArchiveDestinationAsync(request.Settings, archiveVolume,
+                        package, null, ct, installPath).ConfigureAwait(false);
+                    GogInstallerArchive.EnsureSeparateFromInstallation(registeredArchive.FullPath, installPath);
+                    readOnlyArchive = registeredArchive.FullPath;
+                }
+                catch (GogArchivePublicationDeferred ex)
+                {
+                    DeferArchive(ex);
+                    deferredArchive = null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    archiveVolume = null;
+                    registeredArchive = null;
+                }
+            }
 
             var space = GogInstallSpaceService.Assess(package, staging, staging);
             if (space.Status is GogInstallSpaceStatus.InsufficientForDownload or GogInstallSpaceStatus.FreeSpaceUnavailable)
@@ -139,9 +160,13 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.InstallationSpace).ConfigureAwait(false);
 
             try { downloaded = await PrepareDownloadAsync().ConfigureAwait(false); }
-            catch (GogArchivePublicationDeferred ex) when (!offlineOnly)
+            catch (IOException ex) when (!offlineOnly && (ex is GogArchivePublicationDeferred ||
+                !request.Settings.KeepGogInstallers && ex is GogArchiveVolumeException))
             {
-                DeferArchive(ex);
+                DeferArchive(ex as GogArchivePublicationDeferred ??
+                    new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy));
+                if (!request.Settings.KeepGogInstallers)
+                    deferredArchive = null;
                 downloaded = await PrepareDownloadAsync().ConfigureAwait(false);
             }
             if (archive != null)

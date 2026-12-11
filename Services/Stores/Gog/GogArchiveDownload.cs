@@ -39,6 +39,10 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
     internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
         Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language && GroupId == other.GroupId;
 
+    internal bool SamePackage(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
+        Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language &&
+        ProviderRevision == other.ProviderRevision;
+
     private static bool ValidTitle(string? title) => title is { Length: > 0 and <= 512 } && !title.Any(char.IsControl);
     private static bool IsDigest(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
 }

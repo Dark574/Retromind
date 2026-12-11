@@ -101,7 +101,8 @@ internal sealed partial class GogArchiveManifestStore
         using var lease = archive.TryLease() ?? throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
         RequireCurrent();
         var snapshot = Read(archive);
-        if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing))
+        if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing) ||
+            snapshot.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
             throw new GogArchiveOfferChanged();
         var implicitDestination = destination.Implicit && order == null;
         var plan = Plan(archive, snapshot, destination.Product, destination.BaseProduct, implicitDestination);

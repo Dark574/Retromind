@@ -15,9 +15,10 @@ internal sealed record GogArchiveDirectoryObservation(LinuxFileSystemHelper.File
 internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
     IReadOnlyList<GogArchivePackageReceipt> Receipts, IReadOnlyList<GogArchiveReceiptIssue> Issues,
     IReadOnlyDictionary<string, GogArchiveDirectoryObservation> Directories,
-    LinuxFileSystemHelper.FileStamp? ManifestStamp = null)
+    LinuxFileSystemHelper.FileStamp? ManifestStamp = null, bool RequiresRecovery = false)
 {
-    internal bool CanCompare => Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
+    internal bool CanCompare => !RequiresRecovery &&
+        Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
     internal int ReceiptReads => Directories.Values.Sum(directory => directory.Metadata.Count);
 }
 
@@ -38,14 +39,15 @@ internal sealed partial class GogArchiveManifestStore
             }
         }, ct);
 
-    private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct)
+    private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true)
     {
         var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
         var manifest = Read(archive);
         var directories = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
-        var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp);
+        var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp,
+            checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct));
         if (!result.CanCompare)
             return result;
 
@@ -69,6 +71,28 @@ internal sealed partial class GogArchiveManifestStore
         if (!MatchesOverview(archive, result, ct))
             throw new IOException("The archive metadata changed while the overview was read.");
         return result;
+    }
+
+    private static bool HasOrphanedArchiveReceipts(Archive archive, CancellationToken ct)
+    {
+        var pending = new Stack<string>();
+        pending.Push(".");
+        while (pending.TryPop(out var path))
+        {
+            ct.ThrowIfCancellationRequested();
+            using var directory = archive.OpenDirectory(path) ?? throw new IOException("An archive directory changed.");
+            foreach (var name in directory.EnumerateNames())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (IsReceiptName(name))
+                    return true;
+                if (!IsReserved(name) && directory.ReadEntry(name, out _) is { IsDirectory: true } child &&
+                    child.MountId == directory.Identity.MountId && IsRelativeDirectory(FromDirectory(path, name)))
+                    pending.Push(FromDirectory(path, name));
+            }
+        }
+        archive.Verify();
+        return false;
     }
 
     internal bool IsCurrentOverview(DownloadSettings selection, GogArchiveOverview overview, CancellationToken ct)

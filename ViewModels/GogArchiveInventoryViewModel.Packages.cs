@@ -210,6 +210,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RecoverSelected.NotifyCanExecuteChanged();
         CheckUpdates.NotifyCanExecuteChanged();
         CheckProductOffer.NotifyCanExecuteChanged();
+        DownloadInstaller?.NotifyCanExecuteChanged();
         RefreshImportCommands();
         RefreshArchiveDownloadCommands();
         RefreshCleanupCommands();

@@ -61,6 +61,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         _lastLocalCheck = report;
         RefreshLocalArchiveCheck();
+        FilterOverview();
         if (show && HasLocalArchiveCheck)
         {
             SelectedArchiveTab = 0;
@@ -84,7 +85,8 @@ public sealed partial class GogArchiveInventoryViewModel
         set { if (SetProperty(ref _titleSearch, value ?? string.Empty)) FilterOverview(); }
     }
 
-    public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } = new[] { AllFilter("AnyStatus", "All statuses") }
+    public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } = new[] { AllFilter("AnyStatus", "All statuses"),
+        new OverviewFilter("Attention", GogArchiveStrings.Attention) }
         .Concat(Enum.GetValues<GogArchiveUpdateStatus>().Select(status => new OverviewFilter(status.ToString(), StatusName(status)))).ToArray();
     public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
         .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
@@ -120,6 +122,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             SelectedOverviewVariant = value?.Variants.FirstOrDefault(MatchesVariantFilter) ?? value?.Variants.FirstOrDefault();
             CheckProductOffer.NotifyCanExecuteChanged();
+            RefreshLocalProduct();
         }
     }
     public OverviewVariantRow? SelectedOverviewVariant
@@ -152,7 +155,9 @@ public sealed partial class GogArchiveInventoryViewModel
         var manifest = overview?.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
         SetManifest(manifest);
         _overview = overview;
-        OverviewStatus = Describe(manifest);
+        OverviewStatus = overview?.RequiresRecovery == true
+            ? GogArchiveStrings.Get("Manager.PreviousArchiveStatus", "The manifest is missing. Existing package receipts were found.")
+            : Describe(manifest);
         RefreshLocalArchiveCheck();
         RebuildOverview();
         RefreshPackageCommands();
@@ -208,6 +213,9 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!_disposed)
             InvalidateImportPreview();
+        if (!_disposed && _knownUpdates is { } known &&
+            !ReferenceEquals(known.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration))
+            SetKnownArchiveUpdates(null);
         if (_disposed || _lastComparison is not { } result || ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration))
             return;
         _lastComparison = null;
@@ -229,7 +237,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var byId = assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
         var account = (_lastComparison?.AccountProducts ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
         var receipts = (_overview?.Receipts ?? []).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
-        var comparisons = (_lastComparison?.Variants ?? []).ToLookup(comparison => comparison.ProductId, StringComparer.Ordinal);
+        var comparisons = ((_lastComparison ?? CurrentArchiveUpdates)?.Variants ?? []).ToLookup(comparison => comparison.ProductId, StringComparer.Ordinal);
         var issues = _overview?.Issues ?? [];
         var issuesByPath = issues.Where(item => item.ProductId == null).ToLookup(item =>
             item.Problem == GogArchiveReceiptProblem.MissingDirectory ? item.RelativePath : Path.GetDirectoryName(item.RelativePath) is
@@ -280,13 +288,15 @@ public sealed partial class GogArchiveInventoryViewModel
         var search = TitleSearch.Trim();
         OverviewProducts = _overviewProducts.Where(row => (search.Length == 0 || row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase)
                 || row.Family.Contains(search, StringComparison.CurrentCultureIgnoreCase) || row.Id.Contains(search, StringComparison.Ordinal)) &&
-            (row.Variants.Any(MatchesVariantFilter) || StatusFilter?.Key == nameof(GogArchiveUpdateStatus.MetadataError) &&
+            (row.Variants.Any(MatchesVariantFilter) || StatusFilter?.Key == "Attention" && HasAttention(row) &&
+                row.Variants.Any(MatchesPlatformAndLanguage) || StatusFilter?.Key == nameof(GogArchiveUpdateStatus.MetadataError) &&
                 row.HasProblems && row.Variants.Any(MatchesPlatformAndLanguage))).ToArray();
         RefreshArchiveDownloadCommands();
         SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
         if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
             (SelectedOverviewVariant == null || !MatchesVariantFilter(SelectedOverviewVariant)))
             SelectedOverviewVariant = match;
+        RebuildArchiveTable();
     }
 
     private bool MatchesPlatformAndLanguage(OverviewVariantRow row) =>
@@ -396,6 +406,9 @@ public sealed partial class GogArchiveInventoryViewModel
         }
 
         public string Title { get; }
+        public string Version => _receipt.VersionLabel ?? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version");
+        public string Revision => _receipt.PackageRevision;
+        public string GenerationId => _receipt.GenerationId;
         public string DocumentedSize { get; }
         public string Verification { get; }
         public string Management { get; }

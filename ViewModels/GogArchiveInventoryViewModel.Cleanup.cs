@@ -32,7 +32,11 @@ public sealed partial class GogArchiveInventoryViewModel
     public IReadOnlyList<CleanupRow> CleanupRows { get => _cleanupRows; private set => SetProperty(ref _cleanupRows, value); }
     public IReadOnlyList<string> CleanupIssues { get => _cleanupIssues; private set => SetProperty(ref _cleanupIssues, value); }
     public string CleanupStatus { get => _cleanupStatus; private set => SetProperty(ref _cleanupStatus, value); }
-    public int SelectedArchiveTab { get => _selectedArchiveTab; set => SetProperty(ref _selectedArchiveTab, value); }
+    public int SelectedArchiveTab
+    {
+        get => _selectedArchiveTab;
+        set { if (SetProperty(ref _selectedArchiveTab, value)) RefreshArchiveNavigation(); }
+    }
     public CleanupRow? SelectedCleanup
     {
         get => _selectedCleanup;
