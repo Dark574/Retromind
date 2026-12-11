@@ -16,6 +16,72 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveDownloadTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebindingARegularUpdateRevalidatesItsStagedInstaller(bool tampered)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        const string name = "setup.sh";
+        const string content = "valid installer";
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", "1", api.Part(name, content)));
+        Serve(api, 1, name, content);
+        await api.SignInAsync();
+        var old = new DownloadSettings();
+        var configured = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var target = GogArchiveTarget.Capture(configured);
+        var service = new GogQueuedDownloadService(api.Installer);
+        var job = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
+            DownloadState.Queued, ArchiveTarget: GogArchiveTarget.Capture(old), Platform: "linux", StoreGameId: "11");
+        var preparation = await service.DownloadAsync(Execution(job, old), "11", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.InstallationPending, preparation.State);
+        Assert.True(preparation.PayloadReady);
+        Assert.Single(api.RequestPaths, path => path == $"/files/1/{name}");
+        var prepared = job with { Revision = preparation.ResolvedRevision!, PayloadReady = true, PayloadRevision = preparation.PayloadRevision };
+        var mismatch = await service.DownloadAsync(Execution(prepared, configured), "11", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadReason.ArchiveTargetChanged, mismatch.Reason);
+        if (tampered)
+        {
+            var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync("11", GogInstallPlatform.Linux));
+            await File.WriteAllTextAsync(Path.Combine(GogInstallerArchive.GetStagingDirectory(package), name), new string('x', content.Length));
+        }
+
+        var path = root.GetPath("downloads.json");
+        var failed = prepared with { State = mismatch.State, Reason = mismatch.Reason };
+        using (var queueStore = new DownloadQueueStore(path))
+        {
+            queueStore.Load();
+            queueStore.Save([failed], isPaused: false);
+        }
+        var finished = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Changed += () =>
+        {
+            if (manager.Snapshot().Single().Job is { State: DownloadState.InstallationPending } completed)
+                finished.TrySetResult(completed);
+        };
+        manager.Start(configured, (work, ct) => service.DownloadAsync(work, "11", GogInstallPlatform.Linux, null, null, ct));
+        try
+        {
+            Assert.True(manager.Change(failed.Id, DownloadAction.Retry, (failed, target)));
+            var retried = await finished.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(target, retried.ArchiveTarget);
+            Assert.Null(retried.PublishedArchiveGeneration);
+            Assert.Equal(tampered ? 2 : 1, api.RequestPaths.Count(path => path == $"/files/1/{name}"));
+            var overview = await new GogArchiveManifestStore().LoadOverviewAsync(configured);
+            var receipt = Assert.Single(overview.Receipts);
+            Assert.Empty(receipt.Replaces);
+            Assert.Null(receipt.CleanupConsent);
+            Assert.Equal(content, File.ReadAllText(root.GetPath("Offline", receipt.SourceDirectory, name)));
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+
+        static DownloadExecution Execution(DownloadJob entry, DownloadSettings settings) =>
+            new(entry, settings, false, _ => { }, () => throw new InvalidOperationException("The update must not install."));
+    }
+
+    [Theory]
     [InlineData("Offline/Older title/setup.sh", false)]
     [InlineData("Offline/setup.sh", false)]
     [InlineData("Offline/Older title/setup.sh", true)]

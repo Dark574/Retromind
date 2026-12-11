@@ -3474,6 +3474,12 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="Downloads.Reason.ArchiveTargetChanged" xml:space="preserve">
     <value>Das eingestellte GOG-Archiv wurde seit dem Einreihen geändert.</value>
   </data>
+  <data name="Downloads.ConfirmArchiveRetry" xml:space="preserve">
+    <value>Für „{0}“ das aktuell eingestellte GOG-Archiv verwenden und den Auftrag erneut einreihen?&#10;&#10;{1}&#10;&#10;Vorhandene Download-Daten werden vor der Wiederverwendung geprüft.</value>
+  </data>
+  <data name="Downloads.ArchiveOrderTargetChanged" xml:space="preserve">
+    <value>Dieser Auftrag ist an das bisherige GOG-Archiv gebunden. Wähle dieses Archiv erneut aus oder plane den Auftrag für das aktuelle Archiv neu.</value>
+  </data>
   <data name="Downloads.Reason.GogOfferChanged" xml:space="preserve">
     <value>Das ausgewählte GOG-Installer-Angebot oder die Archivzuordnung hat sich geändert.</value>
   </data>

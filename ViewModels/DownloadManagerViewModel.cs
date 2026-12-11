@@ -9,6 +9,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
@@ -26,7 +27,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
-        Func<string, Task<bool>> confirmDiscardRepair, Action? showGogArchive = null, Action? showUpdates = null)
+        Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null)
     {
         _manager = manager;
         _title = title;
@@ -51,14 +52,14 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Cancel = Create(DownloadAction.Cancel, DownloadState.Queued, DownloadState.WaitingForWindow,
             DownloadState.WaitingForSpace, DownloadState.WaitingForGame, DownloadState.Downloading,
             DownloadState.Paused, DownloadState.InstallationPending, DownloadState.Failed);
-        Retry = Create(DownloadAction.Retry, DownloadState.Failed, DownloadState.WaitingForSpace, DownloadState.WaitingForGame);
+        Retry = new AsyncRelayCommand(() => RetryAsync(confirm), CanRetry);
         Install = Create(DownloadAction.Install);
         Repair = Create(DownloadAction.Repair, DownloadState.RepairRequired);
         Earlier = Create(DownloadAction.Earlier, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
         Later = Create(DownloadAction.Later, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
-        Remove = new AsyncRelayCommand(() => RemoveAsync(confirmDiscardRepair),
+        Remove = new AsyncRelayCommand(() => RemoveAsync(confirm),
             () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Remove) &&
                 selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
         _manager.Changed += OnQueueChanged;
@@ -113,12 +114,40 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand Pause { get; }
     public IRelayCommand Resume { get; }
     public IRelayCommand Cancel { get; }
-    public IRelayCommand Retry { get; }
+    public IAsyncRelayCommand Retry { get; }
     public IRelayCommand Earlier { get; }
     public IRelayCommand Later { get; }
     public IRelayCommand Install { get; }
     public IRelayCommand Repair { get; }
     public IAsyncRelayCommand Remove { get; }
+
+    private bool CanRetry() => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Retry) &&
+        (selected.Job.State is DownloadState.Failed or DownloadState.WaitingForSpace or DownloadState.WaitingForGame ||
+            DownloadManagerService.CanRetryCancelledInstaller(selected.Job)) &&
+        (selected.Job.ArchiveDownload == null ||
+            !DownloadManagerService.NeedsArchiveRetryApproval(selected.Job, _manager.CurrentGogArchiveTarget));
+
+    private async Task RetryAsync(Func<string, Task<bool>> confirm)
+    {
+        if (_disposed || Selected is not { } selected || !CanRetry())
+            return;
+
+        var job = selected.Job;
+        var target = _manager.CurrentGogArchiveTarget;
+        if (!DownloadManagerService.NeedsArchiveRetryApproval(job, target))
+        {
+            _manager.Change(job.Id, DownloadAction.Retry);
+            return;
+        }
+        if (job.ArchiveDownload != null)
+            return;
+
+        var directory = string.IsNullOrWhiteSpace(target.Directory) ? GogInstallerArchive.DefaultRoot : target.Directory;
+        var format = T("Downloads.ConfirmArchiveRetry",
+            "Retry ‘{0}’ using the currently configured GOG archive?\n\n{1}\n\nExisting download data will be checked before reuse.");
+        if (await confirm(string.Format(CultureInfo.CurrentCulture, format, selected.Title, directory)) && !_disposed)
+            _manager.Change(job.Id, DownloadAction.Retry, (job, target));
+    }
 
     private async Task RemoveAsync(Func<string, Task<bool>> confirmDiscardRepair)
     {
@@ -147,8 +176,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   (action != DownloadAction.Repair || !_manager.IsQueuePaused) &&
                   (action == DownloadAction.Install
                       ? DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused)
-                      : allowed.Contains(selected.Job.State) ||
-                        action == DownloadAction.Retry && DownloadManagerService.CanRetryCancelledInstaller(selected.Job)));
+                      : allowed.Contains(selected.Job.State)));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
         _manager.GetFinishingInterruption(job.Id) is not { } interruption ||
@@ -270,6 +298,9 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             {
                 if (Job.Reason == DownloadReason.None)
                     return null;
+                if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
+                    return T("Downloads.ArchiveOrderTargetChanged",
+                        "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
                 return Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace

@@ -3472,6 +3472,12 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="Downloads.Reason.ArchiveTargetChanged" xml:space="preserve">
     <value>The configured GOG archive changed since this job was queued.</value>
   </data>
+  <data name="Downloads.ConfirmArchiveRetry" xml:space="preserve">
+    <value>Retry ‘{0}’ using the currently configured GOG archive?&#10;&#10;{1}&#10;&#10;Existing download data will be checked before reuse.</value>
+  </data>
+  <data name="Downloads.ArchiveOrderTargetChanged" xml:space="preserve">
+    <value>This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.</value>
+  </data>
   <data name="Downloads.Reason.GogOfferChanged" xml:space="preserve">
     <value>The selected GOG installer offer or archive assignment changed.</value>
   </data>

@@ -55,6 +55,7 @@ public sealed class DownloadManagerService
     internal bool PersistenceFailed { get { lock (_gate) return _persistenceFailed; } }
     internal bool IsInstalling { get { lock (_gate) return _active?.Installing == true; } }
     internal bool IsQueuePaused { get { lock (_gate) return _queuePaused; } }
+    internal GogArchiveTarget CurrentGogArchiveTarget { get { lock (_gate) return GogArchiveTarget.Capture(_settings); } }
     internal (DownloadState? Activity, bool NeedsRepair,
         IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations) GetQueueStatus()
     {
@@ -440,7 +441,8 @@ public sealed class DownloadManagerService
         }
     }
 
-    internal bool Change(Guid id, DownloadAction action)
+    internal bool Change(Guid id, DownloadAction action,
+        (DownloadJob Job, GogArchiveTarget Target)? archiveApproval = null)
     {
         lock (_gate)
         {
@@ -467,6 +469,19 @@ public sealed class DownloadManagerService
                     return true;
                 active.InterruptedJob = previousInterruption;
                 return false;
+            }
+
+            if (action == DownloadAction.Retry)
+            {
+                var target = GogArchiveTarget.Capture(_settings);
+                if (NeedsArchiveRetryApproval(job, target))
+                {
+                    if (job.ArchiveDownload != null || !target.IsValid || archiveApproval != (job, target))
+                        return false;
+                    job = job with { ArchiveTarget = target };
+                }
+                else if (archiveApproval != null)
+                    return false;
             }
 
             var next = new List<DownloadJob>(_jobs);
@@ -960,6 +975,10 @@ public sealed class DownloadManagerService
     {
         State: DownloadState.Cancelled, Store: DownloadStore.Gog, PayloadReady: true, PayloadRevision: not null
     };
+
+    internal static bool NeedsArchiveRetryApproval(DownloadJob job, GogArchiveTarget current) =>
+        job is { Store: DownloadStore.Gog, State: DownloadState.Failed, Reason: DownloadReason.ArchiveTargetChanged,
+            ArchiveTarget: { } queued } && queued != current;
 
     private static bool CanRunDuringQueuePause(DownloadJob job) =>
         job.InstallRequested && !job.Automatic && HasPreparedGogInstaller(job);
