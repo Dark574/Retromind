@@ -381,6 +381,19 @@ internal sealed partial class GogArchiveManifestStore
         };
         if (!validEvidence || receipt.ComputeGenerationId() != receipt.GenerationId)
             return false;
+        if (receipt.Cleanup is { } cleanup &&
+            (receipt.Evidence != GogArchiveReceiptEvidence.Provider || receipt.Origin is not
+                (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted) ||
+             cleanup.JobId == Guid.Empty || cleanup.Consent == Guid.Empty || !IsHex(cleanup.Replacement, 64) ||
+             cleanup.Replacement == receipt.GenerationId || cleanup.OriginalApproved && receipt.Origin != GogArchiveReceiptOrigin.Adopted ||
+             !Enum.IsDefined(cleanup.Block) || cleanup.Steps.IsDefault || cleanup.Steps.Length > receipt.Files.Length ||
+             cleanup.Steps.Any(step => step == null || step.Index < 0 || step.Index >= receipt.Files.Length ||
+                !Enum.IsDefined(step.State) || !Enum.IsDefined(step.Failure) ||
+                step.Failure != GogArchiveCleanupFailure.None && step.State != GogArchiveCleanupStepState.Failed) ||
+             cleanup.Steps.Select(step => step.Index).Distinct().Count() != cleanup.Steps.Length ||
+             cleanup.Steps.Count(step => step.State == GogArchiveCleanupStepState.Pending) > 1 ||
+             receipt.Origin == GogArchiveReceiptOrigin.Adopted && !cleanup.OriginalApproved && !cleanup.Steps.IsEmpty))
+            return false;
         if (receipt.Evidence == GogArchiveReceiptEvidence.Historical)
             return true;
         if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload)

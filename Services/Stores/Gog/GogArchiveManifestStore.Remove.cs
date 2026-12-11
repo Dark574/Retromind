@@ -1,0 +1,401 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed partial class GogArchiveManifestStore
+{
+    internal Task<GogArchiveCleanupRun> RunCleanupAsync(DownloadSettings selection, IReadOnlyList<DownloadJob> completedJobs,
+        Func<bool> current, string? retry = null, IReadOnlyList<GogArchiveCleanupApproval>? approvals = null,
+        CancellationToken ct = default) =>
+        Task.Run(() => RunCleanupCoreAsync(selection, completedJobs, current, retry, approvals, ct), ct);
+
+    private sealed class CleanupStateException : IOException;
+
+    private async Task<GogArchiveCleanupRun> RunCleanupCoreAsync(DownloadSettings selection,
+        IReadOnlyList<DownloadJob> completedJobs, Func<bool> current, string? retry,
+        IReadOnlyList<GogArchiveCleanupApproval>? approvals, CancellationToken ct)
+    {
+        if (!current() || selection.GogCleanupConsent == null)
+            return GogArchiveCleanupRun.Protected;
+
+        try
+        {
+            using var archive = Open(selection);
+            if (selection.CleanupConsentFor(archive.Id) is not { } consent)
+                return GogArchiveCleanupRun.Protected;
+            var canRebind = selection.GogCleanupFileSystem != null &&
+                selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
+            if (selection.GogCleanupFileSystem != null && !canRebind)
+                return GogArchiveCleanupRun.VolumeUnavailable;
+            using var lease = archive.TryExistingLease(exclusive: true, out var exists);
+            if (lease == null)
+                return exists ? GogArchiveCleanupRun.Busy : GogArchiveCleanupRun.Protected;
+
+            var preview = await PreviewCleanupAsync(selection, ct).ConfigureAwait(false);
+            var overview = preview.Overview;
+            if (overview.Manifest.Status is GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.VolumeMissing)
+                return GogArchiveCleanupRun.VolumeUnavailable;
+            if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || overview.Issues.Count != 0 ||
+                !MatchesOverview(archive, overview, ct))
+                return GogArchiveCleanupRun.Protected;
+
+            var observations = new Dictionary<string, GogArchiveDirectoryObservation>(overview.Directories, StringComparer.Ordinal);
+            overview = overview with { Directories = observations };
+            var jobs = completedJobs.Where(job => job is { State: DownloadState.Completed, PublishedArchiveGeneration: not null,
+                ArchiveDownload: { Reason: GogArchiveDownloadReason.UpdateVariant } order } &&
+                order.CleanupConsent == consent && order.Target == GogArchiveTarget.Capture(selection))
+                .ToLookup(job => job.PublishedArchiveGeneration!, StringComparer.Ordinal);
+            var chosen = approvals?.ToHashSet();
+            var candidates = preview.Rows.Where(row => row.Replacement != null &&
+                row.Previous.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
+                row.Reason is GogArchiveCleanupReason.None or GogArchiveCleanupReason.AdoptedConsentRequired &&
+                (retry == null || row.Previous.GenerationId == retry));
+
+            var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+            try
+            {
+                foreach (var group in candidates.GroupBy(row => row.Replacement!.GenerationId, StringComparer.Ordinal))
+                {
+                    RequireCurrent();
+                    // A replacement may cover several predecessor generations. Verify its parts once.
+                    using var replacement = new HeldCleanupReplacement(archive, group.First().Replacement!, canRebind);
+                    foreach (var row in group)
+                    {
+                        RequireCurrent();
+                        var previous = row.Previous;
+                        var state = previous.Cleanup;
+                        if (state == null)
+                        {
+                            if (chosen != null)
+                                continue;
+                            var proof = jobs[group.Key].FirstOrDefault(job => job.ArchiveDownload is { } plan &&
+                                plan.Product.Id == previous.Assignment.ProductId &&
+                                plan.Platform == previous.Platform && plan.Language == previous.Language &&
+                                plan.GroupId == previous.GroupId && plan.ProviderRevision == row.Replacement!.PackageRevision &&
+                                plan.Generations.Contains(previous.GenerationId));
+                            if (proof == null)
+                                continue;
+                            state = new(proof.Id, group.Key, consent, false, []);
+                            previous = SaveProgress(previous, state);
+                        }
+                        if (state.Replacement != group.Key || state.Consent != consent)
+                            continue;
+                        if (chosen != null)
+                        {
+                            if (previous.Origin != GogArchiveReceiptOrigin.Adopted || state.OriginalApproved ||
+                                !chosen.Contains(new(previous.GenerationId, state.Replacement, state.JobId)))
+                                continue;
+                            state = state with { OriginalApproved = true };
+                            previous = SaveProgress(previous, state);
+                        }
+                        if (previous.Origin == GogArchiveReceiptOrigin.Adopted && !state.OriginalApproved ||
+                            state.Block != GogArchiveCleanupBlock.None && retry == null)
+                            continue;
+                        if (Enumerable.Range(0, previous.Files.Length).All(index => !ShouldCheck(state, index)))
+                            continue;
+
+                        if (!await replacement.VerifyAsync(buffer, RequireCurrent, RequireRequested, checkpoint, ct).ConfigureAwait(false))
+                        {
+                            SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Replacement });
+                            continue;
+                        }
+
+                        using var source = OpenCleanupSource(archive, previous, canRebind);
+                        if (source == null)
+                        {
+                            SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Source });
+                            continue;
+                        }
+
+                        var pending = state.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending)?.Index;
+                        foreach (var index in Enumerable.Range(0, previous.Files.Length).OrderBy(index => pending == index ? 0 : 1))
+                        {
+                            if (!ShouldCheck(state, index))
+                                continue;
+                            RequireCurrent();
+                            if (!replacement.IsCurrent())
+                            {
+                                SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Replacement });
+                                break;
+                            }
+                            if (archive.FindDirectory(previous.SourceDirectory) != source.Identity)
+                            {
+                                SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Source });
+                                break;
+                            }
+
+                            var part = previous.Files[index];
+                            var label = FromDirectory(previous.SourceDirectory, part.RelativePath);
+                            var wasPending = state.Steps.FirstOrDefault(step => step.Index == index)?.State ==
+                                GogArchiveCleanupStepState.Pending;
+                            var failure = GogArchiveCleanupFailure.None;
+                            var result = await RemovePartAsync().ConfigureAwait(false);
+                            // Finish documenting the observed result even when a pause arrived during unlink.
+                            SetStep(result);
+                            if (result == GogArchiveCleanupStepState.Uncertain && !wasPending)
+                                break;
+
+                            async Task<GogArchiveCleanupStepState> RemovePartAsync()
+                            {
+                                LinuxFileSystemHelper.FileStamp? stamp;
+                                try { stamp = source.ObserveFile(part.RelativePath); }
+                                catch (IOException) { return GogArchiveCleanupStepState.Changed; }
+                                if (stamp == null)
+                                    return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Missing;
+                                if (!SameCleanupStamp(part.FileIdentity, stamp.Value, canRebind))
+                                    return GogArchiveCleanupStepState.Changed;
+
+                                FileStream input;
+                                try { input = source.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Value.Identity, out _); }
+                                catch (Exception ex) when (IsFileError(ex)) { return Failed(GogArchiveCleanupFailure.Read); }
+                                using (input)
+                                {
+                                    try
+                                    {
+                                        if (!await VerifyCleanupDigestsAsync(input, part, buffer, _ => RequireRequested(), ct).ConfigureAwait(false) ||
+                                            source.ObserveOpenedFile(input) != stamp)
+                                            return GogArchiveCleanupStepState.Changed;
+                                    }
+                                    catch (IOException) { return Failed(GogArchiveCleanupFailure.Read); }
+
+                                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, label);
+                                    SetStep(GogArchiveCleanupStepState.Pending);
+                                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupIntentSaved, label);
+                                    RequireCurrent();
+                                    RequireSnapshot();
+                                    if (!replacement.IsCurrent())
+                                        return Failed(GogArchiveCleanupFailure.Replacement);
+                                    if (archive.FindDirectory(previous.SourceDirectory) != source.Identity)
+                                        return GogArchiveCleanupStepState.Changed;
+                                    RequireCurrent();
+                                    try
+                                    {
+                                        var removal = source.RemoveVerifiedFile(part.RelativePath, stamp.Value);
+                                        if (removal != LinuxFileSystemHelper.VerifiedFileRemoval.Removed)
+                                            return removal switch
+                                            {
+                                                LinuxFileSystemHelper.VerifiedFileRemoval.Missing => GogArchiveCleanupStepState.Missing,
+                                                LinuxFileSystemHelper.VerifiedFileRemoval.Changed => GogArchiveCleanupStepState.Changed,
+                                                LinuxFileSystemHelper.VerifiedFileRemoval.AccessDenied => Failed(GogArchiveCleanupFailure.AccessDenied),
+                                                LinuxFileSystemHelper.VerifiedFileRemoval.Busy => Failed(GogArchiveCleanupFailure.Busy),
+                                                _ => Failed(GogArchiveCleanupFailure.Unlink)
+                                            };
+                                    }
+                                    catch (IOException)
+                                    {
+                                        archive.VerifyLease();
+                                        return Failed(GogArchiveCleanupFailure.Unlink);
+                                    }
+
+                                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupUnlinked, label);
+                                    var expectedUnlinked = source.WasUnlinked(input, stamp.Value.Identity);
+                                    source.Flush();
+                                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupDirectorySynced, label);
+                                    archive.VerifyLease();
+                                    if (archive.FindDirectory(previous.SourceDirectory) != source.Identity)
+                                        return GogArchiveCleanupStepState.Uncertain;
+                                    TrackDirectory(previous.SourceDirectory);
+                                    return expectedUnlinked ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain;
+                                }
+                            }
+
+                            GogArchiveCleanupStepState Failed(GogArchiveCleanupFailure reason)
+                            {
+                                failure = reason;
+                                return GogArchiveCleanupStepState.Failed;
+                            }
+
+                            void SetStep(GogArchiveCleanupStepState value)
+                            {
+                                state = state! with
+                                {
+                                    Block = GogArchiveCleanupBlock.None,
+                                    Steps = [.. state.Steps.Where(step => step.Index != index),
+                                        new(index, value, value == GogArchiveCleanupStepState.Failed ? failure : GogArchiveCleanupFailure.None)]
+                                };
+                                previous = SaveProgress(previous, state);
+                                if (value != GogArchiveCleanupStepState.Pending)
+                                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupResultSaved, label);
+                            }
+                        }
+                    }
+                }
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
+            return GogArchiveCleanupRun.Finished;
+
+            bool ShouldCheck(GogArchiveCleanupProgress state, int index) =>
+                state.Steps.FirstOrDefault(step => step.Index == index)?.State switch
+                {
+                    null or GogArchiveCleanupStepState.Pending => true,
+                    GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain => false,
+                    _ => retry != null
+                };
+
+            void RequireCurrent()
+            {
+                RequireRequested();
+                archive.VerifyLease();
+            }
+
+            void RequireRequested()
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!current())
+                    throw new OperationCanceledException();
+            }
+
+            void RequireSnapshot()
+            {
+                if (!MatchesOverview(archive, overview, CancellationToken.None))
+                    throw new CleanupStateException();
+            }
+
+            GogArchivePackageReceipt SaveProgress(GogArchivePackageReceipt receipt, GogArchiveCleanupProgress state)
+            {
+                try
+                {
+                    RequireSnapshot();
+                    using var folder = archive.OpenDirectory(receipt.Assignment.RelativePath) ?? throw new CleanupStateException();
+                    var expected = folder.ObserveFile(receipt.FileName) ?? throw new CleanupStateException();
+                    var updated = receipt with { Cleanup = state };
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
+                    if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
+                        throw new CleanupStateException();
+                    Write(archive, receipt.FileName, expected.Identity, bytes, () => { }, () =>
+                    {
+                        // The staging metadata file legitimately changed this directory stamp.
+                        TrackDirectory(receipt.Assignment.RelativePath);
+                        RequireSnapshot();
+                    }, folder);
+                    TrackDirectory(receipt.Assignment.RelativePath, receipt.FileName);
+                    return updated;
+                }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+                {
+                    throw new CleanupStateException();
+                }
+            }
+
+            void TrackDirectory(string path, string? updated = null)
+            {
+                if (!observations.TryGetValue(path, out var observed))
+                    return;
+                using var folder = archive.OpenDirectory(path) ?? throw new CleanupStateException();
+                var stamp = folder.ObserveDirectory();
+                if (observed.Stamp?.Identity != stamp.Identity ||
+                    !folder.EnumerateNames().Where(IsReceiptName).ToHashSet(StringComparer.Ordinal)
+                        .SetEquals(observed.Metadata.Select(entry => entry.Name)))
+                    throw new CleanupStateException();
+
+                var files = new List<GogArchiveReceiptObservation>();
+                foreach (var entry in observed.Metadata)
+                {
+                    var found = folder.ObserveFile(entry.Name) ?? throw new CleanupStateException();
+                    if (entry.Name != updated && entry.Stamp != found)
+                        throw new CleanupStateException();
+                    files.Add(new(entry.Name, found));
+                }
+                if (folder.ObserveDirectory() != stamp)
+                    throw new CleanupStateException();
+                observations[path] = new(stamp, files);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return GogArchiveCleanupRun.Protected;
+        }
+        catch (GogArchiveVolumeException) { return GogArchiveCleanupRun.VolumeUnavailable; }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            return GogArchiveCleanupRun.PersistenceFailed;
+        }
+    }
+
+    private static LinuxFileSystemHelper.DirectoryHandle? OpenCleanupSource(Archive archive,
+        GogArchivePackageReceipt receipt, bool canRebind)
+    {
+        LinuxFileSystemHelper.DirectoryHandle? source;
+        try { source = archive.OpenDirectory(receipt.SourceDirectory); }
+        catch (IOException) { archive.VerifyLease(); return null; }
+        if (source != null && receipt.SourceIdentity is { } expected && SameCleanupEntry(expected, source.Identity, canRebind))
+            return source;
+        source?.Dispose();
+        return null;
+    }
+
+    private static bool SameCleanupEntry(LinuxFileSystemHelper.EntryIdentity expected, LinuxFileSystemHelper.EntryIdentity current,
+        bool canRebind) => expected == current || canRebind && expected.Inode == current.Inode && expected.FileType == current.FileType;
+
+    private static bool SameCleanupStamp(LinuxFileSystemHelper.FileStamp expected, LinuxFileSystemHelper.FileStamp current,
+        bool canRebind) => SameCleanupEntry(expected.Identity, current.Identity, canRebind) &&
+        expected with { Identity = current.Identity } == current;
+
+    private sealed class HeldCleanupReplacement(Archive archive, GogArchivePackageReceipt receipt, bool canRebind) : IDisposable
+    {
+        private LinuxFileSystemHelper.DirectoryHandle? _directory;
+        private readonly List<(string Name, LinuxFileSystemHelper.FileStamp Stamp, FileStream Input)> _files = [];
+        private bool? _verified;
+
+        internal async Task<bool> VerifyAsync(byte[] buffer, Action current, Action requested,
+            Action<GogArchiveManifestCheckpoint, string>? checkpoint, CancellationToken ct)
+        {
+            if (_verified.HasValue)
+                return _verified.Value && IsCurrent();
+            _verified = false;
+            if (receipt.Cleanup?.HasRemoval == true || (_directory = OpenCleanupSource(archive, receipt, canRebind)) == null)
+                return false;
+            try
+            {
+                foreach (var part in receipt.Files)
+                {
+                    current();
+                    if (_directory.ObserveFile(part.RelativePath) is not { } stamp ||
+                        !SameCleanupStamp(part.FileIdentity, stamp, canRebind))
+                        return false;
+                    var stream = _directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
+                    _files.Add((part.RelativePath, stamp, stream));
+                    if (!await VerifyCleanupDigestsAsync(stream, part, buffer, _ => requested(), ct).ConfigureAwait(false))
+                        return false;
+                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(receipt.SourceDirectory, part.RelativePath));
+                }
+                _verified = IsCurrent();
+                return _verified.Value;
+            }
+            catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+            {
+                archive.VerifyLease();
+                return false;
+            }
+        }
+
+        internal bool IsCurrent()
+        {
+            try
+            {
+                return _directory != null && archive.FindDirectory(receipt.SourceDirectory) == _directory.Identity &&
+                    _files.All(file => _directory.ObserveOpenedFile(file.Input) == file.Stamp &&
+                        _directory.ObserveFile(file.Name) == file.Stamp);
+            }
+            catch (IOException) { archive.VerifyLease(); return false; }
+        }
+
+        public void Dispose()
+        {
+            foreach (var file in _files)
+                file.Input.Dispose();
+            _directory?.Dispose();
+        }
+    }
+}

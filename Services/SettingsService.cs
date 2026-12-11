@@ -358,7 +358,8 @@ public class SettingsService
             return json;
         var changed = false;
         foreach (var name in new[] { nameof(DownloadSettings.GogRetention), nameof(DownloadSettings.GogCleanupConsent),
-                     nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupNewProfileDefault) })
+                     nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupFileSystem),
+                     nameof(DownloadSettings.GogCleanupNewProfileDefault) })
             changed |= downloads.Remove(name);
         return changed ? root.ToJsonString() : json;
     }

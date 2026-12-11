@@ -177,6 +177,37 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"Could not remove temporary archive metadata '{name}' (errno {Marshal.GetLastPInvokeError()}).");
         }
 
+        internal VerifiedFileRemoval RemoveVerifiedFile(string name, FileStamp expected)
+        {
+            var actual = ObserveFile(name);
+            if (actual == null)
+                return VerifiedFileRemoval.Missing;
+            if (actual != expected)
+                return VerifiedFileRemoval.Changed;
+            // unlinkat binds the directory, but Linux can resolve a different name after this last observation.
+            if (UnlinkAt(_handle, name, 0) == 0)
+                return VerifiedFileRemoval.Removed;
+            return Marshal.GetLastPInvokeError() switch
+            {
+                2 => VerifiedFileRemoval.Missing, // ENOENT
+                1 or 13 or 30 => VerifiedFileRemoval.AccessDenied, // EPERM, EACCES, EROFS
+                16 or 26 => VerifiedFileRemoval.Busy, // EBUSY, ETXTBSY
+                _ => VerifiedFileRemoval.Failed
+            };
+        }
+
+        internal bool WasUnlinked(FileStream opened, EntryIdentity expected) =>
+            Inspect(opened.SafeFileHandle.DangerousGetHandle().ToInt32(), "removed archive file", out var links) == expected &&
+            links == 0;
+
+        internal string? ReadExtFileSystemBinding()
+        {
+            if (IntPtr.Size != 8 || Fstatfs(_handle, out var fileSystem) != 0 ||
+                fileSystem.Type != 0xEF53 || fileSystem.Id == 0)
+                return null;
+            return $"{fileSystem.Id:X16}:{Identity.Inode:X16}";
+        }
+
         internal void Flush()
         {
             if (Fsync(_handle) != 0)
@@ -224,6 +255,8 @@ internal static partial class LinuxFileSystemHelper
     internal readonly record struct FileStamp(EntryIdentity Identity, long Size, long ChangeSeconds, uint ChangeNanoseconds,
         long WriteSeconds, uint WriteNanoseconds);
 
+    internal enum VerifiedFileRemoval { Removed, Missing, Changed, AccessDenied, Busy, Failed }
+
     [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenAt(SafeFileHandle directory, string name, int flags, uint mode);
 
@@ -238,4 +271,14 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "unlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int UnlinkAt(SafeFileHandle directory, string name, int flags);
+
+    [StructLayout(LayoutKind.Explicit, Size = 120)]
+    private struct StatFs64
+    {
+        [FieldOffset(0)] internal long Type;
+        [FieldOffset(56)] internal ulong Id;
+    }
+
+    [LibraryImport("libc", EntryPoint = "fstatfs", SetLastError = true)]
+    private static partial int Fstatfs(SafeFileHandle directory, out StatFs64 status);
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
@@ -20,10 +22,28 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
     long CheckedBytes = 0)
 {
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
-        Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed;
+        Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
+        (Previous.Cleanup == null || Previous.Cleanup.Block == GogArchiveCleanupBlock.None &&
+            (Previous.Cleanup.Steps.Length < Previous.Files.Length ||
+                Previous.Cleanup.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending)));
 }
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed);
 
 internal readonly record struct GogArchiveCleanupFile(string Directory, string Name, LinuxFileSystemHelper.FileStamp Stamp);
+
+internal enum GogArchiveCleanupStepState { Pending, Removed, Missing, Changed, Shared, Failed, Uncertain }
+internal enum GogArchiveCleanupBlock { None, Replacement, Source }
+internal enum GogArchiveCleanupFailure { None, AccessDenied, Busy, Read, Unlink, Replacement }
+internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepState State,
+    GogArchiveCleanupFailure Failure = GogArchiveCleanupFailure.None);
+internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement, Guid Consent, bool OriginalApproved,
+    ImmutableArray<GogArchiveCleanupStep> Steps, GogArchiveCleanupBlock Block = GogArchiveCleanupBlock.None)
+{
+    internal bool HasRemoval => Steps.Any(step => step.State is GogArchiveCleanupStepState.Pending or
+        GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain);
+}
+
+internal enum GogArchiveCleanupRun { Finished, Busy, VolumeUnavailable, PersistenceFailed, Protected }
+internal sealed record GogArchiveCleanupApproval(string Previous, string Replacement, Guid JobId);

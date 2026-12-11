@@ -18,6 +18,12 @@ internal sealed partial class GogArchiveManifestStore
     {
         var clock = Stopwatch.StartNew();
         var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
+        return BuildCleanupPreview(selection, overview, clock, ct);
+    }
+
+    private static GogArchiveCleanupPreview BuildCleanupPreview(DownloadSettings selection, GogArchiveOverview overview,
+        Stopwatch clock, CancellationToken ct)
+    {
         var consent = overview.Manifest.ArchiveId is { } id ? selection.CleanupConsentFor(id) : null;
         var edges = overview.Receipts.SelectMany(receipt => receipt.Replaces.Select(link => (link, receipt)))
             .ToLookup(edge => edge.link.GenerationId, StringComparer.Ordinal);
@@ -30,7 +36,10 @@ internal sealed partial class GogArchiveManifestStore
         foreach (var receipt in overview.Receipts)
         {
             ct.ThrowIfCancellationRequested();
-            var bytes = receipt.Files.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Size));
+            var handled = receipt.Cleanup?.Steps.Where(step => step.State != GogArchiveCleanupStepState.Pending)
+                .Select(step => step.Index).ToHashSet();
+            var bytes = receipt.Files.Where((_, index) => handled?.Contains(index) != true)
+                .Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Size));
             var previous = receipt;
             var status = GogArchiveCleanupStatus.Protected;
             var reason = GogArchiveCleanupReason.NoReplacement;
@@ -73,7 +82,9 @@ internal sealed partial class GogArchiveManifestStore
                     canCheck = true;
                     reason = selection.GogRetention == GogInstallerRetention.KeepAll ? GogArchiveCleanupReason.RetentionDisabled :
                         !currentConsent ? GogArchiveCleanupReason.NoCurrentConsent :
-                        receipt.Origin != GogArchiveReceiptOrigin.Downloaded ? GogArchiveCleanupReason.AdoptedConsentRequired :
+                        receipt.Origin != GogArchiveReceiptOrigin.Downloaded &&
+                        !(receipt.Cleanup is { OriginalApproved: true } approved && approved.Consent == consent &&
+                            approved.Replacement == replacement.GenerationId) ? GogArchiveCleanupReason.AdoptedConsentRequired :
                         GogArchiveCleanupReason.None;
                     if (reason == GogArchiveCleanupReason.None)
                         status = GogArchiveCleanupStatus.Pending;
@@ -103,6 +114,10 @@ internal sealed partial class GogArchiveManifestStore
             try
             {
                 using var archive = Open(selection);
+                var canRebind = selection.GogCleanupFileSystem != null &&
+                    selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
+                if (selection.GogCleanupFileSystem != null && !canRebind)
+                    return Result(GogArchiveCleanupStatus.VolumeUnavailable);
                 using var lease = archive.TryExistingLease(exclusive: true, out var exists);
                 if (lease == null)
                     return exists ? Result(GogArchiveCleanupStatus.InUse) :
@@ -114,11 +129,11 @@ internal sealed partial class GogArchiveManifestStore
 
                 using var source = OpenSource(row.Previous);
                 using var target = OpenSource(replacement);
-                if (source == null || row.Previous.SourceIdentity is { } oldIdentity && source.Identity != oldIdentity ||
-                    !MatchFiles(source, row.Previous))
+                if (source == null || row.Previous.SourceIdentity is { } oldIdentity && !SameCleanupEntry(oldIdentity, source.Identity, canRebind) ||
+                    !MatchFiles(source, row.Previous, canRebind))
                     return Result(GogArchiveCleanupStatus.FileChanged);
-                if (target == null || replacement.SourceIdentity is { } newIdentity && target.Identity != newIdentity ||
-                    !MatchFiles(target, replacement))
+                if (target == null || replacement.SourceIdentity is { } newIdentity && !SameCleanupEntry(newIdentity, target.Identity, canRebind) ||
+                    !MatchFiles(target, replacement, canRebind))
                     return Result(GogArchiveCleanupStatus.MissingReplacement);
                 if (!MatchesOverview(archive, preview.Overview, ct))
                     return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
@@ -134,9 +149,9 @@ internal sealed partial class GogArchiveManifestStore
                 finally { ArrayPool<byte>.Shared.Return(buffer); }
 
                 archive.VerifyLease();
-                if (archive.FindDirectory(row.Previous.SourceDirectory) != source.Identity || !MatchFiles(source, row.Previous))
+                if (archive.FindDirectory(row.Previous.SourceDirectory) != source.Identity || !MatchFiles(source, row.Previous, canRebind))
                     return Result(GogArchiveCleanupStatus.FileChanged);
-                if (archive.FindDirectory(replacement.SourceDirectory) != target.Identity || !MatchFiles(target, replacement))
+                if (archive.FindDirectory(replacement.SourceDirectory) != target.Identity || !MatchFiles(target, replacement, canRebind))
                     return Result(GogArchiveCleanupStatus.MissingReplacement);
                 return MatchesOverview(archive, preview.Overview, ct) ? Result(GogArchiveCleanupStatus.Passed) :
                     Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
@@ -158,36 +173,28 @@ internal sealed partial class GogArchiveManifestStore
                             return false;
                         try
                         {
-                            using var stream = directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read,
-                                part.FileIdentity.Identity, out _);
-                            if (directory.ObserveOpenedFile(stream) != part.FileIdentity)
+                            if (directory.ObserveFile(part.RelativePath) is not { } observed ||
+                                !SameCleanupStamp(part.FileIdentity, observed, canRebind))
                                 return false;
-                            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                            using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-                            var remaining = part.Size;
-                            while (remaining > 0)
+                            using var stream = directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read,
+                                observed.Identity, out _);
+                            if (directory.ObserveOpenedFile(stream) != observed)
+                                return false;
+                            if (!await VerifyCleanupDigestsAsync(stream, part, buffer, count =>
                             {
-                                var count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), ct)
-                                    .ConfigureAwait(false);
-                                if (count == 0)
-                                    return false;
-                                sha256.AppendData(buffer, 0, count);
-                                md5.AppendData(buffer, 0, count);
-                                remaining -= count;
                                 bytes = StoreDiskSpaceHelper.SaturatingAdd(bytes, count);
                                 if (Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 125)
                                 {
                                     progress?.Report(bytes);
                                     lastProgress = Stopwatch.GetTimestamp();
                                 }
-                            }
+                            }, ct).ConfigureAwait(false))
+                                return false;
                             checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked,
                                 FromDirectory(receipt.SourceDirectory, part.RelativePath));
                             archive.VerifyLease();
-                            if (directory.ObserveOpenedFile(stream) != part.FileIdentity ||
-                                directory.ObserveFile(part.RelativePath) != part.FileIdentity ||
-                                !Convert.ToHexString(sha256.GetHashAndReset()).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase) ||
-                                !Convert.ToHexString(md5.GetHashAndReset()).Equals(part.ProviderMd5, StringComparison.OrdinalIgnoreCase))
+                            if (directory.ObserveOpenedFile(stream) != observed ||
+                                directory.ObserveFile(part.RelativePath) != observed)
                                 return false;
                         }
                         catch (IOException ex) when (ex is not GogArchiveVolumeException)
@@ -206,10 +213,32 @@ internal sealed partial class GogArchiveManifestStore
             }
         }, ct);
 
-    private static bool MatchFiles(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt)
+    private static bool MatchFiles(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt, bool canRebind)
     {
-        try { return receipt.Files.All(file => directory.ObserveFile(file.RelativePath) == file.FileIdentity); }
+        try { return receipt.Files.All(file => directory.ObserveFile(file.RelativePath) is { } stamp &&
+            SameCleanupStamp(file.FileIdentity, stamp, canRebind)); }
         catch (IOException) { return false; }
+    }
+
+    private static async Task<bool> VerifyCleanupDigestsAsync(FileStream stream, GogArchiveReceiptPart part, byte[] buffer,
+        Action<long> read, CancellationToken ct)
+    {
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        var remaining = part.Size;
+        while (remaining > 0)
+        {
+            var count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), ct)
+                .ConfigureAwait(false);
+            if (count == 0)
+                return false;
+            sha256.AppendData(buffer, 0, count);
+            md5.AppendData(buffer, 0, count);
+            remaining -= count;
+            read(count);
+        }
+        return Convert.ToHexString(sha256.GetHashAndReset()).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase) &&
+            Convert.ToHexString(md5.GetHashAndReset()).Equals(part.ProviderMd5, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static FileStream? HoldArchiveInstallerUse(GogArchiveDestination? destination)

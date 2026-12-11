@@ -101,6 +101,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         string? legacyArchive = null;
         GogArchiveVolume? archiveVolume = null;
         var order = request.Job.ArchiveDownload;
+        string? publishedGeneration = null;
         GogDownloadedInstallerPackage? downloaded = null;
         var publishing = false;
         try
@@ -140,10 +141,11 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         await installer.ArchivePackageAsync(package, archive,
                             new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
                             registeredArchive: registeredArchive, order: order,
-                            accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession))
+                            accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
+                            publishedGeneration: id => publishedGeneration = id)
                             .ConfigureAwait(false);
                     }
-                    return Ready(offlineOnly, revision, verified.PayloadRevision);
+                    return Ready(offlineOnly, revision, verified.PayloadRevision, order == null ? null : publishedGeneration);
                 }
             }
 
@@ -169,10 +171,11 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 publishing = true;
                 await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: true,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
-                    accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession)).ConfigureAwait(false);
+                    accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
+                    publishedGeneration: id => publishedGeneration = id).ConfigureAwait(false);
             }
 
-            return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision);
+            return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision, order == null ? null : publishedGeneration);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
@@ -229,10 +232,10 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         }
     }
 
-    private static DownloadOutcome Ready(bool offlineOnly, string revision, string payloadRevision) =>
+    private static DownloadOutcome Ready(bool offlineOnly, string revision, string payloadRevision, string? generation) =>
         new(offlineOnly ? DownloadState.Completed : DownloadState.InstallationPending,
             offlineOnly ? DownloadReason.None : DownloadReason.ManualGogInstallation,
-            PayloadReady: true, PayloadRevision: payloadRevision, ResolvedRevision: revision);
+            PayloadReady: true, PayloadRevision: payloadRevision, ResolvedRevision: revision, PublishedArchiveGeneration: generation);
 
     private sealed class TransferProgress(Action<DownloadProgress> publish) : IProgress<GogInstallerDownloadProgress>
     {

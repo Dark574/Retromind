@@ -28,7 +28,9 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
 
     internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, Func<DownloadSettings> settings,
         Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null,
-        Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null)
+        Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null,
+        Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
+            Task<GogArchiveCleanupRun>>? runCleanup = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -64,18 +66,19 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             () => CanCheckArchive() && SelectedOverviewProduct != null);
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
-        ConfigureCleanup();
+        ConfigureCleanup(runCleanup);
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
-            OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled);
+            OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
+            ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
-                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup })
+                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>

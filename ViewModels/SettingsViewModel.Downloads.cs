@@ -156,14 +156,14 @@ public partial class SettingsViewModel
             var volume = GogArchiveVolume.Validate(settings);
             if (volume.ArchiveId is not { } id)
                 throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-            if (settings.CleanupConsentFor(id) != null)
+            if (settings.CleanupConsentFor(id) != null && settings.GogCleanupFileSystem != null)
                 return;
             if (!await DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
-                    "Use automatic cleanup for future documented replacements in this archive? Existing dates and receipts do not grant permission. This version only shows a preview.")) ||
+                    "Automatically remove eligible superseded installers after future documented replacements in this archive? Existing dates and receipts do not grant permission.")) ||
                 DownloadOptions != settings)
                 return;
             volume.VerifyPath(volume.Root);
-            DownloadOptions = settings.AllowFutureCleanup(id);
+            DownloadOptions = settings.AllowFutureCleanup(id, volume.ReadCleanupBinding());
             OnPropertyChanged(nameof(GogRetentionStatus));
         }
         catch (IOException ex)

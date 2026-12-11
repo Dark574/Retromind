@@ -27,6 +27,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private readonly SemaphoreSlim _checkWake = new(0, 1);
     private bool _running;
     private AutomaticUpdateMode _automaticUpdateMode;
+    private readonly GogArchiveManifestStore _cleanupArchive = new();
+    private event Action<GogArchiveCleanupRun>? CleanupChanged;
 
     internal void OnLibraryPublished(int version, ObservableCollection<MediaNode> roots)
     {
@@ -56,7 +58,15 @@ internal sealed partial class DesktopDownloadWorkflow(
         _running = true;
         var settings = workspace.Settings.Downloads;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
-        manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id));
+        manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
+            async (completed, selection, current) =>
+            {
+                var result = await _cleanupArchive.RunCleanupAsync(selection, completed, current).ConfigureAwait(false);
+                CleanupChanged?.Invoke(result);
+                if (result == GogArchiveCleanupRun.PersistenceFailed)
+                    errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,
+                        nameof(DesktopDownloadWorkflow), "GOG archive cleanup could not safely record its progress."));
+            });
         gog.UpdateFound += EnqueueKnownUpdate;
         epic.UpdateFound += EnqueueKnownUpdate;
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;
@@ -65,6 +75,11 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
+
+    private Task<GogArchiveCleanupRun> RunReviewedCleanupAsync(DownloadSettings selection, string? retry,
+        IReadOnlyList<GogArchiveCleanupApproval>? approvals, CancellationToken ct) =>
+        _cleanupArchive.RunCleanupAsync(selection, manager.Snapshot().Select(row => row.Job).ToArray(),
+            () => manager.CanRunArchiveCleanup(selection), retry, approvals, ct);
 
     internal void SettingsChanged()
     {

@@ -37,6 +37,13 @@ internal sealed class GogArchiveVolume
     internal string? ArchiveId => _token;
     internal ulong MountId => _anchor.Entry.MountId;
 
+    internal string? ReadCleanupBinding()
+    {
+        VerifyPath(Root);
+        using var root = new LinuxFileSystemHelper.DirectoryHandle(Root, _anchor.Entry);
+        return root.ReadExtFileSystemBinding();
+    }
+
     internal static GogArchiveVolume Validate(DownloadSettings settings)
     {
         try
@@ -82,12 +89,13 @@ internal sealed class GogArchiveVolume
         var fresh = settings.GogCleanupNewProfileDefault &&
             (!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any());
         var confirmed = Confirm(settings);
-        var archiveId = Validate(confirmed).ArchiveId!;
+        var archiveVolume = Validate(confirmed);
+        var archiveId = archiveVolume.ArchiveId!;
         if (confirmed.CleanupConsentFor(archiveId) != null)
             return confirmed;
         // After confirmation the volume marker must still be the only entry for the new-profile default.
         return fresh && Directory.EnumerateFileSystemEntries(root).All(path => Path.GetFileName(path) == MarkerName)
-            ? confirmed.AllowFutureCleanup(archiveId) : confirmed.ProtectExistingInstallers();
+            ? confirmed.AllowFutureCleanup(archiveId, archiveVolume.ReadCleanupBinding()) : confirmed.ProtectExistingInstallers();
     }
 
     internal static DownloadSettings Confirm(DownloadSettings settings)

@@ -239,6 +239,8 @@ public sealed partial class GogArchiveInventoryViewModel
         OpenCleanupPreview.Cancel();
         LoadCleanupPreview.Cancel();
         CheckCleanup.Cancel();
+        ApproveCleanup.Cancel();
+        RetryCleanup.Cancel();
     }
 
     public sealed class ReceiptRow

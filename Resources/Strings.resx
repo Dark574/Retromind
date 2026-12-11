@@ -3165,7 +3165,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Remove superseded installers after successful replacement</value>
   </data>
   <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
-    <value>Read-only preview. Retromind does not delete files in this version.</value>
+    <value>The preview itself is read-only. Removal requires permission and a verified replacement.</value>
   </data>
   <data name="GogArchive.Cleanup.Note" xml:space="preserve">
     <value>Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.</value>
@@ -3180,7 +3180,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Use automatic cleanup for future documented replacements in this archive? Existing dates and receipts do not grant permission. This version only shows a preview.</value>
+    <value>Automatically remove eligible superseded installers after future documented replacements in this archive? Existing dates and receipts do not grant permission.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>
@@ -3259,5 +3259,77 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
     <value>Restored from metadata backup</value>
+  </data>
+  <data name="GogArchive.Cleanup.Approve" xml:space="preserve">
+    <value>Approve marked originals</value>
+  </data>
+  <data name="GogArchive.Cleanup.Retry" xml:space="preserve">
+    <value>Retry selected cleanup</value>
+  </data>
+  <data name="GogArchive.Cleanup.MarkOriginals" xml:space="preserve">
+    <value>Mark original set for approval</value>
+  </data>
+  <data name="GogArchive.Cleanup.SelectOriginals" xml:space="preserve">
+    <value>Mark the original installer sets to approve.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ApprovePrompt" xml:space="preserve">
+    <value>Approve removal of these original installer files after verification?</value>
+  </data>
+  <data name="GogArchive.Cleanup.Result" xml:space="preserve">
+    <value>{0} confirmed removed · {1} logical bytes · {2} pending</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Replacement" xml:space="preserve">
+    <value>Cleanup blocked by incomplete or changed replacement</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Source" xml:space="preserve">
+    <value>Cleanup blocked by changed source folder</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.Busy" xml:space="preserve">
+    <value>The archive is in use. Try again after the active operation.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.Protected" xml:space="preserve">
+    <value>Cleanup is currently protected or paused.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.VolumeUnavailable" xml:space="preserve">
+    <value>Archive volume could not be confirmed.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.PersistenceFailed" xml:space="preserve">
+    <value>Cleanup stopped. Progress could not be saved or verified.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
+    <value>Pending</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Removed" xml:space="preserve">
+    <value>Confirmed removed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Missing" xml:space="preserve">
+    <value>Missing · skipped</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Changed" xml:space="preserve">
+    <value>Changed or unsafe · protected</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Shared" xml:space="preserve">
+    <value>Shared · protected</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Failed" xml:space="preserve">
+    <value>Operation failed · retry available</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Uncertain" xml:space="preserve">
+    <value>Removal unconfirmed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.AccessDenied" xml:space="preserve">
+    <value>Access denied</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Busy" xml:space="preserve">
+    <value>File is in use</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Read" xml:space="preserve">
+    <value>Installer could not be read</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Unlink" xml:space="preserve">
+    <value>File could not be removed</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Replacement" xml:space="preserve">
+    <value>Replacement changed during verification</value>
   </data>
 </root>

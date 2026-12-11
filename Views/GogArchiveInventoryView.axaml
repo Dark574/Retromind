@@ -105,6 +105,8 @@
                     <WrapPanel ItemSpacing="8" LineSpacing="6">
                         <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadCleanupPreview}" />
                         <Button Content="{x:Static p:GogArchiveStrings.CleanupCheck}" Command="{Binding CheckCleanup}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CleanupApprove}" Command="{Binding ApproveCleanup}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.CleanupRetry}" Command="{Binding RetryCleanup}" />
                     </WrapPanel>
                     <StackPanel Grid.Row="1" Spacing="4">
                         <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -126,6 +128,8 @@
                                         <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
                                         <TextBlock Text="{Binding Variant}" />
                                         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                                        <CheckBox Content="{x:Static p:GogArchiveStrings.CleanupMarkOriginals}"
+                                                  IsChecked="{Binding MarkForApproval, Mode=TwoWay}" IsVisible="{Binding CanApprove}" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

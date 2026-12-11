@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
-public sealed class GogArchiveCleanupTests(ITestOutputHelper output)
+public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task PublishedEdgesResolveToTheLatestCompleteSetWithoutAnyPreviewPayloadReads()
@@ -331,7 +331,8 @@ public sealed class GogArchiveCleanupTests(ITestOutputHelper output)
                 _mounted = true;
             }
             var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive" });
-            Settings = settings.AllowFutureCleanup(GogArchiveVolume.Validate(settings).ArchiveId!);
+            var volumeBinding = GogArchiveVolume.Validate(settings);
+            Settings = settings.AllowFutureCleanup(volumeBinding.ArchiveId!, volumeBinding.ReadCleanupBinding());
         }
 
         internal Task<GogArchiveDestination> Destination(string id, string? parent = null) =>
@@ -388,16 +389,18 @@ public sealed class GogArchiveCleanupTests(ITestOutputHelper output)
             return adopted.Receipt!;
         }
 
-        internal async Task<string> AddSharedReceipt(GogArchivePackageReceipt previous)
+        internal async Task<string> AddSharedReceipt(GogArchivePackageReceipt previous, GogArchiveAssignment? binding = null)
         {
-            var newAssignment = new GogArchiveAssignment("22", "DLC 22", previous.Assignment.RelativePath, "11");
+            var newAssignment = binding ?? new GogArchiveAssignment("22", "DLC 22", previous.Assignment.RelativePath, "11");
             var saved = await Store.SaveAsync(Settings, await Store.LoadAsync(Settings), newAssignment);
             Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
             var source = Path.Combine(Archive, previous.SourceDirectory);
             using var dir = new LinuxFileSystemHelper.DirectoryHandle(source, LinuxFileSystemHelper.ReadEntryIdentity(source)!.Value);
             var variant = new GogArchiveVariant(previous.Platform, previous.Language!, previous.GroupId, previous.VersionLabel!,
                 previous.Files.Select(part => new GogArchiveFileMetadata(null, part.RelativePath, part.Size, part.ProviderMd5)).ToArray());
-            var result = new GogArchivePackageResult(new("22", "DLC 22", "11"), variant, GogArchiveEvidence.Current,
+            var result = new GogArchivePackageResult(new(newAssignment.ProductId,
+                newAssignment.ProductTitle ?? previous.Assignment.ProductTitle!, newAssignment.BaseProductId),
+                variant, GogArchiveEvidence.Current,
                 previous.Files.Select(part => new GogArchivePartResult(part.RelativePath, GogArchivePartStatus.Verified, part.Sha256, part.FileIdentity)).ToArray());
             var adopted = Store.PublishPackage(Settings, saved.Snapshot!, newAssignment, previous.SourceDirectory, dir.Identity, result, () => true, default);
             Assert.Equal(GogArchiveAdoptionStatus.Saved, adopted.Status);
@@ -421,6 +424,12 @@ public sealed class GogArchiveCleanupTests(ITestOutputHelper output)
                 GogArchiveManifestTests.MountCommand("umount", lazy ? ["-l", Archive] : [Archive]);
                 _mounted = false;
             }
+        }
+
+        internal void Remount()
+        {
+            GogArchiveManifestTests.MountCommand("mount", "--bind", Root.GetPath("Disk"), Archive);
+            _mounted = true;
         }
 
         public void Dispose()

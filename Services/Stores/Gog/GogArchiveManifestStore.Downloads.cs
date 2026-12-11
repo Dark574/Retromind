@@ -72,7 +72,7 @@ internal sealed partial class GogArchiveManifestStore
         ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, [], ct);
         var revision = GogInstallerArchive.GetRevision(package);
         var names = GogInstallerArchive.GetSafeFileNames(package);
-        return receipts.Where(receipt => SameBinding(receipt.Assignment, assignment) &&
+        return receipts.Where(receipt => receipt.Cleanup?.HasRemoval != true && SameBinding(receipt.Assignment, assignment) &&
             receipt.PackageRevision == revision && receipt.Platform == package.Platform &&
             IncludesInstaller(snapshot.Assignments, assignment, receipt.SourceDirectory, names))
             .Select(receipt => Path.GetFullPath(Path.Combine(archive.Root, receipt.SourceDirectory)))
@@ -80,7 +80,8 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     internal async Task<string> PublishDownloadAsync(GogArchiveDestination destination, GogInstallerPackage package,
-        GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct)
+        GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct,
+        Action<string>? publishedGeneration = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -253,6 +254,7 @@ internal sealed partial class GogArchiveManifestStore
         if (order is { Reason: GogArchiveDownloadReason.UpdateVariant })
             RecordReplacement(order);
         RequireFiles();
+        publishedGeneration?.Invoke(receipt.GenerationId);
         return Path.GetFullPath(Path.Combine(archive.Root, source));
 
         void RecordReplacement(GogArchiveDownload update)

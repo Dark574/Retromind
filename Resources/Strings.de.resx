@@ -3167,7 +3167,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Veraltete Installer nach erfolgreichem Ersatz automatisch entfernen</value>
   </data>
   <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
-    <value>Schreibgeschützte Vorschau. Retromind löscht in dieser Etappe keine Dateien.</value>
+    <value>Die Vorschau selbst ist schreibgeschützt. Eine Entfernung erfordert die Freigabe und einen verifizierten Ersatz.</value>
   </data>
   <data name="GogArchive.Cleanup.Note" xml:space="preserve">
     <value>Dateien ohne Paketbeleg sind geschützt. Die Prüfung gilt für die zum Prüfzeitpunkt beobachteten Dateien und kooperierenden Prozesse.</value>
@@ -3182,7 +3182,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Ersatzgeneration</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Automatische Bereinigung für künftige belegte Ablösungen in diesem Archiv vormerken? Bestehende Belege und Datumsangaben erteilen keine Freigabe. Diese Etappe zeigt nur eine Vorschau.</value>
+    <value>Veraltete Installer nach künftigen belegten Ablösungen in diesem Archiv automatisch entfernen? Bestehende Belege und Datumsangaben erteilen keine Freigabe.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
@@ -3261,5 +3261,77 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
     <value>Aus einer Metadatensicherung wiederhergestellt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Approve" xml:space="preserve">
+    <value>Markierte Originale freigeben</value>
+  </data>
+  <data name="GogArchive.Cleanup.Retry" xml:space="preserve">
+    <value>Ausgewählte Bereinigung wiederholen</value>
+  </data>
+  <data name="GogArchive.Cleanup.MarkOriginals" xml:space="preserve">
+    <value>Originalsatz zur Freigabe markieren</value>
+  </data>
+  <data name="GogArchive.Cleanup.SelectOriginals" xml:space="preserve">
+    <value>Markiere die Original-Installer-Sätze zur Freigabe.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ApprovePrompt" xml:space="preserve">
+    <value>Diese Original-Installer nach erfolgreicher Prüfung zur Löschung freigeben?</value>
+  </data>
+  <data name="GogArchive.Cleanup.Result" xml:space="preserve">
+    <value>{0} bestätigt entfernt · {1} logische Dateigröße · {2} ausstehend</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Replacement" xml:space="preserve">
+    <value>Bereinigung wegen unvollständigem oder verändertem Ersatz gesperrt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Source" xml:space="preserve">
+    <value>Bereinigung wegen verändertem Vorgängerordner gesperrt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.Busy" xml:space="preserve">
+    <value>Das Archiv wird verwendet. Nach Abschluss des laufenden Vorgangs erneut versuchen.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.Protected" xml:space="preserve">
+    <value>Die Bereinigung ist derzeit geschützt oder pausiert.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.VolumeUnavailable" xml:space="preserve">
+    <value>Das Archivmedium konnte nicht bestätigt werden.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Run.PersistenceFailed" xml:space="preserve">
+    <value>Die Bereinigung wurde gestoppt. Der Fortschritt konnte nicht gespeichert oder überprüft werden.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
+    <value>Ausstehend</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Removed" xml:space="preserve">
+    <value>Bestätigt entfernt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Missing" xml:space="preserve">
+    <value>Fehlt · übersprungen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Changed" xml:space="preserve">
+    <value>Verändert oder unsicher · geschützt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Shared" xml:space="preserve">
+    <value>Gemeinsam verwendet · geschützt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Failed" xml:space="preserve">
+    <value>Fehlgeschlagen · Wiederholung möglich</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.Uncertain" xml:space="preserve">
+    <value>Entfernung ungewiss</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.AccessDenied" xml:space="preserve">
+    <value>Zugriff verweigert</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Busy" xml:space="preserve">
+    <value>Datei wird verwendet</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Read" xml:space="preserve">
+    <value>Installer konnte nicht gelesen werden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Unlink" xml:space="preserve">
+    <value>Datei konnte nicht entfernt werden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Failure.Replacement" xml:space="preserve">
+    <value>Ersatz hat sich während der Prüfung verändert</value>
   </data>
 </root>

@@ -8,7 +8,9 @@ using Retromind.Services.Stores;
 
 namespace Retromind.Services.Downloads;
 
-internal sealed class DownloadQueueStore(string path) : IDisposable
+internal enum DownloadQueueCheckpoint { BeforeDirectorySync, Synced }
+
+internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckpoint>? checkpoint = null) : IDisposable
 {
     internal const int Capacity = 1000;
     private const int MaxQueueBytes = 2 * 1024 * 1024;
@@ -47,6 +49,12 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
                 jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
+            if (jobs.Any(job => job.PublishedArchiveGeneration != null))
+            {
+                using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
+                parent.Flush();
+                VerifyLease();
+            }
             return state;
         }
         catch
@@ -65,11 +73,17 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs));
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
+        using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(_directory, path, stream =>
         {
             stream.Write(bytes);
             ((FileStream)stream).Flush(flushToDisk: true);
         });
+        checkpoint?.Invoke(DownloadQueueCheckpoint.BeforeDirectorySync);
+        VerifyLease();
+        parent.Flush();
+        VerifyLease();
+        checkpoint?.Invoke(DownloadQueueCheckpoint.Synced);
     }
 
     private void VerifyLease()
@@ -89,6 +103,9 @@ internal sealed class DownloadQueueStore(string path) : IDisposable
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog) &&
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
+        (job.PublishedArchiveGeneration == null || job is
+            { State: DownloadState.Completed, ArchiveDownload: not null, PublishedArchiveGeneration.Length: 64 } &&
+            job.PublishedArchiveGeneration.All(Uri.IsHexDigit)) &&
         (job.ArchiveDownload == null || job is
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller, InstallRequested: false, RepairRequested: false,
                 Automatic: false, PendingInstallation: null } &&

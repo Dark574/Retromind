@@ -31,7 +31,10 @@ public static class GogArchiveStrings
     public static string CleanupPreview => Get("Cleanup.Preview", "Cleanup preview");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
-    public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "Read-only preview. Retromind does not delete files in this version.");
+    public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "The preview itself is read-only. Removal requires permission and a verified replacement.");
+    public static string CleanupApprove => Get("Cleanup.Approve", "Approve marked originals");
+    public static string CleanupMarkOriginals => Get("Cleanup.MarkOriginals", "Mark original set for approval");
+    public static string CleanupRetry => Get("Cleanup.Retry", "Retry selected cleanup");
     public static string CleanupNote => Get("Cleanup.Note", "Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.");
     public static string CleanupCheck => Get("Cleanup.Check", "Check predecessor and replacement");
     public static string CleanupPrevious => Get("Cleanup.Previous", "Predecessor");

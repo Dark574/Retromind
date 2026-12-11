@@ -30,6 +30,8 @@ public sealed record DownloadSettings
     public Guid? GogCleanupConsent { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogCleanupArchiveId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GogCleanupFileSystem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GogCleanupNewProfileDefault { get; init; }
 
@@ -40,13 +42,13 @@ public sealed record DownloadSettings
     internal DownloadSettings ProtectExistingInstallers() => this with
     {
         GogRetention = GogInstallerRetention.KeepAll, GogCleanupConsent = null,
-        GogCleanupArchiveId = null, GogCleanupNewProfileDefault = false
+        GogCleanupArchiveId = null, GogCleanupFileSystem = null, GogCleanupNewProfileDefault = false
     };
 
-    internal DownloadSettings AllowFutureCleanup(string archiveId) => this with
+    internal DownloadSettings AllowFutureCleanup(string archiveId, string? fileSystem = null) => this with
     {
         GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = Guid.NewGuid(),
-        GogCleanupArchiveId = archiveId, GogCleanupNewProfileDefault = false
+        GogCleanupArchiveId = archiveId, GogCleanupFileSystem = fileSystem, GogCleanupNewProfileDefault = false
     };
 
     internal long BytesPerSecond => MegabytesPerSecond <= 0

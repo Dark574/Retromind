@@ -29,6 +29,8 @@ public sealed class DownloadManagerService
         ImmutableHashSet<(string, string?)>.Empty;
     private DownloadSettings _settings = new();
     private ExecuteDownloadAsync? _execute;
+    private Func<IReadOnlyList<DownloadJob>, DownloadSettings, Func<bool>, Task>? _archiveCleanup;
+    private bool _archiveCleanupRequested;
     private Task _worker = Task.CompletedTask;
     private ActiveJob? _active;
     private bool _queuePaused;
@@ -41,9 +43,10 @@ public sealed class DownloadManagerService
     public DownloadManagerService(IErrorService errors)
         : this(Path.Combine(AppPaths.DataRoot, "State", "downloads.json"), errors, TimeProvider.System) { }
 
-    internal DownloadManagerService(string path, IErrorService errors, TimeProvider time)
+    internal DownloadManagerService(string path, IErrorService errors, TimeProvider time,
+        Action<DownloadQueueCheckpoint>? queueCheckpoint = null)
     {
-        _store = new DownloadQueueStore(path);
+        _store = new DownloadQueueStore(path, queueCheckpoint);
         _errors = errors;
         _time = time;
     }
@@ -226,7 +229,8 @@ public sealed class DownloadManagerService
     }
 
     internal void Start(DownloadSettings? settings, ExecuteDownloadAsync execute,
-        IEnumerable<string>? excludedItemIds = null)
+        IEnumerable<string>? excludedItemIds = null,
+        Func<IReadOnlyList<DownloadJob>, DownloadSettings, Func<bool>, Task>? archiveCleanup = null)
     {
         lock (_gate)
         {
@@ -235,6 +239,8 @@ public sealed class DownloadManagerService
 
             _settings = settings ?? new();
             _execute = execute;
+            _archiveCleanup = archiveCleanup;
+            _archiveCleanupRequested = archiveCleanup != null;
             _stopping = false;
             _automaticUpdateExclusions.Clear();
             if (excludedItemIds != null)
@@ -269,7 +275,10 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
         {
+            var previous = _settings;
             _settings = settings ?? new();
+            if (previous != _settings && _archiveCleanup != null)
+                _archiveCleanupRequested = true;
             if (_settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall &&
                 _jobs.Any(IsWaitingForAutomaticEpicInstallation))
             {
@@ -279,6 +288,26 @@ public sealed class DownloadManagerService
             }
             Notify();
         }
+    }
+
+    internal void RequestArchiveCleanup()
+    {
+        lock (_gate)
+        {
+            _archiveCleanupRequested = _archiveCleanup != null;
+            Notify();
+        }
+    }
+
+    internal bool CanRunArchiveCleanup(DownloadSettings requested)
+    {
+        lock (_gate)
+            return _loaded && !_stopping && !_persistenceFailed && !_queuePaused &&
+                _settings.GogRetention == GogInstallerRetention.RemoveSuperseded &&
+                _settings.GogCleanupConsent == requested.GogCleanupConsent &&
+                _settings.GogCleanupArchiveId == requested.GogCleanupArchiveId &&
+                _settings.GogCleanupFileSystem == requested.GogCleanupFileSystem &&
+                GogArchiveTarget.Capture(_settings) == GogArchiveTarget.Capture(requested);
     }
 
     private static bool IsWaitingForAutomaticEpicInstallation(DownloadJob job) =>
@@ -329,6 +358,8 @@ public sealed class DownloadManagerService
                 return;
 
             _queuePaused = !_queuePaused;
+            if (!_queuePaused && _archiveCleanup != null)
+                _archiveCleanupRequested = true;
             if (_queuePaused && _active is { Installing: false, InterruptedJob: null } active &&
                 !CanRunDuringQueuePause(active.Job))
                 active.InterruptedJob = active.Job with { State = DownloadState.Queued, Reason = DownloadReason.None };
@@ -519,15 +550,24 @@ public sealed class DownloadManagerService
         {
             while (true)
             {
-                DownloadJob? next;
+                DownloadJob? next = null;
+                DownloadJob[]? completed = null;
                 DownloadSettings settings;
-                TimeSpan? wait;
+                TimeSpan? wait = null;
                 lock (_gate)
                 {
                     if (_stopping || _persistenceFailed)
                         return;
                     settings = _settings;
-                    (next, wait) = SelectJob(settings);
+                    if (_archiveCleanupRequested && !_queuePaused && _archiveCleanup != null)
+                    {
+                        _archiveCleanupRequested = false;
+                        if (settings.GogRetention == GogInstallerRetention.RemoveSuperseded &&
+                            settings.GogCleanupConsent != null)
+                            completed = _jobs.Where(job => job.PublishedArchiveGeneration != null).ToArray();
+                    }
+                    if (completed == null)
+                        (next, wait) = SelectJob(settings);
                     if (next != null)
                     {
                         Update(next with { State = DownloadState.Downloading, Reason = DownloadReason.None });
@@ -537,7 +577,9 @@ public sealed class DownloadManagerService
                     }
                 }
 
-                if (next == null)
+                if (completed != null)
+                    await _archiveCleanup!(completed, settings, () => CanRunArchiveCleanup(settings)).ConfigureAwait(false);
+                else if (next == null)
                     await WaitForWakeAsync(wait).ConfigureAwait(false);
                 else
                     await RunJobAsync(next, settings).ConfigureAwait(false);
@@ -678,7 +720,12 @@ public sealed class DownloadManagerService
             else
                 _blockedUntil.Remove(job.Id);
 
-            Update(ConfirmPendingInstallation(finished));
+            if (finished is { State: DownloadState.Completed, ArchiveDownload: not null } &&
+                active.InterruptedJob == null && outcome.State == DownloadState.Completed)
+                finished = finished with { PublishedArchiveGeneration = outcome.PublishedArchiveGeneration };
+            if (Update(ConfirmPendingInstallation(finished)) && finished.PublishedArchiveGeneration != null &&
+                _archiveCleanup != null)
+                _archiveCleanupRequested = true;
             Notify();
         }
     }

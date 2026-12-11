@@ -168,7 +168,8 @@ public sealed partial class GogArchiveInventory
         private async Task CompareProductAsync(string id, GogArchiveAssignment? assignment, string? parent,
             GogInstallService.ArchiveProductMetadata data, IReadOnlyList<GogArchivePackageReceipt> receipts, bool explicitOffer)
         {
-            var exact = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider).ToLookup(
+            var exact = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider &&
+                receipt.Cleanup?.HasRemoval != true).ToLookup(
                 receipt => (receipt.Platform, Language: receipt.Language!));
             var current = data.Groups.Where(group => group.Language.Length > 0).ToLookup(group => (group.Platform, group.Language));
             var historicalPlatforms = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Historical)

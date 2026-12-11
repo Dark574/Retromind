@@ -31,13 +31,14 @@ internal sealed record DownloadJob(
     DownloadReason Reason = DownloadReason.None, bool PayloadReady = false, string? Platform = null,
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
     StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
-    GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null);
+    GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null,
+    string? PublishedArchiveGeneration = null);
 
 internal readonly record struct DownloadProgress(long Bytes, long? Total, double? BytesPerSecond = null, double? Fraction = null);
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
-    DateTimeOffset? RetryAt = null);
+    DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.

@@ -16,12 +16,12 @@ internal sealed partial class GogArchiveManifestStore
     private static byte[] RestoredMetadata(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
     {
         if (binding.Receipt is not { } receipt ||
-            receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null } &&
+            receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null } &&
             receipt.Replaces.IsEmpty)
             return file.Bytes;
         var restored = JsonSerializer.SerializeToUtf8Bytes(receipt with
         {
-            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null
+            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null, Cleanup = null
         }, JsonOptions);
         if (restored.Length > MaxReceiptBytes)
             throw new InvalidDataException("The restored GOG package receipt exceeds the archive limit.");
