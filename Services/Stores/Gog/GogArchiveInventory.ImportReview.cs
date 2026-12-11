@@ -331,21 +331,56 @@ public sealed partial class GogArchiveInventory
                 ? state.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer)
                 : rows.Where(row => IsOpen(row) && (work.Path == null || FileSystemPathIdentity.Equals(work.Path, row.Path)))
                     .Select(row => row.Path).ToHashSet(FileSystemPathIdentity.Comparer);
-            var jobs = rows.Where(row => IsOpen(row) && targetPaths.Contains(row.Path))
-                .SelectMany(row =>
-                {
-                    var path = row.Installer?.Reference.Directory ?? row.Path;
-                    return row.ReviewProductId is { } id
-                        ? [(Id: id, Path: path)] : row.Products.Select(product => (product.Id, Path: path));
-                })
-                .Where(item => state.Titles.ContainsKey(item.Id))
-                .ToLookup(item => item.Id, item => item.Path, StringComparer.Ordinal);
             state.PendingPaths = targetPaths.ToArray();
             var blocked = state.BlockedProduct;
             state.Paused = false;
             state.BlockedStatus = null;
             state.RetryAt = null;
             state.Save(_reviewFile);
+
+            var registered = RegisteredImportScopes(manifest);
+            var families = RegisteredFamilyJobs(rows).Select(job => job.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var id in families.OrderByDescending(id => id == blocked).ThenBy(id => id, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                state.BlockedProduct = id;
+                await ReviewProductAsync(id, [], session, loadDlcList: true).ConfigureAwait(false);
+                PublishImportProgress();
+            }
+            if (families.Count > 0)
+            {
+                ApplyImportMetadata();
+                rows = BuildImportRows(manifest);
+                var openFamilies = RegisteredFamilyJobs(rows).Select(job => job.Key).ToHashSet(StringComparer.Ordinal);
+                var assigned = manifest.Assignments.Select(assignment => assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+                var untitled = _importCatalog.Products.Where(product => !product.HasKnownTitle && !assigned.Contains(product.Id) &&
+                    product.BaseProductId is { } parent && openFamilies.Contains(parent) && families.Contains(parent) &&
+                    !_unclearParents.Contains(product.Id)).OrderByDescending(product => product.Id == blocked)
+                    .ThenBy(product => product.Id, StringComparer.Ordinal).ToArray();
+                foreach (var dlc in untitled)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    state.BlockedProduct = dlc.Id;
+                    await ReviewProductAsync(dlc.Id, [], session, expectedParent: dlc.BaseProductId).ConfigureAwait(false);
+                    PublishImportProgress();
+                }
+                if (untitled.Length > 0)
+                {
+                    ApplyImportMetadata();
+                    rows = BuildImportRows(manifest);
+                }
+            }
+
+            var jobs = rows.Where(row => IsOpen(row) && targetPaths.Contains(row.Path))
+                .SelectMany(row =>
+                {
+                    var path = row.Installer?.Reference.Directory ?? row.Path;
+                    return row.ReviewProductId is { } id
+                        ? families.Contains(id) ? [] : [(Id: id, Path: path)]
+                        : row.Products.Select(product => (product.Id, Path: path));
+                })
+                .Where(item => state.Titles.ContainsKey(item.Id))
+                .ToLookup(item => item.Id, item => item.Path, StringComparer.Ordinal);
             foreach (var job in jobs.OrderByDescending(job => job.Key == blocked).ThenBy(job => job.Key, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
@@ -356,18 +391,27 @@ public sealed partial class GogArchiveInventory
             }
             state.BlockedProduct = null;
             state.PendingPaths = [];
+
+            IEnumerable<IGrouping<string, GogArchiveImportRow>> RegisteredFamilyJobs(IEnumerable<GogArchiveImportRow> candidates) => candidates
+                .Where(row => IsOpen(row) && targetPaths.Contains(row.Path) && row.ReviewProductId != null &&
+                    row.Reason == GogArchiveImportReason.AdditionalInstaller && row.Installer is { } installer &&
+                    _folders.TryGetValue(installer.Reference.Directory, out var folder) &&
+                    RegisteredImportBase(Ancestors(folder), registered)?.ProductId == row.ReviewProductId)
+                .GroupBy(row => row.ReviewProductId!, StringComparer.Ordinal);
         }
 
         private static bool IsOpen(GogArchiveImportRow row) => (row.Products.Count > 0 || row.ReviewProductId != null) &&
             row.Reason != GogArchiveImportReason.LeftOpen &&
             row.Status is GogArchiveImportStatus.Provisional or GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.NotAssessed;
 
-        private async Task ReviewProductAsync(string id, IReadOnlyList<Folder> folders, GogAuthService.CatalogSession session)
+        private async Task ReviewProductAsync(string id, IReadOnlyList<Folder> folders, GogAuthService.CatalogSession session,
+            bool loadDlcList = false, string? expectedParent = null)
         {
             var state = _review!;
             state.Products.TryGetValue(id, out var product);
             GogInstallService.ArchiveProductMetadata? live = null;
             if (product == null || !GogArchiveImportCheckpoint.IsFresh(product.FetchedAt) ||
+                loadDlcList && product is { DlcTitles: null, DlcLookupCompleted: false, Missing: false } ||
                 product is { DlcTitles: null, DlcIds.Length: > 0 } && folders.Any(folder => HasUnidentifiedCompanion(folder, id)))
             {
                 live = await ReadProductAsync().ConfigureAwait(false);
@@ -431,6 +475,13 @@ public sealed partial class GogArchiveInventory
             GogArchiveImportProduct Register(GogInstallService.ArchiveProductMetadata metadata, GogArchiveImportProduct? previous)
             {
                 var next = GogArchiveImportProduct.From(metadata, previous);
+                if (loadDlcList && previous != null && GogArchiveImportCheckpoint.IsFresh(previous.FetchedAt))
+                    next = next with { DlcIds = next.DlcIds.Union(previous.DlcIds, StringComparer.Ordinal).ToArray() };
+                next = next with
+                {
+                    BaseProductId = next.BaseProductId ?? expectedParent,
+                    DlcLookupCompleted = loadDlcList || next.DlcLookupCompleted
+                };
                 state.Products[id] = next;
                 PublishImportProgress();
                 return next;
@@ -512,6 +563,7 @@ public sealed partial class GogArchiveInventory
                 folder.ImportDirectoryHints.Clear();
                 folder.ImportDirectoryHintExact = false;
                 folder.ImportNameHints.Clear();
+                folder.ImportExactNames.Clear();
                 folder.ImportStrongNames.Clear();
                 folder.ImportUnmatchedInstallerTitles.Clear();
                 folder.ImportFileHints.Clear();

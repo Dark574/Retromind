@@ -286,6 +286,127 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(GogArchiveManifestStatus.Missing, (await setup.Store.LoadAsync(setup.Settings)).Status);
     }
 
+    [Fact]
+    public async Task RegisteredBaseFindsOwnedDlcsInTheSameReviewAndKeepsConflictsOpen()
+    {
+        using var root = new TemporaryDirectory();
+        const string folder = "Arcadia Archive";
+        const string baseFile = "setup_arcadia_1.2_(85664).exe";
+        using var api = new Api(["11", "12", "13", "15", "16", "17", "18", "21", "99"], ["11", "17", "99"]);
+        api.AddProduct("11", "Arcadia", []);
+        api.AddProduct("13", "Arcadia - The Pits", []);
+        api.AddProduct("15", "Arcadia - Caves", []);
+        api.AddProduct("16", "Arcadia - Expansion: Caves", []);
+        api.AddProduct("17", "Arcadia Standalone", []);
+        api.AddProduct("18", "Arcadia - Year One", []);
+        api.AddProduct("99", "Unrelated product", []);
+        api.Responses["/products/11"] = () => DlcFamily("11", "Arcadia",
+            ("12", "Arcadia: Ragnarök"), ("13", null), ("14", "Arcadia - Unowned"),
+            ("15", "Arcadia - Caves"), ("16", "Arcadia - Expansion: Caves"), ("18", "Arcadia - Year One"));
+
+        var files = new Dictionary<string, string?>
+        {
+            ["setup_arcadia_ragnarok_1.2_(85664).exe"] = "12",
+            ["setup_arcadia_the_pits_1.2_(85664).exe"] = "13",
+            ["setup_arcadia_unowned_1.2_(85664).exe"] = null,
+            ["setup_arcadia_caves_1.2_(85664).exe"] = null,
+            ["setup_arcadia_standalone_1.2_(85664).exe"] = null,
+            ["setup_arcadia_year_one_1.2_(85664).exe"] = null,
+            ["setup_arcadia_ragnarok_deluxe_1.2_(85664).exe"] = null,
+            ["start.sh"] = null
+        };
+        var local = files.Keys.Append(baseFile).Concat(["Independent/setup_independent_1.2.exe",
+            "Independent/setup_arcadia_ragnarok_1.2_(85664).exe"]).Select(file => root.CreateFile($"archive/{folder}/{file}", "local fixture")).ToArray();
+        root.CreateDirectory("archive", "Already Assigned");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new("11", "Arcadia", folder, InstallerSets: [new(folder, baseFile)]),
+            new("18", "Arcadia - Year One", "Already Assigned", "11"),
+            new("21", "Independent Expansion", folder + "/Independent", "99",
+                InstallerSets: [new(folder + "/Independent", "setup_independent_1.2.exe")]));
+        var manifest = File.ReadAllText(GogArchiveManifestTests.Primary(root));
+        var checkpoint = root.GetPath("profile/import.json");
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(local);
+
+        var before = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        Assert.Empty(DlcSuggestions(before));
+        Assert.DoesNotContain("/products/11", api.RequestPaths);
+        var requestsBefore = api.RequestPaths.Count;
+        var reviewed = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Review, checkpointFile: checkpoint);
+        var suggestions = DlcSuggestions(reviewed);
+        var expected = files.Where(pair => pair.Value != null).Select(pair => (pair.Key, pair.Value!)).Order().ToArray();
+        var falseSuggestions = suggestions.Except(expected).ToArray();
+        Assert.Empty(falseSuggestions);
+        Assert.Equal(expected, suggestions);
+        Assert.Contains(reviewed.Rows, row => row.Status == GogArchiveImportStatus.Confirmed && row.Installer?.Reference.FileName == baseFile);
+        Assert.Contains(reviewed.Rows, row => row.Reason == GogArchiveImportReason.ExistingAssignment &&
+            row.Installer?.Reference.FileName == "setup_arcadia_year_one_1.2_(85664).exe");
+        var duplicate = Assert.Single(reviewed.Rows, row => row.Installer?.Reference.FileName == "setup_arcadia_caves_1.2_(85664).exe");
+        Assert.Equal(GogArchiveImportStatus.Ambiguous, duplicate.Status);
+        Assert.Equal(new[] { "15", "16" }, duplicate.Products.Select(product => product.Id).Order());
+        Assert.DoesNotContain(api.RequestPaths, path => path is "/products/14" or "/products/18" or "/products/99" || path.StartsWith("/downlink/"));
+        Assert.Single(api.RequestPaths, path => path == "/products/11");
+        Assert.Single(api.RequestPaths, path => path == "/products/13");
+        Assert.Equal(0, reviewed.Metrics.InstallerOpens);
+        output.WriteLine($"Registered DLC replay · suggestions {DlcSuggestions(before).Length} → {suggestions.Length} · manual {files.Count} → {files.Count - suggestions.Length} · review requests {api.RequestPaths.Count - requestsBefore} · false suggestions {falseSuggestions.Length}");
+
+        using var restarted = new Api(["11", "12", "13", "15", "16", "17", "18", "21", "99"], ["11", "17", "99"]);
+        await restarted.SignInAsync();
+        var warm = await restarted.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Review, checkpointFile: checkpoint);
+        Assert.Equal(expected, DlcSuggestions(warm));
+        Assert.Empty(restarted.RequestPaths);
+        Assert.False(monitor.HasActivity());
+        Assert.Equal(manifest, File.ReadAllText(GogArchiveManifestTests.Primary(root)));
+
+        static (string File, string Id)[] DlcSuggestions(GogArchiveImportPreview preview) => preview.Rows
+            .Where(row => row.Status == GogArchiveImportStatus.Suggested && row.Products.Single().BaseProductId != null)
+            .Select(row => (row.Installer!.Reference.FileName, row.Products.Single().Id)).Order().ToArray();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task RegisteredDlcReviewStopsAtTheFirstRestrictionAndKeepsDiscoveredTitles(HttpStatusCode status)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12", "21", "31"], ["11", "21", "31"]);
+        var assignments = new[] { (Id: "11", Title: "Arcadia"), (Id: "21", Title: "Labyrinth"), (Id: "31", Title: "Ruins") }
+            .Select(family =>
+            {
+                root.CreateFile($"archive/{family.Title}/setup_base_1.0.exe", "base fixture");
+                root.CreateFile($"archive/{family.Title}/setup_{family.Title.ToLowerInvariant()}_expedition_1.1.exe", "extra fixture");
+                api.AddProduct(family.Id, family.Title, []);
+                return new GogArchiveAssignment(family.Id, family.Title, family.Title,
+                    InstallerSets: [new(family.Title, "setup_base_1.0.exe")]);
+            }).ToArray();
+        api.Responses["/products/11"] = () => DlcFamily("11", "Arcadia", ("12", "Arcadia Expedition"));
+        api.Responses["/products/21"] = () =>
+        {
+            var response = new HttpResponseMessage(status);
+            if (status == HttpStatusCode.TooManyRequests)
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromMinutes(3));
+            return response;
+        };
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, assignments);
+        var checkpoint = root.GetPath("profile/import.json");
+        var review = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Review, checkpointFile: checkpoint);
+
+        Assert.Equal(new[] { "/account/getFilteredProducts", "/user/data/games", "/products/11", "/products/21" }, api.RequestPaths);
+        Assert.Equal(status, review.HttpRestriction!.Status);
+        Assert.Equal(status == HttpStatusCode.TooManyRequests, review.RetryAt.HasValue);
+        Assert.True(review.ReviewPaused);
+        Assert.Equal("12", Assert.Single(review.Rows, row => row.Status == GogArchiveImportStatus.Suggested).Products.Single().Id);
+        Assert.Equal(0, review.Metrics.InstallerOpens);
+    }
+
+    private static HttpResponseMessage DlcFamily(string id, string title, params (string Id, string? Title)[] dlcs) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(new
+        {
+            id, title, expanded_dlcs = dlcs.Select(dlc => new { id = dlc.Id, title = dlc.Title }),
+            downloads = new { installers = Array.Empty<object>() }
+        }), Encoding.UTF8, "application/json")
+    };
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

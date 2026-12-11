@@ -118,6 +118,8 @@ public sealed partial class GogArchiveInventory
                     {
                         if (hint.Products.Count > 0)
                             folder.ImportNameHints.Add(hint.Products);
+                        if (hint.ExactProducts != null)
+                            folder.ImportExactNames.UnionWith(hint.ExactProducts);
                         if (hint.StrongProduct != null)
                             folder.ImportStrongNames.Add(hint.StrongProduct);
                         folder.ImportUnmatchedInstallerTitles.UnionWith(hint.UnmatchedStems);

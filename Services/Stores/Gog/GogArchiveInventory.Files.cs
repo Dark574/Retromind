@@ -38,13 +38,15 @@ public sealed partial class GogArchiveInventory
             internal HashSet<string> ImportMarkers { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportReceipts { get; } = new(StringComparer.Ordinal);
             internal List<HashSet<string>> ImportNameHints { get; } = [];
+            internal HashSet<string> ImportExactNames { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportStrongNames { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportUnmatchedInstallerTitles { get; } = new(StringComparer.Ordinal);
             internal Dictionary<string, ImportFileHint> ImportFileHints { get; } = new(FileSystemPathIdentity.Comparer);
             internal Dictionary<string, HashSet<string>> ImportReceiptFiles { get; } = new(FileSystemPathIdentity.Comparer);
         }
 
-        private sealed record ImportFileHint(HashSet<string> Products, string? StrongProduct, string[] UnmatchedStems);
+        private sealed record ImportFileHint(HashSet<string> Products, string? StrongProduct, string[] UnmatchedStems,
+            IReadOnlySet<string>? ExactProducts = null);
 
         private void Enumerate(Func<string, bool>? includeDirectory = null)
         {
