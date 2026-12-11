@@ -153,10 +153,12 @@ internal sealed partial class DesktopDownloadWorkflow
         return added;
     }
 
-    private void ShowInstallerPicker(Window owner)
+    private void ShowInstallerPicker(Window owner, string? productId, GogArchiveOfferSnapshot? known)
     {
         if (_installerPicker is { } existing)
         {
+            if (productId != null && existing.DataContext is GogInstallerPickerViewModel picker)
+                picker.OpenForProduct(productId, known);
             existing.Activate();
             return;
         }
@@ -164,27 +166,14 @@ internal sealed partial class DesktopDownloadWorkflow
             return;
 
         var dialog = new GogInstallerPickerView();
-        var model = new GogInstallerPickerViewModel(LoadAsync, QueueAsync);
+        var model = new GogInstallerPickerViewModel(
+            (catalog, id, ct) => ReadInstallerPickerAsync(gogArchive, _cleanupArchive, () => workspace.Settings.Downloads, catalog, id, ct),
+            QueueAsync);
         dialog.DataContext = model;
-        dialog.Opened += (_, _) => model.Load.Execute(null);
+        dialog.Opened += (_, _) => model.OpenForProduct(productId, known);
         dialog.Closed += (_, _) => { model.Cancel.Execute(null); _installerPicker = null; };
         _installerPicker = dialog;
         dialog.Show(owner);
-
-        async Task<GogArchiveOfferSnapshot?> LoadAsync(GogArchiveOfferSnapshot? known, string? id, CancellationToken ct)
-        {
-            if (workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
-                return null;
-            var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
-            if (!overview.CanCompare)
-                return null;
-            var catalog = known?.Settings == settings &&
-                ReferenceEquals(known.Comparison.AccountGeneration, gogArchive.ComparisonAccountGeneration)
-                ? known.Comparison.AccountProducts : null;
-            var result = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview, id, ct: ct,
-                onlySelected: true, knownCatalog: catalog);
-            return workspace.Settings.Downloads == settings ? new(settings, overview, result) : null;
-        }
 
         async Task<int> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan, CancellationToken ct)
         {
@@ -206,5 +195,22 @@ internal sealed partial class DesktopDownloadWorkflow
                 return 0;
             return manager.EnqueueArchives([job]);
         }
+    }
+
+    internal static async Task<GogArchiveOfferSnapshot?> ReadInstallerPickerAsync(GogArchiveInventory archive,
+        GogArchiveManifestStore store, Func<DownloadSettings?> getSettings, GogArchiveOfferSnapshot? known,
+        string? productId, CancellationToken ct)
+    {
+        if (getSettings() is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
+            return null;
+        var overview = await store.LoadOverviewAsync(settings, ct);
+        if (!overview.CanCompare)
+            return null;
+        var catalog = known?.Settings == settings &&
+            ReferenceEquals(known.Comparison.AccountGeneration, archive.ComparisonAccountGeneration) &&
+            known.Comparison.AccountProducts.Any(product => product.Id == productId) ? known.Comparison.AccountProducts : null;
+        var result = await archive.CompareArchiveAsync(store, settings, overview, productId, ct: ct,
+            onlySelected: true, knownCatalog: catalog);
+        return getSettings() == settings ? new(settings, overview, result) : null;
     }
 }

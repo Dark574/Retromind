@@ -159,6 +159,79 @@ public sealed class GogArchiveManagerTests
         Assert.Equal(1, model.ArchiveAttentionCount);
     }
 
+    [Theory]
+    [InlineData("11")]
+    [InlineData("22")]
+    [InlineData(null)]
+    public async Task ArchivePickerOpensWithTheSelectedProductAndNeverSelectsAnInstaller(string? productId)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "22", "33"], ["11", "33"]);
+        api.AddProduct("11", "Orbit", ["22", "44"],
+            api.Group("linux", "en", "base", "1", api.Part("setup.sh", "base")),
+            api.Group("windows", "en", "base-win", "1", api.Part("setup.exe", "windows")));
+        api.AddProduct("22", "Expansion", [], api.Group("windows", "de", "dlc", "1", api.Part("setup_dlc.exe", "extra")));
+        api.AddProduct("33", "Separate", [], api.Group("linux", "en", "other", "1", api.Part("setup_other.sh", "other")));
+        api.AddProduct("44", "Unowned Expansion", []);
+        root.CreateFile("archive/Orbit/setup.sh", "base");
+        root.CreateFile("archive/Orbit/setup_dlc.exe", "extra");
+        var context = await Prepare(root, api, new("11", "Orbit", "Orbit"), new("22", "Expansion", "Orbit", "11"));
+        Assert.Equal(2, (await Adopt(api, context)).Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        var known = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings,
+            null, "11", CancellationToken.None);
+        Assert.NotNull(known);
+        var queues = 0;
+        GogArchiveOfferSnapshot? loaded = null;
+        var picker = new GogInstallerPickerViewModel(async (catalog, id, ct) =>
+        {
+            loaded = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings, catalog, id, ct);
+            return loaded;
+        }, (_, _, _) => Task.FromResult(++queues));
+        using var archive = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), context.Store,
+            downloadInstaller: picker.OpenForProduct);
+        await archive.LoadAssignments.ExecuteAsync(null);
+        archive.SetKnownArchiveUpdates(known);
+        archive.ToggleDlcGroup.Execute(Assert.Single(archive.ArchiveRows));
+        archive.SelectedArchiveRow = productId == null ? null : Assert.Single(archive.ArchiveRows, row => row.Product.Id == productId);
+
+        Assert.True(archive.DownloadInstaller.CanExecute(null));
+        archive.DownloadInstaller.Execute(null);
+        await picker.Load.ExecutionTask!;
+
+        Assert.NotNull(loaded);
+        Assert.Equal(productId, picker.SelectedProduct?.Product.Id);
+        Assert.Null(picker.SelectedVariant);
+        Assert.False(picker.Queue.CanExecute(null));
+        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "44");
+        if (productId == null)
+        {
+            Assert.Empty(picker.Variants);
+            Assert.Equal(0, loaded.Comparison.Metrics.ProductRequests);
+        }
+        else
+        {
+            Assert.Equal(0, loaded.Comparison.Metrics.LibraryRequests);
+            Assert.Equal(0, loaded.Comparison.Metrics.OwnershipRequests);
+            Assert.All(loaded.Comparison.Variants, variant => Assert.Equal(productId, variant.ProductId));
+            Assert.Contains(picker.Variants, variant => variant.Status == GogArchiveStrings.Get("Update.Current", "Current"));
+            Assert.Equal(productId == "11" ? 2 : 1, picker.Variants.Count);
+            if (productId == "11")
+                Assert.Equal(1, loaded.Comparison.Metrics.ProductRequests); // Known DLC title reused.
+            Assert.Equal("Expansion", Assert.Single(picker.Products, item => item.Product.Id == "22").Product.Title);
+        }
+
+        picker.Search = "Separate";
+        picker.SelectedProduct = Assert.Single(picker.Products);
+        Assert.True(picker.Resolve.CanExecute(null));
+        await picker.Resolve.ExecuteAsync(null);
+        Assert.Equal("33", picker.SelectedProduct?.Product.Id);
+        Assert.Single(picker.Variants);
+        Assert.Null(picker.SelectedVariant);
+        Assert.False(picker.Queue.CanExecute(null));
+        Assert.Equal(0, queues);
+    }
+
     [Fact]
     public async Task VerificationRefreshesArchiveStatusAndShowsSpecificFailuresWithoutAnotherProviderCheck()
     {

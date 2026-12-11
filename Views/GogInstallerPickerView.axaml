@@ -11,7 +11,7 @@
             <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.ResolveVariants}" Command="{Binding Resolve}" />
         </Grid>
         <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="16" IsEnabled="{Binding !Busy}">
-            <ListBox ItemsSource="{Binding Products}" SelectedItem="{Binding SelectedProduct}">
+            <ListBox ItemsSource="{Binding Products}" SelectedItem="{Binding SelectedProduct}" AutoScrollToSelectedItem="True">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportProductOption">
                         <StackPanel>

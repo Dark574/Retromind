@@ -116,7 +116,7 @@ public sealed partial class GogArchiveInventoryViewModel
         snapshot.Overview.Receipts.Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal)
             .SetEquals(current.Receipts.Select(receipt => receipt.GenerationId)) ? snapshot.Comparison : null;
 
-    private void ConfigureArchiveManager(Action? download)
+    private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
         BackToArchive = new RelayCommand(() =>
         {
@@ -127,7 +127,12 @@ public sealed partial class GogArchiveInventoryViewModel
         OpenAssignments = new RelayCommand(() => SelectedArchiveTab = 4);
         OpenIntegrity = new RelayCommand(OpenIntegrityPage);
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
-        DownloadInstaller = new RelayCommand(() => download?.Invoke(), () => download != null && CanCheckArchive());
+        DownloadInstaller = new RelayCommand(() =>
+        {
+            var known = _lastComparison is { } comparison && _overview is { } overview &&
+                ConfirmedSelectionFor(Root) is { } settings ? new GogArchiveOfferSnapshot(settings, overview, comparison) : _knownUpdates;
+            download?.Invoke(SelectedArchiveRow?.Product.Id, known);
+        }, () => download != null && CanCheckArchive());
         ToggleDlcGroup = new RelayCommand<ArchiveTableRow>(row =>
         {
             if (row?.HasChildren != true)

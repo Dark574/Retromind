@@ -27,7 +27,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase
     {
         _load = load;
         _queue = queue;
-        Load = new AsyncRelayCommand(ct => LoadAsync(null, ct), () => !Busy);
+        Load = new AsyncRelayCommand<string>((id, ct) => LoadAsync(id, ct), _ => !Busy);
         Resolve = new AsyncRelayCommand(ct => LoadAsync(SelectedProduct?.Product.Id, ct), () => !Busy && SelectedProduct != null);
         Queue = new AsyncRelayCommand(QueueAsync, () => !Busy && _offers != null && SelectedVariant?.Plan != null);
         Cancel = new RelayCommand(() => { Load.Cancel(); Resolve.Cancel(); Queue.Cancel(); }, () => Busy);
@@ -69,6 +69,18 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase
     }
 
     public Variant? SelectedVariant { get => _selectedVariant; set { if (SetProperty(ref _selectedVariant, value)) Refresh(); } }
+
+    internal void OpenForProduct(string? id, GogArchiveOfferSnapshot? known)
+    {
+        if (!Load.CanExecute(id) || id != null && SelectedProduct?.Product.Id == id && _offers != null)
+            return;
+        if (id != null)
+        {
+            _catalog ??= known;
+            Search = string.Empty;
+        }
+        Load.Execute(id);
+    }
 
     private async Task LoadAsync(string? id, CancellationToken ct)
     {

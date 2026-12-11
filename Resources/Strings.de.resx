@@ -470,7 +470,7 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Gog.Update.CheckNotApplicable" xml:space="preserve"><value>Dieses Spiel ist derzeit nicht über GOG installiert.</value></data>
     <data name="Gog.Update.CheckFailed" xml:space="preserve"><value>Die GOG-Update-Prüfung ist fehlgeschlagen.</value></data>
     <data name="EditMedia.GogDlcTitle" xml:space="preserve"><value>DLCs</value></data>
-    <data name="EditMedia.GogDlcHint" xml:space="preserve"><value>Zeigt eigene DLCs und deren verfügbare Offline-Installer.</value></data>
+    <data name="EditMedia.GogDlcHint" xml:space="preserve"><value>Zeigt DLCs aus der GOG-Bibliothek und die verfügbaren Offline-Installer.</value></data>
     <data name="EditMedia.GogManageDlcs" xml:space="preserve"><value>DLCs verwalten...</value></data>
     <data name="EditMedia.EpicManagementHint" xml:space="preserve"><value>Store-Aktionen werden sofort ausgeführt. Erfolgreich geänderte Starteinstellungen werden anschließend in diesem Editor neu geladen.</value></data>
     <data name="EditMedia.EpicStatusInstalled" xml:space="preserve"><value>Installiert</value></data>
@@ -479,7 +479,7 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="EditMedia.EpicStatusExternal" xml:space="preserve"><value>Startbereit – extern verwaltet</value></data>
     <data name="EditMedia.EpicInstalledVersionFormat" xml:space="preserve"><value>Installierte Version: {0}</value></data>
     <data name="EditMedia.EpicDlcTitle" xml:space="preserve"><value>DLCs</value></data>
-    <data name="EditMedia.EpicDlcHint" xml:space="preserve"><value>Zeigt eigene und über Legendary verwaltete DLCs.</value></data>
+    <data name="EditMedia.EpicDlcHint" xml:space="preserve"><value>Zeigt DLCs aus der Epic-Bibliothek, die sich über Legendary verwalten lassen.</value></data>
     <data name="EditMedia.Tab_Prefix" xml:space="preserve"><value>Prefix (Wine/Proton/UMU)</value></data>
     <data name="EditMedia.AssetsPrefixLabel" xml:space="preserve"><value>Asset-Präfix:</value></data>
     <data name="EditMedia.AssetsPrefixHint" xml:space="preserve"><value>Dieses Präfix verwenden, wenn du Dateien manuell im Library-Ordner hinzufügst.</value></data>
@@ -625,7 +625,7 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Epic.Uninstall.FailedFormat" xml:space="preserve"><value>Deinstallation fehlgeschlagen: {0}</value></data>
     <data name="Epic.Dlc.ContextMenu" xml:space="preserve"><value>DLCs verwalten...</value></data>
     <data name="Epic.Dlc.DialogTitle" xml:space="preserve"><value>Epic-Games-DLCs verwalten</value></data>
-    <data name="Epic.Dlc.Header" xml:space="preserve"><value>Eigene DLCs</value></data>
+    <data name="Epic.Dlc.Header" xml:space="preserve"><value>DLCs im Besitz</value></data>
     <data name="Epic.Dlc.SearchPlaceholder" xml:space="preserve"><value>Nach Titel oder Epic-App-Namen suchen...</value></data>
     <data name="Epic.Dlc.Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
     <data name="Epic.Dlc.Loading" xml:space="preserve"><value>DLCs werden über Legendary geladen...</value></data>
@@ -663,7 +663,7 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
 
     <!-- GOG -->
     <data name="Gog.Dlc.DialogTitle" xml:space="preserve"><value>GOG-DLCs verwalten</value></data>
-    <data name="Gog.Dlc.Header" xml:space="preserve"><value>Eigene DLCs</value></data>
+    <data name="Gog.Dlc.Header" xml:space="preserve"><value>DLCs im Besitz</value></data>
     <data name="Gog.Dlc.SearchPlaceholder" xml:space="preserve"><value>Nach Titel oder GOG-ID suchen...</value></data>
     <data name="Gog.Dlc.Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
     <data name="Gog.Dlc.Loading" xml:space="preserve"><value>DLCs werden von GOG geladen...</value></data>
@@ -2115,7 +2115,7 @@ Für diese GOG-Installation verwenden?</value>
     <value>Der Spielordner hat sich nach der Bestätigung geändert: {0}</value>
   </data>
   <data name="Store.PrefixPreservedFormat" xml:space="preserve">
-    <value>Der Wine-/Proton-Prefix wurde aus Sicherheitsgründen beibehalten. Er wird möglicherweise gemeinsam genutzt oder Retromind kann seinen Besitz nicht nachweisen:
+    <value>Der Wine-/Proton-Prefix wurde aus Sicherheitsgründen beibehalten. Er wird möglicherweise gemeinsam genutzt oder lässt sich nicht eindeutig Retromind zuordnen:
 {0}</value>
   </data>
   <data name="Gog.Uninstall.ConfirmManagedPrefixFormat" xml:space="preserve">
@@ -2566,7 +2566,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>{0} Spielupdates und {1} Installer-Updates einreihen?</value>
   </data>
   <data name="GogArchive.Picker.Resolve" xml:space="preserve">
-    <value>Varianten und besessene DLCs anzeigen</value>
+    <value>Installer und DLCs anzeigen</value>
   </data>
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>GOG-Bibliothek neu laden</value>
@@ -2863,7 +2863,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Nicht mehr angeboten</value>
   </data>
   <data name="GogArchive.Update.NotInAccount" xml:space="preserve">
-    <value>Im aktuellen GOG-Konto nicht verfügbar</value>
+    <value>Nicht in der aktuellen GOG-Bibliothek</value>
   </data>
   <data name="GogArchive.Update.NotRegistered" xml:space="preserve">
     <value>Im Archiv nicht registriert</value>
@@ -3373,7 +3373,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Noch nicht aufgelöste DLC-Titel: {0}.</value>
   </data>
   <data name="GogArchive.Import.OwnershipUnconfirmed" xml:space="preserve">
-    <value>Besitz nicht bestätigt</value>
+    <value>Für dieses GOG-Konto nicht bestätigt</value>
   </data>
   <data name="GogArchive.Import.UnresolvedProductTitle" xml:space="preserve">
     <value>Titel nicht aufgelöst (GOG {0})</value>
