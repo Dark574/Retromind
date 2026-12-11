@@ -71,7 +71,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             store.IsRecordedAtCurrentLocation(settings, snapshot, receipt));
 
     internal void Publish(GogArchiveDirectoryResult directory, LinuxFileSystemHelper.EntryIdentity sourceIdentity,
-        Func<bool> providerSessionCurrent, CancellationToken ct)
+        Func<bool> providerSessionCurrent, Func<string, bool> isLocalFile, CancellationToken ct)
     {
         foreach (var package in directory.Packages)
         {
@@ -87,7 +87,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 continue;
             if (IsImport && package.RecordedReceipt is { } unchanged)
             {
-                Add(store.ConfirmPreviouslyRecorded(settings, snapshot, unchanged, ct) with { Evidence = unchanged.Evidence ==
+                AddResult(store.ConfirmPreviouslyRecorded(settings, snapshot, unchanged, ct) with { Evidence = unchanged.Evidence ==
                     GogArchiveReceiptEvidence.Historical ? GogArchiveEvidence.Historical : GogArchiveEvidence.Recorded });
                 continue;
             }
@@ -97,32 +97,48 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             {
                 var issue = directory.Mapping == GogArchiveMappingStatus.Ambiguous || package.VariantAmbiguous
                     ? GogArchiveAdoptionIssue.Ambiguous : GogArchiveAdoptionIssue.None;
-                Add(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence,
+                AddResult(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence,
                     Issue: issue));
                 continue;
             }
             if (package.RecordedReceipt is { } recorded)
             {
-                Add(store.ConfirmPreviouslyRecorded(settings, snapshot, recorded, ct));
+                AddResult(store.ConfirmPreviouslyRecorded(settings, snapshot, recorded, ct));
                 continue;
             }
             var result = store.PublishPackage(settings, snapshot, assignment, directory.RelativePath, sourceIdentity,
                 package, providerSessionCurrent, ct);
             var parts = package.Parts.Where(part => part.Status is not
                 (GogArchivePartStatus.Verified or GogArchivePartStatus.Recorded or GogArchivePartStatus.Unchecked)).ToArray();
-            Add(result with { Evidence = package.Evidence, PartIssues = parts,
+            AddResult(result with { Evidence = package.Evidence, PartIssues = parts,
                 Issue = package.Evidence == GogArchiveEvidence.Unverified && package.LegacyRevision == null
                     ? GogArchiveAdoptionIssue.ProviderMetadataUnavailable : GogArchiveAdoptionIssue.None });
+
+            void AddResult(GogArchiveAdoptionItem item) => Add(IsImport ? item with
+            {
+                ProductTitle = package.Product.HasKnownTitle ? package.Product.Title : assignment.ProductTitle,
+                LocalFiles = names.Where(isLocalFile).Distinct(StringComparer.Ordinal).ToArray()
+            } : item);
         }
     }
 
-    internal void IncludeUnverifiedAssignments(Func<string, GogArchiveAdoptionIssue> explain)
+    internal void IncludeUnverifiedAssignments(Func<string, GogArchiveAdoptionIssue> explain,
+        Func<string, GogArchiveProduct?> findProduct, Func<GogArchiveInstallerReference, bool> isLocalFile)
     {
         var handled = Items.Select(item => item.ProductId).ToHashSet(StringComparer.Ordinal);
         foreach (var assignment in snapshot.Assignments)
             if (IncludesProduct(assignment.ProductId) && !handled.Contains(assignment.ProductId))
+            {
+                var product = findProduct(assignment.ProductId);
                 Add(new(assignment.ProductId, assignment.RelativePath, GogArchiveAdoptionStatus.Rejected,
-                    Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId)));
+                    Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId))
+                {
+                    ProductTitle = product is { HasKnownTitle: true } ? product.Title : assignment.ProductTitle,
+                    LocalFiles = assignment.BoundInstallers.Where(reference => isLocalFile(reference) &&
+                        IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]))
+                        .Select(reference => reference.FileName).Distinct(StringComparer.Ordinal).ToArray()
+                });
+            }
     }
 
     private void Add(GogArchiveAdoptionItem result)

@@ -86,6 +86,13 @@ public static class GogArchiveStrings
     public static string ImportTitle => Get("Import.Title", "Import assistant");
     public static string ImportCandidates => Get("Import.Candidates", "Product candidates");
     public static string ImportVerificationResults => Get("Import.VerificationResults", "Verification results");
+    public static string ImportShowResults => Get("Import.Results.Show", "Show results");
+    public static string ImportResultProduct => Get("Import.Results.Product", "Game or DLC");
+    public static string ImportResultInstaller => Get("Import.Results.Installer", "Local installer");
+    public static string ImportResultStatus => Get("Import.Results.Status", "Result");
+    public static string ImportResultFinding => Get("Import.Results.Finding", "Finding");
+    public static string ImportResultEmpty => Get("Import.Results.Empty", "No results match this filter.");
+    public static string ImportCopyReport => Get("Import.Results.Copy", "Copy report");
     public static string ImportFind => Get("Import.Find", "Find folder suggestions");
     public static string ImportReviewMenu => Get("Import.ReviewMenu", "Review open assignments");
     public static string ImportReviewOne => Get("Import.ReviewOne", "Check selected case");

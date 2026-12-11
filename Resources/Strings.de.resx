@@ -2712,6 +2712,12 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Adoption.Rejected" xml:space="preserve">
     <value>Unzureichender Nachweis oder mehrdeutige Zuordnung</value>
   </data>
+  <data name="GogArchive.Adoption.Saved" xml:space="preserve">
+    <value>Verifiziert und übernommen</value>
+  </data>
+  <data name="GogArchive.Adoption.AlreadyRecorded" xml:space="preserve">
+    <value>Bereits erfasst</value>
+  </data>
   <data name="GogArchive.Adoption.StaleAssignment" xml:space="preserve">
     <value>Archivzuordnung geändert</value>
   </data>
@@ -3072,6 +3078,57 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.VerificationResults" xml:space="preserve">
     <value>Verifikationsergebnisse</value>
   </data>
+  <data name="GogArchive.Import.Results.Show" xml:space="preserve">
+    <value>Ergebnisse anzeigen</value>
+  </data>
+  <data name="GogArchive.Import.Results.Last" xml:space="preserve">
+    <value>Letzte Verifikation · {0}</value>
+  </data>
+  <data name="GogArchive.Import.Results.Product" xml:space="preserve">
+    <value>Spiel oder DLC</value>
+  </data>
+  <data name="GogArchive.Import.Results.Installer" xml:space="preserve">
+    <value>Lokaler Installer</value>
+  </data>
+  <data name="GogArchive.Import.Results.Status" xml:space="preserve">
+    <value>Ergebnis</value>
+  </data>
+  <data name="GogArchive.Import.Results.Finding" xml:space="preserve">
+    <value>Befund</value>
+  </data>
+  <data name="GogArchive.Import.Results.Problems" xml:space="preserve">
+    <value>Zu prüfen</value>
+  </data>
+  <data name="GogArchive.Import.Results.All" xml:space="preserve">
+    <value>Alle Ergebnisse</value>
+  </data>
+  <data name="GogArchive.Import.Results.Successful" xml:space="preserve">
+    <value>Erfolgreiche Ergebnisse</value>
+  </data>
+  <data name="GogArchive.Import.Results.Empty" xml:space="preserve">
+    <value>Für diesen Filter liegen keine Ergebnisse vor.</value>
+  </data>
+  <data name="GogArchive.Import.Results.Copy" xml:space="preserve">
+    <value>Bericht kopieren</value>
+  </data>
+  <data name="GogArchive.Import.Results.Copied" xml:space="preserve">
+    <value>Bericht kopiert.</value>
+  </data>
+  <data name="GogArchive.Import.Results.CopyFailed" xml:space="preserve">
+    <value>Der Bericht konnte nicht kopiert werden.</value>
+  </data>
+  <data name="GogArchive.Import.Results.UnknownTitle" xml:space="preserve">
+    <value>Titel nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.Import.Results.UnidentifiedInstaller" xml:space="preserve">
+    <value>Kein Installer ermittelt</value>
+  </data>
+  <data name="GogArchive.Import.Results.ExistingReceipt" xml:space="preserve">
+    <value>Vorhandener Paketbeleg anhand lokaler Dateimerkmale geprüft.</value>
+  </data>
+  <data name="GogArchive.Import.Results.Cancelled" xml:space="preserve">
+    <value>Verifikation abgebrochen</value>
+  </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Ordnervorschläge ermitteln</value>
   </data>
@@ -3244,10 +3301,10 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Bestätigte Installer-Sätze werden verifiziert …</value>
   </data>
   <data name="GogArchive.Import.VerificationProgress" xml:space="preserve">
-    <value>{0} Sätze bearbeitet · {1:N0} Byte gelesen</value>
+    <value>{0} Sätze bearbeitet · {1} gelesen</value>
   </data>
   <data name="GogArchive.Import.Result" xml:space="preserve">
-    <value>{0} übernommen · {1} bereits erfasst · {2} zu prüfen · {3:N0} Byte gelesen</value>
+    <value>{0} übernommen · {1} bereits erfasst · {2} zu prüfen · {3} gelesen</value>
   </data>
   <data name="GogArchive.Import.FolderColumn" xml:space="preserve">
     <value>Ordner</value>

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Retromind.Resources;
@@ -68,6 +69,12 @@ public partial class GogArchiveInventoryView : Window
             return;
         e.Handled = true;
         model.OpenImportPicker.Execute(null);
+    }
+
+    private async void OnShowImportVerificationResults(object? sender, RoutedEventArgs e)
+    {
+        if (_model is { IsTargetLocked: false, LastImportVerification: { } report })
+            await new GogArchiveImportResultsView { DataContext = report }.ShowDialog(this);
     }
 
     internal async Task<string?> ChooseFolderAsync()

@@ -17,7 +17,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveImportPreview? _importPreview;
     private IReadOnlyList<ImportRow> _allImportRows = [];
     private IReadOnlyList<ImportRow> _importRows = [];
-    private IReadOnlyList<ImportResultRow> _importResults = [];
+    private GogArchiveImportResultsViewModel? _lastImportVerification;
 
     private ImportRow? _selectedImportRow;
     private OverviewFilter? _importFilter;
@@ -72,17 +72,22 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     public IReadOnlyList<ImportRow> ImportRows { get => _importRows; private set => SetProperty(ref _importRows, value); }
-    public IReadOnlyList<ImportResultRow> ImportResults
+    public GogArchiveImportResultsViewModel? LastImportVerification
     {
-        get => _importResults;
+        get => _lastImportVerification;
         private set
         {
-            if (SetProperty(ref _importResults, value))
-                OnPropertyChanged(nameof(HasImportResults));
+            if (SetProperty(ref _lastImportVerification, value))
+            {
+                OnPropertyChanged(nameof(HasImportVerification));
+                OnPropertyChanged(nameof(LastImportVerificationSummary));
+            }
         }
     }
 
-    public bool HasImportResults => ImportResults.Count != 0;
+    public bool HasImportVerification => LastImportVerification != null;
+    public string LastImportVerificationSummary => LastImportVerification is { } report
+        ? Format("Import.Results.Last", "Last verification · {0}", report.Summary) : string.Empty;
     public string ImportStatus { get => _importStatus; private set => SetProperty(ref _importStatus, value); }
 
     public string ImportProductInput
@@ -200,13 +205,14 @@ public sealed partial class GogArchiveInventoryViewModel
         _allImportRows = [];
         ImportRows = [];
         SelectedImportRow = null;
-        ImportResults = [];
         ImportStatus = string.Empty;
         RefreshImportCommands();
     }
 
     private void InvalidateImportPreview()
     {
+        if (LastImportVerification is { } report && !ReferenceEquals(report.Account, _inventory.ComparisonAccountGeneration))
+            LastImportVerification = null;
         if (_importPreview is not { } preview || ReferenceEquals(preview.AccountGeneration, _inventory.ComparisonAccountGeneration))
             return;
         ResetImportPreview();
@@ -447,7 +453,6 @@ public sealed partial class GogArchiveInventoryViewModel
         IReadOnlySet<string> productIds, string root, object account, CancellationToken ct,
         ILookup<string, GogArchiveInstallerReference?>? installers = null, string? savedAssignments = null)
     {
-        ImportResults = [];
         var prefix = savedAssignments == null ? string.Empty : savedAssignments + " · ";
         ImportStatus = prefix + GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
         var sets = 0;
@@ -474,41 +479,30 @@ public sealed partial class GogArchiveInventoryViewModel
         finished = true;
         if (_disposed || root != Root)
             return;
-        ImportResults = result.Items.Select(item => new ImportResultRow(item)).ToArray();
         await ReadOverviewAsync(settings, root, CancellationToken.None);
         if (_disposed || root != Root)
             return;
-        var saved = result.Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved);
-        var recorded = result.Items.Count(item => item.Status == GogArchiveAdoptionStatus.AlreadyRecorded);
-        ImportStatus = Format("Import.Result", "{0} recorded · {1} already recorded · {2} require review · {3:N0} bytes read",
-            saved, recorded, result.Items.Count - saved - recorded, result.Metrics?.BytesRead ?? bytes);
-        if (result.Cancelled)
-            ImportStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.") + " · " + ImportStatus;
-        if (result.ReadStatus is { } read && read != GogArchiveReadStatus.Available)
-            ImportStatus += " · " + GogArchiveStrings.Get("Read." + read, read.ToString());
-        if (result.CatalogStatus is { } catalog && catalog != GogArchiveCatalogStatus.Available)
-            ImportStatus += " · " + GogArchiveStrings.Get("Catalog." + catalog, catalog.ToString());
-        ImportStatus = prefix + ImportStatus;
+        if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration))
+        {
+            ImportStatus = prefix + GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
+            return;
+        }
+        LastImportVerification = new(result, FormatInstallerSize(result.Metrics?.BytesRead ?? bytes, includeExactBytes: false), account);
+        ImportStatus = savedAssignments ?? string.Empty;
 
         bool Current() => !finished && !_disposed && root == Root && IsPackageBusy && !ct.IsCancellationRequested;
         void ShowProgress() => ImportStatus = prefix +
-            Format("Import.VerificationProgress", "{0} sets processed · {1:N0} bytes read", sets, bytes);
+            Format("Import.VerificationProgress", "{0} sets processed · {1} read", sets,
+                FormatInstallerSize(bytes, includeExactBytes: false));
     }
 
     private static string ImportLabel(GogArchiveImportStatus status) => GogArchiveStrings.Get("Import.Status." + status, status.ToString());
 
     private static string DescribeAdoptionResult(GogArchiveAdoptionItem item)
     {
-        var status = GogArchiveStrings.Get("Adoption." + item.Status, item.Status.ToString());
-        if (item.Issue != GogArchiveAdoptionIssue.None)
-            status += " · " + GogArchiveStrings.Get("AdoptionIssue." + item.Issue, item.Issue.ToString());
-        else if (item.Evidence is { } evidence)
-            status += " · " + GogArchiveStrings.Get("Evidence." + evidence, evidence.ToString());
-        var parts = (item.PartIssues ?? []).Select(part => part.Name + " · " +
-            (part.Status == GogArchivePartStatus.WrongSize && part.ExpectedSize is { } expected && part.ObservedSize is { } observed
-                ? Format("Part.SizeMismatch", "Size differs (expected {0:N0} bytes, found {1:N0})", expected, observed)
-                : GogArchiveStrings.Get("Part." + part.Status, part.Status.ToString())));
-        return string.Join(Environment.NewLine, new[] { status }.Concat(parts));
+        var status = GogArchiveImportResultsViewModel.DescribeStatus(item);
+        var findings = GogArchiveImportResultsViewModel.DescribeFindings(item);
+        return findings.Length == 0 ? status : status + Environment.NewLine + findings;
     }
 
     public sealed class ImportRow : ViewModelBase
@@ -628,16 +622,4 @@ public sealed partial class GogArchiveInventoryViewModel
         }, Columns, _selectionChanged, manifest);
     }
 
-    public sealed class ImportResultRow
-    {
-        internal ImportResultRow(GogArchiveAdoptionItem item)
-        {
-            Path = item.Source;
-            Product = $"GOG {item.ProductId}";
-            Status = DescribeAdoptionResult(item);
-        }
-        public string Path { get; }
-        public string Product { get; }
-        public string Status { get; }
-    }
 }

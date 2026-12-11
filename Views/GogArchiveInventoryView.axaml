@@ -429,20 +429,13 @@
                     </Grid>
                 </WrapPanel>
                 <TextBlock Text="{Binding ImportStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding ImportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            ToolTip.Tip="{Binding ImportStatus}" />
-                <Expander Header="{x:Static p:GogArchiveStrings.ImportVerificationResults}" IsVisible="{Binding HasImportResults}">
-                    <ListBox ItemsSource="{Binding ImportResults}" MaxHeight="125">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportResultRow">
-                                <StackPanel Spacing="3">
-                                    <TextBlock Text="{Binding Path}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Product}" />
-                                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Expander>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasImportVerification}">
+                    <TextBlock Text="{Binding LastImportVerificationSummary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.ImportShowResults}"
+                            IsEnabled="{Binding !IsTargetLocked}" Click="OnShowImportVerificationResults" />
+                </Grid>
             </StackPanel>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsAssignmentsPage}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8">

@@ -2710,6 +2710,12 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Adoption.Rejected" xml:space="preserve">
     <value>Insufficient evidence or ambiguous assignment</value>
   </data>
+  <data name="GogArchive.Adoption.Saved" xml:space="preserve">
+    <value>Verified and recorded</value>
+  </data>
+  <data name="GogArchive.Adoption.AlreadyRecorded" xml:space="preserve">
+    <value>Already on record</value>
+  </data>
   <data name="GogArchive.Adoption.StaleAssignment" xml:space="preserve">
     <value>Archive assignment changed</value>
   </data>
@@ -3070,6 +3076,57 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.VerificationResults" xml:space="preserve">
     <value>Verification results</value>
   </data>
+  <data name="GogArchive.Import.Results.Show" xml:space="preserve">
+    <value>Show results</value>
+  </data>
+  <data name="GogArchive.Import.Results.Last" xml:space="preserve">
+    <value>Last verification · {0}</value>
+  </data>
+  <data name="GogArchive.Import.Results.Product" xml:space="preserve">
+    <value>Game or DLC</value>
+  </data>
+  <data name="GogArchive.Import.Results.Installer" xml:space="preserve">
+    <value>Local installer</value>
+  </data>
+  <data name="GogArchive.Import.Results.Status" xml:space="preserve">
+    <value>Result</value>
+  </data>
+  <data name="GogArchive.Import.Results.Finding" xml:space="preserve">
+    <value>Finding</value>
+  </data>
+  <data name="GogArchive.Import.Results.Problems" xml:space="preserve">
+    <value>Needs review</value>
+  </data>
+  <data name="GogArchive.Import.Results.All" xml:space="preserve">
+    <value>All results</value>
+  </data>
+  <data name="GogArchive.Import.Results.Successful" xml:space="preserve">
+    <value>Successful results</value>
+  </data>
+  <data name="GogArchive.Import.Results.Empty" xml:space="preserve">
+    <value>No results match this filter.</value>
+  </data>
+  <data name="GogArchive.Import.Results.Copy" xml:space="preserve">
+    <value>Copy report</value>
+  </data>
+  <data name="GogArchive.Import.Results.Copied" xml:space="preserve">
+    <value>Report copied.</value>
+  </data>
+  <data name="GogArchive.Import.Results.CopyFailed" xml:space="preserve">
+    <value>The report could not be copied.</value>
+  </data>
+  <data name="GogArchive.Import.Results.UnknownTitle" xml:space="preserve">
+    <value>Title unavailable</value>
+  </data>
+  <data name="GogArchive.Import.Results.UnidentifiedInstaller" xml:space="preserve">
+    <value>No installer identified</value>
+  </data>
+  <data name="GogArchive.Import.Results.ExistingReceipt" xml:space="preserve">
+    <value>Existing package receipt checked against local file metadata.</value>
+  </data>
+  <data name="GogArchive.Import.Results.Cancelled" xml:space="preserve">
+    <value>Verification cancelled</value>
+  </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Find folder suggestions</value>
   </data>
@@ -3242,10 +3299,10 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Verifying confirmed installer sets…</value>
   </data>
   <data name="GogArchive.Import.VerificationProgress" xml:space="preserve">
-    <value>{0} sets processed · {1:N0} bytes read</value>
+    <value>{0} sets processed · {1} read</value>
   </data>
   <data name="GogArchive.Import.Result" xml:space="preserve">
-    <value>{0} recorded · {1} already recorded · {2} require review · {3:N0} bytes read</value>
+    <value>{0} recorded · {1} already on record · {2} to review · {3} read</value>
   </data>
   <data name="GogArchive.Import.FolderColumn" xml:space="preserve">
     <value>Folder</value>

@@ -658,6 +658,11 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         var resumed = await setup.Store.LoadOverviewAsync(setup.Settings);
         Assert.Equal(2, resumed.Receipts.Count);
         Assert.Contains(resumed.Receipts, current => current.GenerationId == receipt.GenerationId);
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+        Assert.True(report.ShowEmpty);
+        var recorded = Assert.Single(report.Rows, row => row.Installer == selected);
+        Assert.Equal(GogArchiveStrings.Get("Adoption.AlreadyRecorded", "Already on record"), recorded.Status);
+        Assert.DoesNotContain(nameof(GogArchiveAdoptionStatus.AlreadyRecorded), report.BuildReport());
 
         async Task Choose(string name)
         {
@@ -719,10 +724,16 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
         Assert.Empty(vm.ImportRows);
         Assert.True(vm.CanOpenImportActions);
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
         if (cancel)
-            Assert.Contains(GogArchiveStrings.Get("Cancelled", "Inventory cancelled."), vm.ImportStatus);
+            Assert.Contains(GogArchiveStrings.Get("Import.Results.Cancelled", "Verification cancelled"), report.Summary);
         else
-            Assert.Contains(GogArchiveStrings.Get("Part.Different", "Checksum differs"), Assert.Single(vm.ImportResults).Status);
+        {
+            var row = Assert.Single(report.VisibleRows);
+            Assert.Equal("Example Game", row.Product);
+            Assert.Equal("setup_example_game.sh", row.Installer);
+            Assert.Contains(GogArchiveStrings.Get("Part.Different", "Checksum differs"), row.Finding);
+        }
     }
 
     [Fact]
@@ -1467,12 +1478,28 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Null(receipt.Cleanup);
         Assert.Empty(receipt.Replaces);
         Assert.Equal(sources, Snapshot(root));
-        Assert.Equal(3, model.ImportResults.Count);
-        Assert.Contains(GogArchiveStrings.Get("Evidence.Historical", "Historical"), Status("11"));
-        Assert.Contains(GogArchiveStrings.Get("Evidence.IncompleteOrDamaged", "IncompleteOrDamaged"), Status("12"));
-        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "NoMatchingOffer"), Status("13"));
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(model.LastImportVerification);
+        Assert.Equal(2, report.VisibleRows.Count);
+        Assert.DoesNotContain(report.VisibleRows, row => row.Product == "Legacy");
+        Assert.Contains(GogArchiveStrings.Get("Evidence.IncompleteOrDamaged", "IncompleteOrDamaged"),
+            Assert.Single(report.VisibleRows, row => row.Product == "Altered").Finding);
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "NoMatchingOffer"),
+            Assert.Single(report.VisibleRows, row => row.Product == "Unknown").Finding);
 
-        string Status(string id) => Assert.Single(model.ImportResults, row => row.Product == $"GOG {id}").Status;
+        report.SelectedFilter = Assert.Single(report.Filters, filter => filter.Successful == null);
+        Assert.Equal(3, report.VisibleRows.Count);
+        report.SelectedFilter = Assert.Single(report.Filters, filter => filter.Successful == true);
+        var successful = Assert.Single(report.VisibleRows);
+        Assert.Equal("Legacy", successful.Product);
+        Assert.Equal("setup-legacy.sh", successful.Installer);
+        Assert.Contains(GogArchiveStrings.Get("Evidence.Historical", "Historical"), successful.Finding);
+        var copied = report.BuildReport();
+        Assert.Contains("Altered", copied);
+        Assert.Contains("setup-legacy.sh", copied);
+        Assert.DoesNotContain("GOG 11", copied);
+
+        await model.FindImportSuggestions.ExecuteAsync(null);
+        Assert.Same(report, model.LastImportVerification);
 
         void AddHistorical(string id, string folder, string documented, string contents, char revisionDigit)
         {

@@ -116,7 +116,9 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 await VerifyDirectoriesAsync(session).ConfigureAwait(false);
                 VerifyArchive(session);
                 if (adoption?.IsImport == true && _readStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
-                    adoption.IncludeUnverifiedAssignments(ExplainUnmatchedInstaller);
+                    adoption.IncludeUnverifiedAssignments(ExplainUnmatchedInstaller, id => _products.GetValueOrDefault(id),
+                        reference => _folders.TryGetValue(reference.Directory, out var folder) &&
+                            (folder.Files.ContainsKey(reference.FileName) || folder.Skipped.Contains(reference.FileName)));
                 return Finish(_readStatus, CatalogProducts(), BuildDirectories());
             }
             catch (Exception ex) when (IsReadError(ex))
@@ -369,7 +371,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 var result = BuildDirectory(folder);
                 if (adoption != null)
                     adoption.Publish(result, folder.Directory.Entry,
-                        () => session == null || auth.IsSameCatalogAccount(session), ct);
+                        () => session == null || auth.IsSameCatalogAccount(session),
+                        name => folder.Files.ContainsKey(name) || folder.Skipped.Contains(name), ct);
                 if (completedDirectories == null)
                     continue;
                 batch.Add(result);

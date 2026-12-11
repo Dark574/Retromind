@@ -1,0 +1,68 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        xmlns:p="using:Retromind.Resources"
+        x:Class="Retromind.Views.GogArchiveImportResultsView"
+        x:DataType="vm:GogArchiveImportResultsViewModel"
+        Title="{x:Static p:GogArchiveStrings.ImportVerificationResults}"
+        Width="1140" Height="680" MinWidth="730" MinHeight="410"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10" Margin="16">
+        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+        <ComboBox Grid.Row="1" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:GogArchiveImportResultsViewModel+ResultFilter">
+                    <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5">
+            <Grid ColumnDefinitions="2*,3*,2*,4*" ColumnSpacing="12" Margin="7,0,20,0">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.ImportResultProduct}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.ImportResultInstaller}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="2" Text="{x:Static p:GogArchiveStrings.ImportResultStatus}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="3" Text="{x:Static p:GogArchiveStrings.ImportResultFinding}" FontWeight="SemiBold" />
+            </Grid>
+            <ListBox Grid.Row="1" ItemsSource="{Binding VisibleRows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="6,3" />
+                        <Setter Property="MinHeight" Value="25" />
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GogArchiveImportResultsViewModel+ResultRow">
+                        <Grid ColumnDefinitions="2*,3*,2*,4*" ColumnSpacing="12">
+                            <TextBlock Text="{Binding Product}" TextWrapping="Wrap" />
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Text="{Binding Installer}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis">
+                                    <ToolTip.Tip>
+                                        <TextBlock Text="{Binding InstallerTooltip}" TextWrapping="Wrap" MaxWidth="520" />
+                                    </ToolTip.Tip>
+                                </TextBlock>
+                                <TextBlock Text="{Binding FolderHint}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.75"
+                                           IsVisible="{Binding FolderHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           ToolTip.Tip="{Binding FolderHint}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{Binding Status}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Grid.Column="3" Text="{Binding Finding}" TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Grid.Row="1" Text="{x:Static p:GogArchiveStrings.ImportResultEmpty}" IsVisible="{Binding ShowEmpty}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Button Content="{x:Static p:GogArchiveStrings.ImportCopyReport}" Click="OnCopyReport" />
+            <TextBlock Grid.Column="1" x:Name="CopyStatus" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Content="{x:Static p:Strings.Button_Close}" Click="OnClose" IsCancel="True" />
+        </Grid>
+    </Grid>
+</Window>

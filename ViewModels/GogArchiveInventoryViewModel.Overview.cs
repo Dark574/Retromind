@@ -437,7 +437,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static readonly string[] InstallerSizeUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
 
-    private static string FormatInstallerSize(decimal bytes)
+    private static string FormatInstallerSize(decimal bytes, bool includeExactBytes = true)
     {
         var size = bytes;
         var unit = 0;
@@ -447,7 +447,9 @@ public sealed partial class GogArchiveInventoryViewModel
             unit++;
         }
 
-        return unit == 0 ? bytes.ToString("N0", CultureInfo.CurrentCulture) + " B" :
-            Format("OverviewFileSize", "{0:0.##} {1} ({2:N0} B)", size, InstallerSizeUnits[unit], bytes);
+        if (unit == 0)
+            return bytes.ToString("N0", CultureInfo.CurrentCulture) + " B";
+        return includeExactBytes ? Format("OverviewFileSize", "{0:0.##} {1} ({2:N0} B)", size, InstallerSizeUnits[unit], bytes) :
+            string.Format(CultureInfo.CurrentCulture, "{0:0.##} {1}", size, InstallerSizeUnits[unit]);
     }
 }
