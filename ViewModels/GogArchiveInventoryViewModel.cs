@@ -68,6 +68,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureImport();
         ConfigureCleanup(runCleanup);
         OpenLocalImport = new RelayCommand(OpenImportFromOverview);
+        ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
@@ -76,11 +77,13 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
-            ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled);
+            ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled ||
+            CheckIntegrity.CanBeCanceled || CheckSelectedIntegrity.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
-                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup })
+                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup,
+                     CheckIntegrity, CheckSelectedIntegrity })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>

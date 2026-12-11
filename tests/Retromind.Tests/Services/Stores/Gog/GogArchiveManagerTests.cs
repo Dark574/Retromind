@@ -32,7 +32,11 @@ public sealed class GogArchiveManagerTests
         manager.ToggleQueuePause();
         try
         {
-            var vm = new DownloadUpdatesViewModel(_ => Task.FromResult(new DownloadUpdateCheck([], snapshot)),
+            var games = new InstalledUpdateOffer[] {
+                new(new MediaItem(), "Orbit", DownloadStore.Gog, "11", "new"),
+                new(new MediaItem(), "Another game", DownloadStore.Epic, "33", "latest")
+            };
+            var vm = new DownloadUpdatesViewModel(_ => Task.FromResult(new DownloadUpdateCheck(games, snapshot)),
                 async (_, rows, ct) =>
                 {
                     var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, snapshot,
@@ -40,13 +44,24 @@ public sealed class GogArchiveManagerTests
                     return manager.EnqueueArchives(jobs.Select(item => item.Download));
                 });
             await vm.Check.ExecuteAsync(null);
-            Assert.Empty(vm.GameRows);
+            Assert.Equal(0, vm.SelectedCount);
+            Assert.False(vm.QueueSelected.CanExecute(null));
+            vm.GameRows[0].Marked = true;
+            Assert.Null(vm.AllGamesMarked);
+            Assert.False(vm.AllArchiveMarked);
+            vm.AllArchiveMarked = true;
+            Assert.Equal(2, vm.SelectedCount);
+            vm.SelectAll.Execute(null);
+            Assert.True(vm.AllGamesMarked);
+            Assert.True(vm.AllArchiveMarked);
+            Assert.Equal(3, vm.SelectedCount);
+            vm.AllGamesMarked = false;
+            Assert.Equal(1, vm.SelectedCount);
             var row = Assert.Single(vm.ArchiveRows);
             Assert.Equal("Expansion", row.Title);
             Assert.Contains("Windows · de · 2", row.Details);
-            vm.SelectedArchive = row;
-            await vm.QueueArchive.ExecuteAsync(null);
-            await vm.QueueAllArchive.ExecuteAsync(null);
+            await vm.QueueSelected.ExecuteAsync(null);
+            await vm.QueueSelected.ExecuteAsync(null);
             var item = Assert.Single(manager.Snapshot()).Job;
             Assert.Equal(DownloadKind.OfflineInstaller, item.Kind);
             Assert.False(item.InstallRequested);
@@ -92,7 +107,7 @@ public sealed class GogArchiveManagerTests
         model.SetLocalArchiveCheck(new(GogArchiveTarget.Capture(context.Settings), GogArchiveLocalStatus.Complete, DateTimeOffset.Now,
             [new(GogArchiveLocalFindingKind.InstallerCandidate, "Orbit/setup_dlc.exe", new("22", "Expansion", "Orbit", "11"))]));
         model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == dlc.Product.Id);
-        Assert.Contains("setup_dlc.exe", Assert.Single(model.SelectedLocalFindings));
+        Assert.Contains("setup_dlc.exe", Assert.Single(model.SelectedLocalFindings).Label);
         Assert.True(model.SelectedCanVerify);
         Assert.Equal(0, model.KnownArchiveUpdates);
         Assert.Equal(1, model.ArchiveAttentionCount);

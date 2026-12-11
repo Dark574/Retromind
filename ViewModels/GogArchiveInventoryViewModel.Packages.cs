@@ -210,6 +210,8 @@ public sealed partial class GogArchiveInventoryViewModel
         RecoverSelected.NotifyCanExecuteChanged();
         CheckUpdates.NotifyCanExecuteChanged();
         CheckProductOffer.NotifyCanExecuteChanged();
+        CheckIntegrity?.NotifyCanExecuteChanged();
+        CheckSelectedIntegrity?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
         RefreshImportCommands();
         RefreshArchiveDownloadCommands();
@@ -242,6 +244,8 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckCleanup.Cancel();
         ApproveCleanup.Cancel();
         RetryCleanup.Cancel();
+        CheckIntegrity.Cancel();
+        CheckSelectedIntegrity.Cancel();
     }
 
     public sealed class ReceiptRow

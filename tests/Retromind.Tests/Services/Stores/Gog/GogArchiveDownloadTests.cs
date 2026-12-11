@@ -366,6 +366,52 @@ public sealed class GogArchiveDownloadTests
         Assert.Equal("user files", File.ReadAllText(root.GetPath("Offline/Base_Game/notes.txt")));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task InstalledAndArchiveUpdatesTransferTheSameInstallerOnlyOnce(bool archiveFirst, bool keepInstallers)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings
+            { GogArchiveDirectory = "Offline", KeepGogInstallers = keepInstallers });
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "group", "1", api.Part("setup.sh", "old")));
+        Serve(api, 1, "setup.sh", "old");
+        await api.SignInAsync();
+        var service = new GogQueuedDownloadService(api.Installer);
+        var initial = Plan(api, settings, "Game", "linux", "en", "group", "1", ("setup.sh", "old"));
+        Assert.Equal(DownloadState.Completed, (await service.DownloadAsync(Execution(settings, initial), "11",
+            GogInstallPlatform.Linux, null, null, default)).State);
+        var store = new GogArchiveManifestStore();
+        var previous = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "group", "2", api.Part("setup.sh", "new")));
+        Serve(api, 2, "setup.sh", "new");
+        var plan = Plan(api, settings, "Game", "linux", "en", "group", "2", ("setup.sh", "new")) with
+        {
+            Reason = GogArchiveDownloadReason.UpdateVariant,
+            Generations = [previous.GenerationId]
+        };
+        var installed = new DownloadExecution(new DownloadJob(Guid.NewGuid(), "installed-11", DownloadStore.Gog,
+            DownloadKind.Update, plan.ProviderRevision, false, false, false, DownloadState.Queued, StoreGameId: "11",
+            Platform: "linux", ArchiveTarget: plan.Target), settings, false, _ => { }, () => throw new InvalidOperationException());
+        var requests = archiveFirst ? new[] { Execution(settings, plan), installed } : [installed, Execution(settings, plan)];
+        foreach (var request in requests)
+        {
+            var outcome = await service.DownloadAsync(request, "11", GogInstallPlatform.Linux, null,
+                previous.PackageRevision, default);
+            Assert.Equal(request.Job.Kind == DownloadKind.Update ? DownloadState.InstallationPending : DownloadState.Completed,
+                outcome.State);
+            Assert.True(outcome.PayloadReady);
+            Assert.Equal(plan.ProviderRevision, outcome.PayloadRevision);
+        }
+        Assert.Single(api.RequestPaths, path => path == "/files/2/setup.sh");
+        Assert.Equal(2, (await store.LoadOverviewAsync(settings)).Receipts.Count);
+    }
+
     [Fact]
     public async Task BulkEligibleUpdateRequiresAnIntactDocumentedBaselineAndRetainsItAfterPublication()
     {

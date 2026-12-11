@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Check selected products or the entire GOG installer archive offline against the recorded SHA-256 values, including historical generations. Review missing, damaged, changed, and unreadable files without modifying the archive.
 - Automatically remove eligible superseded GOG installers after a verified replacement. Review confirmed removals, skipped files and interrupted cleanup in the archive overview, and approve verified originals in batches.
 - Find updates for installed games and archived GOG installers from the Download Manager. Use the simplified archive overview to review local findings, expand DLC groups, download selected installers, import existing sets or access archive maintenance.
 - Check the confirmed GOG installer archive with the library check. Review missing or possibly changed installers and new candidates in the report or archive overview.
@@ -26,6 +27,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Select game and GOG installer updates together from one action in the Download Manager. The archive manager makes setup, status details, and product findings easier to find.
 - Review local installer filenames and all parts in the GOG import assistant. Search the GOG library and assign, correct, or remove product links for individual installer sets, including DLCs that share a folder with the base game.
 - Open GOG archive suggestions with a quick preview, check open cases separately, and resume interrupted checks from the last saved results. Confirming folder assignments leaves installer verification as a separate action.
 

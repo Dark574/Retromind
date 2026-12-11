@@ -39,7 +39,8 @@ internal sealed partial class GogArchiveManifestStore
             }
         }, ct);
 
-    private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true)
+    private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true,
+        IReadOnlySet<string>? integrityProducts = null)
     {
         var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
         var manifest = Read(archive);
@@ -51,7 +52,9 @@ internal sealed partial class GogArchiveManifestStore
         if (!result.CanCompare)
             return result;
 
-        foreach (var path in manifest.Assignments.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
+        var selected = manifest.Assignments.Where(entry => integrityProducts is not { Count: > 0 } ||
+            integrityProducts.Contains(entry.ProductId));
+        foreach (var path in selected.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories);
@@ -60,9 +63,12 @@ internal sealed partial class GogArchiveManifestStore
         receipts.RemoveAll(receipt =>
         {
             var recorded = receipt.Assignment;
+            if (integrityProducts is { Count: > 0 } && !integrityProducts.Contains(recorded.ProductId))
+                return true;
             if (assignments.TryGetValue(recorded.ProductId, out var current) &&
-                SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
-                    receipt.Files.Select(file => file.RelativePath)))
+                (integrityProducts != null ? current.RelativePath == recorded.RelativePath :
+                    SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
+                        receipt.Files.Select(file => file.RelativePath))))
                 return false;
             issues.Add(new(FromDirectory(recorded.RelativePath, receipt.FileName),
                 GogArchiveReceiptProblem.PreviousAssignment, recorded.ProductId));

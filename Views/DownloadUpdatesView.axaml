@@ -26,27 +26,24 @@
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" />
         </StackPanel>
-        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5">
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{x:Static p:GogArchiveStrings.InstalledUpdates}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.QueueUpdateSelection}" Command="{Binding QueueGame}" />
-            </Grid>
-            <ListBox Grid.Row="1" ItemsSource="{Binding GameRows}" SelectedItem="{Binding SelectedGame}"
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsEnabled="{Binding !Busy}">
+            <CheckBox Content="{x:Static p:GogArchiveStrings.InstalledUpdates}" FontWeight="SemiBold"
+                      IsChecked="{Binding AllGamesMarked, Mode=TwoWay}" IsEnabled="{Binding HasGames}" />
+            <ListBox Grid.Row="1" ItemsSource="{Binding GameRows}"
                      ItemTemplate="{StaticResource UpdateRow}" />
         </Grid>
-        <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*" RowSpacing="5">
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{x:Static p:GogArchiveStrings.ArchiveUpdates}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <WrapPanel Grid.Column="1" ItemSpacing="8">
-                    <Button Content="{x:Static p:GogArchiveStrings.QueueUpdateSelection}" Command="{Binding QueueArchive}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.QueueAllUpdates}" Command="{Binding QueueAllArchive}" />
-                </WrapPanel>
-            </Grid>
+        <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*" RowSpacing="5" IsEnabled="{Binding !Busy}">
+            <CheckBox Content="{x:Static p:GogArchiveStrings.ArchiveUpdates}" FontWeight="SemiBold"
+                      IsChecked="{Binding AllArchiveMarked, Mode=TwoWay}" IsEnabled="{Binding HasArchiveUpdates}" />
             <TextBlock Grid.Row="1" Text="{Binding ArchiveStatus}" TextWrapping="Wrap" Opacity="0.8" />
-            <ListBox Grid.Row="2" ItemsSource="{Binding ArchiveRows}" SelectedItem="{Binding SelectedArchive}"
+            <ListBox Grid.Row="2" ItemsSource="{Binding ArchiveRows}"
                      ItemTemplate="{StaticResource UpdateRow}" />
         </Grid>
-        <Button Grid.Row="4" HorizontalAlignment="Right" Content="{x:Static p:GogArchiveStrings.QueueMarkedSelection}"
-                Command="{Binding QueueSelected}" />
+        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Button Content="{x:Static p:GogArchiveStrings.SelectAll}" Command="{Binding SelectAll}" />
+            <TextBlock Grid.Column="1" Text="{Binding SelectionCount}" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="accent" Content="{x:Static p:GogArchiveStrings.QueueMarkedSelection}"
+                    Command="{Binding QueueSelected}" />
+        </Grid>
     </Grid>
 </Window>

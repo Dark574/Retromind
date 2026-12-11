@@ -224,22 +224,29 @@ internal sealed partial class GogArchiveManifestStore
     private static async Task<bool> VerifyCleanupDigestsAsync(FileStream stream, GogArchiveReceiptPart part, byte[] buffer,
         Action<long> read, CancellationToken ct)
     {
+        var digests = await ReadFileDigestsAsync(stream, part.Size, buffer, read, ct, includeMd5: true).ConfigureAwait(false);
+        return digests is { } result && result.Sha256.Equals(part.Sha256, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(result.Md5, part.ProviderMd5, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<(string Sha256, string? Md5)?> ReadFileDigestsAsync(FileStream stream, long size, byte[] buffer,
+        Action<long> read, CancellationToken ct, bool includeMd5)
+    {
         using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-        var remaining = part.Size;
+        using var md5 = includeMd5 ? IncrementalHash.CreateHash(HashAlgorithmName.MD5) : null;
+        var remaining = size;
         while (remaining > 0)
         {
             var count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), ct)
                 .ConfigureAwait(false);
             if (count == 0)
-                return false;
+                return null;
             sha256.AppendData(buffer, 0, count);
-            md5.AppendData(buffer, 0, count);
+            md5?.AppendData(buffer, 0, count);
             remaining -= count;
             read(count);
         }
-        return Convert.ToHexString(sha256.GetHashAndReset()).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase) &&
-            Convert.ToHexString(md5.GetHashAndReset()).Equals(part.ProviderMd5, StringComparison.OrdinalIgnoreCase);
+        return (Convert.ToHexString(sha256.GetHashAndReset()), md5 == null ? null : Convert.ToHexString(md5.GetHashAndReset()));
     }
 
     internal static FileStream? HoldArchiveInstallerUse(GogArchiveVolume? volume)

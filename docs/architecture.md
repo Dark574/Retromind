@@ -1335,6 +1335,14 @@ The archive overview displays the last check for the same target. Candidate acti
 import and explicit verification flows. An unavailable medium, an active archive writer or an
 incomplete check is indicated separately. The local check makes no provider requests and hashes no installer files.
 
+The archive manager also offers a separate, explicitly started offline integrity check for chosen
+products or the whole registered archive. It compares current files with the SHA-256 values and file
+metadata in V2 receipts, including historical generations. A shared file path is hashed once and
+compared against every receipt that lists it. The check uses handle-relative reads, validates the
+confirmed medium during the run, and checks for changed archive metadata before reporting completion.
+Short shared leases protect the metadata observations while independent downloads can keep working.
+The result is a local observation and does not change receipts, provider evidence or cleanup consent.
+
 ## Import and metadata flow
 - `ImportService`: recursive local file import with multi-disc grouping/labeling
 - `ScrapedMetadataApplier` applies the field selection and existing-data policy shared by manual and bulk
@@ -1497,8 +1505,9 @@ incomplete check is indicated separately. The local check makes no provider requ
   cancellation and recovery. The download view displays snapshots and submits commands.
   The explicit update action in the Download Manager presents installed-game updates separately from
   GOG archive updates. It uses the installed-game provider checkers and the archive comparison against
-  registered receipts. The archive comparison does not require library items. Both sections enqueue
-  through the existing queue, and archive update orders have no installation request.
+  registered receipts. The archive comparison does not require library items. One action queues the
+  selected updates through the existing queue. Archive orders have no installation request. For the
+  same verifiable package, GOG jobs reuse the existing download staging or the verified archive copy.
   The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
   catalog on request and resolves offers and owned DLCs for the selected product family. Archive
   management screens reuse the import, verification, cleanup preview and recovery commands.

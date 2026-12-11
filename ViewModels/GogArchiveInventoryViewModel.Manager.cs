@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Avalonia.Controls;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
 using Retromind.Resources;
@@ -22,13 +23,14 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand OpenRecovery { get; private set; } = null!;
     public IRelayCommand DownloadInstaller { get; private set; } = null!;
     public IRelayCommand ToggleDlcGroup { get; private set; } = null!;
-    public ImportColumnLayout ArchiveColumns { get; } = new();
+    public ImportColumnLayout ArchiveColumns { get; } = new() { Status = new(1.6, GridUnitType.Star) };
     public bool IsArchiveHome => SelectedArchiveTab == 0;
     public bool IsCleanupPage => SelectedArchiveTab == 1;
     public bool IsImportPage => SelectedArchiveTab == 2;
     public bool IsIntegrityPage => SelectedArchiveTab == 3;
     public bool IsAssignmentsPage => SelectedArchiveTab == 4;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
+    public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
     public bool ShowArchiveSetup => _overview?.Manifest.Status != GogArchiveManifestStatus.Ready || RegisteredArchiveProducts == 0;
     public bool ShowArchiveTable => !ShowArchiveSetup;
     public bool CanReloadUnavailableArchive => _overview?.Manifest.Status is GogArchiveManifestStatus.VolumeMissing or
@@ -80,9 +82,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 ? GogArchiveStrings.Get("Manager.NoLocalFinding", "No finding for this product in the last local check.")
                 : GogArchiveStrings.Get("Manager.LocalUncertain", "The last local check did not establish the status for this product."))
             : GogArchiveStrings.Get("Manager.NoLocalCheck", "Run the library check to see local findings.");
-    public IReadOnlyList<string> SelectedLocalFindings => SelectedOverviewProduct is { } row
+    public IReadOnlyList<ArchiveFindingRow> SelectedLocalFindings => SelectedOverviewProduct is { } row
         ? FindingsFor(row).Select(DescribeFinding).ToArray() : [];
-    public IReadOnlyList<string> UnassignedArchiveFindings => LocalArchive?.Findings
+    public IReadOnlyList<ArchiveFindingRow> UnassignedArchiveFindings => LocalArchive?.Findings
         .Where(finding => finding.Kind is GogArchiveLocalFindingKind.UnassignedDirectory or GogArchiveLocalFindingKind.Unreadable ||
             finding.NeedsAssignment && finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate)
         .Select(DescribeFinding).ToArray() ?? [];
@@ -108,7 +110,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 LoadAssignments.Execute(null);
         });
         OpenAssignments = new RelayCommand(() => SelectedArchiveTab = 4);
-        OpenIntegrity = new RelayCommand(() => SelectedArchiveTab = 3);
+        OpenIntegrity = new RelayCommand(OpenIntegrityPage);
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
         DownloadInstaller = new RelayCommand(() => download?.Invoke(), () => download != null && CanCheckArchive());
         ToggleDlcGroup = new RelayCommand<ArchiveTableRow>(row =>
@@ -135,6 +137,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(IsIntegrityPage));
         OnPropertyChanged(nameof(IsAssignmentsPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
+        OnPropertyChanged(nameof(IsProviderVerificationPage));
     }
 
     private void RefreshArchiveHeader()
@@ -157,8 +160,8 @@ public sealed partial class GogArchiveInventoryViewModel
         finding.Kind is GogArchiveLocalFindingKind.InstallerCandidate or GogArchiveLocalFindingKind.Unreadable &&
         row.Registered && GogArchiveManifestStore.ContainsDirectory(row.Folder, Path.GetDirectoryName(finding.Path) is { Length: > 0 } dir
             ? dir : ".")) ?? [];
-    private static string DescribeFinding(GogArchiveLocalFinding finding) =>
-        GogArchiveStrings.LocalFinding(finding.Kind) + " · " + finding.Path;
+    private static ArchiveFindingRow DescribeFinding(GogArchiveLocalFinding finding) =>
+        new(GogArchiveStrings.LocalFinding(finding.Kind), finding.Path);
 
     private void RefreshLocalProduct()
     {
@@ -196,6 +199,12 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshLocalProduct();
     }
 
+    public sealed record ArchiveFindingRow(string Status, string Path)
+    {
+        public string Label => Status + " · " + System.IO.Path.GetFileName(Path);
+        public string Details => Status + Environment.NewLine + Path;
+    }
+
     public sealed class ArchiveTableRow
     {
         internal ArchiveTableRow(OverviewProductRow product, ImportColumnLayout columns, bool hasChildren, bool expanded, bool child, bool needsAttention)
@@ -217,6 +226,8 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Platform { get; }
         public string Version { get; }
         public string Status { get; }
+        public string StatusDetails => string.Join(Environment.NewLine, new[] { Status, Product.Summary, Product.Problems }
+            .Where(text => !string.IsNullOrWhiteSpace(text)).Distinct());
         public bool HasChildren { get; }
         public string Indicator { get; }
     }

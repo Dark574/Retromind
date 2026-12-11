@@ -22,7 +22,7 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
     private DownloadUpdateCheck? _result;
     private IReadOnlyList<Row> _games = [], _archive = [];
     private string _status = string.Empty, _archiveStatus = string.Empty;
-    private Row? _selectedGame, _selectedArchive;
+    private bool _changingSelection;
 
     internal DownloadUpdatesViewModel(Func<CancellationToken, Task<DownloadUpdateCheck>> check,
         Func<DownloadUpdateCheck, IReadOnlyList<Row>, CancellationToken, Task<int>> queue)
@@ -31,12 +31,10 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
         _queue = queue;
         Check = new AsyncRelayCommand(CheckAsync, () => !Busy);
         QueueSelected = new AsyncRelayCommand(ct => EnqueueAsync(GameRows.Concat(ArchiveRows).Where(row => row.Marked).ToArray(), ct),
-            () => !Busy && GameRows.Concat(ArchiveRows).Any(row => row.Marked));
-        QueueGame = new AsyncRelayCommand(ct => EnqueueAsync([SelectedGame!], ct), () => !Busy && SelectedGame != null);
-        QueueArchive = new AsyncRelayCommand(ct => EnqueueAsync([SelectedArchive!], ct), () => !Busy && SelectedArchive != null);
-        QueueAllArchive = new AsyncRelayCommand(ct => EnqueueAsync(ArchiveRows, ct), () => !Busy && ArchiveRows.Count != 0);
-        Cancel = new RelayCommand(() => { Check.Cancel(); QueueSelected.Cancel(); QueueGame.Cancel(); QueueArchive.Cancel(); QueueAllArchive.Cancel(); },
-            () => Busy);
+            () => !Busy && SelectedCount != 0);
+        SelectAll = new RelayCommand(() => Mark(GameRows.Concat(ArchiveRows), true),
+            () => !Busy && SelectedCount < GameRows.Count + ArchiveRows.Count);
+        Cancel = new RelayCommand(() => { Check.Cancel(); QueueSelected.Cancel(); }, () => Busy);
         foreach (var command in Commands)
             command.PropertyChanged += (_, change) =>
             {
@@ -45,20 +43,40 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
             };
     }
 
-    private IAsyncRelayCommand[] Commands => [Check, QueueSelected, QueueGame, QueueArchive, QueueAllArchive];
+    private IAsyncRelayCommand[] Commands => [Check, QueueSelected];
     public IAsyncRelayCommand Check { get; }
     public IAsyncRelayCommand QueueSelected { get; }
-    public IAsyncRelayCommand QueueGame { get; }
-    public IAsyncRelayCommand QueueArchive { get; }
-    public IAsyncRelayCommand QueueAllArchive { get; }
+    public IRelayCommand SelectAll { get; }
     public IRelayCommand Cancel { get; }
     public bool Busy => Commands.Any(command => command.IsRunning);
     public IReadOnlyList<Row> GameRows { get => _games; private set => SetProperty(ref _games, value); }
     public IReadOnlyList<Row> ArchiveRows { get => _archive; private set => SetProperty(ref _archive, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public string ArchiveStatus { get => _archiveStatus; private set => SetProperty(ref _archiveStatus, value); }
-    public Row? SelectedGame { get => _selectedGame; set { if (SetProperty(ref _selectedGame, value)) Refresh(); } }
-    public Row? SelectedArchive { get => _selectedArchive; set { if (SetProperty(ref _selectedArchive, value)) Refresh(); } }
+    public bool HasGames => GameRows.Count != 0;
+    public bool HasArchiveUpdates => ArchiveRows.Count != 0;
+    public bool? AllGamesMarked { get => Marked(GameRows); set => Mark(GameRows, value != false); }
+    public bool? AllArchiveMarked { get => Marked(ArchiveRows); set => Mark(ArchiveRows, value != false); }
+    public int SelectedCount => GameRows.Count(row => row.Marked) + ArchiveRows.Count(row => row.Marked);
+    public string SelectionCount => string.Format(GogArchiveStrings.Get("Updates.SelectionCount", "{0} updates selected"), SelectedCount);
+
+    private static bool? Marked(IReadOnlyList<Row> rows) =>
+        !rows.Any(row => row.Marked) ? false : rows.All(row => row.Marked) ? true : null;
+
+    private void Mark(IEnumerable<Row> rows, bool value)
+    {
+        _changingSelection = true;
+        try
+        {
+            foreach (var row in rows)
+                row.Marked = value;
+        }
+        finally
+        {
+            _changingSelection = false;
+        }
+        Refresh();
+    }
 
     private async Task CheckAsync(CancellationToken ct)
     {
@@ -93,6 +111,12 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
         {
             Status = GogArchiveStrings.Get("Cancelled", "Check cancelled.");
         }
+        finally
+        {
+            OnPropertyChanged(nameof(HasGames));
+            OnPropertyChanged(nameof(HasArchiveUpdates));
+            Refresh();
+        }
     }
 
     private async Task EnqueueAsync(IReadOnlyList<Row> chosen, CancellationToken ct)
@@ -111,10 +135,17 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
 
     private void Refresh()
     {
+        if (_changingSelection)
+            return;
         OnPropertyChanged(nameof(Busy));
+        OnPropertyChanged(nameof(AllGamesMarked));
+        OnPropertyChanged(nameof(AllArchiveMarked));
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(SelectionCount));
         foreach (var command in Commands)
             command.NotifyCanExecuteChanged();
         Cancel.NotifyCanExecuteChanged();
+        SelectAll.NotifyCanExecuteChanged();
     }
 
     public sealed class Row : ViewModelBase
