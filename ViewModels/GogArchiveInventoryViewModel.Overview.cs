@@ -261,8 +261,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
                     GogArchiveUpdateStatus.NoInstallerProven), []));
             var problems = issuesByProduct[id].Concat(assignment == null ? [] : issuesByPath[assignment.RelativePath]).ToArray();
-            rows.Add(new(id, title, assignment?.RelativePath, parent == null ? null : Title(parent),
-                parent == null ? title : Title(parent), parent ?? id,
+            rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
                 variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems,
                 importIssues[id]));
         }
@@ -314,14 +313,19 @@ public sealed partial class GogArchiveInventoryViewModel
     private static string ComparisonName(GogArchiveComparisonStatus status) =>
         GogArchiveStrings.Get("Comparison." + status, status.ToString());
     private static string StatusName(GogArchiveUpdateStatus status) => GogArchiveStrings.Get("Update." + status, status.ToString());
-    private static string DescribeIssue(GogArchiveReceiptIssue issue) =>
-        GogArchiveStrings.Get("ReceiptProblem." + issue.Problem, issue.Problem.ToString()) + " · " + issue.RelativePath;
+    private static string DescribeIssue(GogArchiveReceiptIssue issue)
+    {
+        var path = Path.GetFileName(issue.RelativePath).StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(issue.RelativePath) : issue.RelativePath;
+        var problem = GogArchiveStrings.Get("ReceiptProblem." + issue.Problem, issue.Problem.ToString());
+        return string.IsNullOrEmpty(path) ? problem : problem + " · " + path;
+    }
 
     public sealed record OverviewFilter(string? Key, string Label);
 
     public sealed class OverviewProductRow
     {
-        internal OverviewProductRow(string id, string title, string? folder, string? parent, string family, string familyId,
+        internal OverviewProductRow(string id, string title, string? folder, string family, string familyId,
             IReadOnlyList<OverviewVariantRow> variants, IReadOnlyList<GogArchiveReceiptIssue> issues,
             IEnumerable<GogArchiveAdoptionItem> importIssues)
         {
@@ -329,7 +333,6 @@ public sealed partial class GogArchiveInventoryViewModel
             Title = title;
             Registered = folder != null;
             Folder = folder ?? StatusName(GogArchiveUpdateStatus.NotRegistered);
-            FolderSummary = parent == null ? Folder : Format("OverviewDlc", "DLC for {0}", parent) + " · " + Folder;
             Family = family;
             FamilyId = familyId;
             Variants = variants;
@@ -346,7 +349,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Id { get; }
         public string Title { get; }
         public string Folder { get; }
-        public string FolderSummary { get; }
         public string Summary { get; }
         public string Problems { get; }
         public string VerificationFindings { get; }
@@ -410,31 +412,42 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public sealed class OverviewGenerationRow
     {
-        private readonly GogArchivePackageReceipt _receipt;
-
         internal OverviewGenerationRow(GogArchivePackageReceipt receipt)
         {
-            _receipt = receipt;
-            Title = (string.IsNullOrWhiteSpace(receipt.VersionLabel) ? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version")
-                : receipt.VersionLabel) + " · " + receipt.GenerationId[..12];
-            DocumentedSize = Format("OverviewSize", "{0:N1} MiB documented", receipt.Files.Sum(file => (double)file.Size) / 1048576d);
+            Version = receipt.VersionLabel ?? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version");
+            Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256)).ToArray();
+            if (Files.Count > 1)
+                TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(receipt.Files.Sum(file => (decimal)file.Size)));
             Verification = Format("OverviewVerified", "Verified {0:g}", receipt.VerifiedUtc.ToLocalTime());
             Management = GogArchiveStrings.Get("ReceiptSource." + receipt.Evidence, receipt.Evidence.ToString()) + " · " +
                 GogArchiveStrings.Get("Management." + receipt.Management, receipt.Management.ToString());
-            Source = receipt.SourceDirectory;
         }
 
-        public string Title { get; }
-        public string Version => _receipt.VersionLabel ?? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version");
-        public string Revision => _receipt.PackageRevision;
-        public string GenerationId => _receipt.GenerationId;
-        public string DocumentedSize { get; }
+        public string Version { get; }
         public string Verification { get; }
         public string Management { get; }
-        public string Source { get; }
-        public string FileList => string.Join(Environment.NewLine, _receipt.Files.Select(file =>
-            file.RelativePath + " · " + file.Size.ToString("N0", CultureInfo.CurrentCulture) + " B" +
-            Environment.NewLine + "SHA-256 " + file.Sha256 + (file.ProviderMd5 == null ? string.Empty :
-                Environment.NewLine + "MD5 " + file.ProviderMd5)));
+        public IReadOnlyList<OverviewInstallerFile> Files { get; }
+        public string? TotalSize { get; }
+    }
+
+    public sealed record OverviewInstallerFile(string Name, long Bytes, string Sha256)
+    {
+        public string Size => FormatInstallerSize(Bytes);
+    }
+
+    private static readonly string[] InstallerSizeUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+
+    private static string FormatInstallerSize(decimal bytes)
+    {
+        var size = bytes;
+        var unit = 0;
+        while (size >= 1024 && unit < InstallerSizeUnits.Length - 1)
+        {
+            size /= 1024;
+            unit++;
+        }
+
+        return unit == 0 ? bytes.ToString("N0", CultureInfo.CurrentCulture) + " B" :
+            Format("OverviewFileSize", "{0:0.##} {1} ({2:N0} B)", size, InstallerSizeUnits[unit], bytes);
     }
 }

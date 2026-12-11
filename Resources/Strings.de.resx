@@ -2778,8 +2778,8 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.OverviewSummary" xml:space="preserve">
     <value>{0} registrierte Produkte · {1} Varianten mit Updates · {2} historische oder ungeklärte Einträge · {3} Metadatenprobleme</value>
   </data>
-  <data name="GogArchive.OverviewDlc" xml:space="preserve">
-    <value>DLC zu {0}</value>
+  <data name="GogArchive.OverviewProductId" xml:space="preserve">
+    <value>GOG-Produkt-ID</value>
   </data>
   <data name="GogArchive.OverviewProductOffer" xml:space="preserve">
     <value>Produktangebot</value>
@@ -2793,8 +2793,11 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
     <value>Version unbekannt</value>
   </data>
-  <data name="GogArchive.OverviewSize" xml:space="preserve">
-    <value>{0:N1} MiB laut Beleg</value>
+  <data name="GogArchive.OverviewFileSize" xml:space="preserve">
+    <value>{0:0.##} {1} ({2:N0} B)</value>
+  </data>
+  <data name="GogArchive.OverviewTotalSize" xml:space="preserve">
+    <value>Gesamtgröße · {0}</value>
   </data>
   <data name="GogArchive.OverviewVerified" xml:space="preserve">
     <value>Verifiziert am {0:g}</value>

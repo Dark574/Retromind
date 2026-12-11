@@ -219,17 +219,32 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <Expander Header="{x:Static p:GogArchiveStrings.TechnicalDetails}">
-                                        <StackPanel Spacing="4">
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewProduct.Id, StringFormat='GOG {0}'}" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewProduct.FolderSummary}" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.Source}" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.DocumentedSize}" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.GenerationId}" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.Revision}" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.FileList}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Expander>
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="{x:Static p:GogArchiveStrings.TechnicalDetails}" FontWeight="SemiBold" />
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <TextBlock Text="{x:Static p:GogArchiveStrings.OverviewProductId}" />
+                                            <SelectableTextBlock Grid.Column="1" Text="{Binding SelectedOverviewProduct.Id}" TextWrapping="Wrap" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding SelectedOverviewGeneration.TotalSize}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding SelectedOverviewGeneration.TotalSize, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+                                        <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.Files}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Spacing="9" /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewInstallerFile">
+                                                    <StackPanel Spacing="2">
+                                                        <SelectableTextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Size}" TextWrapping="Wrap" />
+                                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                            <TextBlock Text="SHA-256" />
+                                                            <SelectableTextBlock Grid.Column="1" Text="{Binding Sha256}" TextWrapping="Wrap" />
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>

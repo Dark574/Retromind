@@ -185,7 +185,10 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         Assert.Equal(2, vm.OverviewProducts.Count);
         vm.TitleSearch = "old";
         Assert.Equal("123", Assert.Single(vm.OverviewProducts).Id);
-        Assert.NotEmpty(vm.SelectedOverviewGeneration!.FileList);
+        var details = Assert.Single(vm.SelectedOverviewGeneration!.Files);
+        Assert.Equal("setup.sh", details.Name);
+        Assert.Equal(historicalReceipt.Files[0].Sha256, details.Sha256);
+        Assert.Null(vm.SelectedOverviewGeneration.TotalSize);
 
         await api.SignInAsync();
         var result = await Compare(api, setup);

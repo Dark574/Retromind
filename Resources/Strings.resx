@@ -2776,8 +2776,8 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.OverviewSummary" xml:space="preserve">
     <value>{0} registered products · {1} updateable variants · {2} historical or unclear entries · {3} metadata problems</value>
   </data>
-  <data name="GogArchive.OverviewDlc" xml:space="preserve">
-    <value>DLC for {0}</value>
+  <data name="GogArchive.OverviewProductId" xml:space="preserve">
+    <value>GOG product ID</value>
   </data>
   <data name="GogArchive.OverviewProductOffer" xml:space="preserve">
     <value>Product offer</value>
@@ -2791,8 +2791,11 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
     <value>Unknown version</value>
   </data>
-  <data name="GogArchive.OverviewSize" xml:space="preserve">
-    <value>{0:N1} MiB documented</value>
+  <data name="GogArchive.OverviewFileSize" xml:space="preserve">
+    <value>{0:0.##} {1} ({2:N0} B)</value>
+  </data>
+  <data name="GogArchive.OverviewTotalSize" xml:space="preserve">
+    <value>Total size · {0}</value>
   </data>
   <data name="GogArchive.OverviewVerified" xml:space="preserve">
     <value>Verified {0:g}</value>

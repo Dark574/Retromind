@@ -13,6 +13,48 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveManagerTests
 {
+    [Theory]
+    [InlineData("en-US", "1.5 KiB (1,536 B)", "5.5 KiB (5,632 B)")]
+    [InlineData("de-DE", "1,5 KiB (1.536 B)", "5,5 KiB (5.632 B)")]
+    public async Task OverviewShowsEachMultipartInstallerFileAndItsTotalSize(string culture, string firstSize, string totalSize)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string executable = "setup_orbit_complete_edition_1.2_(12345).exe";
+        const string bin = "setup_orbit_complete_edition_1.2_(12345)-1.bin";
+        var executableBytes = new string('a', 1536);
+        var binBytes = new string('b', 4096);
+        root.CreateFile("archive/Orbit/" + executable, executableBytes);
+        root.CreateFile("archive/Orbit/" + bin, binBytes);
+        api.AddProduct("11", "Orbit", [], api.Group("windows", "en", "one", "1.2",
+            api.Part(executable, executableBytes), api.Part(bin, binBytes)));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("11", "Orbit", "Orbit"));
+        var receipt = Saved(await Adopt(api, setup));
+        var requests = api.RequestPaths.Count;
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+                () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+            await model.LoadAssignments.ExecuteAsync(null);
+
+            var generation = Assert.IsType<GogArchiveInventoryViewModel.OverviewGenerationRow>(model.SelectedOverviewGeneration);
+            Assert.Equal(new[] { bin, executable }, generation.Files.Select(file => file.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(firstSize, Assert.Single(generation.Files, file => file.Name == executable).Size);
+            Assert.EndsWith(totalSize, generation.TotalSize);
+            Assert.All(generation.Files, file =>
+            {
+                var part = Assert.Single(receipt.Files, part => part.RelativePath == file.Name);
+                Assert.Equal(part.Size, file.Bytes);
+                Assert.Equal(part.Sha256, file.Sha256);
+            });
+            Assert.Equal(requests, api.RequestPaths.Count);
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
     [Fact]
     public async Task CentralUpdateListUsesExistingPlansWithoutMediaItemsAndQueuesEachPackageOnce()
     {
