@@ -70,23 +70,27 @@ public sealed class DesktopGogWorkflowInstallTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InstallDialog_UsesArchiveDefaultAndReturnsPerInstallChoice(bool defaultKeep)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void InstallDialog_UsesGlobalArchivingOrTheOneTimeChoice(bool archiveAutomatically, bool choice)
     {
         var viewModel = new GogInstallDialogViewModel(
             "Test Game",
             "/tmp/test-game",
             availableRunnerConfigs: null,
             availablePlatforms: [GogInstallPlatform.Linux],
-            keepOfflineInstallers: defaultKeep);
+            keepOfflineInstallers: archiveAutomatically,
+            hasArchivedInstaller: true);
 
-        Assert.Equal(defaultKeep, viewModel.KeepOfflineInstallers);
-        viewModel.KeepOfflineInstallers = !defaultKeep;
+        Assert.Equal(!archiveAutomatically, viewModel.ShowOneTimeArchiving);
+        Assert.Equal(archiveAutomatically, viewModel.KeepOfflineInstallers);
+        Assert.True(viewModel.HasArchivedInstaller);
+        viewModel.KeepOfflineInstallers = choice;
         viewModel.ConfirmCommand.Execute(null);
 
         Assert.NotNull(viewModel.Result);
-        Assert.Equal(!defaultKeep, viewModel.Result.KeepOfflineInstallers);
+        Assert.Equal(archiveAutomatically || choice, viewModel.Result.KeepOfflineInstallers);
     }
 
     [Fact]

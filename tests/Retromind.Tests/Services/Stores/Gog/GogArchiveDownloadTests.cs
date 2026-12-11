@@ -69,11 +69,24 @@ public sealed class GogArchiveDownloadTests
             Assert.Equal(target, retried.ArchiveTarget);
             Assert.Null(retried.PublishedArchiveGeneration);
             Assert.Equal(tampered ? 2 : 1, api.RequestPaths.Count(path => path == $"/files/1/{name}"));
-            var overview = await new GogArchiveManifestStore().LoadOverviewAsync(configured);
+            var manifestStore = new GogArchiveManifestStore();
+            var overview = await manifestStore.LoadOverviewAsync(configured);
             var receipt = Assert.Single(overview.Receipts);
             Assert.Empty(receipt.Replaces);
             Assert.Null(receipt.CleanupConsent);
-            Assert.Equal(content, File.ReadAllText(root.GetPath("Offline", receipt.SourceDirectory, name)));
+            var archivedFile = root.GetPath("Offline", receipt.SourceDirectory, name);
+            Assert.Equal(content, File.ReadAllText(archivedFile));
+            using (var monitor = new GogArchiveManifestTests.OpenMonitor([archivedFile]))
+            {
+                var requests = api.RequestPaths.Count;
+                Assert.True(await manifestStore.HasQueuedInstallerAsync(configured, "11", "Game",
+                    GogInstallPlatform.Linux, retried.Revision, retried.PayloadRevision!));
+                Assert.False(monitor.HasActivity());
+                Assert.Equal(requests, api.RequestPaths.Count);
+            }
+            File.Delete(archivedFile);
+            Assert.False(await manifestStore.HasQueuedInstallerAsync(configured, "11", "Game",
+                GogInstallPlatform.Linux, retried.Revision, retried.PayloadRevision!));
         }
         finally { await manager.StopAsync(); manager.Release(); }
 

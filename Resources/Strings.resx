@@ -1866,6 +1866,12 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
   <data name="Downloads.KeepInstallers" xml:space="preserve">
     <value>Archive newly downloaded offline installers</value>
   </data>
+  <data name="Downloads.AutomaticArchiving" xml:space="preserve">
+    <value>Newly downloaded offline installers are archived automatically according to your global setting.</value>
+  </data>
+  <data name="Downloads.ArchivedInstallerReady" xml:space="preserve">
+    <value>The download manager has already prepared this installer in the GOG archive.</value>
+  </data>
   <data name="Gog.Install.KeepOfflineInstallersHint" xml:space="preserve">
     <value>Stores newly downloaded installers permanently in the configured GOG archive. Existing archived installers are reused and kept regardless of this setting.</value>
   </data>

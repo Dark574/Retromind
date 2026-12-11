@@ -40,4 +40,6 @@ public static class DownloadStrings
     public static string Browse => Get("Browse", "Browse…");
     public static string ArchiveConfirm => Get("ArchiveConfirm", "Confirm archive target");
     public static string KeepInstallers => Get("KeepInstallers", "Keep offline installers after installation");
+    public static string AutomaticArchiving => Get("AutomaticArchiving", "Newly downloaded offline installers are archived automatically according to your global setting.");
+    public static string ArchivedInstallerReady => Get("ArchivedInstallerReady", "The download manager has already prepared this installer in the GOG archive.");
 }

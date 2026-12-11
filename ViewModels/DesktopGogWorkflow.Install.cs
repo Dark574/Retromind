@@ -174,6 +174,10 @@ internal sealed partial class DesktopGogWorkflow
             item,
             inheritedEmulator);
         var preferredWindowsInstallerPreference = GetPreferredInstalledWindowsInstallerPreference(item);
+        var downloadSettings = queuedSettings ?? Workspace.Settings.Downloads;
+        var hasArchivedInstaller = queuedPayload is { } prepared &&
+            await new GogArchiveManifestStore().HasQueuedInstallerAsync(downloadSettings,
+                storeGameId, item.Title, prepared.Platform, prepared.Revision, prepared.PayloadRevision);
         var dialogVm = new GogInstallDialogViewModel(
             item.Title,
             defaultInstallPath,
@@ -184,7 +188,8 @@ internal sealed partial class DesktopGogWorkflow
             preferredWindowsInstallerPreference,
             isUpdate: operation == GogInstallOperation.Update,
             installedDlcsToReinstall: installedDlcsToReapply,
-            keepOfflineInstallers: (queuedSettings ?? Workspace.Settings.Downloads).KeepGogInstallers);
+            keepOfflineInstallers: downloadSettings.KeepGogInstallers,
+            hasArchivedInstaller: hasArchivedInstaller);
         if (queuedPayload != null)
             dialogVm.CleanInstall = false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
@@ -195,7 +200,7 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
 
         var installRequest = dialogVm.Result;
-        var downloadSettings = (queuedSettings ?? Workspace.Settings.Downloads) with
+        downloadSettings = downloadSettings with
         {
             KeepGogInstallers = installRequest.KeepOfflineInstallers
         };

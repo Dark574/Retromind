@@ -123,9 +123,15 @@
         </Expander>
 
         <StackPanel Spacing="4">
+            <TextBlock Text="{x:Static p:DownloadStrings.ArchivedInstallerReady}"
+                       IsVisible="{Binding HasArchivedInstaller}" Opacity="0.75" TextWrapping="Wrap" />
+            <TextBlock Text="{x:Static p:DownloadStrings.AutomaticArchiving}"
+                       IsVisible="{Binding !ShowOneTimeArchiving}" Opacity="0.75" TextWrapping="Wrap" />
             <CheckBox Content="{x:Static p:DownloadStrings.KeepInstallers}"
+                      IsVisible="{Binding ShowOneTimeArchiving}"
                       IsChecked="{Binding KeepOfflineInstallers}" />
             <TextBlock Text="{Binding KeepOfflineInstallersHint}"
+                       IsVisible="{Binding ShowOneTimeArchiving}"
                        Opacity="0.75"
                        TextWrapping="Wrap" />
         </StackPanel>

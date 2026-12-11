@@ -57,6 +57,49 @@ internal static class GogInstallerArchive
         return EnsureSafeFile(marker) != null;
     }
 
+    internal static async Task<bool> HasQueuedLegacyInstallerAsync(DownloadSettings settings, GogArchiveVolume volume,
+        string productId, string title, GogInstallPlatform platform, string revision, string payloadRevision)
+    {
+        var product = new GogInstallerPackage(productId, platform, title, string.Empty, []);
+        var gameDirectory = GetPackageDirectory(settings, product);
+        var versions = Path.Combine(gameDirectory, VersionsDirectoryName);
+        volume.VerifyPath(gameDirectory);
+        volume.VerifyPath(versions);
+        var packageSuffix = $" ({GetPackageKey(product, revision)})";
+        var payloadSuffix = $" ({GetPackageKey(product, payloadRevision)})";
+        var candidates = Directory.Exists(versions)
+            ? Directory.EnumerateDirectories(versions).Where(path => path.EndsWith(packageSuffix, StringComparison.Ordinal) ||
+                path.EndsWith(payloadSuffix, StringComparison.Ordinal))
+            : [];
+        foreach (var candidate in candidates.Prepend(gameDirectory))
+        {
+            volume.VerifyPath(candidate);
+            if (LinuxFileSystemHelper.ReadEntryIdentity(candidate) is not { IsDirectory: true } identity)
+                continue;
+            using var directory = new LinuxFileSystemHelper.DirectoryHandle(candidate, identity);
+            if (revision == payloadRevision)
+            {
+                if ((candidate != gameDirectory || HasFlatPackageMarker(candidate, product, revision)) &&
+                    directory.EnumerateNames().Any(name =>
+                        (Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".sh" or ".run") &&
+                        directory.ObserveFile(name) is { Size: > 0 }))
+                    return true;
+                continue;
+            }
+
+            var name = Path.GetFileName(GogInstallerPayload.ReceiptPath(candidate, revision));
+            if (directory.ReadRegularFile(name) is not { } entry)
+                continue;
+            using var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, entry, out _);
+            var receipt = await GogInstallerPayload.ReadAsync(stream, CancellationToken.None).ConfigureAwait(false);
+            if (receipt is { Version: 1, Files.Length: > 0 } && receipt.PackageRevision == revision &&
+                receipt.Revision == payloadRevision && receipt.Files.All(file => file != null &&
+                    directory.ObserveFile(file.Name) is { } part && part.Size == file.Size))
+                return true;
+        }
+        return false;
+    }
+
     private static string GetFlatPackageMarker(string directory, GogInstallerPackage package) =>
         Path.Combine(directory, FlatPackageMarkerPrefix + GetPackageKey(package));
 

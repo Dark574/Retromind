@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -32,6 +33,7 @@ public sealed class DesktopGogQueuedInstallationTests
     [InlineData("repair-other-revision", "Paused", "UpdatePendingAfterRepair", true)]
     [InlineData("post-save-fault", "Completed", "None", true)]
     [InlineData("archive-with-local-proof", "Completed", "None", true)]
+    [InlineData("registered-archive-update", "Completed", "None", true)]
     public async Task ExplicitQueueInstallationPreservesItsOutcome(
         string scenario, string state, string reason, bool payloadReady)
     {
@@ -42,6 +44,7 @@ public sealed class DesktopGogQueuedInstallationTests
         using var http = new HttpClient(transport, disposeHandler: false);
         var repair = scenario.StartsWith("repair-", StringComparison.Ordinal);
         var archive = scenario == "archive-with-local-proof";
+        var registered = scenario == "registered-archive-update";
         var declined = scenario.EndsWith("declined", StringComparison.Ordinal);
         var (settings, job, revision) = await SeedAsync(temp, http, scenario, repair, archive);
         var downloaded = transport.Downloads;
@@ -59,10 +62,12 @@ public sealed class DesktopGogQueuedInstallationTests
             Assert.Equal(job.Revision, result.Revision);
             Assert.Equal(payloadReady ? job.PayloadRevision : null, result.PayloadRevision);
             Assert.Equal([DownloadState.Installing], desktop.StatesAtDialog);
+            Assert.Equal([(archive || registered, !registered)], desktop.ArchivingAtDialog);
             Assert.Empty(desktop.UnexpectedWindows);
             Assert.Empty(desktop.Errors.WarningsAndErrors);
 
-            var success = scenario is "repair-other-revision" or "post-save-fault" or "archive-with-local-proof";
+            var success = scenario is "repair-other-revision" or "post-save-fault" or "archive-with-local-proof" or
+                "registered-archive-update";
             var saved = StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items));
             Assert.Equal(success ? 1 : 0, desktop.Publications);
             if (success)
@@ -87,6 +92,9 @@ public sealed class DesktopGogQueuedInstallationTests
 
             // Only a repair has to fetch bytes during the installation request.
             Assert.Equal(repair && !declined ? 1 : 0, transport.Downloads - downloaded);
+            if (archive || registered)
+                Assert.Single(Directory.EnumerateFiles(GogInstallerArchive.GetArchiveRoot(settings.Downloads),
+                    "setup.sh", SearchOption.AllDirectories));
         }
 
         Assert.Empty(transport.UnexpectedRequests);
@@ -164,6 +172,9 @@ public sealed class DesktopGogQueuedInstallationTests
         {
             Downloads = new DownloadSettings { LimitToTimeWindow = true, KeepGogInstallers = archive }
         };
+        var registered = scenario == "registered-archive-update";
+        if (registered)
+            settings.Downloads = GogArchiveVolume.Confirm(settings.Downloads with { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
         var item = new MediaItem(GameTitle)
         {
             Id = "fixture",
@@ -198,17 +209,19 @@ public sealed class DesktopGogQueuedInstallationTests
             repair ? DownloadState.RepairRequired : archive ? DownloadState.Completed : DownloadState.InstallationPending,
             repair ? DownloadReason.InstallInterrupted : archive ? DownloadReason.None : DownloadReason.ManualGogInstallation,
             PayloadReady: !repair, Platform: "linux", StoreGameId: GameId);
-        if (!repair && archive)
+        if (!repair && (archive || registered))
         {
             var service = provider.GetRequiredService<GogQueuedDownloadService>();
             var execution = new DownloadExecution(job, settings.Downloads, false, _ => { }, () => false);
             var outcome = await service.DownloadAsync(execution, GameId, GogInstallPlatform.Linux, null, null,
                 CancellationToken.None, GameTitle);
-            Assert.Equal(DownloadState.Completed, outcome.State);
+            Assert.Equal(archive ? DownloadState.Completed : DownloadState.InstallationPending, outcome.State);
             Assert.NotNull(outcome.PayloadRevision);
-            Assert.NotEqual(revision, outcome.PayloadRevision);
+            Assert.Equal(registered, revision == outcome.PayloadRevision);
             job = job with { PayloadRevision = outcome.PayloadRevision };
             Assert.False(Directory.Exists(GogInstallerArchive.GetStagingDirectory(package)));
+            if (archive)
+                settings.Downloads = settings.Downloads with { KeepGogInstallers = false };
         }
         else if (!repair)
         {
@@ -255,6 +268,7 @@ public sealed class DesktopGogQueuedInstallationTests
         internal List<string> PersistenceEvents { get; } = [];
         internal bool PostSaveFaultReached { get; private set; }
         internal List<DownloadState> StatesAtDialog { get; } = [];
+        internal List<(bool Archived, bool OffersOneTimeArchiving)> ArchivingAtDialog { get; } = [];
         internal List<bool> CancelAvailability { get; } = [];
         internal List<string> UnexpectedWindows { get; } = [];
         internal DownloadJob CurrentJob => Assert.Single(_manager.Snapshot()).Job;
@@ -281,6 +295,11 @@ public sealed class DesktopGogQueuedInstallationTests
                 {
                     case GogInstallDialogViewModel install:
                         StatesAtDialog.Add(ReadStoredJob(temp).State);
+                        var archiveOption = Assert.Single(window.GetVisualDescendants().OfType<CheckBox>(),
+                            box => Equals(box.Content, Retromind.Resources.DownloadStrings.KeepInstallers));
+                        var archiveHint = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
+                            text => text.Text == Retromind.Resources.DownloadStrings.ArchivedInstallerReady);
+                        ArchivingAtDialog.Add((archiveHint.IsVisible, archiveOption.IsVisible));
                         if (!accept)
                         {
                             window.Close(false);

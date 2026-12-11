@@ -1868,6 +1868,12 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
   <data name="Downloads.KeepInstallers" xml:space="preserve">
     <value>Neu heruntergeladene Offline-Installer archivieren</value>
   </data>
+  <data name="Downloads.AutomaticArchiving" xml:space="preserve">
+    <value>Neu heruntergeladene Offline-Installer werden gemäß der globalen Einstellung automatisch archiviert.</value>
+  </data>
+  <data name="Downloads.ArchivedInstallerReady" xml:space="preserve">
+    <value>Der Download-Manager hat diesen Installer bereits im GOG-Archiv bereitgestellt.</value>
+  </data>
   <data name="Gog.Install.KeepOfflineInstallersHint" xml:space="preserve">
     <value>Speichert neu heruntergeladene Installer dauerhaft im konfigurierten GOG-Archiv. Bereits archivierte Installer werden unabhängig von dieser Einstellung wiederverwendet und bleiben erhalten.</value>
   </data>

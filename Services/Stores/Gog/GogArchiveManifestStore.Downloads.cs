@@ -32,6 +32,41 @@ internal sealed partial class GogArchiveManifestStore
         return new(settings, volume, product, baseProduct, plan.RelativePath);
     }
 
+    // Inform the installation dialog using existing archive metadata. Installation still verifies the payload.
+    internal Task<bool> HasQueuedInstallerAsync(DownloadSettings settings, string productId, string title,
+        GogInstallPlatform platform, string revision, string payloadRevision) => Task.Run(async () =>
+    {
+        try
+        {
+            var volume = GogArchiveVolume.Validate(settings);
+            if (volume.ArchiveId != null)
+            {
+                using var archive = Open(volume);
+                var manifest = Read(archive);
+                if (manifest.Status == GogArchiveManifestStatus.Ready &&
+                    manifest.Assignments.FirstOrDefault(entry => entry.ProductId == productId) is { } assignment)
+                {
+                    var receipts = new List<GogArchivePackageReceipt>();
+                    ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, [], CancellationToken.None);
+                    foreach (var receipt in receipts.Where(item => item.Assignment.ProductId == productId &&
+                        item.Platform == platform && item.PackageRevision == revision &&
+                        item.Cleanup?.HasRemoval != true &&
+                        (item.Evidence == GogArchiveReceiptEvidence.Provider ? revision : item.PayloadRevision) == payloadRevision))
+                    {
+                        using var source = archive.OpenDirectory(receipt.SourceDirectory);
+                        if (source != null && MatchesFiles(archive, source, receipt) &&
+                            IsCurrentReceiptAssignment(archive, manifest, receipt))
+                            return true;
+                    }
+                }
+            }
+
+            return await GogInstallerArchive.HasQueuedLegacyInstallerAsync(settings, volume,
+                productId, title, platform, revision, payloadRevision).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return false; }
+    });
+
     internal void ValidateOrder(GogArchiveDestination destination, GogArchiveDownload order, CancellationToken ct)
     {
         if (order.Reason != GogArchiveDownloadReason.UpdateVariant)

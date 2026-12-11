@@ -77,7 +77,6 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(HasStatusMessage))]
     private string _statusMessage = string.Empty;
 
-    [ObservableProperty]
     private bool _keepOfflineInstallers;
 
     public RangeObservableCollection<GogDlcCatalogEntry> FilteredDlcs { get; } = new();
@@ -101,6 +100,17 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     public string MainGameRequiredText => T(
         "Gog.Dlc.MainGameRequired",
         "Install the main game before installing DLCs.");
+    public bool ShowOneTimeArchiving { get; }
+    public bool KeepOfflineInstallers
+    {
+        get => !ShowOneTimeArchiving || _keepOfflineInstallers;
+        set
+        {
+            if (ShowOneTimeArchiving)
+                SetProperty(ref _keepOfflineInstallers, value);
+        }
+    }
+
     public string KeepOfflineInstallersHint => T(
         "Gog.Dlc.KeepOfflineInstallersHint",
         "Stores the installers for the selected DLCs in the configured GOG archive.");
@@ -152,7 +162,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         _installedPlatform = installedPlatform;
         _installAsync = installAsync;
         _updateAvailabilityChanged = updateAvailabilityChanged;
-        _keepOfflineInstallers = keepOfflineInstallers;
+        ShowOneTimeArchiving = !keepOfflineInstallers;
         _installedDlcs = installedDlcs?
             .Where(static state => !string.IsNullOrWhiteSpace(state.ProductId))
             .GroupBy(static state => state.ProductId.Trim(), StringComparer.Ordinal)

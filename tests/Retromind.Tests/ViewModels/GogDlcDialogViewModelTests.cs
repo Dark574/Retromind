@@ -10,9 +10,10 @@ namespace Retromind.Tests.ViewModels;
 public sealed class GogDlcDialogViewModelTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task InstallSelected_UsesTheCurrentKeepOfflineInstallersChoice(bool keepInstallers)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task InstallSelected_UsesGlobalArchivingOrTheOneTimeChoice(bool archiveAutomatically, bool choice)
     {
         using var client = new HttpClient(new DlcCatalogHandler());
         var secrets = new InMemorySecretStore();
@@ -29,16 +30,17 @@ public sealed class GogDlcDialogViewModelTests
                 submittedChoice = keep;
                 return Task.FromResult(new GogDlcInstallBatchResult(new HashSet<string> { "456" }, string.Empty));
             },
-            keepOfflineInstallers: !keepInstallers);
+            keepOfflineInstallers: archiveAutomatically);
 
         await dialog.LoadAsync();
-        Assert.Equal(!keepInstallers, dialog.KeepOfflineInstallers);
-        dialog.KeepOfflineInstallers = keepInstallers;
+        Assert.Equal(!archiveAutomatically, dialog.ShowOneTimeArchiving);
+        Assert.Equal(archiveAutomatically, dialog.KeepOfflineInstallers);
+        dialog.KeepOfflineInstallers = choice;
         dialog.SelectAllFilteredCommand.Execute(null);
         Assert.Equal(1, dialog.SelectedCount);
         await dialog.InstallSelectedCommand.ExecuteAsync(null);
 
-        Assert.Equal(keepInstallers, submittedChoice);
+        Assert.Equal(archiveAutomatically || choice, submittedChoice);
     }
 
     [Fact]

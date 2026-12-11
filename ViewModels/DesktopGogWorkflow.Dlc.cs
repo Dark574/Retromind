@@ -44,6 +44,7 @@ internal sealed partial class DesktopGogWorkflow
             var installedPlatform = TryResolveInstalledGogPath(item, out _)
                 ? GetPreferredInstalledGogPlatform(item)
                 : null;
+            var downloadSettings = Workspace.Settings.Downloads;
             var dialog = new GogDlcDialogView();
             var viewModel = new GogDlcDialogViewModel(
                 _gogInstallService,
@@ -55,9 +56,9 @@ internal sealed partial class DesktopGogWorkflow
                     entries,
                     dialog,
                     ct,
-                    Workspace.Settings.Downloads with { KeepGogInstallers = keepOfflineInstallers }),
+                    downloadSettings with { KeepGogInstallers = keepOfflineInstallers }),
                 hasUpdate => SetGogDlcUpdateAvailability(item, hasUpdate),
-                keepOfflineInstallers: Workspace.Settings.Downloads.KeepGogInstallers);
+                keepOfflineInstallers: downloadSettings.KeepGogInstallers);
             ConnectDlcSaveStatus(viewModel, item);
             dialog.DataContext = viewModel;
             await dialog.ShowDialog(owner);

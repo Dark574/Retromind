@@ -66,7 +66,6 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
     [ObservableProperty]
     private bool _cleanInstall = true;
 
-    [ObservableProperty]
     private bool _keepOfflineInstallers;
 
     [ObservableProperty]
@@ -137,6 +136,18 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
     public string CleanInstallHint => T(
         "Gog.Install.CleanInstallHint",
         "Delete existing files in the target folder before installation.");
+    public bool ShowOneTimeArchiving { get; }
+    public bool HasArchivedInstaller { get; }
+    public bool KeepOfflineInstallers
+    {
+        get => !ShowOneTimeArchiving || _keepOfflineInstallers;
+        set
+        {
+            if (ShowOneTimeArchiving)
+                SetProperty(ref _keepOfflineInstallers, value);
+        }
+    }
+
     public string KeepOfflineInstallersHint => T(
         "Gog.Install.KeepOfflineInstallersHint",
         "Stores the installer for the game and any DLCs reinstalled with it in the configured GOG archive.");
@@ -153,11 +164,13 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         GogWindowsInstallerPreference? preferredWindowsInstallerPreference = null,
         bool isUpdate = false,
         IEnumerable<GogDlcInstallationState>? installedDlcsToReinstall = null,
-        bool keepOfflineInstallers = false)
+        bool keepOfflineInstallers = false,
+        bool hasArchivedInstaller = false)
     {
         IsUpdate = isUpdate;
         CleanInstall = !isUpdate;
-        KeepOfflineInstallers = keepOfflineInstallers;
+        ShowOneTimeArchiving = !keepOfflineInstallers;
+        HasArchivedInstaller = hasArchivedInstaller;
         Title = T("Gog.Install.DialogTitle", "Install GOG game");
         Message = string.Format(
             T("Gog.Install.DialogMessageFormat", "Install \"{0}\""),
