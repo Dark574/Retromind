@@ -157,7 +157,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _overview = overview;
         OverviewStatus = overview?.RequiresRecovery == true
             ? GogArchiveStrings.Get("Manager.PreviousArchiveStatus", "The manifest is missing. Existing package receipts were found.")
-            : Describe(manifest);
+            : manifest.Status == GogArchiveManifestStatus.Ready ? string.Empty : Describe(manifest);
         RefreshLocalArchiveCheck();
         RebuildOverview();
         RefreshPackageCommands();
@@ -211,16 +211,18 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void OnCatalogAccountChanged() => Dispatcher.UIThread.Post(() =>
     {
-        if (!_disposed)
-            InvalidateImportPreview();
-        if (!_disposed && _knownUpdates is { } known &&
-            !ReferenceEquals(known.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration))
-            SetKnownArchiveUpdates(null);
-        if (_disposed || _lastComparison is not { } result || ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration))
+        if (_disposed)
             return;
-        _lastComparison = null;
+        InvalidateImportPreview();
+        if (_knownUpdates is { } known &&
+            !ReferenceEquals(known.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration))
+            _knownUpdates = null;
+        if (_lastComparison is { } result && !ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration))
+        {
+            _lastComparison = null;
+            OverviewStatus = ComparisonName(GogArchiveComparisonStatus.AccountChanged);
+        }
         RebuildOverview();
-        OverviewStatus = ComparisonName(GogArchiveComparisonStatus.AccountChanged);
     });
 
     private void ResetOverview()
@@ -243,6 +245,8 @@ public sealed partial class GogArchiveInventoryViewModel
             item.Problem == GogArchiveReceiptProblem.MissingDirectory ? item.RelativePath : Path.GetDirectoryName(item.RelativePath) is
                 { Length: > 0 } directory ? directory : ".", StringComparer.Ordinal);
         var issuesByProduct = issues.Where(item => item.ProductId != null).ToLookup(item => item.ProductId!, StringComparer.Ordinal);
+        var importIssues = (_overview is { } overview && ConfirmedSelectionFor(Root) is { } settings
+            ? _inventory.ReadImportVerificationIssues(settings, overview) : []).ToLookup(item => item.ProductId, StringComparer.Ordinal);
         var rows = new List<OverviewProductRow>();
         foreach (var id in byId.Keys.Concat(account.Keys).Distinct(StringComparer.Ordinal))
         {
@@ -259,7 +263,8 @@ public sealed partial class GogArchiveInventoryViewModel
             var problems = issuesByProduct[id].Concat(assignment == null ? [] : issuesByPath[assignment.RelativePath]).ToArray();
             rows.Add(new(id, title, assignment?.RelativePath, parent == null ? null : Title(parent),
                 parent == null ? title : Title(parent), parent ?? id,
-                variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems));
+                variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems,
+                importIssues[id]));
         }
         _overviewProducts = rows.OrderBy(row => row.Family, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
@@ -317,7 +322,8 @@ public sealed partial class GogArchiveInventoryViewModel
     public sealed class OverviewProductRow
     {
         internal OverviewProductRow(string id, string title, string? folder, string? parent, string family, string familyId,
-            IReadOnlyList<OverviewVariantRow> variants, IReadOnlyList<GogArchiveReceiptIssue> issues)
+            IReadOnlyList<OverviewVariantRow> variants, IReadOnlyList<GogArchiveReceiptIssue> issues,
+            IEnumerable<GogArchiveAdoptionItem> importIssues)
         {
             Id = id;
             Title = title;
@@ -331,6 +337,8 @@ public sealed partial class GogArchiveInventoryViewModel
             Summary = string.Join(" · ", variants.Select(row => row.StatusLabel).Concat(HasProblems ?
                 [StatusName(GogArchiveUpdateStatus.MetadataError)] : []).Distinct());
             Problems = string.Join(Environment.NewLine, issues.Select(DescribeIssue));
+            VerificationFindings = string.Join(Environment.NewLine + Environment.NewLine,
+                importIssues.Select(item => item.Source + " · " + DescribeAdoptionResult(item)).Distinct());
         }
 
         internal string Family { get; }
@@ -341,6 +349,8 @@ public sealed partial class GogArchiveInventoryViewModel
         public string FolderSummary { get; }
         public string Summary { get; }
         public string Problems { get; }
+        public string VerificationFindings { get; }
+        public bool HasVerificationFindings => VerificationFindings.Length != 0;
         public bool HasProblems { get; }
         public bool Registered { get; }
         public IReadOnlyList<OverviewVariantRow> Variants { get; }
@@ -371,13 +381,22 @@ public sealed partial class GogArchiveInventoryViewModel
             Plan = comparison?.Plan;
             Platform = platform;
             Language = language;
-            Generations = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).Select(receipt => new OverviewGenerationRow(receipt)).ToArray();
-            Status = comparison?.Status ?? (language == null ? GogArchiveUpdateStatus.Historical : GogArchiveUpdateStatus.Unchecked);
+            var ordered = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).ToArray();
+            Generations = ordered.Select(receipt => new OverviewGenerationRow(receipt)).ToArray();
+            var providerChecked = ordered.FirstOrDefault() is
+                { Evidence: GogArchiveReceiptEvidence.Provider, Origin: GogArchiveReceiptOrigin.Adopted } checkedReceipt &&
+                checkedReceipt.Cleanup?.HasRemoval != true
+                ? checkedReceipt.VerifiedUtc : (DateTimeOffset?)null;
+            Status = comparison?.Status ?? (providerChecked.HasValue ? GogArchiveUpdateStatus.Current :
+                language == null ? GogArchiveUpdateStatus.Historical : GogArchiveUpdateStatus.Unchecked);
             Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
                 (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
             StatusLabel = StatusName(Status);
-            Details = comparison?.CurrentVersion is { Length: > 0 } current ? StatusLabel + " · " +
-                Format("OverviewOfferVersion", "GOG offers {0}", current) : StatusLabel;
+            Details = StatusLabel;
+            if (comparison?.CurrentVersion is { Length: > 0 } current)
+                Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", current);
+            if (comparison == null && providerChecked is { } when)
+                Details += " · " + Format("OverviewProviderChecked", "Checked against GOG on {0:g}", when.ToLocalTime());
         }
 
         internal GogInstallPlatform? Platform { get; }

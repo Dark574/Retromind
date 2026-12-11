@@ -18,7 +18,7 @@ internal enum GogArchiveCatalogStatus { Available, SignInRequired, AccessDenied,
 internal enum GogArchiveReadStatus { Available, Missing, UnsafeOrUnreadable, DifferentVolume, Partial }
 internal enum GogArchiveMappingStatus { Unknown, Suggested, Manual, Verified, Historical, Ambiguous }
 internal enum GogArchiveEvidence { Current, Historical, IncompleteOrDamaged, DifferentFromCurrent, Unverified, Recorded }
-internal enum GogArchivePartStatus { Verified, Missing, Different, Unreadable, NoProviderDigest, Recorded, Unchecked }
+internal enum GogArchivePartStatus { Verified, Missing, Different, Unreadable, NoProviderDigest, Recorded, Unchecked, WrongSize }
 internal enum GogArchiveScanPhase { Enumerating, Catalog, Verifying, Suggesting }
 
 internal sealed record GogArchiveInventoryProgress(GogArchiveScanPhase Phase, int Directories, int Files,
@@ -26,7 +26,7 @@ internal sealed record GogArchiveInventoryProgress(GogArchiveScanPhase Phase, in
 internal sealed record GogArchiveInventoryMetrics(int Directories, int Files, int InstallerCandidates,
     int InstallerOpens, int ReceiptOpens, int HashPasses, long BytesRead, int MetadataRequests, TimeSpan Elapsed);
 internal sealed record GogArchivePartResult(string Name, GogArchivePartStatus Status, string? Sha256,
-    LinuxFileSystemHelper.FileStamp? Stamp = null);
+    LinuxFileSystemHelper.FileStamp? Stamp = null, long? ExpectedSize = null, long? ObservedSize = null);
 internal sealed record GogArchivePackageResult(GogArchiveProduct Product, GogArchiveVariant Variant,
     GogArchiveEvidence Evidence, IReadOnlyList<GogArchivePartResult> Parts, string? LegacyRevision = null, bool VariantAmbiguous = false,
     string? LegacyPayloadRevision = null, GogArchivePackageReceipt? RecordedReceipt = null);
@@ -115,12 +115,24 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             {
                 await VerifyDirectoriesAsync(session).ConfigureAwait(false);
                 VerifyArchive(session);
+                if (adoption?.IsImport == true && _readStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
+                    adoption.IncludeUnverifiedAssignments(ExplainUnmatchedInstaller);
                 return Finish(_readStatus, CatalogProducts(), BuildDirectories());
             }
             catch (Exception ex) when (IsReadError(ex))
             {
                 return Finish(ReadStatus(ex), [], []);
             }
+        }
+
+        private GogArchiveAdoptionIssue ExplainUnmatchedInstaller(string productId)
+        {
+            if (!_products.ContainsKey(productId) || _unclearParents.Contains(productId) ||
+                !_metadata.TryGetValue(productId, out var data) || !data.HasCompleteVariantList ||
+                data.Groups.SelectMany(group => group.Parts).Any(part =>
+                    part.Downlink == null || _parts.GetValueOrDefault(part.Downlink) is not { Name: not null, Md5: not null }))
+                return GogArchiveAdoptionIssue.ProviderMetadataUnavailable;
+            return GogArchiveAdoptionIssue.NoMatchingOffer;
         }
 
         private void EnumerateArchive(DownloadSettings settings)

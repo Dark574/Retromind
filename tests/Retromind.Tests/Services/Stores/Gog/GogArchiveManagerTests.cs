@@ -1,4 +1,6 @@
+using System.Globalization;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
@@ -100,6 +102,8 @@ public sealed class GogArchiveManagerTests
         var requestCount = api.RequestPaths.Count;
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(requestCount, api.RequestPaths.Count);
+        Assert.Empty(model.OverviewStatus);
+        Assert.Empty(model.ArchiveSetupError);
         var baseRow = Assert.Single(model.ArchiveRows);
         Assert.True(baseRow.HasChildren);
         model.ToggleDlcGroup.Execute(baseRow);
@@ -111,6 +115,67 @@ public sealed class GogArchiveManagerTests
         Assert.True(model.SelectedCanVerify);
         Assert.Equal(0, model.KnownArchiveUpdates);
         Assert.Equal(1, model.ArchiveAttentionCount);
+    }
+
+    [Fact]
+    public async Task VerificationRefreshesArchiveStatusAndShowsSpecificFailuresWithoutAnotherProviderCheck()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        string[] ids = ["11", "12", "13", "14", "15", "16"];
+        using var api = new Api(ids, ids);
+        root.CreateFile("archive/Current/setup.sh", "current");
+        root.CreateFile("archive/Incomplete/setup.exe", "main");
+        root.CreateFile("archive/Size/setup.sh", "size");
+        root.CreateFile("archive/Checksum/setup.sh", "changed");
+        root.CreateFile("archive/Metadata/setup.sh", "exists");
+        root.CreateFile("archive/Renamed/setup-old.sh", "same");
+        api.AddProduct("11", "Current", [], api.Group("linux", "en", "one", "1", api.Part("setup.sh", "current")));
+        api.AddProduct("12", "Incomplete", [], api.Group("windows", "en", "two", "1",
+            api.Part("setup.exe", "main"), api.Part("setup-1.bin", "data")));
+        api.AddProduct("13", "Size", [], api.Group("linux", "en", "three", "1", api.Part("setup.sh", "longer")));
+        api.AddProduct("14", "Checksum", [], api.Group("linux", "en", "four", "1", api.Part("setup.sh", "another")));
+        api.AddProduct("15", "Metadata", [], api.Group("linux", "en", "five", "1", api.Part("setup.sh", "exists", checksum: false)));
+        api.AddProduct("16", "Renamed", [], api.Group("linux", "en", "six", "1", api.Part("setup-new.sh", "same")));
+        var setup = await Prepare(root, api, new("11", "Current", "Current"), new("12", "Incomplete", "Incomplete"),
+            new("13", "Size", "Size"), new("14", "Checksum", "Checksum"), new("15", "Metadata", "Metadata"),
+            new("16", "Renamed", "Renamed"));
+        using var model = CreateModel();
+        await model.LoadAssignments.ExecuteAsync(null);
+        Assert.All(model.OverviewProducts, row => Assert.Equal(GogArchiveUpdateStatus.NoInstallerProven, Assert.Single(row.Variants).Status));
+        model.OpenLocalImport.Execute(null);
+        await model.ResumeImport.ExecuteAsync(null);
+        var receipt = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        Assert.Equal("11", receipt.Assignment.ProductId);
+        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(Product(model, "11").Variants).Status);
+        Assert.Contains(receipt.VerifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
+            Assert.Single(model.ArchiveRows, row => row.Product.Id == "11").StatusDetails);
+
+        var requests = api.RequestPaths.Count;
+        using var reopened = CreateModel();
+        await reopened.LoadAssignments.ExecuteAsync(null);
+        Assert.Equal(requests, api.RequestPaths.Count);
+        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(Product(reopened, "11").Variants).Status);
+        var missing = Product(reopened, "12").VerificationFindings;
+        Assert.Contains("setup-1.bin", missing);
+        Assert.Contains(GogArchiveStrings.Get("Part.Missing", "Missing"), missing);
+        Assert.Contains(string.Format(GogArchiveStrings.Get("Part.SizeMismatch", "Size differs (expected {0:N0} bytes, found {1:N0})"), 6, 4),
+            Product(reopened, "13").VerificationFindings);
+        Assert.Contains(GogArchiveStrings.Get("Part.Different", "Checksum differs"), Product(reopened, "14").VerificationFindings);
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.ProviderMetadataUnavailable", "GOG installer metadata is missing or incomplete."),
+            Product(reopened, "15").VerificationFindings);
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "No installer set in the current GOG offer matches this assignment."),
+            Product(reopened, "16").VerificationFindings);
+        Assert.Equal(5, reopened.ArchiveAttentionCount);
+
+        api.AddProduct("11", "Current", [], api.Group("linux", "en", "one", "2", api.Part("setup.sh", "replacement")));
+        await reopened.CheckUpdates.ExecuteAsync(null);
+        Assert.Equal(GogArchiveUpdateStatus.UpdateAvailable, Assert.Single(Product(reopened, "11").Variants).Status);
+
+        GogArchiveInventoryViewModel CreateModel() => new(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        static GogArchiveInventoryViewModel.OverviewProductRow Product(GogArchiveInventoryViewModel view, string id) =>
+            Assert.Single(view.OverviewProducts, row => row.Id == id);
     }
 
     [Fact]
@@ -127,6 +192,12 @@ public sealed class GogArchiveManagerTests
         var overview = await context.Store.LoadOverviewAsync(context.Settings);
         Assert.True(overview.RequiresRecovery);
         Assert.False(overview.CanCompare);
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
+        await model.LoadAssignments.ExecuteAsync(null);
+        Assert.True(model.ShowArchiveSetup);
+        Assert.Equal(GogArchiveStrings.Get("Manager.PreviousArchive",
+            "Package receipts exist without a manifest. Restore the archive metadata to continue."), model.ArchiveSetupNotice);
         var destination = await context.Store.PlanDirectoryAsync(context.Settings, new("123", "Game", null));
         Assert.Null(destination.RelativePath);
         var result = await context.Store.SaveAsync(context.Settings, overview.Manifest, new("123", "Game", "Game"));

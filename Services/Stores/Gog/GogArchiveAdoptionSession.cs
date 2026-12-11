@@ -82,7 +82,10 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 package.Evidence == GogArchiveEvidence.Historical && selection == null && !includeHistorical ||
                 package.RecordedReceipt?.Evidence == GogArchiveReceiptEvidence.Historical && selection == null)
             {
-                Add(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence));
+                var issue = directory.Mapping == GogArchiveMappingStatus.Ambiguous || package.VariantAmbiguous
+                    ? GogArchiveAdoptionIssue.Ambiguous : GogArchiveAdoptionIssue.None;
+                Add(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence,
+                    Issue: issue));
                 continue;
             }
             if (package.RecordedReceipt is { } recorded)
@@ -90,18 +93,23 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 Add(store.ConfirmPreviouslyRecorded(settings, snapshot, recorded, ct));
                 continue;
             }
-            Add(store.PublishPackage(settings, snapshot, assignment, directory.RelativePath, sourceIdentity,
-                package, providerSessionCurrent, ct) with { Evidence = package.Evidence });
+            var result = store.PublishPackage(settings, snapshot, assignment, directory.RelativePath, sourceIdentity,
+                package, providerSessionCurrent, ct);
+            var parts = package.Parts.Where(part => part.Status is not
+                (GogArchivePartStatus.Verified or GogArchivePartStatus.Recorded or GogArchivePartStatus.Unchecked)).ToArray();
+            Add(result with { Evidence = package.Evidence, PartIssues = parts,
+                Issue = package.Evidence == GogArchiveEvidence.Unverified && package.LegacyRevision == null
+                    ? GogArchiveAdoptionIssue.ProviderMetadataUnavailable : GogArchiveAdoptionIssue.None });
         }
     }
 
-    internal void IncludeUnverifiedAssignments()
+    internal void IncludeUnverifiedAssignments(Func<string, GogArchiveAdoptionIssue> explain)
     {
         var handled = Items.Select(item => item.ProductId).ToHashSet(StringComparer.Ordinal);
         foreach (var assignment in snapshot.Assignments)
             if (IncludesProduct(assignment.ProductId) && !handled.Contains(assignment.ProductId))
                 Add(new(assignment.ProductId, assignment.RelativePath, GogArchiveAdoptionStatus.Rejected,
-                    Evidence: GogArchiveEvidence.Unverified));
+                    Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId)));
     }
 
     private void Add(GogArchiveAdoptionItem result)
@@ -137,6 +145,26 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 
 public sealed partial class GogArchiveInventory
 {
+    private sealed record ImportVerification(GogArchiveTarget Target, GogArchiveManifestSnapshot Scope, object Account,
+        DateTimeOffset Finished, IReadOnlyList<GogArchiveAdoptionItem> Issues);
+
+    private ImportVerification? _lastImportVerification;
+
+    internal IEnumerable<GogArchiveAdoptionItem> ReadImportVerificationIssues(DownloadSettings selection, GogArchiveOverview overview)
+    {
+        var report = Volatile.Read(ref _lastImportVerification);
+        if (report == null || report.Target != GogArchiveTarget.Capture(selection) ||
+            report.Scope.ArchiveId != overview.Manifest.ArchiveId || report.Scope.DirectoryIdentity != overview.Manifest.DirectoryIdentity ||
+            !ReferenceEquals(report.Account, auth.CatalogAccountGeneration))
+            return [];
+
+        var unchanged = overview.Manifest.Assignments.Intersect(report.Scope.Assignments)
+            .Select(assignment => assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+        var renewed = overview.Receipts.Where(receipt => receipt.VerifiedUtc > report.Finished)
+            .Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+        return report.Issues.Where(item => unchanged.Contains(item.ProductId) && !renewed.Contains(item.ProductId));
+    }
+
     internal async Task<GogArchiveAdoptionResult> AdoptAsync(GogArchiveManifestStore store, DownloadSettings settings,
         GogArchiveManifestSnapshot snapshot, GogArchiveAdoptionSelection? selection,
         IProgress<GogArchiveInventoryProgress>? scanProgress = null, IProgress<GogArchiveAdoptionItem>? progress = null,
@@ -165,8 +193,11 @@ public sealed partial class GogArchiveInventory
                 expectedAccount: account, diagnostics: diagnostics).ConfigureAwait(false);
             if (selection != null && session.Items.Count == 0)
                 session.Items.Add(new(selection.Package.Product.Id, selection.Source, GogArchiveAdoptionStatus.Rejected));
-            if (importProducts != null && outcome.ReadStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
-                session.IncludeUnverifiedAssignments();
+            if (account != null && ReferenceEquals(account, auth.CatalogAccountGeneration) &&
+                outcome.ReadStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
+                Volatile.Write(ref _lastImportVerification, new(GogArchiveTarget.Capture(settings), snapshot, account,
+                    DateTimeOffset.UtcNow, session.Items.Where(item => item.Status is not
+                        (GogArchiveAdoptionStatus.Saved or GogArchiveAdoptionStatus.AlreadyRecorded)).ToArray()));
             return result = new(session.Items.ToArray(), outcome.Metrics, ReadStatus: outcome.ReadStatus,
                 CatalogStatus: outcome.CatalogStatus);
         }

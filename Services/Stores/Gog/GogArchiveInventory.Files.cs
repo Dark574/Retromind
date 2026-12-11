@@ -333,7 +333,8 @@ public sealed partial class GogArchiveInventory
 
                 if (file.Size <= 0 || part.Size is > 0 && part.Size != file.Size)
                 {
-                    parts.Add(new GogArchivePartResult(name, GogArchivePartStatus.Different, null));
+                    parts.Add(new GogArchivePartResult(name, GogArchivePartStatus.WrongSize, null,
+                        ExpectedSize: part.Size, ObservedSize: file.Size));
                     continue;
                 }
 
@@ -351,7 +352,8 @@ public sealed partial class GogArchiveInventory
 
             var evidence = parts.Any(part => part.Status is GogArchivePartStatus.Missing or GogArchivePartStatus.Unreadable)
                 ? GogArchiveEvidence.IncompleteOrDamaged
-                : parts.Any(part => part.Status == GogArchivePartStatus.Different) ? GogArchiveEvidence.DifferentFromCurrent :
+                : parts.Any(part => part.Status is GogArchivePartStatus.Different or GogArchivePartStatus.WrongSize)
+                    ? GogArchiveEvidence.DifferentFromCurrent :
                 canVerify && parts.All(part => part.Status == GogArchivePartStatus.Verified)
                     ? GogArchiveEvidence.Current : GogArchiveEvidence.Unverified;
             folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts));

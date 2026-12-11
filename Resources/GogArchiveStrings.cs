@@ -31,9 +31,9 @@ public static class GogArchiveStrings
     public static string Manage => Get("Manager.Manage", "Manage");
     public static string Integrity => Get("Manager.Integrity", "Integrity check");
     public static string RestoreArchive => Get("Manager.Restore", "Restore archive metadata");
-    public static string ArchiveLocation => Get("Manager.ArchiveLocation", "Archive location");
     public static string ArchiveAttention => Get("Manager.ArchiveAttention", "Archive-wide findings");
     public static string ProductFindings => Get("Manager.ProductFindings", "Package receipt findings");
+    public static string VerificationFindings => Get("Manager.VerificationFindings", "Findings from the last verification");
     public static string DocumentedGenerations => Get("Manager.DocumentedGenerations", "Documented installer generations");
     public static string OfflineIntegrityScope => Get("Integrity.Scope", "Checks documented generations against stored SHA-256 values.");
     public static string RegisteredProducts => Get("Integrity.Products", "Registered products");
@@ -86,7 +86,7 @@ public static class GogArchiveStrings
     public static string ImportCandidates => Get("Import.Candidates", "Product candidates");
     public static string ImportVerificationResults => Get("Import.VerificationResults", "Verification results");
     public static string ImportFind => Get("Import.Find", "Find folder suggestions");
-    public static string ImportReviewMenu => Get("Import.ReviewMenu", "Review options");
+    public static string ImportReviewMenu => Get("Import.ReviewMenu", "Review open assignments");
     public static string ImportReviewOne => Get("Import.ReviewOne", "Check selected case");
     public static string ImportReviewOpen => Get("Import.ReviewOpen", "Check open cases");
     public static string ImportContinueReview => Get("Import.ContinueReview", "Continue metadata check");
@@ -120,6 +120,5 @@ public static class GogArchiveStrings
         return $"{report.CheckedAt.ToLocalTime():g} · {status}";
     }
 
-    public static string ImportHistorical => Get("Import.Historical", "Include proven historical sets");
     public static string ImportSave => Get("Import.Save", "Save assignments");
 }

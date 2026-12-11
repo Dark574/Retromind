@@ -2371,7 +2371,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Fehlt</value>
   </data>
   <data name="GogArchive.Part.Different" xml:space="preserve">
-    <value>Abweichender Inhalt</value>
+    <value>Prüfsumme weicht ab</value>
   </data>
   <data name="GogArchive.Part.Unreadable" xml:space="preserve">
     <value>Unlesbar oder unsicher</value>
@@ -2469,6 +2469,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Manager.Reconnect" xml:space="preserve">
     <value>Schließe den bestätigten Archivdatenträger an und lade die Übersicht erneut.</value>
   </data>
+  <data name="GogArchive.Manager.RetryAccess" xml:space="preserve">
+    <value>Prüfe, ob der Archivpfad erreichbar ist, und lade die Übersicht erneut.</value>
+  </data>
   <data name="GogArchive.Manager.RecoverFirst" xml:space="preserve">
     <value>Prüfe die Archivmetadaten und die verfügbaren Wiederherstellungsoptionen.</value>
   </data>
@@ -2504,6 +2507,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
     <value>Generische EXE-Dateien anzeigen</value>
+  </data>
+  <data name="GogArchive.Manager.TotalsSingular" xml:space="preserve">
+    <value>{0} Produkt · {1} Installer-Updates · {2} Fälle mit Handlungsbedarf</value>
   </data>
   <data name="GogArchive.Manager.Totals" xml:space="preserve">
     <value>{0} Produkte · {1} Installer-Updates · {2} Fälle mit Handlungsbedarf</value>
@@ -2821,7 +2827,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Aktualität ungeprüft</value>
   </data>
   <data name="GogArchive.Update.Current" xml:space="preserve">
-    <value>Laut Paketbeleg aktuell</value>
+    <value>Aktuell</value>
   </data>
   <data name="GogArchive.Update.UpdateAvailable" xml:space="preserve">
     <value>Update verfügbar</value>
@@ -2830,7 +2836,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Historisch belegt</value>
   </data>
   <data name="GogArchive.Update.NoInstallerProven" xml:space="preserve">
-    <value>Kein aktueller Installer nachgewiesen</value>
+    <value>Noch nicht verifiziert</value>
   </data>
   <data name="GogArchive.Update.OfferWithoutReceipt" xml:space="preserve">
     <value>GOG-Angebot ohne passenden Paketbeleg</value>
@@ -3115,7 +3121,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>{0} eindeutig · {1} mehrdeutig · {2} unbekannt · {3} Widersprüche · {4} bestätigt · {5} nicht bewertbar</value>
   </data>
   <data name="GogArchive.Import.ReviewMenu" xml:space="preserve">
-    <value>Nachprüfung</value>
+    <value>Offene Zuordnungen prüfen</value>
   </data>
   <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
     <value>Auswahl nachprüfen</value>
@@ -3201,14 +3207,8 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Saved" xml:space="preserve">
     <value>{0} Zuordnungsänderungen gespeichert.</value>
   </data>
-  <data name="GogArchive.Import.Historical" xml:space="preserve">
-    <value>Belegte historische Sätze einbeziehen</value>
-  </data>
-  <data name="GogArchive.Import.ConfirmHistorical" xml:space="preserve">
-    <value>Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
-  </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
-    <value>Installer für {0} bestätigte Zuordnungen verifizieren und erfolgreich geprüfte Sätze übernehmen? Vorhandene Belege werden geprüft.</value>
+    <value>Installer für {0} bestätigte Zuordnungen verifizieren und erfolgreich geprüfte Sätze übernehmen? Vorhandene Belege werden geprüft. Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
   </data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Bestätigte Installer-Sätze werden verifiziert …</value>
@@ -3519,9 +3519,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Updates.SelectionCount" xml:space="preserve">
     <value>{0} Aktualisierungen ausgewählt</value>
   </data>
-  <data name="GogArchive.Manager.ArchiveLocation" xml:space="preserve">
-    <value>Archivpfad</value>
-  </data>
   <data name="GogArchive.Manager.ArchiveAttention" xml:space="preserve">
     <value>Archivweiter Handlungsbedarf</value>
   </data>
@@ -3593,5 +3590,26 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Integrity.File.ReceiptIssue" xml:space="preserve">
     <value>Paketbeleg mit Befund</value>
+  </data>
+  <data name="GogArchive.Manager.VerificationFindings" xml:space="preserve">
+    <value>Befunde der letzten Verifikation</value>
+  </data>
+  <data name="GogArchive.OverviewProviderChecked" xml:space="preserve">
+    <value>Gegen GOG geprüft am {0:g}</value>
+  </data>
+  <data name="GogArchive.Part.WrongSize" xml:space="preserve">
+    <value>Dateigröße weicht ab</value>
+  </data>
+  <data name="GogArchive.Part.SizeMismatch" xml:space="preserve">
+    <value>Dateigröße weicht ab ({0:N0} Byte erwartet, {1:N0} gefunden)</value>
+  </data>
+  <data name="GogArchive.AdoptionIssue.NoMatchingOffer" xml:space="preserve">
+    <value>Kein Installersatz im aktuellen GOG-Angebot passt zu dieser Zuordnung.</value>
+  </data>
+  <data name="GogArchive.AdoptionIssue.ProviderMetadataUnavailable" xml:space="preserve">
+    <value>GOG-Installermetadaten fehlen oder sind unvollständig.</value>
+  </data>
+  <data name="GogArchive.AdoptionIssue.Ambiguous" xml:space="preserve">
+    <value>Installersatz oder Produkt konnten nicht eindeutig bestimmt werden.</value>
   </data>
 </root>

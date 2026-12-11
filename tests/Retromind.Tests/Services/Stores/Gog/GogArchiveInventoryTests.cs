@@ -690,7 +690,10 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
 
         var package = Assert.Single(Find(scan, "Unrelated").Packages);
         Assert.Equal(GogArchiveEvidence.DifferentFromCurrent, package.Evidence);
-        Assert.Equal(GogArchivePartStatus.Different, Assert.Single(package.Parts).Status);
+        var part = Assert.Single(package.Parts);
+        Assert.Equal(GogArchivePartStatus.WrongSize, part.Status);
+        Assert.Equal(local + 1, part.ExpectedSize);
+        Assert.Equal(local, part.ObservedSize);
         Assert.Equal(0, scan.Metrics.BytesRead);
     }
 

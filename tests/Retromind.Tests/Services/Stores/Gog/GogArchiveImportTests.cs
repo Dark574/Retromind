@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
@@ -1279,7 +1280,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task HistoricalReceiptRequiresExplicitOptInAndIsPublishedInOnePass()
+    public async Task HistoricalAdoptionChecksProvenSetOnceAndReusesItsReceipt()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -1314,6 +1315,61 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Single(resumed.Items, item => item.Status == GogArchiveAdoptionStatus.AlreadyRecorded);
         Assert.Equal(0, resumed.Metrics!.HashPasses);
         Assert.Equal(before, Snapshot(root));
+    }
+
+    [Fact]
+    public async Task VerifyAndTakeOverIncludesProvenHistoricalSetsAndProtectsUnverifiedInstallers()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
+        AddHistorical("11", "Legacy", "good", "good", 'A');
+        AddHistorical("12", "Altered", "good", "edit", 'B');
+        root.CreateFile("archive/Unknown/setup-unknown.sh", "unknown");
+        root.CreateFile("archive/Legacy/MOD.bin", "user data");
+        api.AddProduct("11", "Legacy", []);
+        api.AddProduct("12", "Altered", []);
+        api.AddProduct("13", "Unknown", []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new("11", "Legacy", "Legacy"), new("12", "Altered", "Altered"), new("13", "Unknown", "Unknown"));
+        var sources = Snapshot(root);
+        var approved = false;
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(approved), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        model.OpenLocalImport.Execute(null);
+        Assert.True(model.ResumeImport.CanExecute(null));
+        await model.ResumeImport.ExecuteAsync(null);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+
+        approved = true;
+        await model.ResumeImport.ExecuteAsync(null);
+        var receipt = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        Assert.Equal("11", receipt.Assignment.ProductId);
+        Assert.Equal(GogArchiveReceiptEvidence.Historical, receipt.Evidence);
+        Assert.Equal(GogArchiveManagement.HistoricalRestricted, receipt.Management);
+        Assert.Null(receipt.CleanupConsent);
+        Assert.Null(receipt.Cleanup);
+        Assert.Empty(receipt.Replaces);
+        Assert.Equal(sources, Snapshot(root));
+        Assert.Equal(3, model.ImportResults.Count);
+        Assert.Contains(GogArchiveStrings.Get("Evidence.Historical", "Historical"), Status("11"));
+        Assert.Contains(GogArchiveStrings.Get("Evidence.IncompleteOrDamaged", "IncompleteOrDamaged"), Status("12"));
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "NoMatchingOffer"), Status("13"));
+
+        string Status(string id) => Assert.Single(model.ImportResults, row => row.Product == $"GOG {id}").Status;
+
+        void AddHistorical(string id, string folder, string documented, string contents, char revisionDigit)
+        {
+            const string fileName = "setup-legacy.sh";
+            var revision = new string(revisionDigit, 64);
+            var path = "archive/" + folder;
+            root.CreateFile($"{path}/{fileName}", contents);
+            root.CreateFile($"{path}/.retromind-gog-{id}-linux-{revision}", "");
+            var payload = new GogInstallerPayload(1, revision,
+                [new(fileName, documented.Length, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(documented))))]);
+            root.CreateFile($"{path}/.retromind-gog-payload-v1-{revision}.json", JsonSerializer.Serialize(payload));
+        }
     }
 
     [Fact]

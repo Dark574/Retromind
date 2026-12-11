@@ -92,11 +92,16 @@ public sealed partial class GogArchiveInventory
                         parts.Add(new GogArchivePartResult(part.Name, GogArchivePartStatus.Unchecked, null));
                         continue;
                     }
-                    var digest = local.Size == part.Size
-                        ? await ReadDigestAsync(folder, local).ConfigureAwait(false) : null;
+                    if (local.Size != part.Size)
+                    {
+                        parts.Add(new GogArchivePartResult(part.Name, GogArchivePartStatus.WrongSize, null,
+                            ExpectedSize: part.Size, ObservedSize: local.Size));
+                        continue;
+                    }
+                    var digest = await ReadDigestAsync(folder, local).ConfigureAwait(false);
                     var matched = string.Equals(digest?.Sha256, part.Sha256, StringComparison.OrdinalIgnoreCase);
                     parts.Add(new GogArchivePartResult(part.Name, matched ? GogArchivePartStatus.Verified :
-                        local.Size == part.Size && digest == null ? GogArchivePartStatus.Unreadable : GogArchivePartStatus.Different,
+                        digest == null ? GogArchivePartStatus.Unreadable : GogArchivePartStatus.Different,
                         matched ? digest!.Sha256 : null, matched ? digest!.Stamp : null));
                 }
 

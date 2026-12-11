@@ -40,10 +40,23 @@ public sealed partial class GogArchiveInventoryViewModel
     public int KnownArchiveUpdates => CurrentArchiveUpdates?.Variants.Count(row => row.Status == GogArchiveUpdateStatus.UpdateAvailable) ?? 0;
     public int ArchiveAttentionCount => _overviewProducts.Count(row => row.Registered && HasAttention(row)) +
         UnassignedArchiveFindings.Count;
-    public string ArchiveTotals => Format("Manager.Totals", "{0} products · {1} installer updates · {2} need attention",
-        RegisteredArchiveProducts, KnownArchiveUpdates, ArchiveAttentionCount);
+    public string ArchiveTotals
+    {
+        get
+        {
+            var products = RegisteredArchiveProducts;
+            return products == 1
+                ? Format("Manager.TotalsSingular", "{0} product · {1} installer updates · {2} need attention",
+                    products, KnownArchiveUpdates, ArchiveAttentionCount)
+                : Format("Manager.Totals", "{0} products · {1} installer updates · {2} need attention",
+                    products, KnownArchiveUpdates, ArchiveAttentionCount);
+        }
+    }
     public string ArchiveCleanupPolicy => _settings().GogRetention == GogInstallerRetention.RemoveSuperseded
         ? GogArchiveStrings.CleanupRemove : GogArchiveStrings.CleanupKeep;
+    public string ArchiveSetupError => _overview?.Manifest is
+        { Status: not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing or GogArchiveManifestStatus.Unconfirmed) } manifest
+        ? Describe(manifest) : string.Empty;
     public string ArchiveSetupNotice => _overview?.RequiresRecovery == true
         ? GogArchiveStrings.Get("Manager.PreviousArchive", "Package receipts exist without a manifest. Restore the archive metadata to continue.")
         : _overview?.Manifest.Status switch
@@ -52,6 +65,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 GogArchiveStrings.Get("Manager.Setup", "Import installers already on disk or download installers from your GOG account."),
             GogArchiveManifestStatus.VolumeMissing or GogArchiveManifestStatus.VolumeDifferent =>
                 GogArchiveStrings.Get("Manager.Reconnect", "Connect the confirmed archive drive. The overview will be available after reloading."),
+            GogArchiveManifestStatus.Unavailable =>
+                GogArchiveStrings.Get("Manager.RetryAccess", "Check that the archive folder is accessible and reload the overview."),
             GogArchiveManifestStatus.Recoverable or GogArchiveManifestStatus.Damaged or GogArchiveManifestStatus.Conflict or
                 GogArchiveManifestStatus.ArchiveMismatch or GogArchiveManifestStatus.UnsupportedVersion =>
                 GogArchiveStrings.Get("Manager.RecoverFirst", "Review the archive metadata and the available recovery options."),
@@ -150,11 +165,12 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ArchiveAttentionCount));
         OnPropertyChanged(nameof(ArchiveTotals));
         OnPropertyChanged(nameof(ArchiveCleanupPolicy));
+        OnPropertyChanged(nameof(ArchiveSetupError));
         OnPropertyChanged(nameof(ArchiveSetupNotice));
         DownloadInstaller?.NotifyCanExecuteChanged();
     }
 
-    private bool HasAttention(OverviewProductRow row) => row.HasProblems || FindingsFor(row).Any();
+    private bool HasAttention(OverviewProductRow row) => row.HasProblems || row.HasVerificationFindings || FindingsFor(row).Any();
     private IEnumerable<GogArchiveLocalFinding> FindingsFor(OverviewProductRow row) => LocalArchive?.Findings.Where(finding =>
         finding.Assignment?.ProductId == row.Id || finding.Assignment == null &&
         finding.Kind is GogArchiveLocalFindingKind.InstallerCandidate or GogArchiveLocalFindingKind.Unreadable &&
@@ -226,7 +242,8 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Platform { get; }
         public string Version { get; }
         public string Status { get; }
-        public string StatusDetails => string.Join(Environment.NewLine, new[] { Status, Product.Summary, Product.Problems }
+        public string StatusDetails => string.Join(Environment.NewLine,
+            new[] { Status, Product.Problems, Product.VerificationFindings }.Concat(Product.Variants.Select(variant => variant.Details))
             .Where(text => !string.IsNullOrWhiteSpace(text)).Distinct());
         public bool HasChildren { get; }
         public string Indicator { get; }

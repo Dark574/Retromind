@@ -24,7 +24,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private string _importStatus = string.Empty;
     private string _importProductInput = string.Empty;
 
-    private bool _importHistorical;
     private bool _showGenericImportFiles;
     private string? _preferredImportPath;
 
@@ -83,7 +82,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public bool HasImportResults => ImportResults.Count != 0;
     public string ImportStatus { get => _importStatus; private set => SetProperty(ref _importStatus, value); }
-    public bool ImportHistorical { get => _importHistorical; set => SetProperty(ref _importHistorical, value); }
 
     public string ImportProductInput
     {
@@ -390,7 +388,6 @@ public sealed partial class GogArchiveInventoryViewModel
         }
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
-        var historical = ImportHistorical;
         var productId = IsArchiveHome && SelectedCanVerify ? SelectedOverviewProduct?.Id : null;
         var productIds = manifest.Assignments.Where(entry => productId == null || entry.ProductId == productId)
             .Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
@@ -398,19 +395,20 @@ public sealed partial class GogArchiveInventoryViewModel
         IsPackageBusy = true;
         try
         {
-            var prompt = Format("Import.ConfirmResume", "Verify installer sets for {0} confirmed assignments? Existing receipts will be checked.",
+            var prompt = Format("Import.ConfirmResume",
+                "Verify installers for {0} confirmed assignments and take over the sets that pass? Existing receipts will be checked. Historical sets with matching evidence are recorded under restricted management.",
                 productIds.Count);
-            if (!await _confirm(WithHistoricalConsent(prompt, historical)) || _disposed || ct.IsCancellationRequested || root != Root)
+            if (!await _confirm(prompt) || _disposed || ct.IsCancellationRequested || root != Root)
                 return;
             if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration) || !Equals(settings, ConfirmedSelectionFor(root)))
                 return;
-            await VerifyImportAsync(settings, manifest, productIds, root, historical, ct);
+            await VerifyImportAsync(settings, manifest, productIds, root, ct);
         }
         finally { IsPackageBusy = false; }
     }
 
     private async Task VerifyImportAsync(DownloadSettings settings, GogArchiveManifestSnapshot manifest,
-        IReadOnlySet<string> productIds, string root, bool historical, CancellationToken ct)
+        IReadOnlySet<string> productIds, string root, CancellationToken ct)
     {
         ImportResults = [];
         ImportStatus = GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
@@ -434,7 +432,7 @@ public sealed partial class GogArchiveInventoryViewModel
             }
         });
         var result = await _inventory.AdoptAsync(_manifestStore, settings, manifest, null, scan, items, ct,
-            importProducts: productIds, includeHistorical: historical);
+            importProducts: productIds, includeHistorical: true);
         finished = true;
         if (_disposed || root != Root)
             return;
@@ -458,8 +456,20 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     private static string ImportLabel(GogArchiveImportStatus status) => GogArchiveStrings.Get("Import.Status." + status, status.ToString());
-    private static string WithHistoricalConsent(string prompt, bool historical) => historical ? prompt + " " +
-        GogArchiveStrings.Get("Import.ConfirmHistorical", "Record historical sets with matching receipts under restricted management as well.") : prompt;
+
+    private static string DescribeAdoptionResult(GogArchiveAdoptionItem item)
+    {
+        var status = GogArchiveStrings.Get("Adoption." + item.Status, item.Status.ToString());
+        if (item.Issue != GogArchiveAdoptionIssue.None)
+            status += " · " + GogArchiveStrings.Get("AdoptionIssue." + item.Issue, item.Issue.ToString());
+        else if (item.Evidence is { } evidence)
+            status += " · " + GogArchiveStrings.Get("Evidence." + evidence, evidence.ToString());
+        var parts = (item.PartIssues ?? []).Select(part => part.Name + " · " +
+            (part.Status == GogArchivePartStatus.WrongSize && part.ExpectedSize is { } expected && part.ObservedSize is { } observed
+                ? Format("Part.SizeMismatch", "Size differs (expected {0:N0} bytes, found {1:N0})", expected, observed)
+                : GogArchiveStrings.Get("Part." + part.Status, part.Status.ToString())));
+        return string.Join(Environment.NewLine, new[] { status }.Concat(parts));
+    }
 
     public sealed class ImportRow : ViewModelBase
     {
@@ -584,9 +594,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             Path = item.Source;
             Product = $"GOG {item.ProductId}";
-            Status = GogArchiveStrings.Get("Adoption." + item.Status, item.Status.ToString());
-            if (item.Evidence is { } evidence)
-                Status += " · " + GogArchiveStrings.Get("Evidence." + evidence, evidence.ToString());
+            Status = DescribeAdoptionResult(item);
         }
         public string Path { get; }
         public string Product { get; }

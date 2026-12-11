@@ -11,13 +11,21 @@
     <Window.Resources>
         <Geometry x:Key="ArchiveIcon">M2 3H22V9H21V22H3V9H2Z M4 5V7H20V5Z M5 9V20H19V9Z M9 12H15V14H9Z</Geometry>
         <DataTemplate x:Key="ArchiveFilterLabel" x:DataType="vm:GogArchiveInventoryViewModel+OverviewFilter">
-            <TextBlock Text="{Binding Label}" />
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
         <DataTemplate x:Key="ArchiveFinding" x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" ToolTip.Tip="{Binding Details}" />
         </DataTemplate>
     </Window.Resources>
-    <Grid Margin="18" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+    <Grid x:Name="PageLayout" Margin="18" RowDefinitions="Auto,Auto,*" Classes.archive-home="{Binding IsArchiveHome}">
+        <Grid.Styles>
+            <Style Selector="Grid#PageLayout">
+                <Setter Property="RowSpacing" Value="8" />
+            </Style>
+            <Style Selector="Grid#PageLayout.archive-home">
+                <Setter Property="RowSpacing" Value="0" />
+            </Style>
+        </Grid.Styles>
         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding !IsArchiveHome}">
             <Button Content="{x:Static p:GogArchiveStrings.BackToArchive}" Command="{Binding BackToArchive}"
                     IsEnabled="{Binding !IsIntegrityRunning}" />
@@ -28,39 +36,33 @@
         <Panel Grid.Row="1" IsVisible="{Binding !IsIntegrityRunning}">
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTargetLocked}" />
         </Panel>
-        <Grid Grid.Row="2" Margin="0,6,0,0" RowDefinitions="Auto,Auto,*" RowSpacing="12" IsVisible="{Binding IsArchiveHome}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" IsVisible="{Binding ShowArchiveTable}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{x:Static p:GogArchiveStrings.Overview}" FontSize="23" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" Opacity="0.85"
-                               ToolTip.Tip="{Binding OverviewStatus}" />
-                    <Expander Header="{x:Static p:GogArchiveStrings.ArchiveLocation}" ToolTip.Tip="{Binding Root}">
-                        <SelectableTextBlock Text="{Binding Root}" TextWrapping="Wrap" />
-                    </Expander>
-                </StackPanel>
-                <WrapPanel Grid.Column="1" ItemSpacing="8" LineSpacing="6" VerticalAlignment="Top"
-                           IsVisible="{Binding ShowArchiveTable}">
-                    <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding DownloadInstaller}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.ImportExisting}" Command="{Binding OpenLocalImport}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.Manage}">
-                        <Button.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuItem Header="{x:Static p:GogArchiveStrings.Assignments}" Command="{Binding OpenAssignments}" />
-                                <MenuItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
-                                <MenuItem Header="{x:Static p:GogArchiveStrings.Integrity}" Command="{Binding OpenIntegrity}" />
-                                <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
-                            </MenuFlyout>
-                        </Button.Flyout>
-                    </Button>
-                </WrapPanel>
-            </Grid>
-            <Border Grid.Row="1" Padding="10" IsVisible="{Binding ShowArchiveTable}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{Binding ArchiveTotals}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" Opacity="0.75" />
-                </StackPanel>
-            </Border>
-            <Grid Grid.Row="2">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsVisible="{Binding IsArchiveHome}">
+            <StackPanel Spacing="3" IsVisible="{Binding ShowArchiveTable}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.Overview}" FontSize="22" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="4" VerticalAlignment="Top">
+                        <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding DownloadInstaller}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.ImportExisting}" Command="{Binding OpenLocalImport}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.Manage}">
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.Assignments}" Command="{Binding OpenAssignments}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.Integrity}" Command="{Binding OpenIntegrity}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </WrapPanel>
+                </Grid>
+                <TextBlock Text="{Binding Root}" TextTrimming="CharacterEllipsis" Opacity="0.75" ToolTip.Tip="{Binding Root}" />
+                <TextBlock Text="{Binding ArchiveTotals}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" Opacity="0.75" />
+                <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <Grid Grid.Row="1">
                 <ScrollViewer IsVisible="{Binding ShowArchiveSetup}" HorizontalScrollBarVisibility="Disabled">
                     <Border MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
                             Margin="12" Padding="32,26" CornerRadius="8" BorderThickness="1" BorderBrush="#44888888">
@@ -69,6 +71,8 @@
                                       HorizontalAlignment="Center" Margin="0,0,0,4" />
                             <TextBlock Text="{x:Static p:GogArchiveStrings.SetupTitle}" FontSize="25" FontWeight="SemiBold"
                                        TextAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ArchiveSetupError}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
+                                       IsVisible="{Binding ArchiveSetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <TextBlock Text="{Binding ArchiveSetupNotice}" TextWrapping="Wrap" TextAlignment="Center" />
                             <StackPanel Width="310" HorizontalAlignment="Center" Spacing="8" Margin="0,10,0,0">
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
@@ -89,31 +93,33 @@
                         </StackPanel>
                     </Border>
                 </ScrollViewer>
-                <Grid IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-                    <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}"
-                              IsExpanded="{Binding ShowLocalArchive, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                        <StackPanel Spacing="6">
-                            <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="120"
-                                     ItemTemplate="{StaticResource ArchiveFinding}" />
-                            <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding OpenLocalImport}"
-                                    IsVisible="{Binding CanReviewUnassignedArchive}" />
-                        </StackPanel>
-                    </Expander>
-                    <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
-                        <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="190" />
-                        <ComboBox ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}"
-                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyStatus}"
-                                  ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                        <ComboBox ItemsSource="{Binding OverviewPlatformOptions}" SelectedItem="{Binding PlatformFilter}"
-                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyPlatform}"
-                                  ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                        <ComboBox ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
-                                  PlaceholderText="{x:Static p:GogArchiveStrings.AnyLanguage}"
-                                  ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                    </WrapPanel>
-                    <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="16">
+                <Grid IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,*" RowSpacing="5">
+                    <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                            <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="140" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}" MaxWidth="250"
+                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyStatus}"
+                                      ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding StatusFilter.Label}" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding OverviewPlatformOptions}" SelectedItem="{Binding PlatformFilter}"
+                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyPlatform}"
+                                      ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                            <ComboBox Grid.Column="3" ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
+                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyLanguage}"
+                                      ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                        </Grid>
+                        <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}"
+                                  IsExpanded="{Binding ShowLocalArchive, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                            <StackPanel Spacing="6">
+                                <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="120"
+                                         ItemTemplate="{StaticResource ArchiveFinding}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding OpenLocalImport}"
+                                        IsVisible="{Binding CanReviewUnassignedArchive}" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="16">
                         <Grid RowDefinitions="Auto,*">
-                            <Grid Margin="6,3,14,7">
+                            <Grid Margin="6,2,14,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="26" />
                                     <ColumnDefinition Width="{Binding ArchiveColumns.Installer, Mode=TwoWay}" />
@@ -180,6 +186,10 @@
                                     <TextBlock Text="{Binding SelectedLocalStatus}" TextWrapping="Wrap" ToolTip.Tip="{Binding SelectedLocalStatus}" />
                                     <ListBox ItemsSource="{Binding SelectedLocalFindings}" MaxHeight="118"
                                              ItemTemplate="{StaticResource ArchiveFinding}" />
+                                    <StackPanel Spacing="4" IsVisible="{Binding SelectedOverviewProduct.HasVerificationFindings, FallbackValue=False}">
+                                        <TextBlock Text="{x:Static p:GogArchiveStrings.VerificationFindings}" FontWeight="SemiBold" />
+                                        <SelectableTextBlock Text="{Binding SelectedOverviewProduct.VerificationFindings}" TextWrapping="Wrap" />
+                                    </StackPanel>
                                     <Expander Header="{x:Static p:GogArchiveStrings.ProductFindings}"
                                               IsVisible="{Binding SelectedOverviewProduct.HasProblems, FallbackValue=False}">
                                         <SelectableTextBlock Text="{Binding SelectedOverviewProduct.Problems}" TextWrapping="Wrap" />
@@ -281,9 +291,6 @@
         <Grid Grid.Row="2" IsVisible="{Binding IsImportPage}" Margin="0,8,0,0" RowDefinitions="Auto,*,Auto" RowSpacing="8">
             <WrapPanel ItemSpacing="8" LineSpacing="6">
                 <Button Content="{x:Static p:GogArchiveStrings.ImportFind}" Command="{Binding FindImportSuggestions}" />
-                <ComboBox ItemsSource="{Binding ImportFilters}" SelectedItem="{Binding ImportFilter}"
-                          ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                <CheckBox Content="{x:Static p:GogArchiveStrings.ShowGenericFiles}" IsChecked="{Binding ShowGenericImportFiles}" />
                 <Button Content="{x:Static p:GogArchiveStrings.ImportReviewMenu}">
                     <Button.Flyout>
                         <MenuFlyout>
@@ -293,6 +300,9 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
+                <ComboBox ItemsSource="{Binding ImportFilters}" SelectedItem="{Binding ImportFilter}"
+                          ItemTemplate="{StaticResource ArchiveFilterLabel}" />
+                <CheckBox Content="{x:Static p:GogArchiveStrings.ShowGenericFiles}" IsChecked="{Binding ShowGenericImportFiles}" />
             </WrapPanel>
             <Grid Grid.Row="1" RowDefinitions="Auto,*">
                 <Grid Margin="5,0,16,5">
@@ -390,7 +400,6 @@
                     <Button Content="{x:Static p:GogArchiveStrings.ImportSelectAll}" Command="{Binding SelectAllImportSuggestions}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportSave}" Command="{Binding SaveImportAssignments}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportResume}" Command="{Binding ResumeImport}" />
-                    <CheckBox Content="{x:Static p:GogArchiveStrings.ImportHistorical}" IsChecked="{Binding ImportHistorical}" />
                 </WrapPanel>
                 <TextBlock Text="{Binding ImportStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding ImportStatus}" />
