@@ -97,7 +97,10 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _importProductInput, value ?? string.Empty))
+            {
+                _importProductSearchPrefilled = false;
                 RefreshImportProductOptions();
+            }
         }
     }
 

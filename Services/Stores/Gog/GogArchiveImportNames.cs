@@ -34,7 +34,7 @@ internal static class GogArchiveImportNames
         StringComparer.Ordinal);
 
     internal sealed record InstallerTitles(string[] Stems, bool CanSupportAssignment, bool HasVersion = false,
-        string? PossibleNumberedTitle = null, string? DisplayVersion = null);
+        string? PossibleNumberedTitle = null, string? DisplayVersion = null, string? SearchTitle = null);
 
     internal static InstallerTitles ReadInstallerTitles(string filename, string? productTitle = null)
     {
@@ -58,32 +58,36 @@ internal static class GogArchiveImportNames
         if (version.Success)
         {
             var title = suffix[..version.Index];
+            var searchTitle = Title(StripSuffixes(title, Qualifier));
             // A second version or a suffix that belongs to the product title rules out a display fallback.
             var displayVersion = strong && !version.Groups["otherVersion"].Success &&
                 (productTitle == null || Title(productTitle) != Title(suffix)) ? version.Groups["version"].Value : null;
-            return new([Title(title), Title(StripSuffixes(title, Qualifier)),
+            return new([Title(title), searchTitle,
                 Title(VersionArchitecture.Replace(title, string.Empty)), Title(stem)], strong, HasVersion: true,
-                DisplayVersion: displayVersion);
+                DisplayVersion: displayVersion, SearchTitle: searchTitle);
         }
 
         if ((linux || hasBuild) && (linux ? LinuxNumbers : WindowsNumbers).Match(suffix) is { Success: true } numbers)
         {
             // Flattened version numbers can also be the start of a numbered title.
-            var title = StripSuffixes(suffix[..numbers.Index], Qualifier);
+            var title = Title(StripSuffixes(suffix[..numbers.Index], Qualifier));
             var firstNumber = numbers.Value.Split('_', StringSplitOptions.RemoveEmptyEntries)[0];
             var numbered = Title(title + " " + firstNumber);
-            return new([Title(title), numbered, Title(stem)], strong, HasVersion: true, PossibleNumberedTitle: numbered);
+            return new([title, numbered, Title(stem)], strong, HasVersion: true, PossibleNumberedTitle: numbered, SearchTitle: title);
         }
 
         if (hasBuild && NumericVersion.Match(suffix) is { Success: true } numericVersion)
         {
+            // A bare number may be a sequel or year. The picker can use the catalogue to prefer the shorter reading.
             var numbered = Title(suffix);
-            return new([Title(suffix[..numericVersion.Index]), numbered], strong, HasVersion: true, PossibleNumberedTitle: numbered);
+            var title = Title(suffix[..numericVersion.Index]);
+            return new([title, numbered], strong, HasVersion: true, PossibleNumberedTitle: numbered, SearchTitle: numbered);
         }
 
         // A bare qualifier or revision can also be part of a title. Preserve both readings.
         var revision = FinalRevision.Replace(suffix, string.Empty);
-        return new(new[] { Title(stem), Title(suffix), Title(revision) }.Distinct(StringComparer.Ordinal).ToArray(), strong);
+        var clean = Title(suffix);
+        return new(new[] { Title(stem), clean, Title(revision) }.Distinct(StringComparer.Ordinal).ToArray(), strong, SearchTitle: clean);
     }
 
     private static string StripSuffixes(string value, Regex rule)

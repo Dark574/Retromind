@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +17,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private IReadOnlyList<ImportProductOption> _importProductOptions = [];
     private ImportProductOption? _selectedImportProduct;
     private bool _isImportPickerOpen;
+    private bool _importProductSearchPrefilled;
     private bool _refreshingImportProductOptions;
     private string? _automaticDlcSelectionId;
     private bool _isDlcLookupRunning;
@@ -98,6 +100,9 @@ public sealed partial class GogArchiveInventoryViewModel
         OpenImportPicker = new RelayCommand(() =>
         {
             ImportPickerStatus = string.Empty;
+            SelectedImportProduct = null;
+            _importProductSearchPrefilled = true;
+            SetProperty(ref _importProductInput, SuggestedImportProductSearch(SelectedImportRow!, _importPreview!), nameof(ImportProductInput));
             RefreshImportProductOptions();
             IsImportPickerOpen = true;
             RefreshImportPickerCommands();
@@ -126,6 +131,34 @@ public sealed partial class GogArchiveInventoryViewModel
             (AutomaticDlcTarget() != null || RetryDlcTarget() != null));
     }
 
+    private static string SuggestedImportProductSearch(ImportRow row, GogArchiveImportPreview preview)
+    {
+        var folder = GogArchiveImportNames.Title(Path.GetFileName(row.OriginalPath));
+        if (folder.Length == 0)
+            folder = GogArchiveImportNames.Title(Path.GetFileName(row.SourceFolder));
+        var installer = GogArchiveImportNames.ReadInstallerTitles(row.LocalFileName);
+        if (installer.SearchTitle is not { Length: > 0 } title)
+            return folder;
+
+        var titles = preview.Products.Concat(row.Candidates).Where(product => product.HasKnownTitle)
+            .DistinctBy(product => product.Id).ToDictionary(product => product.Id,
+                product => (Name: GogArchiveImportNames.Title(product.Title), product.BaseProductId), StringComparer.Ordinal);
+        var dlc = titles.Values.Where(product => product.BaseProductId is { } baseId && product.Name.Length > 0 &&
+            (installer.Stems.Contains(product.Name) || titles.TryGetValue(baseId, out var parent) &&
+                (installer.Stems.Contains(parent.Name + " " + product.Name) ||
+                 installer.Stems.Contains(parent.Name + " dlc " + product.Name))))
+            .Select(product => product.Name).OrderByDescending(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (dlc != null)
+            return dlc;
+        if (folder.Length > 0 && installer.Stems.Contains(folder))
+            return folder;
+        var known = titles.Values.Select(product => product.Name).ToHashSet(StringComparer.Ordinal);
+        if (installer.PossibleNumberedTitle is { } numbered && known.Contains(numbered))
+            return numbered;
+        return known.Contains(title) ? title : installer.Stems.FirstOrDefault(known.Contains) ?? title;
+    }
+
     private bool CanEditImportRow() => CanReadImport() && _importPreview is { } preview &&
         ReferenceEquals(preview.AccountGeneration, _inventory.ComparisonAccountGeneration) &&
         SelectedImportRow is { Installer: { } installer } row && _allImportRows.Contains(row) &&
@@ -136,6 +169,7 @@ public sealed partial class GogArchiveInventoryViewModel
         IsImportPickerOpen = false;
         _automaticDlcSelectionId = null;
         SelectedImportProduct = null;
+        _importProductSearchPrefilled = false;
         ImportProductInput = string.Empty;
         RefreshImportProductOptions();
     }
@@ -180,7 +214,8 @@ public sealed partial class GogArchiveInventoryViewModel
             .Concat(preview.Products).DistinctBy(item => item.Id)
             .Select(item => new ImportProductOption(item, library.GetValueOrDefault(item.BaseProductId ?? string.Empty),
                 candidates.Contains(item.Id), library.ContainsKey(item.Id)))
-            .Where(option => words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+            .Where(option => _importProductSearchPrefilled ? option.MatchesTitle(words) :
+                words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
         _refreshingImportProductOptions = true;
         try
         {
@@ -202,8 +237,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private GogArchiveProduct? ProductForImport()
     {
-        var option = SelectedImportProduct ??
-            ImportProductOptions.SingleOrDefault(option => option.Product.Id == ImportProductInput.Trim());
+        var option = SelectedImportProduct ?? (_importProductSearchPrefilled ? null :
+            ImportProductOptions.SingleOrDefault(option => option.Product.Id == ImportProductInput.Trim()));
         return option is { Owned: true } ? option.Product : null;
     }
 
@@ -398,6 +433,15 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Label { get; }
         public string Details { get; }
         internal string SearchText { get; }
+
+        internal bool MatchesTitle(string[] words)
+        {
+            if (words.Length == 0)
+                return true;
+            var title = GogArchiveImportNames.Title(Product.Title).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var family = IsDlc ? GogArchiveImportNames.Title(FamilyTitle).Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+            return words.All(word => title.Contains(word) || family.Contains(word));
+        }
     }
 
     public sealed class ImportColumnLayout : ViewModelBase

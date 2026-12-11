@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -12,6 +13,7 @@ using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
+using Retromind.Views;
 using Xunit.Abstractions;
 using Api = Retromind.Tests.Services.Stores.Gog.GogArchiveInventoryTests.Fixture;
 
@@ -1094,6 +1096,70 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData("Unsorted", "setup_fallout_2_linux_1.2.3_(64bit)_(85664).exe", "fallout 2", "122")]
+    [InlineData("Unsorted", "fallout_2_1_342_84153.sh", "fallout 2", "122")]
+    [InlineData("Fallout II", "Launcher.exe", "fallout 2", "122")]
+    [InlineData("Unsorted", "setup_mystery_game_1.2_(85664).exe", "mystery game", null)]
+    [InlineData("Unsorted", "setup_anno_1800_(85664).exe", "anno 1800", null)]
+    public async Task ProductPickerPrefillsFiltersAndSelectsTheEditableSearchText(string directory, string installer,
+        string expectedQuery, string? expectedProduct)
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["121", "122", "123"], ["121", "122", "123"]);
+        api.AddProduct("121", "Fallout", []);
+        api.AddProduct("122", "Fallout II", []);
+        api.AddProduct("123", "Other Game", []);
+        root.CreateFile($"archive/{directory}/{installer}", "fixture");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var timeout = TimeSpan.FromSeconds(10);
+
+        AvaloniaTestDispatcher.EnsureStarted();
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var opened = new TaskCompletionSource<GogArchiveImportProductView>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var windows = new ManagedTestWindows(window =>
+            {
+                if (window is GogArchiveImportProductView picker)
+                    opened.TrySetResult(picker);
+            });
+            using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+                _ => throw new InvalidOperationException("Opening the picker must not ask to save."), setup.Store);
+            var archive = new GogArchiveInventoryView { DataContext = vm };
+            archive.Show(windows.Owner);
+            await vm.FindImportSuggestions.ExecuteAsync(null).WaitAsync(timeout);
+            vm.ShowGenericImportFiles = true;
+            vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == installer);
+            var requests = api.RequestPaths.ToArray();
+
+            Assert.True(vm.OpenImportPicker.CanExecute(null));
+            vm.OpenImportPicker.Execute(null);
+            var dialog = await opened.Task.WaitAsync(timeout);
+            var search = dialog.FindControl<TextBox>("ProductSearch")!;
+            Assert.Equal(expectedQuery, vm.ImportProductInput);
+            Assert.Equal(expectedQuery, search.Text);
+            Assert.Equal(expectedQuery, search.SelectedText);
+            if (expectedProduct == null)
+                Assert.Empty(vm.ImportProductOptions);
+            else
+                Assert.Equal(expectedProduct, Assert.Single(vm.ImportProductOptions).Product.Id);
+            Assert.Null(vm.SelectedImportProduct);
+            Assert.False(vm.UseImportChoice.CanExecute(null));
+            Assert.False(vm.SelectedImportRow.IsManual);
+
+            search.SelectedText = "Other Game";
+            Assert.Equal("Other Game", vm.ImportProductInput);
+            Assert.Equal("123", Assert.Single(vm.ImportProductOptions).Product.Id);
+            Assert.Null(vm.SelectedImportProduct);
+            Assert.False(vm.UseImportChoice.CanExecute(null));
+            Assert.Equal(requests, api.RequestPaths);
+            dialog.Close();
+            archive.Close();
+        }).WaitAsync(TimeSpan.FromSeconds(25));
+        Assert.Empty((await setup.Store.LoadAsync(setup.Settings)).Assignments);
+    }
+
     [Fact]
     public async Task ReadOnlyPickerLoadsAllMissingTitlesForTheSelectedDlcFamily()
     {
@@ -1151,6 +1217,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("Chained Echoes", "Ashes of Elrant", "chained_echoes_ashes_of_elrant_1_342_84153.sh", "missing")]
+    [InlineData("Chained Echoes", "Ashes of Elrant", "chained_echoes_ashes_of_elrant_1_342_84153.sh", "expanded")]
     [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "legacy")]
     [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "idsOnly")]
     [InlineData("BATTLETECH", "Flashpoint", "battletech_flashpoint_1_9_1_686r_36568.sh", "empty")]
@@ -1205,6 +1272,13 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             Assert.Empty(vm.SelectedImportRow.Candidates);
         }
         vm.OpenImportPicker.Execute(null);
+        if (cache == "expanded")
+        {
+            Assert.Equal(GogArchiveImportNames.Title(dlcTitle), vm.ImportProductInput);
+            Assert.Equal(ownedDlc, Assert.Single(vm.ImportProductOptions).Product.Id);
+        }
+        Assert.Null(vm.SelectedImportProduct);
+        Assert.False(vm.UseImportChoice.CanExecute(null));
         vm.ImportProductInput = baseTitle;
         Assert.Empty(api.RequestPaths);
         vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == baseId);
