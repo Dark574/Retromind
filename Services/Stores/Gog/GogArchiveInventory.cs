@@ -85,6 +85,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         private readonly Dictionary<string, GogArchiveProduct> _products = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogInstallService.ArchiveProductMetadata> _metadata = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogArchiveFileMetadata> _parts = new(StringComparer.Ordinal);
+        private readonly HashSet<GogInstallService.ArchiveGroup> _groupsOutsidePendingScope = [];
         private readonly Dictionary<long, HashSet<Folder>> _sizes = [];
         private readonly Dictionary<long, HashSet<Folder>> _roundedSizes = [];
         private readonly Dictionary<string, HashSet<Folder>> _productHints = new(StringComparer.Ordinal);
@@ -136,13 +137,13 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         {
             if (!_products.ContainsKey(productId) || _unclearParents.Contains(productId) ||
                 !_metadata.TryGetValue(productId, out var data) || !data.HasCompleteVariantList ||
-                data.Groups.SelectMany(group => group.Parts).Any(part =>
+                data.Groups.Where(group => !_groupsOutsidePendingScope.Contains(group)).SelectMany(group => group.Parts).Any(part =>
                     part.Downlink == null || _parts.GetValueOrDefault(part.Downlink) is not { Name: not null, Md5: not null }))
                 return GogArchiveAdoptionIssue.ProviderMetadataUnavailable;
             return GogArchiveAdoptionIssue.NoMatchingOffer;
         }
 
-        private void EnumerateArchive(DownloadSettings settings)
+        private void EnumerateArchive(DownloadSettings settings, Func<string, bool>? includeDirectory = null)
         {
             var root = GogInstallerArchive.GetArchiveRoot(settings);
             _volume = settings.GogArchiveIdentity != null || string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
@@ -151,7 +152,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             _volume?.VerifyPath(root);
             if (adoption?.IsImport == true && !adoption.IsExpectedArchive(_root))
                 throw new GogArchiveVolumeException(Downloads.DownloadReason.ArchiveVolumeDifferent);
-            Enumerate();
+            Enumerate(includeDirectory);
         }
 
         private async Task<GogAuthService.CatalogSession?> LoadCatalogAsync(object accountGeneration)
@@ -196,6 +197,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         private async Task CatalogAsync(GogAuthService.CatalogSession session)
         {
             GogArchiveResponseObserver? observeResponse = importHttp == null ? null : importHttp.Observe;
+            var resolvingPending = adoption?.IsResuming == true;
+            var namedParts = new Dictionary<string, (GogArchiveFileMetadata Metadata, GogResolvedDownloadLink? Link)>(StringComparer.Ordinal);
             Report(GogArchiveScanPhase.Catalog, true);
             IReadOnlyList<Models.Stores.StoreGameRecord> games = [];
             try
@@ -274,6 +277,11 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 foreach (var group in data.Groups)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (IsUnchangedVerificationGroup(id, data, group))
+                    {
+                        _groupsOutsidePendingScope.Add(group);
+                        continue;
+                    }
                     var candidates = FindCandidates(product, group);
                     candidates.UnionWith(assignedFolders);
                     if (adoption != null)
@@ -281,48 +289,89 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     if (candidates.Count == 0)
                         continue;
 
-                    var files = new List<GogArchiveFileMetadata>(group.Parts.Length);
-                    foreach (var part in group.Parts)
+                    if (resolvingPending)
                     {
-                        try
+                        var named = await ReadPartsAsync(group, namesOnly: true).ConfigureAwait(false);
+                        if (named == null)
+                            return;
+                        var names = named.Select(file => file.Name).OfType<string>().ToArray();
+                        if (names.Length == group.Parts.Length && !candidates.Any(folder => adoption!.IncludesInstaller(folder.RelativePath, id, names)))
                         {
-                            token = await AccessTokenAsync(session).ConfigureAwait(false);
-                            if (part.Downlink is not { Length: > 0 } key)
-                            {
-                                if (_catalogStatus == GogArchiveCatalogStatus.Available)
-                                    _catalogStatus = GogArchiveCatalogStatus.Partial;
-                                files.Add(new GogArchiveFileMetadata(part.Id, null, null, null));
-                                continue;
-                            }
-
-                            if (_parts.TryGetValue(key, out var cached))
-                            {
-                                files.Add(cached with { Id = part.Id });
-                                continue;
-                            }
-
-                            var file = UsesImportMetadata
-                                ? await installer.ReadComparisonPartAsync(part, token, _importChecksums, ImportRequestStarted,
-                                    ImportRequestStarted, ct, observeResponse: observeResponse).ConfigureAwait(false)
-                                : await installer.ReadArchivePartAsync(part, token, RequestStarted, ct).ConfigureAwait(false);
-                            _parts.Add(key, file);
-                            files.Add(file with { Id = part.Id });
-                            if (file.Md5 == null && _catalogStatus == GogArchiveCatalogStatus.Available)
-                                _catalogStatus = GogArchiveCatalogStatus.Partial;
-                        }
-                        catch (Exception ex) when (!ct.IsCancellationRequested && IsMetadataError(ex))
-                        {
-                            _catalogStatus = CatalogStatus(ex, GogArchiveCatalogStatus.Partial);
-                            if (_catalogStatus is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
-                                return;
-                            var file = new GogArchiveFileMetadata(part.Id, null, null, null);
-                            _parts.TryAdd(part.Downlink!, file);
-                            files.Add(file);
+                            _groupsOutsidePendingScope.Add(group);
+                            continue;
                         }
                     }
 
+                    var files = await ReadPartsAsync(group, namesOnly: false).ConfigureAwait(false);
+                    if (files == null)
+                        return;
                     AddCandidates(candidates, product, group, files);
                 }
+            }
+
+            async Task<List<GogArchiveFileMetadata>?> ReadPartsAsync(GogInstallService.ArchiveGroup group, bool namesOnly)
+            {
+                var files = new List<GogArchiveFileMetadata>(group.Parts.Length);
+                foreach (var part in group.Parts)
+                {
+                    var missing = new GogArchiveFileMetadata(part.Id, null, null, null);
+                    try
+                    {
+                        var access = await AccessTokenAsync(session).ConfigureAwait(false);
+                        if (part.Downlink is not { Length: > 0 } key)
+                        {
+                            if (_catalogStatus == GogArchiveCatalogStatus.Available)
+                                _catalogStatus = GogArchiveCatalogStatus.Partial;
+                            files.Add(missing);
+                            continue;
+                        }
+                        if (_parts.TryGetValue(key, out var cached))
+                        {
+                            files.Add(cached with { Id = part.Id });
+                            continue;
+                        }
+
+                        GogArchiveFileMetadata file;
+                        if (resolvingPending)
+                        {
+                            if (!namedParts.TryGetValue(key, out var resolved))
+                            {
+                                resolved = await installer.ResolveArchivePartNameAsync(part, access, ImportRequestStarted, ct,
+                                    observeResponse).ConfigureAwait(false);
+                                namedParts.Add(key, resolved);
+                            }
+                            if (namesOnly)
+                            {
+                                files.Add(resolved.Metadata with { Id = part.Id });
+                                continue;
+                            }
+                            file = await installer.ReadResolvedArchiveChecksumAsync(part, resolved.Metadata, resolved.Link,
+                                _importChecksums, ImportRequestStarted, ct, observeResponse).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            file = UsesImportMetadata
+                                ? await installer.ReadComparisonPartAsync(part, access, _importChecksums, ImportRequestStarted,
+                                    ImportRequestStarted, ct, observeResponse: observeResponse).ConfigureAwait(false)
+                                : await installer.ReadArchivePartAsync(part, access, RequestStarted, ct).ConfigureAwait(false);
+                        }
+
+                        _parts.Add(key, file);
+                        files.Add(file with { Id = part.Id });
+                        if (file.Md5 == null && _catalogStatus == GogArchiveCatalogStatus.Available)
+                            _catalogStatus = GogArchiveCatalogStatus.Partial;
+                    }
+                    catch (Exception ex) when (!ct.IsCancellationRequested && IsMetadataError(ex))
+                    {
+                        _catalogStatus = CatalogStatus(ex, GogArchiveCatalogStatus.Partial);
+                        if (_catalogStatus is GogArchiveCatalogStatus.AccessDenied or GogArchiveCatalogStatus.RateLimited)
+                            return null;
+                        if (part.Downlink is { Length: > 0 } key)
+                            _parts.TryAdd(key, missing);
+                        files.Add(missing);
+                    }
+                }
+                return files;
             }
 
             void AddParent(string child, string parent)

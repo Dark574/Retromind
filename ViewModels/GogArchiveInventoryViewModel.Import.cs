@@ -419,22 +419,47 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!CanAdopt() || _manifest is not { } manifest || ConfirmedSelectionFor(Root) is not { } settings)
             return;
-        if (ShowImportVerificationRetry())
-            return;
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
         var productId = IsArchiveHome && SelectedCanVerify ? SelectedOverviewProduct?.Id : null;
-        var productIds = manifest.Assignments.Where(entry => productId == null || entry.ProductId == productId)
-            .Select(entry => entry.ProductId).ToHashSet(StringComparer.Ordinal);
         SelectedArchiveTab = 2;
         IsPackageBusy = true;
         try
         {
-            var prompt = Format("Import.ConfirmResume",
-                "Verify installers for {0} confirmed assignments and take over the sets that pass? Existing receipts will be checked. Historical sets with matching evidence are recorded under restricted management.",
-                productIds.Count);
-            if (!await _confirm(prompt) || _disposed || ct.IsCancellationRequested || root != Root)
+            ImportStatus = GogArchiveStrings.Get("Import.CheckPending", "Checking for pending installer sets…");
+            var pending = await _inventory.FindPendingVerificationAsync(_manifestStore, settings, manifest, productId, ct);
+            if (_disposed || ct.IsCancellationRequested || root != Root)
                 return;
+            if (pending.Status != GogArchiveLocalStatus.Complete)
+            {
+                ImportStatus = pending.Status switch
+                {
+                    GogArchiveLocalStatus.Busy => GogArchiveStrings.Get("Integrity.Status.Busy", "Another archive operation is in progress."),
+                    GogArchiveLocalStatus.Changed => GogArchiveStrings.Get("Integrity.Status.Changed", "The archive changed during the check."),
+                    _ => GogArchiveStrings.Get("Import.CheckPendingFailed", "The pending installer sets could not be determined. Check that the archive is available.")
+                };
+                return;
+            }
+            if (pending.Sets.Count == 0)
+            {
+                ImportStatus = GogArchiveStrings.Get("Import.NoPending", "No installer verifications are pending.");
+                return;
+            }
+            if (ShowImportVerificationRetry())
+                return;
+            var prompt = Format("Import.ConfirmResume",
+                "Verify pending installer sets ({0}) and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.",
+                pending.Sets.Count);
+            prompt += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, pending.Sets.Select(reference =>
+                reference.Directory == "." ? reference.FileName : reference.Directory + "/" + reference.FileName));
+            var confirmed = await _confirm(prompt);
+            if (_disposed || ct.IsCancellationRequested || root != Root)
+                return;
+            if (!confirmed)
+            {
+                ImportStatus = string.Empty;
+                return;
+            }
             if (_inventory.ResolveImportVerificationAccount(account) == null)
             {
                 ImportStatus = GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
@@ -442,7 +467,13 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             if (!Equals(settings, ConfirmedSelectionFor(root)))
                 return;
-            await VerifyImportAsync(settings, manifest, productIds, root, account, ct);
+            await VerifyImportAsync(settings, manifest, pending.Installers.Select(group => group.Key).ToHashSet(StringComparer.Ordinal),
+                root, account, ct, pending.Installers, unchanged: pending.Unchanged);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (!_disposed && root == Root)
+                ImportStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
         }
         finally { IsPackageBusy = false; }
     }
@@ -458,7 +489,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task VerifyImportAsync(DownloadSettings settings, GogArchiveManifestSnapshot manifest,
         IReadOnlySet<string> productIds, string root, object account, CancellationToken ct,
-        ILookup<string, GogArchiveInstallerReference?>? installers = null, string? savedAssignments = null)
+        ILookup<string, GogArchiveInstallerReference?>? installers = null, string? savedAssignments = null,
+        IReadOnlyList<GogArchivePackageReceipt>? unchanged = null)
     {
         var prefix = savedAssignments == null ? string.Empty : savedAssignments + " · ";
         ImportStatus = prefix + GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
@@ -488,7 +520,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             result = await _inventory.AdoptAsync(_manifestStore, settings, manifest, null, scan, items, ct,
                 importProducts: productIds, includeHistorical: true, importInstallers: installers, expectedAccount: account,
-                cancellation: cancellation);
+                cancellation: cancellation, unchanged: unchanged);
         }
         finally
         {

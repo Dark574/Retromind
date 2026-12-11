@@ -14,8 +14,9 @@
         CanMaximize="False">
 
     <StackPanel Margin="20" Spacing="20">
-        <!-- The message is passed via DataContext (String) or ViewModel -->
-        <TextBlock Text="{Binding}" FontSize="16" TextWrapping="Wrap" MaxWidth="300" />
+        <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock Text="{Binding}" FontSize="16" TextWrapping="Wrap" MaxWidth="300" />
+        </ScrollViewer>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
             <Button Content="{x:Static p:Strings.Button_Yes}"

@@ -784,19 +784,22 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(2, (await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts.Count);
     }
 
-    [Fact]
-    public async Task SaveAndVerifyOnlyAdoptsTheSelectedSetAndResumeDoesNotReadItsPayloadAgain()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task SaveAndVerifyOnlyAdoptsTheSelectedSetAndResumeDoesNotReadItsPayloadAgain(bool equalSize, int expectedDownlinks)
     {
         using var root = new TemporaryDirectory();
         using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11"], ["11"]);
         const string pending = "setup_example_game_1.0_(12345).sh";
         const string selected = "setup_example_game_2.0_(23456).sh";
+        var selectedBytes = equalSize ? "other" : "newer installer";
         root.CreateFile("archive/Example Game/" + pending, "older");
-        root.CreateFile("archive/Example Game/" + selected, "newer installer");
+        root.CreateFile("archive/Example Game/" + selected, selectedBytes);
         api.AddProduct("11", "Example Game", [],
             api.Group("linux", "en", "one", "1.0", api.Part(pending, "older")),
-            api.Group("linux", "en", "two", "2.0", api.Part(selected, "newer installer")));
+            api.Group("linux", "en", "two", "2.0", api.Part(selected, selectedBytes)));
         var setup = await GogArchiveAdoptionTests.Prepare(root, api);
         var confirmations = 0;
         using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
@@ -824,16 +827,18 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Null(receipt.CleanupConsent);
         Assert.Empty(receipt.Replaces);
 
+        var requestCount = api.RequestPaths.Count;
         using var monitor = new GogArchiveManifestTests.OpenMonitor([root.GetPath("archive", "Example Game", selected)]);
         await vm.ResumeImport.ExecuteAsync(null);
         Assert.False(monitor.HasActivity());
+        Assert.Equal(expectedDownlinks, api.RequestPaths.Skip(requestCount).Count(path => path.StartsWith("/downlink/", StringComparison.Ordinal)));
+        Assert.Single(api.RequestPaths.Skip(requestCount), path => path.StartsWith("/checksum/", StringComparison.Ordinal));
         var resumed = await setup.Store.LoadOverviewAsync(setup.Settings);
         Assert.Equal(2, resumed.Receipts.Count);
         Assert.Contains(resumed.Receipts, current => current.GenerationId == receipt.GenerationId);
         var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
         Assert.True(report.ShowEmpty);
-        var recorded = Assert.Single(report.Rows, row => row.Installer == selected);
-        Assert.Equal(GogArchiveStrings.Get("Adoption.AlreadyRecorded", "Already on record"), recorded.Status);
+        Assert.Equal(pending, Assert.Single(report.Rows).Installer);
         Assert.DoesNotContain(nameof(GogArchiveAdoptionStatus.AlreadyRecorded), report.BuildReport());
 
         async Task Choose(string name)
@@ -1007,8 +1012,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             await vm.ResumeImport.ExecuteAsync(null).WaitAsync(timeout);
 
             var resumed = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
-            Assert.Contains(resumed.Rows, row => row.Installer == published.Installer &&
-                row.Status == GogArchiveStrings.Get("Adoption.AlreadyRecorded", "Already on record"));
+            Assert.NotEqual(published.Installer, Assert.Single(resumed.Rows).Installer);
             Assert.Equal(2, GogArchiveAdoptionTests.ReceiptPaths(root).Length);
         }).WaitAsync(TimeSpan.FromSeconds(45));
     }
@@ -1976,6 +1980,92 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             Assert.False(File.Exists(Path.Combine(archive, GogArchiveManifest.FileName)));
         }
         finally { GogArchiveManifestTests.MountCommand("umount", target); }
+    }
+
+    [Fact]
+    public async Task ResumeQueriesOnlyTenPendingSetsAcrossFourHundredAssignments()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        const int archived = 392;
+        const string main = "setup_fixture_1.0.sh";
+        const string newer = "setup_fixture_2.0.sh";
+        var ids = Enumerable.Range(1000, 400).Select(id => id.ToString()).ToArray();
+        using var api = new Api(ids, ids);
+        var assignments = ids.Select(id => new GogArchiveAssignment(id, $"Fixture {id}", id,
+            InstallerSets: id == ids[1] ? [] : id == ids[0] ? [new(id, main), new(id, newer)] : [new(id, main)])).ToImmutableArray();
+        var files = new List<string>();
+        foreach (var id in ids)
+        {
+            files.Add(root.CreateFile($"archive/{id}/{main}", $"installer {id}"));
+            api.AddProduct(id, $"Fixture {id}", [], api.Group("linux", "en", "original", "1.0", api.Part(main, $"installer {id}")));
+        }
+        // This product has a valid historical V2 receipt after initial adoption.
+        var historicalId = ids[2];
+        var revision = new string('A', 64);
+        var bytes = Encoding.UTF8.GetBytes($"installer {historicalId}");
+        root.CreateFile($"archive/{historicalId}/.retromind-gog-{historicalId}-linux-{revision}", string.Empty);
+        root.CreateFile($"archive/{historicalId}/.retromind-gog-payload-v1-{revision}.json", JsonSerializer.Serialize(
+            new GogInstallerPayload(1, revision, [new(main, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)))])));
+        api.AddProduct(historicalId, $"Fixture {historicalId}", []);
+
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var manifest = new GogArchiveManifest(GogArchiveManifest.CurrentSchema,
+            GogArchiveVolume.Validate(setup.Settings).ArchiveId!, assignments);
+        root.CreateFile("archive/" + GogArchiveManifest.FileName,
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        var saved = await setup.Store.LoadAsync(setup.Settings);
+        var initial = await api.Inventory.AdoptAsync(setup.Store, setup.Settings, saved, null,
+            importProducts: ids.Take(archived).ToHashSet(StringComparer.Ordinal), includeHistorical: true);
+        Assert.Equal(archived, initial.Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        Assert.Equal(GogArchiveReceiptEvidence.Historical, initial.Items.Single(item => item.ProductId == historicalId).Receipt!.Evidence);
+
+        var added = root.CreateFile($"archive/{ids[0]}/{newer}", "separate new generation with a different size");
+        File.WriteAllText(files[1], "replacement bytes");
+        api.AddProduct(ids[0], $"Fixture {ids[0]}", [],
+            api.Group("linux", "en", "original", "1.0", api.Part(main, $"installer {ids[0]}")),
+            api.Group("linux", "en", "newer", "2.0", api.Part(newer, "separate new generation with a different size")));
+        api.AddProduct(ids[1], $"Fixture {ids[1]}", [], api.Group("linux", "en", "replacement", "1.1", api.Part(main, "replacement bytes")));
+
+        var prompts = new List<string>();
+        var before = api.RequestPaths.Count;
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), prompt =>
+            {
+                Assert.Equal(before, api.RequestPaths.Count);
+                prompts.Add(prompt);
+                return Task.FromResult(true);
+            }, setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+        using (var monitor = new GogArchiveManifestTests.OpenMonitor(files.Take(archived).Where(file => file != files[1])))
+        {
+            await vm.ResumeImport.ExecuteAsync(null);
+            Assert.False(monitor.HasActivity());
+        }
+        var prompt = Assert.Single(prompts);
+        Assert.Contains("(10)", prompt);
+        Assert.Contains($"{ids[0]}/{newer}", prompt);
+        Assert.DoesNotContain($"{ids[0]}/{main}", prompt);
+        Assert.DoesNotContain($"{historicalId}/{main}", prompt);
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+        Assert.Equal(10, report.Rows.Count(row => row.Successful));
+        Assert.Equal(ids.Take(2).Concat(ids.Skip(archived)).Select(id => "/products/" + id).Order(),
+            api.RequestPaths.Skip(before).Where(path => path.StartsWith("/products/", StringComparison.Ordinal)).Order());
+        Assert.Equal(10, api.RequestPaths.Skip(before).Count(path => path.StartsWith("/downlink/", StringComparison.Ordinal)));
+        Assert.Equal(10, api.RequestPaths.Skip(before).Count(path => path.StartsWith("/checksum/", StringComparison.Ordinal)));
+        var run = api.InventoryErrors.Reports.Last(entry => entry.Code == "GogArchive.ImportVerificationRun").Context!;
+        Assert.Equal("10", run["InstallerOpens"]);
+        Assert.Equal("10", run["HashPasses"]);
+        Assert.Equal(400, (await setup.Store.LoadAsync(setup.Settings)).Assignments.Length);
+
+        before = api.RequestPaths.Count;
+        using var idle = new GogArchiveManifestTests.OpenMonitor(files.Append(added));
+        await vm.ResumeImport.ExecuteAsync(null);
+        Assert.False(idle.HasActivity());
+        Assert.Equal(before, api.RequestPaths.Count);
+        Assert.Single(prompts);
+        Assert.Equal(GogArchiveStrings.Get("Import.NoPending", "No installer verifications are pending."), vm.ImportStatus);
+        Assert.Equal(402, (await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts.Count);
     }
 
     [Fact]

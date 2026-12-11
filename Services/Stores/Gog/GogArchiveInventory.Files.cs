@@ -46,7 +46,7 @@ public sealed partial class GogArchiveInventory
 
         private sealed record ImportFileHint(HashSet<string> Products, string? StrongProduct, string[] UnmatchedStems);
 
-        private void Enumerate()
+        private void Enumerate(Func<string, bool>? includeDirectory = null)
         {
             Report(GogArchiveScanPhase.Enumerating, true);
             var pending = new Stack<string>();
@@ -54,10 +54,12 @@ public sealed partial class GogArchiveInventory
             while (pending.TryPop(out var path))
             {
                 ct.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(_root.Path, path);
+                if (includeDirectory?.Invoke(relative) == false)
+                    continue;
                 try
                 {
                     VerifyFolder(path);
-                    var relative = Path.GetRelativePath(_root.Path, path);
                     var folder = new Folder(relative, StoreDirectoryDeletionHelper.CaptureDirectory(path));
                     _folders.Add(relative, folder);
                     foreach (var entry in Directory.EnumerateFileSystemEntries(path))
@@ -372,10 +374,17 @@ public sealed partial class GogArchiveInventory
                     receipt.GroupId, receipt.VersionLabel ?? string.Empty, receipt.Files.Select(file =>
                         new GogArchiveFileMetadata(null, file.RelativePath, file.ProviderSize, file.ProviderMd5)).ToArray());
                 folder.Packages.Add(RecordedPackage(product, variant, receipt));
-                foreach (var part in receipt.Files)
-                    if (part.ProviderMd5 is { } md5)
-                        folder.Digests.TryAdd(part.RelativePath, new Digest(md5, part.Sha256, part.FileIdentity));
+                RememberPackageDigests(folder, receipt);
             }
+            foreach (var receipt in adoption.UnchangedInFolder(folder.RelativePath))
+                RememberPackageDigests(folder, receipt);
+        }
+
+        private static void RememberPackageDigests(Folder folder, GogArchivePackageReceipt receipt)
+        {
+            foreach (var part in receipt.Files)
+                if (part.ProviderMd5 is { } md5)
+                    folder.Digests.TryAdd(part.RelativePath, new Digest(md5, part.Sha256, part.FileIdentity));
         }
 
         private static GogArchivePackageResult RecordedPackage(GogArchiveProduct product, GogArchiveVariant variant,

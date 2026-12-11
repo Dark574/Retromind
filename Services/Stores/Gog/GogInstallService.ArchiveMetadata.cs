@@ -97,6 +97,16 @@ public sealed partial class GogInstallService
         Action downlinkStarted, Action checksumStarted, CancellationToken ct, bool nameOnly = false,
         GogArchiveResponseObserver? observeResponse = null)
     {
+        var (metadata, link) = await ResolveArchivePartNameAsync(part, accessToken, downlinkStarted, ct, observeResponse)
+            .ConfigureAwait(false);
+        return (nameOnly ? metadata : await ReadResolvedArchiveChecksumAsync(part, metadata, link, checksums,
+            checksumStarted, ct, observeResponse).ConfigureAwait(false), link);
+    }
+
+    internal async Task<(GogArchiveFileMetadata Metadata, GogResolvedDownloadLink? Link)> ResolveArchivePartNameAsync(
+        ArchivePart part, string accessToken, Action downlinkStarted, CancellationToken ct,
+        GogArchiveResponseObserver? observeResponse)
+    {
         var result = new GogArchiveFileMetadata(null, null, null, null);
         if (string.IsNullOrWhiteSpace(part.Downlink))
             return (result, null);
@@ -115,12 +125,18 @@ public sealed partial class GogInstallService
         if (string.IsNullOrWhiteSpace(name) || GogInstallerStagingPathHelper.SanitizeFileName(name) != name ||
             name is "." or ".." || name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase))
             return (result, null);
-        result = result with { Name = name };
-        if (nameOnly || !Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+        return (result with { Name = name }, link);
+    }
+
+    internal async Task<GogArchiveFileMetadata> ReadResolvedArchiveChecksumAsync(ArchivePart part, GogArchiveFileMetadata result,
+        GogResolvedDownloadLink? link, IDictionary<string, GogDownloadChecksum?> checksums, Action checksumStarted,
+        CancellationToken ct, GogArchiveResponseObserver? observeResponse)
+    {
+        if (result.Name is not { } name || link == null || !Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             uri.UserInfo.Length != 0 || !uri.IsDefaultPort || !Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) ||
             Uri.Compare(payload, uri, UriComponents.SchemeAndServer | UriComponents.Path,
                 UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)
-            return (result, link);
+            return result;
 
         if (!checksums.TryGetValue(uri.AbsoluteUri, out var checksum))
         {
@@ -149,7 +165,7 @@ public sealed partial class GogInstallService
             }
             checksums[uri.AbsoluteUri] = checksum;
         }
-        return (result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5 }, link);
+        return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5 };
     }
 
     private static bool IsMislabeledChecksumXml(HttpResponseMessage response, Uri checksumUri,

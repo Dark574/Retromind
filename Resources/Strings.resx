@@ -3299,7 +3299,16 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Verification was not started because the archive or GOG account changed.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
-    <value>Verify installers for {0} confirmed assignments and take over the sets that pass? Existing receipts will be checked. Historical sets with matching evidence are recorded under restricted management.</value>
+    <value>Verify pending installer sets ({0}) and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.</value>
+  </data>
+  <data name="GogArchive.Import.CheckPending" xml:space="preserve">
+    <value>Checking for pending installer sets…</value>
+  </data>
+  <data name="GogArchive.Import.NoPending" xml:space="preserve">
+    <value>No installer verifications are pending.</value>
+  </data>
+  <data name="GogArchive.Import.CheckPendingFailed" xml:space="preserve">
+    <value>The pending installer sets could not be determined. Check that the archive is available.</value>
   </data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Verifying confirmed installer sets…</value>

@@ -57,6 +57,70 @@ internal sealed partial class GogArchiveManifestStore
         return new(receipts, issues);
     }
 
+    internal (GogArchiveLocalStatus Status, IReadOnlyList<GogArchivePackageReceipt> Receipts,
+        IReadOnlyList<GogArchivePackageReceipt> Unchanged, IReadOnlyList<GogArchivePackageReceipt> Retired) ReadImportVerificationEvidence(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, string? productId, CancellationToken ct)
+    {
+        using var archive = Open(selection);
+        if (!WriterIdle(archive))
+            return (GogArchiveLocalStatus.Busy, [], [], []);
+        var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
+        if (!IsSameArchive(archive, expected) || !SameSnapshot(overview.Manifest, expected))
+            return (GogArchiveLocalStatus.Changed, [], [], []);
+
+        var receipts = new List<GogArchivePackageReceipt>();
+        var unchanged = new List<GogArchivePackageReceipt>();
+        var retired = new List<GogArchivePackageReceipt>();
+        var unreliable = overview.Issues.Where(issue => issue.Problem != GogArchiveReceiptProblem.MissingDirectory)
+            .Select(issue => Path.GetDirectoryName(issue.RelativePath) is { Length: > 0 } directory ? directory : ".")
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var group in overview.Receipts.Where(receipt => productId == null || receipt.Assignment.ProductId == productId)
+            .GroupBy(receipt => receipt.SourceDirectory))
+        {
+            ct.ThrowIfCancellationRequested();
+            LinuxFileSystemHelper.DirectoryHandle? opened;
+            try { opened = archive.OpenDirectory(group.Key); }
+            catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+            {
+                receipts.AddRange(group);
+                continue;
+            }
+            using var source = opened;
+            foreach (var receipt in group)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    // Generations already removed by cleanup do not need to be verified again.
+                    if (receipt.Cleanup?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed) == true &&
+                        receipt.Cleanup.Steps.All(step => step.State is GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Shared) &&
+                        receipt.Cleanup.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed)
+                            .All(step => source?.ObserveFile(receipt.Files[step.Index].RelativePath) == null))
+                    {
+                        retired.Add(receipt);
+                        continue;
+                    }
+                    if (source != null && !unreliable.Contains(receipt.Assignment.RelativePath) &&
+                        receipt.Cleanup?.HasRemoval != true &&
+                        (receipt.SourceIdentity is not { } expectedSource || SameLocalIdentity(expectedSource, source.Identity)) &&
+                        receipt.Files.All(file => source.ObserveFile(file.RelativePath) is { } actual &&
+                            SameLocalIdentity(file.FileIdentity.Identity, actual.Identity) &&
+                            file.FileIdentity with { Identity = actual.Identity } == actual))
+                        unchanged.Add(receipt);
+                }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { }
+                receipts.Add(receipt);
+            }
+        }
+        if (productId != null)
+            receipts.AddRange(overview.Receipts.Where(receipt => receipt.Assignment.ProductId != productId));
+
+        if (!WriterIdle(archive))
+            return (GogArchiveLocalStatus.Busy, [], [], []);
+        return MatchesOverview(archive, overview, ct)
+            ? (GogArchiveLocalStatus.Complete, receipts, unchanged, retired) : (GogArchiveLocalStatus.Changed, [], [], []);
+    }
+
     internal bool IsRecordedAtCurrentLocation(DownloadSettings selection, GogArchiveManifestSnapshot expected,
         GogArchivePackageReceipt receipt)
     {

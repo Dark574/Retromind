@@ -3301,7 +3301,16 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Die Verifikation wurde wegen eines Archiv- oder Kontowechsels nicht gestartet.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
-    <value>Installer für {0} bestätigte Zuordnungen verifizieren und erfolgreich geprüfte Sätze übernehmen? Vorhandene Belege werden geprüft. Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
+    <value>Ausstehende Installer-Sätze prüfen ({0}) und erfolgreich geprüfte Sätze übernehmen? Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
+  </data>
+  <data name="GogArchive.Import.CheckPending" xml:space="preserve">
+    <value>Ausstehende Installer-Sätze werden ermittelt …</value>
+  </data>
+  <data name="GogArchive.Import.NoPending" xml:space="preserve">
+    <value>Es sind keine Installer-Verifikationen ausstehend.</value>
+  </data>
+  <data name="GogArchive.Import.CheckPendingFailed" xml:space="preserve">
+    <value>Die ausstehenden Installer-Sätze konnten nicht ermittelt werden. Prüfe, ob das Archiv erreichbar ist.</value>
   </data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Bestätigte Installer-Sätze werden verifiziert …</value>

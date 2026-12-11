@@ -13,7 +13,7 @@ internal sealed record GogArchiveAdoptionSelection(string Source, GogArchivePack
 internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, DownloadSettings settings,
     GogArchiveManifestSnapshot snapshot, GogArchiveReceiptIndex index, GogArchiveAdoptionSelection? selection,
     IProgress<GogArchiveAdoptionItem>? progress, IReadOnlySet<string>? importProducts, bool includeHistorical,
-    ILookup<string, GogArchiveInstallerReference?>? importInstallers)
+    ILookup<string, GogArchiveInstallerReference?>? importInstallers, IReadOnlyList<GogArchivePackageReceipt>? unchanged)
 {
     private readonly ILookup<string, GogArchivePackageReceipt> _receiptsBySource =
         index.Receipts.ToLookup(receipt => receipt.SourceDirectory, FileSystemPathIdentity.Comparer);
@@ -21,8 +21,18 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     internal List<GogArchiveAdoptionItem> Items { get; } = [];
     private bool _targetChanged;
     internal bool IsImport => importProducts != null;
+    internal bool IsResuming => unchanged != null;
     internal bool VerifyHistorical => !IsImport || includeHistorical;
     internal IEnumerable<GogArchiveInstallerReference> BoundInstallers => snapshot.Assignments.SelectMany(assignment => assignment.BoundInstallers);
+    internal IEnumerable<GogArchivePackageReceipt> UnchangedProductReceipts(string productId) =>
+        (unchanged ?? []).Where(receipt => receipt.Assignment.ProductId == productId);
+    internal IEnumerable<GogArchiveInstallerReference> PendingInstallers(string productId) =>
+        unchanged == null ? [] : importInstallers![productId].OfType<GogArchiveInstallerReference>();
+
+    internal IEnumerable<GogArchivePackageReceipt> UnchangedInFolder(string source) => (unchanged ?? [])
+        .Where(receipt => receipt.SourceDirectory == source && _receiptsBySource[source].Any(current => current == receipt ||
+            current.GenerationId == receipt.GenerationId && current.VerifiedUtc == receipt.VerifiedUtc && current.Files.SequenceEqual(receipt.Files)) &&
+            store.IsRecordedAtCurrentLocation(settings, snapshot, receipt));
 
     internal bool IncludesFolder(string relativePath) =>
         !_targetChanged && (selection == null || selection.Source == relativePath) &&
@@ -159,9 +169,10 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             {
                 ProductTitle = product is { HasKnownTitle: true } ? product.Title : assignment.ProductTitle
             };
-            if (assignment.BoundInstallers.IsEmpty && !results.Any())
+            var references = assignment.BoundInstallers.Concat(PendingInstallers(assignment.ProductId)).Distinct();
+            if (!references.Any() && !results.Any())
                 Add(unmatched);
-            foreach (var reference in assignment.BoundInstallers)
+            foreach (var reference in references)
             {
                 if (!IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]) ||
                     results.Any(item => item.LocalInstaller == reference || item.Source == reference.Directory &&
@@ -275,7 +286,7 @@ public sealed partial class GogArchiveInventory
         IProgress<GogArchiveInventoryProgress>? scanProgress = null, IProgress<GogArchiveAdoptionItem>? progress = null,
         CancellationToken ct = default, IReadOnlySet<string>? importProducts = null, bool includeHistorical = false,
         ILookup<string, GogArchiveInstallerReference?>? importInstallers = null, object? expectedAccount = null,
-        GogArchiveVerificationCancellation? cancellation = null)
+        GogArchiveVerificationCancellation? cancellation = null, IReadOnlyList<GogArchivePackageReceipt>? unchanged = null)
     {
         if (snapshot.Status != GogArchiveManifestStatus.Ready || selection != null &&
             (selection.Package.VariantAmbiguous ||
@@ -295,7 +306,7 @@ public sealed partial class GogArchiveInventory
                 return new([new(selection?.Package.Product.Id ?? string.Empty, selection?.Source ?? ".",
                     GogArchiveAdoptionStatus.StaleAssignment)], null);
             session = new GogArchiveAdoptionSession(store, settings, snapshot, index, selection, progress, importProducts,
-                importProducts != null && includeHistorical, importInstallers);
+                importProducts != null && includeHistorical, importInstallers, unchanged);
             var outcome = await ScanAsync(settings, progress: scanProgress, ct: ct, adoption: session,
                 expectedAccount: account, diagnostics: diagnostics).ConfigureAwait(false);
             if (selection != null && session.Items.Count == 0)
