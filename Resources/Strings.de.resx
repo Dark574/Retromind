@@ -2529,9 +2529,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="MetadataBackup.Archive.IgnoredImport" xml:space="preserve">
     <value>Ignorierter Archiveintrag · {0}</value>
   </data>
-  <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
-    <value>Alle EXE-Dateien anzeigen</value>
-  </data>
   <data name="GogArchive.Manager.TotalsSingular" xml:space="preserve">
     <value>{0} Produkt · {1} Installer-Updates · {2} Fälle mit Handlungsbedarf</value>
   </data>

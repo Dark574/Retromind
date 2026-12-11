@@ -51,7 +51,6 @@ public static class GogArchiveStrings
     public static string TechnicalDetails => Get("Manager.Technical", "Technical details");
     public static string OverviewProductId => Get("OverviewProductId", "GOG product ID");
     public static string IntegrityScope => Get("Manager.IntegrityScope", "Verify installers against available provider checksums or documented historical packages.");
-    public static string ShowGenericFiles => Get("Manager.ShowGeneric", "Show all EXE files");
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");
     public static string InstalledUpdates => Get("Updates.Installed", "Installed games");

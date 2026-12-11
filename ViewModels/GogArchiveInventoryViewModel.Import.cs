@@ -24,7 +24,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private string _importStatus = string.Empty;
     private string _importProductInput = string.Empty;
 
-    private bool _showGenericImportFiles;
     private string? _preferredImportPath;
     private GogArchiveVerificationCancellation? _verificationCancellation;
 
@@ -35,12 +34,6 @@ public sealed partial class GogArchiveInventoryViewModel
             LocalArchive?.Findings.FirstOrDefault(finding => finding.NeedsAssignment)?.Path;
         SelectedArchiveTab = 2;
         FilterImportRows();
-    }
-
-    public bool ShowGenericImportFiles
-    {
-        get => _showGenericImportFiles;
-        set { if (SetProperty(ref _showGenericImportFiles, value)) FilterImportRows(); }
     }
 
     public IAsyncRelayCommand FindImportSuggestions { get; private set; } = null!;
@@ -331,13 +324,12 @@ public sealed partial class GogArchiveInventoryViewModel
     private void FilterImportRows()
     {
         var key = ImportFilter?.Key;
-        ImportRows = _allImportRows.Where(row => (key switch
+        ImportRows = _allImportRows.Where(row => key switch
         {
             null => true,
             OpenImportFilterKey => row.Status != GogArchiveImportStatus.Confirmed,
             _ => row.Status.ToString() == key
-        }) &&
-            (ShowGenericImportFiles || !row.IsGenericExecutable))
+        })
             .Concat(ShowIgnoredImportRows ? _ignoredImportRows : []).ToArray();
         if (SelectedImportRow != null && !ImportRows.Contains(SelectedImportRow))
             SelectedImportRow = null;
@@ -611,10 +603,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public string LocalFileName => Installer?.Reference.FileName ?? string.Empty;
         internal bool IsIgnored { get; }
         internal bool CanIgnore => !IsIgnored && GogArchiveManifestStore.CanIgnoreImportRow(_row);
-        internal bool IsGenericExecutable => !IsManual && PreviousProductId == null &&
-            _row is { Hints: GogArchiveImportHint.None, ReviewProductId: null, Products.Count: 0, Installer.Files.Count: 1 } &&
-            LocalFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-            GogArchiveImportNames.ReadInstallerTitles(LocalFileName).SearchTitle is not { Length: > 0 };
         public string LocalInstaller => Installer is { Files.Count: > 1 } set
             ? Format("Import.FileCount", "{0} ({1} files)", LocalFileName, set.Files.Count) : LocalFileName;
         public string LocalFiles => Installer == null ? string.Empty : string.Join(Environment.NewLine, Installer.Files);

@@ -386,7 +386,6 @@
                 </Button>
                 <ComboBox ItemsSource="{Binding ImportFilters}" SelectedItem="{Binding ImportFilter}"
                           ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                <CheckBox Content="{x:Static p:GogArchiveStrings.ShowGenericFiles}" IsChecked="{Binding ShowGenericImportFiles}" />
                 <CheckBox Content="{x:Static p:GogArchiveStrings.ImportShowIgnored}" IsChecked="{Binding ShowIgnoredImportRows}" />
                 <TextBlock Text="{Binding IgnoredImportCount}" VerticalAlignment="Center" Opacity="0.75" />
             </WrapPanel>

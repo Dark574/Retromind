@@ -10,7 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
-- Ignore individual files and installer sets in the GOG import assistant. Show and restore ignored entries for each archive.
+- Review detected executables in the GOG import assistant and ignore individual files or installer sets. Show and restore ignored entries for each archive.
 - Check selected products or the entire GOG installer archive offline against the recorded SHA-256 values, including historical generations. Review missing, damaged, changed, and unreadable files without modifying the archive.
 - Automatically remove eligible superseded GOG installers after a verified replacement. Review confirmed removals, skipped files and interrupted cleanup in the archive overview, and approve verified originals in batches.
 - Find updates for installed games and archived GOG installers from the Download Manager. Use the simplified archive overview to review local findings, expand DLC groups, download selected installers, import existing sets or access archive maintenance.
@@ -44,7 +44,6 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 - Prevent a Linux startup crash when the desktop and Retromind load different HarfBuzz versions.
-- Hide generic executables such as INSTALL.EXE in the GOG import assistant unless they have assignment evidence or “Show all EXE files” is enabled.
 - Show a clearly identifiable installer filename version when GOG provides no version for an archived installer.
 - Show owned GOG DLCs when you select their base game in the import assistant. Missing DLC information loads as you keep browsing.
 - Recognize more historical GOG installer names and keep version numbers distinct from sequel numbers. Reviewing open assignments now uses registered base games and local filenames to suggest more DLCs stored in shared folders.

@@ -192,7 +192,6 @@ public sealed class GogArchiveImportIgnoreTests
             vm.SetKnownArchiveUpdates(new(setup.Settings, initialOverview, comparison));
             vm.SelectedArchiveTab = 2;
             vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == null);
-            vm.ShowGenericImportFiles = true;
             await vm.FindImportSuggestions.ExecuteAsync(null).WaitAsync(timeout);
             if (waitForFrame)
                 await Render(archive);
