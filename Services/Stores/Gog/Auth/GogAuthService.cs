@@ -40,7 +40,9 @@ public sealed class GogAuthService
     private readonly string _clientSecret;
     private readonly Uri _redirectUri;
 
-    private sealed record SessionState(GogTokenSet? Token, object Generation, bool SignedOut = false);
+    private enum CatalogSessionChange { StoredSessionRestored, StoredSessionRestoredAfterSignOut, RefreshAccountChanged, InteractiveSignIn, SignOut }
+
+    private sealed record SessionState(GogTokenSet? Token, object Generation, bool SignedOut = false, object? RestoredFrom = null);
     internal sealed record CatalogSession(string AccessToken, object Generation)
     {
         public override string ToString() => nameof(CatalogSession);
@@ -118,6 +120,16 @@ public sealed class GogAuthService
     }
 
     internal object CatalogAccountGeneration => _session.Generation;
+
+    internal object? ResolveCatalogAccountGeneration(object expected)
+    {
+        var session = _session;
+        // A stored login can establish the first account in this process.
+        // Only that restoration may replace a previously captured unauthenticated generation.
+        return ReferenceEquals(expected, session.Generation) || ReferenceEquals(expected, session.RestoredFrom)
+            ? session.Generation : null;
+    }
+
     internal string? GetCatalogAccountId(object generation)
     {
         var session = _session;
@@ -134,12 +146,19 @@ public sealed class GogAuthService
 
     internal event Action? CatalogAccountChanged;
 
-    private void PublishSession(SessionState next)
+    private void PublishSession(SessionState next, CatalogSessionChange change)
     {
         var previous = _session;
         _session = next;
-        if (!ReferenceEquals(previous.Generation, next.Generation))
-            CatalogAccountChanged?.Invoke();
+        if (ReferenceEquals(previous.Generation, next.Generation))
+            return;
+        try
+        {
+            _errorService.Report(new ErrorReport("GogAuth.CatalogSessionChanged", ErrorSeverity.Diagnostic, nameof(GogAuthService),
+                "The GOG catalog session generation changed.", Context: new Dictionary<string, string> { ["Reason"] = change.ToString() }));
+        }
+        catch { /* Optional diagnostics must not affect session activation. */ }
+        CatalogAccountChanged?.Invoke();
     }
 
     internal bool IsSameCatalogAccount(CatalogSession catalogSession) =>
@@ -263,9 +282,16 @@ public sealed class GogAuthService
                 ct.ThrowIfCancellationRequested();
                 var sameAccount = !string.IsNullOrWhiteSpace(token.UserId) &&
                     string.Equals(previous.Token?.UserId, token.UserId, StringComparison.Ordinal);
-                if (!sameAccount)
+                if (sameAccount)
+                    _session = previous with { Token = token };
+                else
+                {
                     _currentAccountInfo = null;
-                PublishSession(new(token, sameAccount ? previous.Generation : new object()));
+                    var initialRestore = previous.Token == null && !previous.SignedOut;
+                    var change = initialRestore ? CatalogSessionChange.StoredSessionRestored :
+                        previous.SignedOut ? CatalogSessionChange.StoredSessionRestoredAfterSignOut : CatalogSessionChange.RefreshAccountChanged;
+                    PublishSession(new(token, new object(), RestoredFrom: initialRestore ? previous.Generation : null), change);
+                }
                 return true;
             }
             catch (OperationCanceledException)
@@ -292,7 +318,7 @@ public sealed class GogAuthService
         await _sessionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            PublishSession(new(null, new object(), SignedOut: true));
+            PublishSession(new(null, new object(), SignedOut: true), CatalogSessionChange.SignOut);
             _currentAccountInfo = null;
 
             if (forgetPersistentToken)
@@ -403,7 +429,7 @@ public sealed class GogAuthService
             var result = accountInfo ?? new StoreAccountInfo("gog-user", null, null);
             ct.ThrowIfCancellationRequested();
             _currentAccountInfo = accountInfo; // Never retain an earlier account's profile on login fallback.
-            PublishSession(new(token, new object()));
+            PublishSession(new(token, new object()), CatalogSessionChange.InteractiveSignIn);
             return result;
         }
         finally { _sessionGate.Release(); }

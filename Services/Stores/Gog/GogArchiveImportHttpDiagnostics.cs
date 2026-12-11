@@ -98,7 +98,8 @@ internal sealed class GogArchiveImportHttpDiagnostics(string phase = "Verificati
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Outcome"] = cancelled ? "Cancelled" : preview != null || verification != null ? "Completed" : "Failed",
+            ["Outcome"] = cancelled ? "Cancelled" : verification?.CatalogStatus == GogArchiveCatalogStatus.AccountChanged
+                ? "Interrupted" : preview != null || verification != null ? "Completed" : "Failed",
             ["Phase"] = phase,
             ["ElapsedMilliseconds"] = Count((long)elapsed.TotalMilliseconds),
             ["HttpResponses"] = Count(_responses),

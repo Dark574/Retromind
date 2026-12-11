@@ -21,6 +21,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     private bool _targetChanged;
     internal bool IsImport => importProducts != null;
     internal bool VerifyHistorical => !IsImport || includeHistorical;
+    internal IEnumerable<GogArchiveInstallerReference> BoundInstallers => snapshot.Assignments.SelectMany(assignment => assignment.BoundInstallers);
 
     internal bool IncludesFolder(string relativePath) =>
         !_targetChanged && (selection == null || selection.Source == relativePath) &&
@@ -123,7 +124,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     }
 
     internal void IncludeUnverifiedAssignments(Func<string, GogArchiveAdoptionIssue> explain,
-        Func<string, GogArchiveProduct?> findProduct, Func<GogArchiveInstallerReference, bool> isLocalFile)
+        Func<string, GogArchiveProduct?> findProduct, Func<GogArchiveInstallerReference, IReadOnlyList<string>> findLocalFiles)
     {
         var handled = Items.Select(item => item.ProductId).ToHashSet(StringComparer.Ordinal);
         foreach (var assignment in snapshot.Assignments)
@@ -134,9 +135,9 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                     Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId))
                 {
                     ProductTitle = product is { HasKnownTitle: true } ? product.Title : assignment.ProductTitle,
-                    LocalFiles = assignment.BoundInstallers.Where(reference => isLocalFile(reference) &&
-                        IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]))
-                        .Select(reference => reference.FileName).Distinct(StringComparer.Ordinal).ToArray()
+                    LocalFiles = assignment.BoundInstallers.Where(reference =>
+                            IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]))
+                        .SelectMany(findLocalFiles).Distinct(StringComparer.Ordinal).ToArray()
                 });
             }
     }
@@ -178,6 +179,8 @@ public sealed partial class GogArchiveInventory
         DateTimeOffset Finished, IReadOnlyList<GogArchiveAdoptionItem> Issues);
 
     private ImportVerification? _lastImportVerification;
+
+    internal object? ResolveImportVerificationAccount(object expected) => auth.ResolveCatalogAccountGeneration(expected);
 
     internal IEnumerable<GogArchiveAdoptionItem> ReadImportVerificationIssues(DownloadSettings selection, GogArchiveOverview overview)
     {
@@ -224,13 +227,14 @@ public sealed partial class GogArchiveInventory
                 expectedAccount: account, diagnostics: diagnostics).ConfigureAwait(false);
             if (selection != null && session.Items.Count == 0)
                 session.Items.Add(new(selection.Package.Product.Id, selection.Source, GogArchiveAdoptionStatus.Rejected));
-            if (account != null && ReferenceEquals(account, auth.CatalogAccountGeneration) &&
+            var currentAccount = account == null ? null : ResolveImportVerificationAccount(account);
+            if (currentAccount != null && outcome.CatalogStatus != GogArchiveCatalogStatus.AccountChanged &&
                 outcome.ReadStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
-                Volatile.Write(ref _lastImportVerification, new(GogArchiveTarget.Capture(settings), snapshot, account,
+                Volatile.Write(ref _lastImportVerification, new(GogArchiveTarget.Capture(settings), snapshot, currentAccount,
                     DateTimeOffset.UtcNow, session.Items.Where(item => item.Status is not
                         (GogArchiveAdoptionStatus.Saved or GogArchiveAdoptionStatus.AlreadyRecorded)).ToArray()));
             return result = new(session.Items.ToArray(), outcome.Metrics, ReadStatus: outcome.ReadStatus,
-                CatalogStatus: outcome.CatalogStatus);
+                CatalogStatus: account != null && currentAccount == null ? GogArchiveCatalogStatus.AccountChanged : outcome.CatalogStatus);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

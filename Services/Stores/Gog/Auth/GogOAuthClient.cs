@@ -165,7 +165,7 @@ public sealed class GogOAuthClient
 
         var accessToken = GogJsonValueReader.ReadString(root, "access_token");
         var refreshToken = GogJsonValueReader.ReadString(root, "refresh_token");
-        var userId = GogJsonValueReader.ReadString(root, "user_id");
+        var userId = GogJsonValueReader.ReadString(root, "user_id")?.Trim();
         var expiresIn = GogJsonValueReader.ReadInt32(root, "expires_in");
 
         if (string.IsNullOrWhiteSpace(accessToken) ||

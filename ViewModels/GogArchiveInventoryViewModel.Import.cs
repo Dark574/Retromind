@@ -435,7 +435,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 productIds.Count);
             if (!await _confirm(prompt) || _disposed || ct.IsCancellationRequested || root != Root)
                 return;
-            if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration) || !Equals(settings, ConfirmedSelectionFor(root)))
+            if (_inventory.ResolveImportVerificationAccount(account) == null)
+            {
+                ImportStatus = GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
+                return;
+            }
+            if (!Equals(settings, ConfirmedSelectionFor(root)))
                 return;
             await VerifyImportAsync(settings, manifest, productIds, root, account, ct);
         }
@@ -495,12 +500,13 @@ public sealed partial class GogArchiveInventoryViewModel
         await ReadOverviewAsync(settings, root, CancellationToken.None);
         if (_disposed || root != Root)
             return;
-        if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration))
+        if (result.CatalogStatus == GogArchiveCatalogStatus.AccountChanged ||
+            _inventory.ResolveImportVerificationAccount(account) is not { } currentAccount)
         {
             ImportStatus = prefix + GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
             return;
         }
-        LastImportVerification = new(result, FormatInstallerSize(result.Metrics?.BytesRead ?? bytes, includeExactBytes: false), account);
+        LastImportVerification = new(result, FormatInstallerSize(result.Metrics?.BytesRead ?? bytes, includeExactBytes: false), currentAccount);
         ImportStatus = savedAssignments ?? string.Empty;
 
         bool Current() => !finished && !_disposed && root == Root && IsPackageBusy && !ct.IsCancellationRequested;

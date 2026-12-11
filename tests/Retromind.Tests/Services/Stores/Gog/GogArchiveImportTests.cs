@@ -22,6 +22,99 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     private static readonly GogArchiveImportWork Continue = new(GogArchiveImportAction.Continue);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResumeAfterStartupAcceptsRestoredLoginAndOnlyStopsForADifferentRefreshedAccount(bool accountChanges)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string name = "setup_example_game.sh";
+        root.CreateFile("archive/Example Game/" + name, "fixture");
+        api.AddProduct("11", "Example Game", [], api.Group("linux", "en", "one", "1", api.Part(name, "fixture")));
+        await api.StoreRefreshTokenAsync();
+        var refreshes = 0;
+        api.TokenResponse = () =>
+        {
+            var first = ++refreshes == 1;
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    access_token = first ? "initial-access" : "rotated-access",
+                    refresh_token = first ? "initial-refresh" : "rotated-refresh",
+                    user_id = first ? "1" : accountChanges ? "2" : " 1 ",
+                    expires_in = first ? 20 : 3600
+                }), Encoding.UTF8, "application/json")
+            };
+        };
+        string? productToken = null;
+        api.InspectRequest = request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/products/11")
+                productToken = request.Headers.Authorization?.Parameter;
+        };
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var store = new GogArchiveManifestStore();
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Example Game", "Example Game"));
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+
+        await vm.ResumeImport.ExecuteAsync(null);
+
+        Assert.Equal(2, refreshes);
+        var diagnostics = Assert.Single(api.InventoryErrors.Reports, entry => entry.Code == "GogArchive.ImportVerificationRun").Context!;
+        if (accountChanges)
+        {
+            Assert.Equal("Interrupted", diagnostics["Outcome"]);
+            Assert.Equal("AccountChanged", diagnostics["CatalogStatus"]);
+            Assert.Null(productToken);
+            Assert.Null(vm.LastImportVerification);
+            Assert.Contains(GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed."), vm.ImportStatus);
+            Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+            Assert.Equal("0", diagnostics["InstallerBytesRead"]);
+        }
+        else
+        {
+            Assert.Equal("Completed", diagnostics["Outcome"]);
+            Assert.Equal("rotated-access", productToken);
+            var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+            Assert.Equal(name, Assert.Single(report.Rows, row => row.Successful).Installer);
+            Assert.Same(api.Auth.CatalogAccountGeneration, report.Account);
+            Assert.Single(GogArchiveAdoptionTests.ReceiptPaths(root));
+        }
+    }
+
+    [Fact]
+    public async Task UnmatchedMultipartInstallerReportsAllLocalPartsWithoutReadingOrTakingOverTheSet()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string entry = "setup_example_game_2.31a_(85116)";
+        var files = new[] { entry + ".exe" }.Concat(Enumerable.Range(1, 27).Select(part => $"{entry}-{part}.bin")).ToArray();
+        foreach (var file in files.Append("user-data.bin"))
+            root.CreateFile("archive/Example Game/" + file, "fixture");
+        api.AddProduct("11", "Example Game", [],
+            api.Group("windows", "en", "latest", "2.51", api.Part("setup_example_game_2.51.exe", "new")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("11", "Example Game", "Example Game",
+            InstallerSets: [new("Example Game", files[0])]));
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+
+        await vm.ResumeImport.ExecuteAsync(null);
+
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+        var row = Assert.Single(report.VisibleRows);
+        Assert.Equal(files.Order(StringComparer.Ordinal), row.Installer.Split(Environment.NewLine).Order(StringComparer.Ordinal));
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "No installer set in the current GOG offer matches this assignment."),
+            row.Finding);
+        var diagnostics = Assert.Single(api.InventoryErrors.Reports, entry => entry.Code == "GogArchive.ImportVerificationRun").Context!;
+        Assert.Equal("0", diagnostics["InstallerBytesRead"]);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+    }
+
+    [Theory]
     [InlineData("Cook Serve Delicious I", "Cook, Serve, Delicious!", "Cook, Serve, Delicious! 3?!", "setup_cook_serve_delicious_3.21.014_(18578).exe")]
     [InlineData("Legend of Grimrock I", "Legend of Grimrock", "Legend of Grimrock 2", "gog_legend_of_grimrock_2.1.0.5.sh")]
     [InlineData("Red Faction I", "Red Faction", "Red Faction 2", "setup_red_faction_2.0.0.7.exe")]

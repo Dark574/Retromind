@@ -10,6 +10,20 @@ public sealed partial class GogArchiveInventory
 {
     private sealed partial class Scan
     {
+        private IReadOnlyList<string> FindBoundInstallerFiles(GogArchiveInstallerReference reference,
+            ILookup<string, GogArchiveInstallerReference> bound)
+        {
+            if (!_folders.TryGetValue(reference.Directory, out var folder))
+                return [];
+            if (folder.Skipped.Contains(reference.FileName))
+                return [reference.FileName];
+            if (!folder.Files.ContainsKey(reference.FileName))
+                return [];
+            // These are local display names only. Publication still requires a provider or historical package match.
+            return ImportSets(folder, bound).Select(set => set.Installer)
+                .FirstOrDefault(installer => installer?.Reference == reference)?.Files ?? [reference.FileName];
+        }
+
         private IEnumerable<(Folder Folder, GogArchiveLocalInstallerSet? Installer, bool Shared, bool CanUseFolderHint)> ImportSets(
             Folder directory, ILookup<string, GogArchiveInstallerReference> bound)
         {

@@ -14,6 +14,52 @@ public sealed class GogAuthServiceStateTests
     private static readonly SecretKey RefreshKey = new("retromind:gog", "default");
 
     [Theory]
+    [InlineData(" 42 ", false)]
+    [InlineData("43", true)]
+    public async Task RefreshDiagnosticsDistinguishInitialRestoreAndDifferentAccount(string refreshedUser, bool changesAccount)
+    {
+        var store = await CreateStoreAsync();
+        var requests = 0;
+        using var http = new HttpClient(new Handler((_, _) => Task.FromResult(++requests == 1
+            ? TokenResponse("first-access", "first-refresh", "42", expires: 20)
+            : TokenResponse("second-access", "second-refresh", refreshedUser))));
+        var errors = new RecordingErrorService();
+        var service = CreateService(store, http, errors);
+        var uninitialized = service.CatalogAccountGeneration;
+
+        Assert.True(await service.TryRefreshSessionAsync());
+        var account = service.CatalogAccountGeneration;
+        Assert.NotSame(uninitialized, account);
+        Assert.Same(account, service.ResolveCatalogAccountGeneration(uninitialized));
+        Assert.Equal("second-access", await service.GetValidAccessTokenAsync());
+
+        if (changesAccount)
+        {
+            Assert.NotSame(account, service.CatalogAccountGeneration);
+            Assert.Null(service.ResolveCatalogAccountGeneration(uninitialized));
+            Assert.Null(service.ResolveCatalogAccountGeneration(account));
+        }
+        else
+        {
+            Assert.Same(account, service.CatalogAccountGeneration);
+            Assert.Same(account, service.ResolveCatalogAccountGeneration(uninitialized));
+        }
+        await service.SignOutAsync(forgetPersistentToken: false);
+        Assert.Null(service.ResolveCatalogAccountGeneration(uninitialized));
+
+        var reports = errors.Reports.ToArray();
+        var reasons = changesAccount ? new[] { "StoredSessionRestored", "RefreshAccountChanged", "SignOut" }
+            : new[] { "StoredSessionRestored", "SignOut" };
+        Assert.Equal(reasons, reports.Select(report => report.Context!["Reason"]));
+        Assert.All(reports, report =>
+        {
+            Assert.Equal("GogAuth.CatalogSessionChanged", report.Code);
+            Assert.Null(report.Exception);
+            Assert.Single(report.Context!);
+        });
+    }
+
+    [Theory]
     [InlineData(SecretStorageStatus.Persistent)]
     [InlineData(SecretStorageStatus.SessionOnly)]
     public async Task Refresh_ActivatesOnlyAfterStorageCompletes(SecretStorageStatus status)
@@ -50,7 +96,7 @@ public sealed class GogAuthServiceStateTests
         Assert.NotNull(gameplay);
         Assert.Equal("new-access", gameplay.AccessToken);
         Assert.Equal("new-user", gameplay.UserId);
-        Assert.Empty(errors.Reports);
+        Assert.Equal("StoredSessionRestored", Assert.Single(errors.Reports).Context!["Reason"]);
     }
 
     [Theory]
@@ -164,6 +210,8 @@ public sealed class GogAuthServiceStateTests
         var errors = new RecordingErrorService();
         var service = CreateService(store, http, errors);
         await SignInAsync(service);
+        Assert.Equal("InteractiveSignIn", Assert.Single(errors.Reports).Context!["Reason"]);
+        errors.Reports.Clear();
         var previousState = await service.GetAuthStateAsync();
         using var cts = new CancellationTokenSource();
         store.Write = (_, _, _) => cancel

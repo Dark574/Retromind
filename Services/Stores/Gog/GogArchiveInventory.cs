@@ -115,10 +115,13 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             {
                 await VerifyDirectoriesAsync(session).ConfigureAwait(false);
                 VerifyArchive(session);
-                if (adoption?.IsImport == true && _readStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
+                if (adoption?.IsImport == true && _catalogStatus != GogArchiveCatalogStatus.AccountChanged &&
+                    _readStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
+                {
+                    var bindings = adoption.BoundInstallers.ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer);
                     adoption.IncludeUnverifiedAssignments(ExplainUnmatchedInstaller, id => _products.GetValueOrDefault(id),
-                        reference => _folders.TryGetValue(reference.Directory, out var folder) &&
-                            (folder.Files.ContainsKey(reference.FileName) || folder.Skipped.Contains(reference.FileName)));
+                        reference => FindBoundInstallerFiles(reference, bindings));
+                }
                 return Finish(_readStatus, CatalogProducts(), BuildDirectories());
             }
             catch (Exception ex) when (IsReadError(ex))
@@ -154,9 +157,13 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             GogAuthService.CatalogSession? session = null;
             try
             {
-                if (!ReferenceEquals(accountGeneration, auth.CatalogAccountGeneration))
+                if (auth.ResolveCatalogAccountGeneration(accountGeneration) == null)
                     throw new AccountChangedException();
-                session = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
+                var authenticated = await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false);
+                var current = auth.ResolveCatalogAccountGeneration(accountGeneration);
+                if (current == null || authenticated != null && !ReferenceEquals(current, authenticated.Generation))
+                    throw new AccountChangedException();
+                session = authenticated;
                 _catalogStatus = session == null ? GogArchiveCatalogStatus.SignInRequired : GogArchiveCatalogStatus.Available;
                 if (session != null)
                     await CatalogAsync(session).ConfigureAwait(false);
@@ -357,6 +364,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 if (adoption != null && !adoption.IncludesFolder(folder.RelativePath))
                     continue;
                 InvalidateCatalogIfNeeded(session);
+                if (adoption?.IsImport == true && _catalogStatus == GogArchiveCatalogStatus.AccountChanged)
+                    break;
                 if (adoption?.IsImport == true)
                     AddRecordedImportPackages(folder);
                 foreach (var candidate in folder.Candidates)
@@ -365,6 +374,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 if (adoption?.VerifyHistorical != false)
                     await ReadHistoricalAsync(folder).ConfigureAwait(false);
                 InvalidateCatalogIfNeeded(session);
+                if (adoption?.IsImport == true && _catalogStatus == GogArchiveCatalogStatus.AccountChanged)
+                    break;
 
                 if (completedDirectories == null && adoption == null)
                     continue;

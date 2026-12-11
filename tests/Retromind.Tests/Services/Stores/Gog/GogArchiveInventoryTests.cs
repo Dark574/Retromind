@@ -752,6 +752,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         internal int DownlinksRequested { get; private set; }
         internal int ChecksumsRequested { get; private set; }
         internal Func<string, CancellationToken, Task>? BeforeRequest { get; set; }
+        internal Func<HttpResponseMessage>? TokenResponse { get; set; }
         internal Action<HttpRequestMessage>? InspectRequest { get; set; }
         internal RecordingErrorService InventoryErrors { get; } = new();
 
@@ -768,10 +769,13 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
 
         internal async Task SignInAsync(string account = "primary")
         {
-            await _secrets.SetAsync(new SecretKey("retromind:gog", "default"), $"fixture-{account}");
+            await StoreRefreshTokenAsync(account);
             Assert.True(await Auth.TryRefreshSessionAsync());
             _initialized = true;
         }
+
+        internal Task StoreRefreshTokenAsync(string account = "primary") =>
+            _secrets.SetAsync(new SecretKey("retromind:gog", "default"), $"fixture-{account}");
 
         internal async Task<GogArchiveInventoryResult> ScanAsync(string root,
             IReadOnlyDictionary<string, string>? mappings = null, IProgress<GogArchiveInventoryProgress>? progress = null,
@@ -814,6 +818,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/token")
             {
+                if (TokenResponse != null)
+                    return TokenResponse();
                 var form = request.Content == null ? request.RequestUri.Query : await request.Content.ReadAsStringAsync(ct);
                 var account = form.Contains("fixture-other", StringComparison.Ordinal) ? "2" : "1";
                 return Json(JsonSerializer.Serialize(new
