@@ -16,6 +16,7 @@ namespace Retromind.ViewModels;
 public sealed partial class GogArchiveInventoryViewModel
 {
     private GogArchiveOverview? _overview;
+    private bool _archiveOverviewLoaded;
     private GogArchiveLocalCheck? _lastLocalCheck;
     private bool _showLocalArchive;
     private GogArchiveComparison? _lastComparison;
@@ -155,6 +156,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var manifest = overview?.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
         SetManifest(manifest);
         _overview = overview;
+        _archiveOverviewLoaded = true;
         OverviewStatus = overview?.RequiresRecovery == true
             ? GogArchiveStrings.Get("Manager.PreviousArchiveStatus", "The manifest is missing. Existing package receipts were found.")
             : manifest.Status == GogArchiveManifestStatus.Ready ? string.Empty : Describe(manifest);

@@ -2481,6 +2481,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Manager.SetupTitle" xml:space="preserve">
     <value>Installer-Archiv einrichten</value>
   </data>
+  <data name="GogArchive.Manager.LoadingArchive" xml:space="preserve">
+    <value>Archiv wird geladen …</value>
+  </data>
   <data name="GogArchive.Manager.Back" xml:space="preserve">
     <value>Zurück zur Archivübersicht</value>
   </data>

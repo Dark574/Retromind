@@ -31,8 +31,11 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool IsAssignmentsPage => SelectedArchiveTab == 4;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
     public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
-    public bool ShowArchiveSetup => _overview?.Manifest.Status != GogArchiveManifestStatus.Ready || RegisteredArchiveProducts == 0;
-    public bool ShowArchiveTable => !ShowArchiveSetup;
+    public bool ShowInitialArchiveLoading => IsArchiveHome && !_archiveOverviewLoaded;
+    public bool ShowArchiveStatus => _archiveOverviewLoaded && !ShowArchiveTable;
+    public bool ShowArchiveTable => _overview?.Manifest.Status == GogArchiveManifestStatus.Ready;
+    public string ArchiveStatusTitle => _overview is { Manifest.Status: GogArchiveManifestStatus.Missing, RequiresRecovery: false }
+        ? GogArchiveStrings.SetupTitle : DownloadStrings.Archive;
     public bool CanReloadUnavailableArchive => _overview?.Manifest.Status is GogArchiveManifestStatus.VolumeMissing or
         GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.Unavailable;
     public int RegisteredArchiveProducts => _overview?.Manifest.Status == GogArchiveManifestStatus.Ready
@@ -152,6 +155,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshArchiveNavigation()
     {
         OnPropertyChanged(nameof(IsArchiveHome));
+        OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsCleanupPage));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsIntegrityPage));
@@ -162,8 +166,10 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshArchiveHeader()
     {
-        OnPropertyChanged(nameof(ShowArchiveSetup));
+        OnPropertyChanged(nameof(ShowInitialArchiveLoading));
+        OnPropertyChanged(nameof(ShowArchiveStatus));
         OnPropertyChanged(nameof(ShowArchiveTable));
+        OnPropertyChanged(nameof(ArchiveStatusTitle));
         OnPropertyChanged(nameof(CanReloadUnavailableArchive));
         OnPropertyChanged(nameof(RegisteredArchiveProducts));
         OnPropertyChanged(nameof(KnownArchiveUpdates));

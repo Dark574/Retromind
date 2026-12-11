@@ -42,6 +42,7 @@ public static class GogArchiveStrings
     public static string ProviderVerification => Get("Integrity.Provider", "Provider verification and adoption");
     public static string SelectAll => Get("Updates.SelectAll", "Select all");
     public static string SetupTitle => Get("Manager.SetupTitle", "Set up the installer archive");
+    public static string LoadingArchive => Get("Manager.LoadingArchive", "Loading archive…");
     public static string BackToArchive => Get("Manager.Back", "Back to archive overview");
     public static string GameColumn => Get("Manager.Game", "Game");
     public static string PlatformColumn => Get("Manager.Platform", "Platform");

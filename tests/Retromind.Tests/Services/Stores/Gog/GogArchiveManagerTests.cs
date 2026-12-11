@@ -14,6 +14,48 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveManagerTests
 {
     [Theory]
+    [InlineData("missing", false, 0)]
+    [InlineData("ready", true, 1)]
+    [InlineData("empty", true, 0)]
+    [InlineData("offline", false, 0)]
+    public async Task InitialOverviewOnlyOffersSetupForAMissingManifest(string archiveState, bool showTable, int products)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api([], [], signedIn: false);
+        root.CreateDirectory("archive", "Game");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var store = new GogArchiveManifestStore();
+        if (archiveState is "ready" or "empty")
+        {
+            var manifest = await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", "Game"));
+            if (archiveState == "empty")
+                Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.RemoveAsync(settings, manifest, "11")).Status);
+        }
+        if (archiveState == "offline")
+            Directory.Move(root.GetPath("archive"), root.GetPath("disconnected"));
+
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store);
+        Assert.True(model.ShowInitialArchiveLoading);
+        Assert.False(model.ShowArchiveStatus);
+        Assert.False(model.ShowArchiveTable);
+
+        await model.LoadAssignments.ExecuteAsync(null);
+
+        Assert.False(model.ShowInitialArchiveLoading);
+        Assert.Equal(showTable, model.ShowArchiveTable);
+        Assert.Equal(!showTable, model.ShowArchiveStatus);
+        Assert.Equal(products, model.RegisteredArchiveProducts);
+        Assert.Equal(archiveState == "missing" ? GogArchiveStrings.SetupTitle : DownloadStrings.Archive, model.ArchiveStatusTitle);
+        if (archiveState == "offline")
+        {
+            Assert.NotEmpty(model.ArchiveSetupError);
+            Assert.True(model.CanReloadUnavailableArchive);
+        }
+        Assert.Empty(api.RequestPaths);
+    }
+
+    [Theory]
     [InlineData("Capsized", "gog_capsized_2.0.0.2.sh", "", "2.0.0.2")]
     [InlineData("Airline Tycoon Deluxe", "gog_airline_tycoon_deluxe_2.0.0.9.sh", "", "2.0.0.9")]
     [InlineData("Another World - 20th Anniversary Edition", "gog_another_world_20th_anniversary_edition_2.0.0.2.sh", "", "2.0.0.2")]
@@ -350,7 +392,8 @@ public sealed class GogArchiveManagerTests
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
         await model.LoadAssignments.ExecuteAsync(null);
-        Assert.True(model.ShowArchiveSetup);
+        Assert.True(model.ShowArchiveStatus);
+        Assert.Equal(DownloadStrings.Archive, model.ArchiveStatusTitle);
         Assert.Equal(GogArchiveStrings.Get("Manager.PreviousArchive",
             "Package receipts exist without a manifest. Restore the archive metadata to continue."), model.ArchiveSetupNotice);
         var destination = await context.Store.PlanDirectoryAsync(context.Settings, new("123", "Game", null));

@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
+        xmlns:converters="using:Avalonia.Data.Converters"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         x:Class="Retromind.Views.GogArchiveInventoryView"
         x:DataType="vm:GogArchiveInventoryViewModel"
@@ -33,7 +34,13 @@
             <Button Grid.Column="2" Content="{x:Static p:DownloadStrings.Browse}" Command="{Binding Browse}" IsVisible="{Binding IsImportPage}" />
             <Button Grid.Column="3" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding IsTargetLocked}" />
         </Grid>
-        <Panel Grid.Row="1" IsVisible="{Binding !IsIntegrityRunning}">
+        <Panel Grid.Row="1">
+            <Panel.IsVisible>
+                <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
+                    <Binding Path="!IsIntegrityRunning" />
+                    <Binding Path="!ShowInitialArchiveLoading" />
+                </MultiBinding>
+            </Panel.IsVisible>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTargetLocked}" />
         </Panel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsVisible="{Binding IsArchiveHome}">
@@ -63,13 +70,18 @@
                            IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
             <Grid Grid.Row="1">
-                <ScrollViewer IsVisible="{Binding ShowArchiveSetup}" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="ArchiveLoadingPanel" IsVisible="{Binding ShowInitialArchiveLoading}"
+                            Width="220" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.LoadingArchive}" TextAlignment="Center" Opacity="0.75" />
+                    <ProgressBar Height="3" IsIndeterminate="True" />
+                </StackPanel>
+                <ScrollViewer x:Name="ArchiveStatusPanel" IsVisible="{Binding ShowArchiveStatus}" HorizontalScrollBarVisibility="Disabled">
                     <Border MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
                             Margin="12" Padding="32,26" CornerRadius="8" BorderThickness="1" BorderBrush="#44888888">
                         <StackPanel Spacing="12">
                             <PathIcon Data="{StaticResource ArchiveIcon}" Width="42" Height="42"
                                       HorizontalAlignment="Center" Margin="0,0,0,4" />
-                            <TextBlock Text="{x:Static p:GogArchiveStrings.SetupTitle}" FontSize="25" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding ArchiveStatusTitle}" FontSize="25" FontWeight="SemiBold"
                                        TextAlignment="Center" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding ArchiveSetupError}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
                                        IsVisible="{Binding ArchiveSetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -93,7 +105,7 @@
                         </StackPanel>
                     </Border>
                 </ScrollViewer>
-                <Grid IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,*" RowSpacing="5">
+                <Grid x:Name="ArchiveOverviewPanel" IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,*" RowSpacing="5">
                     <StackPanel Spacing="5">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                             <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="140" />

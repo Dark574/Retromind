@@ -2479,6 +2479,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Manager.SetupTitle" xml:space="preserve">
     <value>Set up the installer archive</value>
   </data>
+  <data name="GogArchive.Manager.LoadingArchive" xml:space="preserve">
+    <value>Loading archive…</value>
+  </data>
   <data name="GogArchive.Manager.Back" xml:space="preserve">
     <value>Back to archive overview</value>
   </data>
