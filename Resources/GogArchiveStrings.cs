@@ -102,6 +102,9 @@ public static class GogArchiveStrings
     public static string ImportContinueReview => Get("Import.ContinueReview", "Continue metadata check");
     public static string ImportDiscard => Get("Import.Discard", "Discard preview");
     public static string ImportLeaveOpen => Get("Import.LeaveOpen", "Leave this case open");
+    public static string ImportIgnoreSelected => Get("Import.IgnoreSelected", "Ignore selected");
+    public static string ImportShowIgnored => Get("Import.ShowIgnored", "Show ignored entries");
+    public static string ImportRestoreIgnored => Get("Import.RestoreIgnored", "Stop ignoring selected");
     public static string ImportProductColumn => Get("Import.ProductColumn", "GOG product");
     public static string ImportStatusColumn => Get("Import.StatusColumn", "Status");
     public static string ImportFolderColumn => Get("Import.FolderColumn", "Folder");

@@ -387,6 +387,8 @@
                 <ComboBox ItemsSource="{Binding ImportFilters}" SelectedItem="{Binding ImportFilter}"
                           ItemTemplate="{StaticResource ArchiveFilterLabel}" />
                 <CheckBox Content="{x:Static p:GogArchiveStrings.ShowGenericFiles}" IsChecked="{Binding ShowGenericImportFiles}" />
+                <CheckBox Content="{x:Static p:GogArchiveStrings.ImportShowIgnored}" IsChecked="{Binding ShowIgnoredImportRows}" />
+                <TextBlock Text="{Binding IgnoredImportCount}" VerticalAlignment="Center" Opacity="0.75" />
             </WrapPanel>
             <Grid Grid.Row="1" RowDefinitions="Auto,*">
                 <Grid Margin="5,0,16,5">
@@ -450,7 +452,7 @@
                                     <ColumnDefinition Width="7" />
                                     <ColumnDefinition Width="{Binding Columns.Status}" />
                                 </Grid.ColumnDefinitions>
-                                <CheckBox IsChecked="{Binding Chosen}" IsEnabled="{Binding CanChoose}"
+                                <CheckBox IsChecked="{Binding Chosen}" IsEnabled="{Binding CanMark}"
                                           AutomationProperties.Name="{Binding LocalInstaller}" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="1" Text="{Binding SourceFolder}"
                                            ToolTip.Tip="{Binding SourceFolder}" TextTrimming="CharacterEllipsis"
@@ -479,6 +481,9 @@
                             IsVisible="{Binding CanRemoveImportChoice}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportReviewOne}" Command="{Binding ReviewImportChoice}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportLeaveOpen}" Command="{Binding LeaveImportOpen}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.ImportIgnoreSelected}" Command="{Binding IgnoreSelectedImports}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.ImportRestoreIgnored}" Command="{Binding RestoreIgnoredImports}"
+                            IsVisible="{Binding ShowIgnoredImportRows}" />
                 </WrapPanel>
                 <WrapPanel ItemSpacing="6" LineSpacing="4">
                     <Button Content="{x:Static p:GogArchiveStrings.ImportSelectAll}" Command="{Binding SelectAllImportSuggestions}" />

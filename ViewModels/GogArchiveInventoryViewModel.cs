@@ -76,6 +76,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
+            IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
             ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
@@ -84,6 +85,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
+                     IgnoreSelectedImports, RestoreIgnoredImports,
                      OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup,
                      CheckIntegrity, CheckInstallerIntegrity })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();

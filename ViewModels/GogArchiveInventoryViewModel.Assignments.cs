@@ -188,6 +188,11 @@ public sealed partial class GogArchiveInventoryViewModel
     private void SetManifest(GogArchiveManifestSnapshot? snapshot)
     {
         _manifest = snapshot;
+        if (_importPreview == null)
+        {
+            UpdateIgnoredImportRows(snapshot);
+            FilterImportRows();
+        }
         ResetOverview();
         _recoveryPlan = null;
         RecoveryRows = [];

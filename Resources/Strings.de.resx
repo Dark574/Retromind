@@ -2505,6 +2505,30 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Manager.IntegrityScope" xml:space="preserve">
     <value>Prüft Installer anhand verfügbarer GOG-Prüfsummen oder nachgewiesener historischer Pakete.</value>
   </data>
+  <data name="GogArchive.Import.IgnoreSelected" xml:space="preserve">
+    <value>Ausgewählte ignorieren</value>
+  </data>
+  <data name="GogArchive.Import.ShowIgnored" xml:space="preserve">
+    <value>Ignorierte Elemente anzeigen</value>
+  </data>
+  <data name="GogArchive.Import.RestoreIgnored" xml:space="preserve">
+    <value>Ignorierung aufheben</value>
+  </data>
+  <data name="GogArchive.Import.IgnoredCount" xml:space="preserve">
+    <value>{0} ignoriert</value>
+  </data>
+  <data name="GogArchive.Import.Status.Ignored" xml:space="preserve">
+    <value>Ignoriert</value>
+  </data>
+  <data name="GogArchive.Import.IgnoreSaved" xml:space="preserve">
+    <value>{0} Elemente in diesem Archiv ignoriert.</value>
+  </data>
+  <data name="GogArchive.Import.IgnoreRemoved" xml:space="preserve">
+    <value>Ignorierung für {0} Elemente aufgehoben. Die nächste Vorschau bewertet diese Elemente erneut.</value>
+  </data>
+  <data name="MetadataBackup.Archive.IgnoredImport" xml:space="preserve">
+    <value>Ignorierter Archiveintrag · {0}</value>
+  </data>
   <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
     <value>Alle EXE-Dateien anzeigen</value>
   </data>

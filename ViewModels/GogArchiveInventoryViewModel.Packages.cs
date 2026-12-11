@@ -242,6 +242,8 @@ public sealed partial class GogArchiveInventoryViewModel
         ResolveImportDlcs.Cancel();
         SaveAndVerifyImport.Cancel();
         SaveImportAssignments.Cancel();
+        IgnoreSelectedImports.Cancel();
+        RestoreIgnoredImports.Cancel();
         ResumeImport.Cancel();
         OpenCleanupPreview.Cancel();
         LoadCleanupPreview.Cancel();

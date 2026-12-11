@@ -61,6 +61,10 @@ internal sealed partial class GogArchiveManifestStore
         var current = ReadDocument(archive, GogArchiveManifest.FileName);
         var targetCanRestore = current.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
         var assigned = (current.Document?.Assignments ?? []).ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+        var ignored = current.Document is { IgnoredImports.IsDefault: false } manifest ? manifest.IgnoredImports : [];
+        var ignoredPaths = ignored.SelectMany(entry => entry.Files.Select(name =>
+            new GogArchiveInstallerReference(entry.Directory, name))).ToHashSet();
+        var boundPaths = assigned.Values.SelectMany(assignment => assignment.BoundInstallers).ToHashSet();
         var directories = new Dictionary<string, LinuxFileSystemHelper.EntryIdentity?>(StringComparer.Ordinal);
         var rows = new List<GogArchiveRestoreEntry>();
         var assignmentRows = new Dictionary<string, GogArchiveRestoreEntry>(StringComparer.Ordinal);
@@ -71,6 +75,17 @@ internal sealed partial class GogArchiveManifestStore
             assignmentRows.Add(assignment.ProductId, row);
             rows.Add(row);
         }
+        var savedIgnores = backup.Manifest.IgnoredImports;
+        if (!savedIgnores.IsDefaultOrEmpty)
+            foreach (var entry in savedIgnores)
+            {
+                ct.ThrowIfCancellationRequested();
+                var state = !targetCanRestore ? GogArchiveRestoreState.Protected
+                    : ignored.Contains(entry, IgnoredImportComparer.Instance) ? GogArchiveRestoreState.Identical
+                    : entry.Files.Any(name => ignoredPaths.Contains(new(entry.Directory, name)) || boundPaths.Contains(new(entry.Directory, name)))
+                        ? GogArchiveRestoreState.Conflict : GogArchiveRestoreState.Missing;
+                rows.Add(new("ignored-import:" + entry.RelativePath, entry.RelativePath, state, IgnoredImport: entry));
+            }
         foreach (var file in backup.Files.Where(file => backup.Bindings.ContainsKey(file.Path)))
         {
             ct.ThrowIfCancellationRequested();
@@ -179,14 +194,24 @@ internal sealed partial class GogArchiveManifestStore
                 now[row.Key].State == GogArchiveRestoreState.Missing && DirectoryStillReviewed(row.Path))
                 .ToArray();
             var committed = (latest.Current?.Assignments ?? []).ToDictionary(item => item.ProductId, StringComparer.Ordinal);
+            var bound = committed.Values.Concat(missingAssignments.Select(row => row.Assignment!))
+                .SelectMany(item => item.BoundInstallers).ToHashSet();
+            var missingIgnores = reviewed.Where(row => row.IgnoredImport is { } entry &&
+                now[row.Key].State == GogArchiveRestoreState.Missing &&
+                !entry.Files.Any(name => bound.Contains(new(entry.Directory, name)))).ToArray();
             var manifestStamp = plan.ManifestStamp;
-            if (missingAssignments.Length > 0)
+            if (missingAssignments.Length > 0 || missingIgnores.Length > 0)
             {
                 foreach (var row in missingAssignments)
                     committed.Add(row.Assignment!.ProductId, row.Assignment);
+                var existingIgnores = latest.Current is { IgnoredImports.IsDefault: false } existing ? existing.IgnoredImports : [];
+                var ignored = existingIgnores.Concat(missingIgnores.Select(row => row.IgnoredImport!))
+                    .OrderBy(item => item.RelativePath, StringComparer.Ordinal).ToImmutableArray();
                 var next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id, committed.Values
-                    .OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
-                var matchingAll = latest.Current == null && next.Assignments.Length == plan.Backup.Manifest.Assignments.Length;
+                    .OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray(), ignored.IsEmpty ? default : ignored);
+                var savedIgnores = plan.Backup.Manifest.IgnoredImports;
+                var matchingAll = latest.Current == null && next.Assignments.Length == plan.Backup.Manifest.Assignments.Length &&
+                    ignored.Length == (savedIgnores.IsDefault ? 0 : savedIgnores.Length);
                 var bytes = matchingAll ? plan.Backup.Files.First(file => file.Path == GogArchiveManifest.FileName).Bytes :
                     JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
                 var visible = false;
@@ -206,20 +231,24 @@ internal sealed partial class GogArchiveManifestStore
                         throw new IOException("The restored archive manifest is not visible.");
                     var written = ReadDocument(archive, GogArchiveManifest.FileName);
                     if (written.Document == null || !written.Document.Assignments.OrderBy(item => item.ProductId, StringComparer.Ordinal)
-                        .SequenceEqual(next.Assignments) || archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
+                        .SequenceEqual(next.Assignments) ||
+                        !SameIgnoredImports(written.Document.IgnoredImports.IsDefault ? [] : written.Document.IgnoredImports
+                            .OrderBy(item => item.RelativePath, StringComparer.Ordinal), ignored) ||
+                        archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
                         throw new IOException("The restored archive assignments changed after publication.");
-                    results.AddRange(missingAssignments.Select(row => new GogArchiveRestoredEntry(row.Key, GogArchiveRestoreOutcome.Restored)));
+                    results.AddRange(missingAssignments.Concat(missingIgnores)
+                        .Select(row => new GogArchiveRestoredEntry(row.Key, GogArchiveRestoreOutcome.Restored)));
                 }
                 catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
                 {
-                    results.AddRange(missingAssignments.Select(row => new GogArchiveRestoredEntry(row.Key,
+                    results.AddRange(missingAssignments.Concat(missingIgnores).Select(row => new GogArchiveRestoredEntry(row.Key,
                         visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed)));
                     return Finish(GogArchiveRestoreStatus.Failed);
                 }
             }
 
             var files = plan.Backup.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
-            foreach (var row in reviewed.Where(row => row.Assignment == null))
+            foreach (var row in reviewed.Where(row => row.Assignment == null && row.IgnoredImport == null))
             {
                 ct.ThrowIfCancellationRequested();
                 var binding = plan.Backup.Bindings[row.Key];

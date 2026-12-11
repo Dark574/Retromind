@@ -113,6 +113,9 @@ internal sealed partial class GogArchiveManifestStore
         if (manifest.Assignments.Any(entry => !IsAssignment(entry) || !ids.TryAdd(entry.ProductId, entry) ||
             entry.BoundInstallers.Any(reference => !installers.Add(reference))))
             return GogArchiveManifestStatus.Conflict;
+        if (!manifest.IgnoredImports.IsDefaultOrEmpty &&
+            !ValidIgnoredImports(manifest.IgnoredImports))
+            return GogArchiveManifestStatus.Conflict;
 
         foreach (var entry in manifest.Assignments)
         {

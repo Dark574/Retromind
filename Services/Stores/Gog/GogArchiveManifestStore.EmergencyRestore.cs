@@ -56,7 +56,7 @@ internal sealed partial class GogArchiveManifestStore
                     return new(GogArchiveEmergencyState.ReceiptsConflict);
                 corroborated.Add(assignment.ProductId);
             }
-            if (corroborated.Count > 0 && corroborated.Count == saved.Count)
+            if (corroborated.Count > 0 && corroborated.Count == saved.Count && backup.Manifest.IgnoredImports.IsDefaultOrEmpty)
                 return new(GogArchiveEmergencyState.ReceiptsSufficient);
             return new(GogArchiveEmergencyState.Available, previous);
         }

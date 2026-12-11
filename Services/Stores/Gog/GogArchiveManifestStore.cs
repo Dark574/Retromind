@@ -62,7 +62,8 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
     private GogArchiveManifestWriteResult Change(DownloadSettings selection, GogArchiveManifestSnapshot expected,
         string? productId, GogArchiveAssignment? assignment, bool restore,
-        GogArchiveImportChoice[]? import = null, Func<bool>? isAccountCurrent = null, CancellationToken ct = default)
+        GogArchiveImportChoice[]? import = null, Func<bool>? isAccountCurrent = null, CancellationToken ct = default,
+        ImportIgnoreChange? ignore = null)
     {
         // Check before taking the lease to avoid creating coordination files on a newly selected archive.
         if (restore ? expected.Status != GogArchiveManifestStatus.Recoverable :
@@ -87,7 +88,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             var current = Read(archive);
             if (!SameSnapshot(current, expected))
                 return new(GogArchiveManifestWriteStatus.Stale, current);
-            if (current.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
+            // An ignore-only first write uses the complete preview's receipt discovery.
+            // Revalidate the chosen files and their receipt directories without rescanning the archive.
+            if (current.Status == GogArchiveManifestStatus.Missing && (ignore == null
+                ? HasOrphanedArchiveReceipts(archive, ct) : ignore.Preview?.CanInitializeIgnoreManifest != true))
                 return new(GogArchiveManifestWriteStatus.Blocked, current);
 
             GogArchiveManifest next;
@@ -96,6 +100,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             {
                 next = current.Document!;
             }
+            else if (ignore != null)
+            {
+                var change = ApplyIgnoreChange(archive, current, ignore, ct);
+                if (change.Entries.IsDefault)
+                    return new(change.Status, current);
+                next = WithAssignments(current, archive.Id, current.Assignments) with
+                {
+                    IgnoredImports = change.Entries.IsEmpty ? default : change.Entries
+                };
+            }
             else if (import != null)
             {
                 var entries = ApplyImportChoices(current, import);
@@ -103,7 +117,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
                 if (!ImportDirectoriesCurrent())
                     return new(GogArchiveManifestWriteStatus.Stale);
-                next = new(GogArchiveManifest.CurrentSchema, archive.Id, entries);
+                next = WithAssignments(current, archive.Id, entries);
                 if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             }
@@ -132,7 +146,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                     }
                     entries = entries.Append(assignment);
                 }
-                next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id,
+                next = WithAssignments(current, archive.Id,
                     entries.OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
                 if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
@@ -164,12 +178,17 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 if (!SameSnapshot(Read(archive), current) ||
                     assignment != null && archive.FindDirectory(assignment.RelativePath) != assignedDirectory ||
                     Validate(archive, next) != GogArchiveManifestStatus.Ready || !ImportDirectoriesCurrent() ||
+                    ignore != null && !IgnoreFilesCurrent(archive, ignore, ct) ||
                     isAccountCurrent?.Invoke() == false)
                     throw new IOException("The manifest or an assigned directory changed before publication.");
             });
             var result = Read(archive);
+            var stamp = ignore == null ? null : archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+            if (ignore != null && (stamp == null || result.PrimaryIdentity != stamp.Value.Identity ||
+                !SameIgnoredImports(result.IgnoredImports, next.IgnoredImports.IsDefault ? [] : next.IgnoredImports)))
+                return new(GogArchiveManifestWriteStatus.Uncertain, result);
             return result.Status == GogArchiveManifestStatus.Ready
-                ? new(GogArchiveManifestWriteStatus.Saved, result)
+                ? new(GogArchiveManifestWriteStatus.Saved, result, stamp)
                 : new(GogArchiveManifestWriteStatus.Uncertain, result);
 
             bool ImportDirectoriesCurrent() => import == null || import.All(choice =>
@@ -376,7 +395,12 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
     private static bool SameSnapshot(GogArchiveManifestSnapshot latest, GogArchiveManifestSnapshot expected) =>
         latest.Status == expected.Status && latest.PrimaryIdentity == expected.PrimaryIdentity &&
         latest.BackupIdentity == expected.BackupIdentity && latest.RecoveryCause == expected.RecoveryCause &&
-        latest.Assignments.SequenceEqual(expected.Assignments);
+        latest.Assignments.SequenceEqual(expected.Assignments) && SameIgnoredImports(latest.IgnoredImports, expected.IgnoredImports);
+
+    private static GogArchiveManifest WithAssignments(GogArchiveManifestSnapshot snapshot, string archiveId,
+        ImmutableArray<GogArchiveAssignment> assignments) => snapshot.Document is { } manifest
+        ? manifest with { Assignments = assignments }
+        : new(GogArchiveManifest.CurrentSchema, archiveId, assignments);
 
     private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException;
     private static GogArchiveManifestStatus StatusFor(Exception ex) => ex switch

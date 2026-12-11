@@ -191,6 +191,8 @@ public sealed partial class MetadataBackupViewModel
                 ? T("MetadataBackup.Archive.VolumeMarker.Entry", "Restore missing archive volume marker")
                 : entry.Assignment is { } assignment
                 ? F("Assignment", "{0} · folder assignment to {1}", assignment.ProductTitle ?? $"GOG {assignment.ProductId}", entry.Path)
+                : entry.IgnoredImport != null
+                ? F("IgnoredImport", "Ignored import · {0}", entry.Path)
                 : entry.Path;
             Status = outcome is { } result ? T("MetadataBackup.Archive.Outcome." + result, result.ToString())
                 : T("MetadataBackup.Archive.Entry." + entry.State, entry.State.ToString());

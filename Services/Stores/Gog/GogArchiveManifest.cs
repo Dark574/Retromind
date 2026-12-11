@@ -8,6 +8,12 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveInstallerReference(string Directory, string FileName);
 
+internal sealed record GogArchiveIgnoredImport(string Directory, ImmutableArray<string> Files)
+{
+    internal GogArchiveInstallerReference Reference => new(Directory, Files[0]);
+    internal string RelativePath => Directory == "." ? Files[0] : Directory + "/" + Files[0];
+}
+
 internal sealed record GogArchiveAssignment(string ProductId, string? ProductTitle, string RelativePath,
     string? BaseProductId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -38,7 +44,9 @@ internal sealed record GogArchiveAssignment(string ProductId, string? ProductTit
 }
 
 internal sealed record GogArchiveManifest(int SchemaVersion, string ArchiveId,
-    ImmutableArray<GogArchiveAssignment> Assignments)
+    ImmutableArray<GogArchiveAssignment> Assignments,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<GogArchiveIgnoredImport> IgnoredImports = default)
 {
     internal const int CurrentSchema = 1;
     internal const string FileName = ".retromind-archive.json";
@@ -60,11 +68,13 @@ internal sealed record GogArchiveManifestSnapshot(GogArchiveManifestStatus Statu
     GogArchiveManifestStatus? RecoveryCause = null)
 {
     internal ImmutableArray<GogArchiveAssignment> Assignments => Document?.Assignments ?? [];
+    internal ImmutableArray<GogArchiveIgnoredImport> IgnoredImports =>
+        Document is { IgnoredImports.IsDefault: false } manifest ? manifest.IgnoredImports : [];
 }
 
 internal enum GogArchiveManifestWriteStatus { Saved, Stale, Busy, InvalidAssignment, Blocked, Failed, Uncertain }
 internal sealed record GogArchiveManifestWriteResult(GogArchiveManifestWriteStatus Status,
-    GogArchiveManifestSnapshot? Snapshot = null);
+    GogArchiveManifestSnapshot? Snapshot = null, LinuxFileSystemHelper.FileStamp? ManifestStamp = null);
 
 internal enum GogArchiveManifestCheckpoint
 {

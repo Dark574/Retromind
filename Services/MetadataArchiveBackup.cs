@@ -38,7 +38,7 @@ internal sealed record GogArchiveEmergencyReview(GogArchiveEmergencyState State,
 }
 
 internal sealed record GogArchiveRestoreEntry(string Key, string Path, GogArchiveRestoreState State,
-    GogArchiveAssignment? Assignment = null)
+    GogArchiveAssignment? Assignment = null, GogArchiveIgnoredImport? IgnoredImport = null)
 {
     internal bool CanSelect => State is GogArchiveRestoreState.Missing or GogArchiveRestoreState.NeedsAssignment;
 }

@@ -25,7 +25,7 @@ internal enum GogArchiveImportHint { None = 0, Directory = 1, InstallerName = 2,
 
 internal sealed record GogArchiveImportRow(string Path, GogArchiveImportStatus Status,
     IReadOnlyList<GogArchiveProduct> Products, GogArchiveImportHint Hints, GogArchiveImportReason Reason = default,
-    GogArchiveLocalInstallerSet? Installer = null, string? ReviewProductId = null);
+    GogArchiveLocalInstallerSet? Installer = null, string? ReviewProductId = null, bool IsRegisteredInstaller = false);
 
 internal sealed record GogArchiveLocalInstallerSet(GogArchiveInstallerReference Reference, IReadOnlyList<string> Files,
     LinuxFileSystemHelper.EntryIdentity? PrimaryIdentity);
@@ -46,7 +46,8 @@ internal sealed record GogArchiveImportPreview(GogArchiveManifestSnapshot Manife
     GogArchiveReadStatus ReadStatus, GogArchiveCatalogStatus CatalogStatus, GogArchiveImportCatalog Catalog,
     IReadOnlyList<GogArchiveImportRow> Rows, IReadOnlyDictionary<string, LinuxFileSystemHelper.EntryIdentity> Directories,
     GogArchiveInventoryMetrics Metrics, GogArchiveHttpObservation? HttpRestriction,
-    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses, bool PickerPaused)
+    DateTimeOffset? RetryAt, bool ReviewPaused, string? BlockedProduct, bool Cancelled, int HttpResponses, bool PickerPaused,
+    bool CanInitializeIgnoreManifest = false)
 {
     internal IReadOnlyList<GogArchiveProduct> Products => Catalog.Products;
 }
@@ -94,6 +95,7 @@ public sealed partial class GogArchiveInventory
             _previewImport = true;
             _owner = owner;
             var resolvedAccount = account;
+            var hasReceiptEntries = false;
             try
             {
                 EnumerateArchive(settings);
@@ -111,7 +113,10 @@ public sealed partial class GogArchiveInventory
                     if (manifest.DirectoryIdentity != _root.Entry)
                         return Result(GogArchiveReadStatus.DifferentVolume, []);
                     var receiptDirectories = _folders.Values.Where(folder =>
-                        folder.Files.Keys.Any(name => name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal)));
+                        folder.Files.Keys.Concat(folder.Skipped).Any(name =>
+                            name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase) &&
+                            name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))).ToArray();
+                    hasReceiptEntries = receiptDirectories.Length > 0;
                     var index = store.ReadImportReceipts(settings, manifest,
                         receiptDirectories.Select(folder => folder.RelativePath), ct);
                     foreach (var receipt in index.Receipts)
@@ -133,6 +138,7 @@ public sealed partial class GogArchiveInventory
                         _readStatus = GogArchiveReadStatus.Partial;
                 }
 
+                ApplyIgnoredImports(manifest);
                 var session = await LoadImportAsync(settings, manifest, account, work, checkpointFile).ConfigureAwait(false);
                 resolvedAccount = session?.Generation ?? account;
                 _root.Verify();
@@ -157,7 +163,26 @@ public sealed partial class GogArchiveInventory
                     _folders.ToDictionary(item => item.Key, item => item.Value.Directory.Entry, FileSystemPathIdentity.Comparer),
                     Finish(state, [], []).Metrics, importHttp?.FirstRestriction, _review?.RetryAt,
                     _review?.Paused == true || _review?.PendingPaths.Length > 0, _review?.BlockedProduct,
-                    ct.IsCancellationRequested, importHttp?.Responses ?? 0, _review?.PickerPaused == true);
+                    ct.IsCancellationRequested, importHttp?.Responses ?? 0, _review?.PickerPaused == true,
+                    manifest.Status == GogArchiveManifestStatus.Missing && state == GogArchiveReadStatus.Available &&
+                    !hasReceiptEntries && !ct.IsCancellationRequested);
+        }
+
+        private void ApplyIgnoredImports(GogArchiveManifestSnapshot manifest)
+        {
+            if (manifest.IgnoredImports.IsEmpty)
+                return;
+            var bound = manifest.Assignments.SelectMany(entry => entry.BoundInstallers).ToHashSet();
+            foreach (var entry in manifest.IgnoredImports)
+            {
+                if (!_folders.TryGetValue(entry.Directory, out var folder) ||
+                    entry.Files.Any(name => folder.ImportReceiptFiles.ContainsKey(name) || bound.Contains(new(entry.Directory, name))))
+                    continue;
+                foreach (var name in entry.Files)
+                    folder.Files.Remove(name);
+                var names = entry.Files.ToHashSet(FileSystemPathIdentity.Comparer);
+                folder.Skipped.RemoveAll(names.Contains);
+            }
         }
 
         private void IndexImportHints()
@@ -500,6 +525,10 @@ public sealed partial class GogArchiveInventory
                     : row.Status == GogArchiveImportStatus.Suggested && repeated.Contains(row.Products[0].Id)
                         ? row with { Status = GogArchiveImportStatus.Ambiguous, Reason = GogArchiveImportReason.MultipleFolders }
                         : row)
+                .Select(row => row.Installer is { } installer && _folders.TryGetValue(installer.Reference.Directory, out var folder) &&
+                    installer.Files.Any(name => folder.ImportReceiptFiles.ContainsKey(name) ||
+                        bindings.ContainsKey(new(installer.Reference.Directory, name)))
+                    ? row with { IsRegisteredInstaller = true } : row)
                 .OrderBy(row => row.Status).ThenBy(row => row.Path, FileSystemPathIdentity.Comparer)
                 .ThenBy(row => row.Installer?.Reference.FileName, FileSystemPathIdentity.Comparer).ToArray();
 

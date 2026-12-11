@@ -333,7 +333,7 @@ internal sealed partial class GogArchiveManifestStore
 
         void SaveAssignment(ImmutableArray<GogArchiveAssignment> entries, Action verify)
         {
-            var manifest = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id, entries);
+            var manifest = WithAssignments(snapshot, archive.Id, entries);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions);
             if (bytes.Length > MaxManifestBytes || Validate(archive, manifest) != GogArchiveManifestStatus.Ready)
                 throw new IOException("The new GOG archive assignment conflicts with the manifest.");

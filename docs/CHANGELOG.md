@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Ignore individual files and installer sets in the GOG import assistant. Show and restore ignored entries for each archive.
 - Check selected products or the entire GOG installer archive offline against the recorded SHA-256 values, including historical generations. Review missing, damaged, changed, and unreadable files without modifying the archive.
 - Automatically remove eligible superseded GOG installers after a verified replacement. Review confirmed removals, skipped files and interrupted cleanup in the archive overview, and approve verified originals in batches.
 - Find updates for installed games and archived GOG installers from the Download Manager. Use the simplified archive overview to review local findings, expand DLC groups, download selected installers, import existing sets or access archive maintenance.

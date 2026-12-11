@@ -2503,6 +2503,30 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Manager.IntegrityScope" xml:space="preserve">
     <value>Verify installers against available provider checksums or documented historical packages.</value>
   </data>
+  <data name="GogArchive.Import.IgnoreSelected" xml:space="preserve">
+    <value>Ignore selected</value>
+  </data>
+  <data name="GogArchive.Import.ShowIgnored" xml:space="preserve">
+    <value>Show ignored entries</value>
+  </data>
+  <data name="GogArchive.Import.RestoreIgnored" xml:space="preserve">
+    <value>Stop ignoring selected</value>
+  </data>
+  <data name="GogArchive.Import.IgnoredCount" xml:space="preserve">
+    <value>{0} ignored</value>
+  </data>
+  <data name="GogArchive.Import.Status.Ignored" xml:space="preserve">
+    <value>Ignored</value>
+  </data>
+  <data name="GogArchive.Import.IgnoreSaved" xml:space="preserve">
+    <value>Ignored {0} entries in this archive.</value>
+  </data>
+  <data name="GogArchive.Import.IgnoreRemoved" xml:space="preserve">
+    <value>Removed {0} exclusions. Find folder suggestions to evaluate restored entries again.</value>
+  </data>
+  <data name="MetadataBackup.Archive.IgnoredImport" xml:space="preserve">
+    <value>Ignored import · {0}</value>
+  </data>
   <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
     <value>Show all EXE files</value>
   </data>
