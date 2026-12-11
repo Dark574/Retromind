@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -17,17 +16,20 @@ public sealed partial class GogArchiveInventoryViewModel
 {
     private readonly GogArchiveManifestStore _manifestStore;
     private readonly Func<string, Task<bool>> _confirm;
+    private readonly Func<Task<string?>> _chooseFolder;
+    private readonly Func<string, Task<bool>>? _openFolder;
     private GogArchiveManifestSnapshot? _manifest;
     private string _manifestStatus = string.Empty;
     private string _assignmentPath = string.Empty;
     private string _manualId = string.Empty;
-    private IReadOnlyList<AssignmentRow> _assignments = [];
-    private AssignmentRow? _selectedAssignment;
     private bool _manifestBusy;
 
     public IAsyncRelayCommand LoadAssignments { get; }
     public IAsyncRelayCommand Assign { get; }
-    public IAsyncRelayCommand ClearAssignment { get; }
+    public IAsyncRelayCommand BrowseAssignmentFolder { get; }
+    public IAsyncRelayCommand<ArchiveTableRow> ChangeProductFolder { get; }
+    public IAsyncRelayCommand<ArchiveTableRow> RemoveProductAssignment { get; }
+    public IAsyncRelayCommand<ArchiveTableRow> OpenProductFolder { get; }
     public IAsyncRelayCommand RestoreManifest { get; }
 
     public bool IsManifestBusy
@@ -44,28 +46,6 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     public string ManifestStatus { get => _manifestStatus; private set => SetProperty(ref _manifestStatus, value); }
-
-    public IReadOnlyList<AssignmentRow> Assignments
-    {
-        get => _assignments;
-        private set => SetProperty(ref _assignments, value);
-    }
-
-    public AssignmentRow? SelectedAssignment
-    {
-        get => _selectedAssignment;
-        set
-        {
-            if (!SetProperty(ref _selectedAssignment, value))
-                return;
-            if (value != null)
-            {
-                AssignmentPath = value.Path;
-                ManualId = value.Entry.ProductId;
-            }
-            ClearAssignment.NotifyCanExecuteChanged();
-        }
-    }
 
     public string AssignmentPath
     {
@@ -87,11 +67,16 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    private bool CanWriteAssignments => !IsManifestBusy && !IsPackageBusy &&
+    public bool ShowDirectFolderAssignment => !_disposed && ConfirmedSelectionFor(Root) != null &&
         _manifest?.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
 
-    private bool CanAssign() => CanWriteAssignments && !string.IsNullOrWhiteSpace(AssignmentPath) &&
+    public bool CanWriteAssignments => ShowDirectFolderAssignment && !IsManifestBusy && !IsPackageBusy;
+
+    private bool CanAssign() => CanWriteAssignments && GogArchiveManifestStore.IsRelativeDirectory(AssignmentPath) &&
         SelectedProductId() != null;
+
+    private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanWriteAssignments && row != null &&
+        ArchiveRows.Contains(row) && _manifest!.Assignments.Any(entry => entry.ProductId == row.Product.Id);
 
     private DownloadSettings? ConfirmedSelectionFor(string path)
     {
@@ -135,24 +120,110 @@ public sealed partial class GogArchiveInventoryViewModel
         var product = LookupProduct(id);
         var knownTitle = product?.Title is { } title && title != $"GOG {id}" ? title : previous?.ProductTitle;
         var assignment = new GogArchiveAssignment(id, knownTitle, AssignmentPath, product?.BaseProductId ?? previous?.BaseProductId);
-        var confirmation = previous != null && previous.RelativePath != assignment.RelativePath
-            ? Format("ConfirmCorrection", "Change the saved folder for {0} from {1} to {2}?",
-                id, previous.RelativePath, assignment.RelativePath)
-            : null;
-        await WriteAsync((settings, snapshot) => _manifestStore.SaveAsync(settings, snapshot, assignment), confirmation);
+        await SaveFolderAsync(assignment, previous, outcome => ImportStatus = outcome);
     }
 
-    private Task RemoveAssignmentAsync() => SelectedAssignment is { } selected
-        ? WriteAsync((settings, snapshot) => _manifestStore.RemoveAsync(settings, snapshot, selected.Entry.ProductId),
-            Format("ConfirmRemoval", "Remove the saved folder assignment for {0}?", selected.Product))
-        : Task.CompletedTask;
+    private Task SaveFolderAsync(GogArchiveAssignment assignment, GogArchiveAssignment? previous, Action<string> report)
+    {
+        if (previous == null || previous.RelativePath == assignment.RelativePath)
+            return WriteAsync((settings, snapshot) => _manifestStore.SaveAsync(settings, snapshot, assignment), null, report);
 
-    private Task RestoreManifestAsync() =>
-        WriteAsync(_manifestStore.RestoreAsync, GogArchiveStrings.Get("ConfirmRestore", "Restore the validated previous manifest?"));
+        var moved = GogArchiveManifestStore.WithFolder(previous, assignment.RelativePath);
+        var confirmation = Format("ConfirmFolderChange", "Change the archive folder for {0} from {1} to {2}?",
+            previous.ProductTitle ?? $"GOG {previous.ProductId}", previous.RelativePath, moved.RelativePath);
+        var removed = previous.BoundInstallers.Length - moved.BoundInstallers.Length;
+        if (removed > 0)
+            confirmation += Environment.NewLine + Format("ConfirmFolderChangeBindings",
+                "{0} installer set assignments outside the new folder will be removed. Use the import assistant to correct individual sets.", removed);
+        confirmation += Environment.NewLine + GogArchiveStrings.Get("ConfirmFolderFilesStay",
+            "Installer files and package receipts stay in place. Receipts for the former folder will no longer apply to this assignment.");
+        return WriteAsync((settings, snapshot) => _manifestStore.ChangeFolderAsync(settings, snapshot, moved), confirmation, report);
+    }
+
+    private async Task ChangeProductFolderAsync(ArchiveTableRow? row, CancellationToken ct)
+    {
+        if (!CanManageProductFolder(row) || _manifest is not { } expected)
+            return;
+        var selected = expected.Assignments.First(entry => entry.ProductId == row!.Product.Id);
+        var folder = await ChooseAssignmentFolderAsync(expected, ct, outcome => OverviewStatus = outcome);
+        if (folder != null && folder != selected.RelativePath)
+            await SaveFolderAsync(selected with { RelativePath = folder }, selected, outcome => OverviewStatus = outcome);
+    }
+
+    private Task RemoveAssignmentAsync(ArchiveTableRow? row, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || !CanManageProductFolder(row))
+            return Task.CompletedTask;
+        var product = row!.Product;
+        var entry = _manifest!.Assignments.First(item => item.ProductId == product.Id);
+        var confirmation = Format("ConfirmProductRemoval",
+            "Remove the folder assignment for {0} ({1})? Its installer set assignments will be removed and its package receipts will no longer apply. Installer files and package receipts stay in place.",
+            product.Title, entry.RelativePath);
+        return WriteAsync((settings, snapshot) => _manifestStore.RemoveAsync(settings, snapshot, product.Id),
+            confirmation, outcome => OverviewStatus = outcome);
+    }
+
+    private async Task BrowseAssignmentFolderAsync(CancellationToken ct)
+    {
+        if (_manifest is { } expected &&
+            await ChooseAssignmentFolderAsync(expected, ct, outcome => ImportStatus = outcome) is { } folder)
+            AssignmentPath = folder;
+    }
+
+    private async Task<string?> ChooseAssignmentFolderAsync(GogArchiveManifestSnapshot expected, CancellationToken ct,
+        Action<string> report)
+    {
+        if (await _chooseFolder() is not { } chosen || ct.IsCancellationRequested || !CanWriteAssignments ||
+            !ReferenceEquals(_manifest, expected) || expected.Root is not { } archiveRoot)
+            return null;
+        var folder = Path.GetRelativePath(archiveRoot, chosen);
+        if (GogArchiveManifestStore.IsRelativeDirectory(folder))
+            return folder;
+        report(GogArchiveStrings.Get("AssignmentOutsideArchive", "Choose a folder inside the confirmed archive."));
+        return null;
+    }
+
+    private async Task OpenProductFolderAsync(ArchiveTableRow? row, CancellationToken ct)
+    {
+        if (!CanManageProductFolder(row) || _manifest is not { } expected || _openFolder == null ||
+            ConfirmedSelectionFor(Root) is not { } settings)
+            return;
+        try
+        {
+            var folder = await _manifestStore.ResolveAssignmentFolderAsync(settings, expected, row!.Product.Id, ct);
+            if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(_manifest, expected))
+                return;
+            if (folder != null && await _openFolder(folder))
+                return;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        OverviewStatus = GogArchiveStrings.Get("OpenArchiveFolderFailed", "The assigned archive folder could not be opened.");
+    }
+
+    private async Task RestoreManifestAsync()
+    {
+        if (_manifest is not { } expected || ConfirmedSelectionFor(Root) is not { } settings)
+            return;
+        LinuxFileSystemHelper.FileStamp? previous = null;
+        if (expected.Status == GogArchiveManifestStatus.Ready)
+        {
+            previous = await _manifestStore.ReadPreviousManifestAsync(settings, expected);
+            if (_disposed || !ReferenceEquals(_manifest, expected))
+                return;
+            if (previous == null)
+            {
+                ManifestStatus = GogArchiveStrings.Get("PreviousManifestUnavailable", "There is no valid previous archive manifest.");
+                return;
+            }
+        }
+        await WriteAsync((selection, snapshot) => _manifestStore.RestoreAsync(selection, snapshot, previous),
+            GogArchiveStrings.Get("ConfirmRestore", "Restore the validated previous manifest?"));
+    }
 
     private async Task WriteAsync(
         Func<DownloadSettings, GogArchiveManifestSnapshot, Task<GogArchiveManifestWriteResult>> change,
-        string? confirmation)
+        string? confirmation, Action<string>? report = null)
     {
         if (IsManifestBusy || IsPackageBusy || _manifest is not { } snapshot || _disposed)
             return;
@@ -178,9 +249,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 await ReadOverviewAsync(settings, root, CancellationToken.None);
             if (_disposed || root != Root)
                 return;
+            if (_importPreview is { } preview && _manifest?.PrimaryIdentity != preview.Manifest.PrimaryIdentity)
+                ResetImportPreview();
             var outcome = GogArchiveStrings.Get("Write." + result.Status, result.Status.ToString());
             ManifestStatus = result.Snapshot is { } found && result.Status != GogArchiveManifestWriteStatus.Saved
                 ? outcome + " · " + Describe(found) : outcome;
+            report?.Invoke(ManifestStatus);
         }
         finally { IsManifestBusy = false; }
     }
@@ -198,10 +272,6 @@ public sealed partial class GogArchiveInventoryViewModel
         RecoveryRows = [];
         ReceiptRows = [];
         PackageStatus = string.Empty;
-        var selection = SelectedAssignment?.Entry.ProductId;
-        Assignments = snapshot?.Status == GogArchiveManifestStatus.Ready
-            ? snapshot.Assignments.Select(entry => new AssignmentRow(entry)).ToArray() : [];
-        SelectedAssignment = selection == null ? null : Assignments.FirstOrDefault(row => row.Entry.ProductId == selection);
         ManifestStatus = snapshot == null ? string.Empty : Describe(snapshot);
         RefreshAssignmentCommands();
     }
@@ -217,20 +287,17 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         LoadAssignments.NotifyCanExecuteChanged();
         Assign.NotifyCanExecuteChanged();
-        ClearAssignment.NotifyCanExecuteChanged();
+        BrowseAssignmentFolder.NotifyCanExecuteChanged();
+        ChangeProductFolder.NotifyCanExecuteChanged();
+        RemoveProductAssignment.NotifyCanExecuteChanged();
+        OpenProductFolder.NotifyCanExecuteChanged();
         RestoreManifest.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShowDirectFolderAssignment));
+        OnPropertyChanged(nameof(CanWriteAssignments));
         RefreshPackageCommands();
     }
 
     private static string Format(string key, string fallback, params object?[] values) =>
         string.Format(CultureInfo.CurrentCulture, GogArchiveStrings.Get(key, fallback), values);
 
-    public sealed class AssignmentRow
-    {
-        internal AssignmentRow(GogArchiveAssignment entry) => Entry = entry;
-
-        internal GogArchiveAssignment Entry { get; }
-        public string Path => Entry.RelativePath;
-        public string Product => Entry.ProductTitle == null ? $"GOG {Entry.ProductId}" : $"{Entry.ProductTitle} ({Entry.ProductId})";
-    }
 }

@@ -215,6 +215,8 @@ public sealed partial class GogArchiveInventoryViewModel
         RequestArchiveIntegrity?.NotifyCanExecuteChanged();
         OpenProviderVerification?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
+        DownloadProductInstaller?.NotifyCanExecuteChanged();
+        CompareProductInstallers?.NotifyCanExecuteChanged();
         RefreshImportCommands();
         RefreshArchiveDownloadCommands();
         RefreshCleanupCommands();
@@ -245,6 +247,10 @@ public sealed partial class GogArchiveInventoryViewModel
         IgnoreSelectedImports.Cancel();
         RestoreIgnoredImports.Cancel();
         ResumeImport.Cancel();
+        CompareProductInstallers.Cancel();
+        BrowseAssignmentFolder.Cancel();
+        ChangeProductFolder.Cancel();
+        OpenProductFolder.Cancel();
         OpenCleanupPreview.Cancel();
         LoadCleanupPreview.Cancel();
         CheckCleanup.Cancel();

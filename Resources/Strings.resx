@@ -2275,9 +2275,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Assign" xml:space="preserve">
     <value>Save assignment</value>
   </data>
-  <data name="GogArchive.Clear" xml:space="preserve">
-    <value>Clear assignment</value>
-  </data>
   <data name="GogArchive.Installers" xml:space="preserve">
     <value>Installer sets</value>
   </data>
@@ -2388,12 +2385,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Mapping.Historical" xml:space="preserve">
     <value>Product from a historical Retromind receipt</value>
-  </data>
-  <data name="GogArchive.Assignments" xml:space="preserve">
-    <value>Manage folder assignments</value>
-  </data>
-  <data name="GogArchive.LoadAssignments" xml:space="preserve">
-    <value>Load assignments</value>
   </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
     <value>Restore previous manifest</value>
@@ -2653,14 +2644,44 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Write.Uncertain" xml:space="preserve">
     <value>The manifest was published, but synchronization could not be confirmed. Reload the manifest.</value>
   </data>
-  <data name="GogArchive.ConfirmCorrection" xml:space="preserve">
-    <value>Change the saved folder for {0} from {1} to {2}?</value>
+  <data name="GogArchive.AssignFolderDirectly" xml:space="preserve">
+    <value>Assign a folder directly</value>
   </data>
-  <data name="GogArchive.ConfirmRemoval" xml:space="preserve">
-    <value>Remove the saved folder assignment for {0}?</value>
+  <data name="GogArchive.ChooseAssignmentFolder" xml:space="preserve">
+    <value>Choose folder</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolder" xml:space="preserve">
+    <value>Open archive folder</value>
+  </data>
+  <data name="GogArchive.ChangeArchiveFolder" xml:space="preserve">
+    <value>Change folder assignment</value>
+  </data>
+  <data name="GogArchive.RemoveArchiveAssignment" xml:space="preserve">
+    <value>Remove assignment</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderChange" xml:space="preserve">
+    <value>Change the archive folder for {0} from {1} to {2}?</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderChangeBindings" xml:space="preserve">
+    <value>Installer set assignments outside the new folder will be removed ({0}). Use the import assistant to correct individual sets.</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderFilesStay" xml:space="preserve">
+    <value>Installer files and package receipts stay in place. Receipts for the former folder will no longer apply to this assignment.</value>
+  </data>
+  <data name="GogArchive.ConfirmProductRemoval" xml:space="preserve">
+    <value>Remove the folder assignment for {0} ({1})? Its installer set assignments will be removed and its package receipts will no longer apply. Installer files and package receipts stay in place.</value>
+  </data>
+  <data name="GogArchive.AssignmentOutsideArchive" xml:space="preserve">
+    <value>Choose a folder inside the confirmed archive.</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolderFailed" xml:space="preserve">
+    <value>The assigned archive folder could not be opened.</value>
+  </data>
+  <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
+    <value>There is no valid previous archive manifest.</value>
   </data>
   <data name="GogArchive.ConfirmRestore" xml:space="preserve">
-    <value>Restore the validated previous manifest?</value>
+    <value>Restore the validated previous manifest? This replaces the current manifest. Installer files and package receipts stay in place.</value>
   </data>
   <data name="GogArchive.Packages" xml:space="preserve">
     <value>Package receipts</value>

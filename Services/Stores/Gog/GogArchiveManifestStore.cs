@@ -43,13 +43,53 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment) =>
         Task.Run(() => Change(selection, expected, assignment.ProductId, assignment, restore: false));
 
+    internal Task<GogArchiveManifestWriteResult> ChangeFolderAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment) =>
+        Task.Run(() => Change(selection, expected, assignment.ProductId, assignment, restore: false, changeFolder: true));
+
+    internal static GogArchiveAssignment WithFolder(GogArchiveAssignment entry, string folder) => entry with
+    {
+        RelativePath = folder,
+        InstallerSets = entry.BoundInstallers.Where(reference => ContainsDirectory(folder, reference.Directory)).ToImmutableArray()
+    };
+
     internal Task<GogArchiveManifestWriteResult> RemoveAsync(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, string productId) =>
         Task.Run(() => Change(selection, expected, productId, assignment: null, restore: false));
 
     internal Task<GogArchiveManifestWriteResult> RestoreAsync(DownloadSettings selection,
-        GogArchiveManifestSnapshot expected) =>
-        Task.Run(() => Change(selection, expected, productId: null, assignment: null, restore: true));
+        GogArchiveManifestSnapshot expected, LinuxFileSystemHelper.FileStamp? previous = null) =>
+        Task.Run(() => Change(selection, expected, productId: null, assignment: null, restore: true, previous: previous));
+
+    internal Task<LinuxFileSystemHelper.FileStamp?> ReadPreviousManifestAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected) => Task.Run<LinuxFileSystemHelper.FileStamp?>(() =>
+    {
+        try
+        {
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || !SameSnapshot(Read(archive), expected) ||
+                archive.Directory.ObserveFile(GogArchiveManifest.BackupName) is not { } stamp)
+                return null;
+            return ReadDocument(archive, GogArchiveManifest.BackupName).Status == GogArchiveManifestStatus.Ready &&
+                archive.Directory.ObserveFile(GogArchiveManifest.BackupName) == stamp ? stamp : null;
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return null; }
+    });
+
+    internal Task<string?> ResolveAssignmentFolderAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, string productId, CancellationToken ct) => Task.Run(() =>
+    {
+        try
+        {
+            using var archive = Open(selection);
+            if (!IsSameArchive(archive, expected) || !SameSnapshot(Read(archive), expected) ||
+                expected.Assignments.FirstOrDefault(entry => entry.ProductId == productId) is not { } assignment ||
+                archive.FindDirectory(assignment.RelativePath) == null)
+                return null;
+            return Path.GetFullPath(assignment.RelativePath, archive.Root);
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return null; }
+    }, ct);
 
     internal Task<GogArchiveManifestWriteResult> AddImportAssignmentsAsync(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, IReadOnlyList<GogArchiveImportChoice> choices,
@@ -63,10 +103,11 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
     private GogArchiveManifestWriteResult Change(DownloadSettings selection, GogArchiveManifestSnapshot expected,
         string? productId, GogArchiveAssignment? assignment, bool restore,
         GogArchiveImportChoice[]? import = null, Func<bool>? isAccountCurrent = null, CancellationToken ct = default,
-        ImportIgnoreChange? ignore = null)
+        ImportIgnoreChange? ignore = null, bool changeFolder = false, LinuxFileSystemHelper.FileStamp? previous = null)
     {
         // Check before taking the lease to avoid creating coordination files on a newly selected archive.
-        if (restore ? expected.Status != GogArchiveManifestStatus.Recoverable :
+        if (restore ? expected.Status != GogArchiveManifestStatus.Recoverable &&
+            !(expected.Status == GogArchiveManifestStatus.Ready && previous != null) :
             expected.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing))
             return new(GogArchiveManifestWriteStatus.Blocked);
 
@@ -98,7 +139,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             LinuxFileSystemHelper.EntryIdentity? assignedDirectory = null;
             if (restore)
             {
-                next = current.Document!;
+                if (previous is { } reviewed)
+                {
+                    if (archive.Directory.ObserveFile(GogArchiveManifest.BackupName) != reviewed ||
+                        ReadDocument(archive, GogArchiveManifest.BackupName).Document is not { } validated ||
+                        archive.Directory.ObserveFile(GogArchiveManifest.BackupName) != reviewed)
+                        return new(GogArchiveManifestWriteStatus.Stale, current);
+                    next = validated;
+                }
+                else
+                    next = current.Document!;
             }
             else if (ignore != null)
             {
@@ -138,7 +188,13 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 if (assignment != null)
                 {
                     var existing = current.Assignments.FirstOrDefault(item => item.ProductId == assignment.ProductId);
-                    if (existing != null && !existing.BoundInstallers.IsEmpty)
+                    if (changeFolder)
+                    {
+                        if (existing == null)
+                            return new(GogArchiveManifestWriteStatus.InvalidAssignment);
+                        assignment = WithFolder(existing, assignment.RelativePath);
+                    }
+                    else if (existing != null && !existing.BoundInstallers.IsEmpty)
                     {
                         if (existing.RelativePath != assignment.RelativePath)
                             return new(GogArchiveManifestWriteStatus.InvalidAssignment);
@@ -176,6 +232,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             {
                 ct.ThrowIfCancellationRequested();
                 if (!SameSnapshot(Read(archive), current) ||
+                    previous is { } backupStamp && archive.Directory.ObserveFile(GogArchiveManifest.BackupName) != backupStamp ||
                     assignment != null && archive.FindDirectory(assignment.RelativePath) != assignedDirectory ||
                     Validate(archive, next) != GogArchiveManifestStatus.Ready || !ImportDirectoriesCurrent() ||
                     ignore != null && !IgnoreFilesCurrent(archive, ignore, ct) ||

@@ -171,11 +171,12 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshPackageCommands();
     }
 
-    private async Task CheckArchiveAsync(string? extraProductId, CancellationToken ct)
+    private async Task CheckArchiveAsync(string? extraProductId, CancellationToken ct, bool onlySelected = false)
     {
         if (!CanCheckArchive() || _overview is not { } overview || ConfirmedSelectionFor(Root) is not { } settings)
             return;
         var root = Root;
+        var previousComparison = onlySelected ? _lastComparison ?? CurrentArchiveUpdates : null;
         IsPackageBusy = true;
         OverviewStatus = GogArchiveStrings.Get("ComparisonStarting", "Loading GOG metadata…");
         var progress = new Progress<GogArchiveComparisonProgress>(value =>
@@ -186,7 +187,8 @@ public sealed partial class GogArchiveInventoryViewModel
         });
         try
         {
-            var result = await _inventory.CompareArchiveAsync(_manifestStore, settings, overview, extraProductId, progress, ct);
+            var result = await _inventory.CompareArchiveAsync(_manifestStore, settings, overview, extraProductId, progress, ct,
+                onlySelected: onlySelected);
             if (_disposed || root != Root || !ReferenceEquals(_overview, overview))
                 return;
             if (result.Status == GogArchiveComparisonStatus.ArchiveChanged || !Equals(settings, ConfirmedSelectionFor(root)))
@@ -198,8 +200,18 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             ct.ThrowIfCancellationRequested();
             var sameAccount = ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration);
+            if (!sameAccount || !ReferenceEquals(previousComparison?.AccountGeneration, result.AccountGeneration))
+                previousComparison = null;
+            if (previousComparison != null)
+            {
+                result = result with
+                {
+                    Variants = previousComparison.Variants.Where(item => item.ProductId != extraProductId)
+                        .Concat(result.Variants).ToArray()
+                };
+            }
             _lastComparison = sameAccount && result.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial
-                ? result : null;
+                ? result : previousComparison;
             RebuildOverview();
             OverviewStatus = ComparisonName(sameAccount ? result.Status : GogArchiveComparisonStatus.AccountChanged);
             if (result.RetryAt is { } retry && sameAccount)
@@ -209,7 +221,8 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (!_disposed && root == Root)
             {
-                _lastComparison = null;
+                if (!onlySelected)
+                    _lastComparison = null;
                 RebuildOverview();
                 OverviewStatus = GogArchiveStrings.Get("ComparisonCancelled", "Installer update check cancelled.");
             }

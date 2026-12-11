@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Manage folder assignments and run product-specific GOG installer actions directly from each game or DLC in the archive overview. Assign folders without installers in the import assistant and restore the previous manifest from archive recovery.
 - Review detected executables in the GOG import assistant and ignore individual files or installer sets. Show and restore ignored entries for each archive.
 - Check selected products or the entire GOG installer archive offline against the recorded SHA-256 values, including historical generations. Review missing, damaged, changed, and unreadable files without modifying the archive.
 - Automatically remove eligible superseded GOG installers after a verified replacement. Review confirmed removals, skipped files and interrupted cleanup in the archive overview, and approve verified originals in batches.

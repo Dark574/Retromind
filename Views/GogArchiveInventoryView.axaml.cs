@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -83,6 +85,37 @@ public partial class GogArchiveInventoryView : Window
         e.Handled = true;
         model.OpenImportPicker.Execute(null);
     }
+
+    private void OnArchiveProductContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (_model is not { IsArchiveHome: true } model || sender is not ListBox list)
+            return;
+
+        var item = (e.Source as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        var pointer = e.TryGetPosition(list, out _);
+        var row = item?.DataContext as GogArchiveInventoryViewModel.ArchiveTableRow ??
+            (pointer ? null : model.SelectedArchiveRow);
+        if (row == null || !model.ArchiveRows.Contains(row))
+            return;
+
+        model.SelectedArchiveRow = row;
+        var menu = new ContextMenu
+        {
+            Placement = pointer ? PlacementMode.Pointer : PlacementMode.Bottom,
+            ItemsSource = new[]
+            {
+                new MenuItem { Header = GogArchiveStrings.DownloadInstaller, Command = model.DownloadProductInstaller, CommandParameter = row },
+                new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenProductFolder, CommandParameter = row },
+                new MenuItem { Header = GogArchiveStrings.ProviderVerification, Command = model.CompareProductInstallers, CommandParameter = row },
+                new MenuItem { Header = GogArchiveStrings.ChangeArchiveFolder, Command = model.ChangeProductFolder, CommandParameter = row },
+                new MenuItem { Header = GogArchiveStrings.RemoveArchiveAssignment, Command = model.RemoveProductAssignment, CommandParameter = row }
+            }
+        };
+        menu.Open(item ?? (Control)list);
+        e.Handled = true;
+    }
+
+    internal Task<bool> LaunchArchiveFolderAsync(string path) => Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
 
     private void OnShowImportVerificationResults(object? sender, RoutedEventArgs e)
     {

@@ -82,7 +82,6 @@
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.Assignments}" Command="{Binding OpenAssignments}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding RequestArchiveIntegrity}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.ProviderVerification}" Command="{Binding OpenProviderVerification}" />
@@ -200,6 +199,7 @@
                                 <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.ImportStatusColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                             </Grid>
                             <ListBox Grid.Row="1" ItemsSource="{Binding ArchiveRows}" SelectedItem="{Binding SelectedArchiveRow}"
+                                     ContextRequested="OnArchiveProductContextRequested"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.Styles>
                                     <Style Selector="ListBoxItem">
@@ -243,6 +243,9 @@
                                 <TextBlock Text="{Binding LocalArchiveSummary}" IsVisible="{Binding HasLocalArchiveCheck}" TextWrapping="Wrap" Opacity="0.8" />
                                 <StackPanel Spacing="7" IsVisible="{Binding SelectedOverviewProduct, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <TextBlock Text="{Binding SelectedOverviewProduct.Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding SelectedOverviewProduct.Folder}"
+                                               IsVisible="{Binding SelectedOverviewProduct.Registered, FallbackValue=False}"
+                                               ToolTip.Tip="{Binding SelectedOverviewProduct.Folder}" TextTrimming="CharacterEllipsis" Opacity="0.8" />
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.LocalCheck}" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding SelectedLocalStatus}" TextWrapping="Wrap" ToolTip.Tip="{Binding SelectedLocalStatus}" />
                                     <ListBox ItemsSource="{Binding SelectedLocalFindings}" MaxHeight="118"
@@ -500,6 +503,21 @@
                         </DropDownButton>
                     </Grid>
                 </WrapPanel>
+                <Expander Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
+                          IsVisible="{Binding ShowDirectFolderAssignment}" IsEnabled="{Binding CanWriteAssignments}">
+                    <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="8">
+                        <AutoCompleteBox Text="{Binding ManualId}" ItemsSource="{Binding ProductOptions}"
+                                         MinimumPrefixLength="1" FilterMode="Contains"
+                                         PlaceholderText="{x:Static p:GogArchiveStrings.ManualId}"
+                                         AutomationProperties.Name="{x:Static p:GogArchiveStrings.ManualId}" />
+                        <TextBox Grid.Column="1" Text="{Binding AssignmentPath}"
+                                 PlaceholderText="{x:Static p:GogArchiveStrings.AssignmentPath}"
+                                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.AssignmentPath}" />
+                        <Button Grid.Column="2" Content="{x:Static p:GogArchiveStrings.ChooseAssignmentFolder}"
+                                Command="{Binding BrowseAssignmentFolder}" />
+                        <Button Grid.Column="3" Content="{x:Static p:GogArchiveStrings.Assign}" Command="{Binding Assign}" />
+                    </Grid>
+                </Expander>
                 <TextBlock Text="{Binding ImportStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                            IsVisible="{Binding ImportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            ToolTip.Tip="{Binding ImportStatus}" />
@@ -512,45 +530,15 @@
                            Text="{x:Static p:GogArchiveStrings.ImportResultsOpenFailed}" TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
-        <Grid Grid.Row="2" IsVisible="{Binding IsAssignmentsPage}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8">
-            <TextBlock Text="{x:Static p:GogArchiveStrings.Assignments}" FontWeight="SemiBold" />
-            <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
-                <Button Content="{x:Static p:GogArchiveStrings.LoadAssignments}" Command="{Binding LoadAssignments}" />
-                <Button Content="{x:Static p:GogArchiveStrings.RestoreManifest}" Command="{Binding RestoreManifest}" />
-            </WrapPanel>
-            <TextBlock Grid.Row="2" Text="{Binding ManifestStatus}" TextWrapping="Wrap" />
-            <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="8">
-                <AutoCompleteBox Text="{Binding ManualId}" ItemsSource="{Binding ProductOptions}"
-                                 MinimumPrefixLength="1" FilterMode="Contains"
-                                 PlaceholderText="{x:Static p:GogArchiveStrings.ManualId}"
-                                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.ManualId}"
-                                 IsEnabled="{Binding !IsManifestBusy}" />
-                <TextBox Grid.Column="1" Text="{Binding AssignmentPath}"
-                         PlaceholderText="{x:Static p:GogArchiveStrings.AssignmentPath}"
-                         AutomationProperties.Name="{x:Static p:GogArchiveStrings.AssignmentPath}"
-                         IsReadOnly="{Binding IsManifestBusy}" />
-            </Grid>
-            <WrapPanel Grid.Row="4" ItemSpacing="8" LineSpacing="6">
-                <Button Content="{x:Static p:GogArchiveStrings.Assign}" Command="{Binding Assign}" />
-                <Button Content="{x:Static p:GogArchiveStrings.Clear}" Command="{Binding ClearAssignment}" />
-            </WrapPanel>
-            <ListBox Grid.Row="5" ItemsSource="{Binding Assignments}" SelectedItem="{Binding SelectedAssignment}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+AssignmentRow">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Product}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding Path}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsRecoveryPage}" RowDefinitions="Auto,Auto,*,Auto,*" RowSpacing="8">
             <WrapPanel ItemSpacing="8" LineSpacing="6">
                 <Button Content="{x:Static p:GogArchiveStrings.RestoreManifest}" Command="{Binding RestoreManifest}" />
-                        <Button Content="{x:Static p:GogArchiveStrings.LoadReceipts}" Command="{Binding LoadReceipts}" />
+                <Button Content="{x:Static p:GogArchiveStrings.LoadReceipts}" Command="{Binding LoadReceipts}" />
             </WrapPanel>
-            <TextBlock Grid.Row="1" Text="{Binding PackageStatus}" TextWrapping="Wrap" />
+            <StackPanel Grid.Row="1" Spacing="4">
+                <TextBlock Text="{Binding ManifestStatus}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding PackageStatus}" TextWrapping="Wrap" />
+            </StackPanel>
             <ListBox Grid.Row="2" ItemsSource="{Binding ReceiptRows}">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ReceiptRow">

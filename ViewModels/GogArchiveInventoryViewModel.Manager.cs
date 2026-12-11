@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
@@ -18,15 +19,15 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveOfferSnapshot? _knownUpdates;
 
     public IRelayCommand BackToArchive { get; private set; } = null!;
-    public IRelayCommand OpenAssignments { get; private set; } = null!;
     public IRelayCommand OpenRecovery { get; private set; } = null!;
     public IRelayCommand DownloadInstaller { get; private set; } = null!;
+    public IRelayCommand<ArchiveTableRow> DownloadProductInstaller { get; private set; } = null!;
+    public IAsyncRelayCommand<ArchiveTableRow> CompareProductInstallers { get; private set; } = null!;
     public IRelayCommand ToggleDlcGroup { get; private set; } = null!;
     public ImportColumnLayout ArchiveColumns { get; } = new() { Status = new(1.6, GridUnitType.Star) };
     public bool IsArchiveHome => SelectedArchiveTab == 0;
     public bool IsCleanupPage => SelectedArchiveTab == 1;
     public bool IsImportPage => SelectedArchiveTab == 2;
-    public bool IsAssignmentsPage => SelectedArchiveTab == 4;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
     public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
     public bool ShowInitialArchiveLoading => IsArchiveHome && !_archiveOverviewLoaded;
@@ -125,14 +126,22 @@ public sealed partial class GogArchiveInventoryViewModel
             if (LoadAssignments.CanExecute(null))
                 LoadAssignments.Execute(null);
         });
-        OpenAssignments = new RelayCommand(() => SelectedArchiveTab = 4);
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
-        DownloadInstaller = new RelayCommand(() =>
+        void Download(string? productId)
         {
             var known = _lastComparison is { } comparison && _overview is { } overview &&
                 ConfirmedSelectionFor(Root) is { } settings ? new GogArchiveOfferSnapshot(settings, overview, comparison) : _knownUpdates;
-            download?.Invoke(SelectedArchiveRow?.Product.Id, known);
-        }, () => download != null && CanCheckArchive());
+            download?.Invoke(productId, known);
+        }
+        DownloadInstaller = new RelayCommand(() => Download(SelectedArchiveRow?.Product.Id), () => download != null && CanCheckArchive());
+        DownloadProductInstaller = new RelayCommand<ArchiveTableRow>(row =>
+        {
+            if (CanDownloadProduct(row))
+                Download(row!.Product.Id);
+        }, CanDownloadProduct);
+        CompareProductInstallers = new AsyncRelayCommand<ArchiveTableRow>((row, ct) =>
+            row != null && CanManageProductFolder(row) ? ResumeImportAsync(ct, row.Product.Id) : Task.CompletedTask,
+            row => CanManageProductFolder(row) && CanAdopt());
         ToggleDlcGroup = new RelayCommand<ArchiveTableRow>(row =>
         {
             if (row?.HasChildren != true)
@@ -141,6 +150,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 _expandedFamilies.Remove(row.Product.FamilyId);
             RebuildArchiveTable();
         });
+
+        bool CanDownloadProduct(ArchiveTableRow? row) => download != null && row != null && ArchiveRows.Contains(row) &&
+            CanCheckArchive();
     }
 
     internal void SetKnownArchiveUpdates(GogArchiveOfferSnapshot? snapshot)
@@ -155,7 +167,6 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsCleanupPage));
         OnPropertyChanged(nameof(IsImportPage));
-        OnPropertyChanged(nameof(IsAssignmentsPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
         OnPropertyChanged(nameof(IsProviderVerificationPage));
         if (!IsArchiveHome)

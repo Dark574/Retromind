@@ -31,12 +31,15 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null,
         Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
             Task<GogArchiveCleanupRun>>? runCleanup = null,
-        Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null)
+        Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
+        Func<string, Task<bool>>? openFolder = null)
     {
         _inventory = inventory;
         _settings = settings;
         _manifestStore = manifestStore ?? new GogArchiveManifestStore();
         _confirm = confirm;
+        _chooseFolder = chooseFolder;
+        _openFolder = openFolder;
         var configured = settings().GogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         Scan = new AsyncRelayCommand(ScanAsync, () => !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
@@ -51,10 +54,13 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync,
             () => !IsManifestBusy && !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
         Assign = new AsyncRelayCommand(SaveAssignmentAsync, CanAssign);
-        ClearAssignment = new AsyncRelayCommand(RemoveAssignmentAsync, () =>
-            CanWriteAssignments && SelectedAssignment != null);
+        BrowseAssignmentFolder = new AsyncRelayCommand(BrowseAssignmentFolderAsync, () => CanWriteAssignments);
+        ChangeProductFolder = new AsyncRelayCommand<ArchiveTableRow>(ChangeProductFolderAsync, CanManageProductFolder);
+        RemoveProductAssignment = new AsyncRelayCommand<ArchiveTableRow>(RemoveAssignmentAsync, CanManageProductFolder);
+        OpenProductFolder = new AsyncRelayCommand<ArchiveTableRow>(OpenProductFolderAsync,
+            row => _openFolder != null && CanManageProductFolder(row));
         RestoreManifest = new AsyncRelayCommand(RestoreManifestAsync, () =>
-            !IsManifestBusy && !IsPackageBusy && _manifest?.Status == GogArchiveManifestStatus.Recoverable);
+            !_disposed && !IsTargetLocked && _manifest?.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Recoverable);
         AdoptSelected = new AsyncRelayCommand(AdoptSelectedAsync, CanAdoptSelected);
         AdoptBulk = new AsyncRelayCommand(ct => AdoptAsync(null, ct), CanAdopt);
         LoadReceipts = new AsyncRelayCommand(LoadReceiptsAsync, () => !IsPackageBusy && !IsManifestBusy &&
@@ -81,13 +87,13 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
             ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled ||
-            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled);
+            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
                      OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup,
-                     CheckIntegrity, CheckInstallerIntegrity })
+                     CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
@@ -145,11 +151,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             if (!SetProperty(ref _selected, value))
                 return;
             SelectedPackage = null;
-            if (value == null)
-                return;
-            AssignmentPath = value.Path;
-            ManualId = value.Result.Mapping is GogArchiveMappingStatus.Verified or GogArchiveMappingStatus.Historical &&
-                value.Result.Products.Count == 1 ? value.Result.Products[0].Id : string.Empty;
             RefreshProductOptions();
         }
     }
@@ -185,13 +186,9 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             if (_disposed || root != Root)
                 return;
             var selectedPath = Selected?.Path;
-            var assignmentPath = AssignmentPath;
-            var manualId = ManualId;
             _products = result.Products.ToDictionary(product => product.Id, StringComparer.Ordinal);
             Folders = result.Directories.Select(folder => new FolderRow(folder)).ToArray();
             Selected = Folders.FirstOrDefault(row => row.Path == selectedPath);
-            AssignmentPath = assignmentPath;
-            ManualId = manualId;
             RefreshProductOptions();
             var archive = GogArchiveStrings.Get("Read." + result.ReadStatus, result.ReadStatus.ToString());
             var catalog = GogArchiveStrings.Get("Catalog." + result.CatalogStatus, result.CatalogStatus.ToString());
@@ -206,11 +203,12 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
 
     private void RefreshProductOptions()
     {
-        ProductOptions = _products.Values.Concat(Selected?.Result.Products ?? [])
+        ProductOptions = (_importPreview?.Products ?? []).Concat(_products.Values).Concat(Selected?.Result.Products ?? [])
             .DistinctBy(product => product.Id).Select(ProductLabel).Order(StringComparer.CurrentCulture).ToArray();
     }
 
     private GogArchiveProduct? LookupProduct(string id) =>
+        _importPreview?.Products.FirstOrDefault(product => product.Id == id) ??
         _products.GetValueOrDefault(id) ?? Selected?.Result.Products.FirstOrDefault(product => product.Id == id);
 
     private string? SelectedProductId()

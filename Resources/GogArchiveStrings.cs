@@ -11,12 +11,14 @@ public static class GogArchiveStrings
     public static string Scan => Get("Scan", "Scan archive");
     public static string ManualId => Get("ManualId", "GOG title or product ID");
     public static string Assign => Get("Assign", "Save assignment");
-    public static string Clear => Get("Clear", "Clear assignment");
+    public static string AssignFolderDirectly => Get("AssignFolderDirectly", "Assign a folder directly");
+    public static string ChooseAssignmentFolder => Get("ChooseAssignmentFolder", "Choose folder");
+    public static string OpenArchiveFolder => Get("OpenArchiveFolder", "Open archive folder");
+    public static string ChangeArchiveFolder => Get("ChangeArchiveFolder", "Change folder assignment");
+    public static string RemoveArchiveAssignment => Get("RemoveArchiveAssignment", "Remove assignment");
     public static string Installers => Get("Installers", "Installer sets");
     public static string Protected => Get("Protected", "Unverified or protected files");
-    public static string Assignments => Get("Assignments", "Manage folder assignments");
     public static string AssignmentPath => Get("AssignmentPath", "Relative folder path");
-    public static string LoadAssignments => Get("LoadAssignments", "Load assignments");
     public static string RestoreManifest => Get("RestoreManifest", "Restore previous manifest");
     public static string Packages => Get("Packages", "Package receipts");
     public static string AdoptSelected => Get("AdoptSelected", "Verify and take over selected set");

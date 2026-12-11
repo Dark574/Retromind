@@ -2277,9 +2277,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Assign" xml:space="preserve">
     <value>Zuordnung speichern</value>
   </data>
-  <data name="GogArchive.Clear" xml:space="preserve">
-    <value>Zuordnung entfernen</value>
-  </data>
   <data name="GogArchive.Installers" xml:space="preserve">
     <value>Installer-Sätze</value>
   </data>
@@ -2390,12 +2387,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Mapping.Historical" xml:space="preserve">
     <value>Produkt aus einem historischen Retromind-Beleg</value>
-  </data>
-  <data name="GogArchive.Assignments" xml:space="preserve">
-    <value>Ordnerzuordnungen verwalten</value>
-  </data>
-  <data name="GogArchive.LoadAssignments" xml:space="preserve">
-    <value>Zuordnungen laden</value>
   </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
     <value>Vorheriges Manifest wiederherstellen</value>
@@ -2655,14 +2646,44 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Write.Uncertain" xml:space="preserve">
     <value>Das Manifest wurde publiziert, die Synchronisation konnte nicht bestätigt werden. Lade das Manifest erneut.</value>
   </data>
-  <data name="GogArchive.ConfirmCorrection" xml:space="preserve">
-    <value>Die gespeicherte Zuordnung für {0} von {1} auf {2} ändern?</value>
+  <data name="GogArchive.AssignFolderDirectly" xml:space="preserve">
+    <value>Ordner direkt zuordnen</value>
   </data>
-  <data name="GogArchive.ConfirmRemoval" xml:space="preserve">
-    <value>Die gespeicherte Verzeichniszuordnung für {0} entfernen?</value>
+  <data name="GogArchive.ChooseAssignmentFolder" xml:space="preserve">
+    <value>Ordner wählen</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolder" xml:space="preserve">
+    <value>Archivordner öffnen</value>
+  </data>
+  <data name="GogArchive.ChangeArchiveFolder" xml:space="preserve">
+    <value>Ordnerzuordnung ändern</value>
+  </data>
+  <data name="GogArchive.RemoveArchiveAssignment" xml:space="preserve">
+    <value>Zuordnung entfernen</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderChange" xml:space="preserve">
+    <value>Den Archivordner für {0} von {1} zu {2} ändern?</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderChangeBindings" xml:space="preserve">
+    <value>Zuordnungen für Installer-Sätze außerhalb des neuen Ordners entfallen ({0}). Einzelne Sätze lassen sich im Importassistenten korrigieren.</value>
+  </data>
+  <data name="GogArchive.ConfirmFolderFilesStay" xml:space="preserve">
+    <value>Installer-Dateien und Paketbelege bleiben am bisherigen Ort. Die Belege des bisherigen Ordners gelten nicht mehr für diese Zuordnung.</value>
+  </data>
+  <data name="GogArchive.ConfirmProductRemoval" xml:space="preserve">
+    <value>Die Ordnerzuordnung für {0} ({1}) entfernen? Zugehörige Installer-Satz-Zuordnungen entfallen und ihre Paketbelege gelten nicht mehr für das Produkt im Archiv. Installer-Dateien und Paketbelege bleiben am bisherigen Ort.</value>
+  </data>
+  <data name="GogArchive.AssignmentOutsideArchive" xml:space="preserve">
+    <value>Wähle einen Ordner innerhalb des bestätigten Archivs.</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolderFailed" xml:space="preserve">
+    <value>Der zugeordnete Archivordner konnte nicht geöffnet werden.</value>
+  </data>
+  <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
+    <value>Es ist kein gültiger vorheriger Manifeststand vorhanden.</value>
   </data>
   <data name="GogArchive.ConfirmRestore" xml:space="preserve">
-    <value>Den gültigen vorherigen Manifeststand wiederherstellen?</value>
+    <value>Den gültigen vorherigen Manifeststand wiederherstellen? Dabei wird das aktuelle Manifest ersetzt. Installer-Dateien und Paketbelege bleiben am bisherigen Ort.</value>
   </data>
   <data name="GogArchive.Packages" xml:space="preserve">
     <value>Paketbelege</value>
