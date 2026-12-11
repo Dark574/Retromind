@@ -20,8 +20,8 @@ internal static class GogArchiveImportNames
     private static readonly Regex Qualifier = new($@"[_ -]+(?:{Language}|{Platform}|gog(?:[-_]v?[0-9]+)?)$", Options);
     private static readonly Regex VersionArchitecture = new(@"[_ -]+(?:32|64)$", Options);
     private static readonly Regex DottedVersion = new(
-        @"[_ -]+v?[0-9]+(?:\.[0-9]+[a-z]?)+(?:[-_](?:v?[0-9]{2,}|v[0-9]+|[0-9]+(?:\.[0-9]+)+|\([0-9]+(?:\.[0-9]+)+\)|gog|hotfix[0-9]*|rc[0-9]+|release|lang_update|win[0-9]+_fix))*$", Options);
-    private static readonly Regex TaggedVersion = new(@"[_ -]+(?:v[0-9]+[a-z]?|rc[0-9]+)$", Options);
+        @"[_ -]+(?<version>v?[0-9]+(?:\.[0-9]+[a-z]?)+)(?:[-_](?:(?<otherVersion>v[0-9]+|[0-9]+(?:\.[0-9]+)+|\([0-9]+(?:\.[0-9]+)+\))|[0-9]{2,}|gog|hotfix[0-9]*|rc[0-9]+|release|lang_update|win[0-9]+_fix))*$", Options);
+    private static readonly Regex TaggedVersion = new(@"[_ -]+(?<version>v[0-9]+[a-z]?|rc[0-9]+)$", Options);
     private static readonly Regex NumericVersion = new(@"[_ -]+[0-9]{2,}$", Options);
     private static readonly Regex LinuxNumbers = new(@"(?:_(?:v?[0-9]+[a-z]?|linux|gog)){2,}$", Options);
     private static readonly Regex WindowsNumbers = new(@"(?:_[0-9]+){2,}$", Options);
@@ -34,9 +34,9 @@ internal static class GogArchiveImportNames
         StringComparer.Ordinal);
 
     internal sealed record InstallerTitles(string[] Stems, bool CanSupportAssignment, bool HasVersion = false,
-        string? PossibleNumberedTitle = null);
+        string? PossibleNumberedTitle = null, string? DisplayVersion = null);
 
-    internal static InstallerTitles ReadInstallerTitles(string filename)
+    internal static InstallerTitles ReadInstallerTitles(string filename, string? productTitle = null)
     {
         var extension = Path.GetExtension(filename);
         var linux = extension.Equals(".sh", StringComparison.OrdinalIgnoreCase) || extension.Equals(".run", StringComparison.OrdinalIgnoreCase);
@@ -58,8 +58,12 @@ internal static class GogArchiveImportNames
         if (version.Success)
         {
             var title = suffix[..version.Index];
+            // A second version or a suffix that belongs to the product title rules out a display fallback.
+            var displayVersion = strong && !version.Groups["otherVersion"].Success &&
+                (productTitle == null || Title(productTitle) != Title(suffix)) ? version.Groups["version"].Value : null;
             return new([Title(title), Title(StripSuffixes(title, Qualifier)),
-                Title(VersionArchitecture.Replace(title, string.Empty)), Title(stem)], strong, HasVersion: true);
+                Title(VersionArchitecture.Replace(title, string.Empty)), Title(stem)], strong, HasVersion: true,
+                DisplayVersion: displayVersion);
         }
 
         if ((linux || hasBuild) && (linux ? LinuxNumbers : WindowsNumbers).Match(suffix) is { Success: true } numbers)

@@ -2797,7 +2797,10 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>GOG bietet {0} an</value>
   </data>
   <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
-    <value>Version unbekannt</value>
+    <value>Nicht angegeben</value>
+  </data>
+  <data name="GogArchive.OverviewInstallerVersion" xml:space="preserve">
+    <value>{0} (Installer)</value>
   </data>
   <data name="GogArchive.OverviewFileSize" xml:space="preserve">
     <value>{0:0.##} {1} ({2:N0} B)</value>

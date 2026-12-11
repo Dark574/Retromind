@@ -236,8 +236,8 @@ public sealed partial class GogArchiveInventoryViewModel
             Indicator = expanded ? "▾" : "▸";
             Title = child ? "    " + product.Title : product.Title;
             Platform = string.Join(" / ", product.Variants.Select(variant => variant.Platform?.ToString()).OfType<string>().Distinct());
-            Version = string.Join(" / ", product.Variants.Select(variant => variant.Generations.FirstOrDefault()?.Version)
-                .Where(version => !string.IsNullOrWhiteSpace(version)).Distinct());
+            var versions = product.Variants.Select(variant => variant.Generations.FirstOrDefault()?.Version).OfType<string>().Distinct().ToArray();
+            Version = versions.Length == 0 ? UnspecifiedVersion : string.Join(" / ", versions);
             Status = needsAttention ? GogArchiveStrings.Attention : product.Summary;
         }
 

@@ -2795,7 +2795,10 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>GOG offers {0}</value>
   </data>
   <data name="GogArchive.OverviewUnknownVersion" xml:space="preserve">
-    <value>Unknown version</value>
+    <value>Not specified</value>
+  </data>
+  <data name="GogArchive.OverviewInstallerVersion" xml:space="preserve">
+    <value>{0} (Installer)</value>
   </data>
   <data name="GogArchive.OverviewFileSize" xml:space="preserve">
     <value>{0:0.##} {1} ({2:N0} B)</value>

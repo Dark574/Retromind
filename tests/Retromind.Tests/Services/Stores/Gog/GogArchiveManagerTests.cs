@@ -14,6 +14,45 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveManagerTests
 {
     [Theory]
+    [InlineData("Capsized", "gog_capsized_2.0.0.2.sh", "", "2.0.0.2")]
+    [InlineData("Airline Tycoon Deluxe", "gog_airline_tycoon_deluxe_2.0.0.9.sh", "", "2.0.0.9")]
+    [InlineData("Another World - 20th Anniversary Edition", "gog_another_world_20th_anniversary_edition_2.0.0.2.sh", "", "2.0.0.2")]
+    [InlineData("Capsized", "gog_capsized_2.0.0.2.sh", "2024 edition", null)]
+    [InlineData("Capsized", "setup_capsized_v3_(12345).exe", "", "v3")]
+    [InlineData("Capsized", "setup_capsized_(12345).exe", "", null)]
+    [InlineData("Capsized", "setup_capsized_1.2_2.0_(12345).exe", "", null)]
+    [InlineData("Capsized", "gog_capsized_2_0_0_2_12345.sh", "", null)]
+    [InlineData("Game 2.0", "gog_game_2.0.sh", "", null)]
+    public async Task OverviewUsesAFileNameVersionOnlyWhenTheReceiptHasNoVersionAndTheNameIsClear(
+        string title, string installer, string providerVersion, string? inferredVersion)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        var windows = installer.EndsWith(".exe", StringComparison.Ordinal);
+        root.CreateFile("archive/Game/" + installer, "installer contents");
+        api.AddProduct("11", title, [], api.Group(windows ? "windows" : "linux", "en", "one", providerVersion,
+            api.Part(installer, "installer contents")));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("11", title, "Game"));
+        var receipt = Saved(await Adopt(api, setup));
+        Assert.Equal(providerVersion, receipt.VersionLabel);
+        var receiptPath = Assert.Single(ReceiptPaths(root));
+        var before = File.ReadAllBytes(receiptPath);
+        var requests = api.RequestPaths.Count;
+
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+
+        var display = providerVersion.Length != 0 ? providerVersion : inferredVersion == null
+            ? GogArchiveStrings.Get("OverviewUnknownVersion", "Not specified")
+            : string.Format(CultureInfo.CurrentCulture, GogArchiveStrings.Get("OverviewInstallerVersion", "{0} (Installer)"), inferredVersion);
+        Assert.Equal(display, Assert.Single(model.ArchiveRows).Version);
+        Assert.Equal(display, model.SelectedOverviewGeneration?.Version);
+        Assert.Equal(requests, api.RequestPaths.Count);
+        Assert.Equal(before, File.ReadAllBytes(receiptPath));
+    }
+
+    [Theory]
     [InlineData("en-US", "1.5 KiB (1,536 B)", "5.5 KiB (5,632 B)")]
     [InlineData("de-DE", "1,5 KiB (1.536 B)", "5,5 KiB (5.632 B)")]
     public async Task OverviewShowsEachMultipartInstallerFileAndItsTotalSize(string culture, string firstSize, string totalSize)
@@ -258,6 +297,7 @@ public sealed class GogArchiveManagerTests
         using var model = CreateModel();
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.All(model.OverviewProducts, row => Assert.Equal(GogArchiveUpdateStatus.NoInstallerProven, Assert.Single(row.Variants).Status));
+        Assert.All(model.ArchiveRows, row => Assert.Equal(GogArchiveStrings.Get("OverviewUnknownVersion", "Not specified"), row.Version));
         model.OpenLocalImport.Execute(null);
         await model.ResumeImport.ExecuteAsync(null);
         var receipt = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);

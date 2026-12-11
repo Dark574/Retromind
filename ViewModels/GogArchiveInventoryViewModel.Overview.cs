@@ -313,6 +313,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private static string ComparisonName(GogArchiveComparisonStatus status) =>
         GogArchiveStrings.Get("Comparison." + status, status.ToString());
     private static string StatusName(GogArchiveUpdateStatus status) => GogArchiveStrings.Get("Update." + status, status.ToString());
+    private static string UnspecifiedVersion => GogArchiveStrings.Get("OverviewUnknownVersion", "Not specified");
     private static string DescribeIssue(GogArchiveReceiptIssue issue)
     {
         var path = Path.GetFileName(issue.RelativePath).StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase)
@@ -414,13 +415,26 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         internal OverviewGenerationRow(GogArchivePackageReceipt receipt)
         {
-            Version = receipt.VersionLabel ?? GogArchiveStrings.Get("OverviewUnknownVersion", "Unknown version");
+            Version = GetDisplayVersion(receipt);
             Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256)).ToArray();
             if (Files.Count > 1)
                 TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(receipt.Files.Sum(file => (decimal)file.Size)));
             Verification = Format("OverviewVerified", "Verified {0:g}", receipt.VerifiedUtc.ToLocalTime());
             Management = GogArchiveStrings.Get("ReceiptSource." + receipt.Evidence, receipt.Evidence.ToString()) + " · " +
                 GogArchiveStrings.Get("Management." + receipt.Management, receipt.Management.ToString());
+        }
+
+        private static string GetDisplayVersion(GogArchivePackageReceipt receipt)
+        {
+            if (!string.IsNullOrWhiteSpace(receipt.VersionLabel))
+                return receipt.VersionLabel;
+
+            var versions = receipt.Files.Select(file => file.RelativePath)
+                .Where(name => GogArchiveInventory.LooksLikeInstaller(name) && !name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                .Select(name => GogArchiveImportNames.ReadInstallerTitles(name, receipt.Assignment.ProductTitle).DisplayVersion)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            return versions is [{ } version]
+                ? Format("OverviewInstallerVersion", "{0} (Installer)", version) : UnspecifiedVersion;
         }
 
         public string Version { get; }

@@ -42,6 +42,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Show a clearly identifiable installer filename version when GOG provides no version for an archived installer.
 - Show owned GOG DLCs when you select their base game in the import assistant. Missing DLC information loads as you keep browsing.
 - Recognize more historical GOG installer names, keep version numbers distinct from sequel numbers, and identify named DLC installers stored with their base game.
 - Keep the GOG archive import suggestions available when GOG interrupts metadata requests.
