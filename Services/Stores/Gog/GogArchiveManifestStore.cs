@@ -253,14 +253,19 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
         byte[] bytes, Action published, Action? verifyAssignment = null,
-        LinuxFileSystemHelper.DirectoryHandle? destination = null)
+        LinuxFileSystemHelper.DirectoryHandle? destination = null) =>
+        WriteMetadata(destination ?? archive.Directory, target, expected, bytes, published, archive.VerifyLease,
+            verifyAssignment, publishNew: destination != null && expected == null);
+
+    private void WriteMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string target,
+        LinuxFileSystemHelper.EntryIdentity? expected, byte[] bytes, Action published, Action verifyLease,
+        Action? verifyAssignment = null, bool publishNew = false)
     {
-        var directory = destination ?? archive.Directory;
         var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
         LinuxFileSystemHelper.EntryIdentity? created = null;
         try
         {
-            archive.VerifyLease();
+            verifyLease();
             using (var stream = directory.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null,
                        out var identity))
             {
@@ -272,18 +277,18 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);
             verifyAssignment?.Invoke();
-            archive.VerifyLease();
-            if (destination == null || expected != null)
-                directory.Replace(temporary, created.Value, target, expected);
-            else
+            verifyLease();
+            if (publishNew)
                 directory.PublishNew(temporary, created.Value, target);
+            else
+                directory.Replace(temporary, created.Value, target, expected);
             created = null;
             published();
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.AfterRename, target);
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeDirectorySync, target);
-            archive.VerifyLease();
+            verifyLease();
             directory.Flush();
-            archive.VerifyLease();
+            verifyLease();
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.Synced, target);
         }
         finally
@@ -407,6 +412,36 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
     private sealed record DocumentRead(GogArchiveManifestStatus Status, GogArchiveManifest? Document = null,
         LinuxFileSystemHelper.EntryIdentity? Identity = null);
 
+    private static FileStream? TryTakeArchiveLease(LinuxFileSystemHelper.DirectoryHandle directory,
+        out LinuxFileSystemHelper.EntryIdentity opened)
+    {
+        var name = GogArchiveManifest.LeaseName;
+        var expected = directory.ReadRegularFile(name);
+        FileStream stream;
+        try
+        {
+            stream = directory.OpenRegularFile(name, expected == null ? FileMode.CreateNew : FileMode.Open,
+                FileAccess.ReadWrite, expected, out opened);
+        }
+        catch (IOException) when (expected == null && directory.ReadRegularFile(name) != null)
+        {
+            opened = default;
+            return null; // Another writer created the lease between the probe and O_EXCL.
+        }
+        try
+        {
+            if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream))
+                return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+        stream.Dispose();
+        return null;
+    }
+
     private sealed class Archive(GogArchiveVolume volume, LinuxFileSystemHelper.DirectoryHandle directory, string id) : IDisposable
     {
         private LinuxFileSystemHelper.EntryIdentity? _lease;
@@ -420,34 +455,20 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         internal FileStream? TryLease()
         {
             Verify();
-            var name = GogArchiveManifest.LeaseName;
-            var expected = directory.ReadRegularFile(name);
-            FileStream stream;
+            var stream = TryTakeArchiveLease(directory, out var opened);
+            if (stream == null)
+                return null;
             try
             {
-                stream = directory.OpenRegularFile(name, expected == null ? FileMode.CreateNew : FileMode.Open,
-                    FileAccess.ReadWrite, expected, out var opened);
                 _lease = opened;
-            }
-            catch (IOException) when (expected == null && directory.ReadRegularFile(name) != null)
-            {
-                return null; // Another writer created the lease between the probe and O_EXCL.
-            }
-            try
-            {
-                if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream))
-                {
-                    VerifyLease();
-                    return stream;
-                }
+                VerifyLease();
+                return stream;
             }
             catch
             {
                 stream.Dispose();
                 throw;
             }
-            stream.Dispose();
-            return null;
         }
 
         internal FileStream? TryExistingLease(bool exclusive, out bool exists)

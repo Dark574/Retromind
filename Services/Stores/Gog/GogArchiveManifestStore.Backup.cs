@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -47,9 +48,15 @@ internal sealed partial class GogArchiveManifestStore
             if (DecodeManifest(bytes, archive.Id, archive).Document is not { } manifest || manifest.Assignments.Length > BackupFileLimit)
                 return new(MetadataArchiveBackupStatus.Partial);
 
-            var files = new List<GogArchiveBackupFile> { new(GogArchiveManifest.FileName, bytes) };
+            const string markerName = GogArchiveVolume.MarkerName;
+            var markerStamp = archive.Directory.ObserveFile(markerName) ??
+                throw new IOException("The archive volume marker disappeared during backup.");
+            var marker = ReadStableMetadata(archive.Directory, markerName, GogArchiveVolume.MarkerSize, markerStamp);
+            var volume = ReadBackupVolume(archive.Directory);
+            var files = new List<GogArchiveBackupFile> { new(GogArchiveManifest.FileName, bytes), new(markerName, marker) };
             var budget = new BackupBudget();
-            budget.Add(files[0]);
+            foreach (var file in files)
+                budget.Add(file);
             var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
             var sources = new Dictionary<string, HashSet<GogArchiveAssignment>>(StringComparer.Ordinal);
@@ -79,11 +86,12 @@ internal sealed partial class GogArchiveManifestStore
                     throw new IOException("Archive metadata changed during backup.");
             }
             archive.Verify();
-            if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != expectedManifest)
-                throw new IOException("The archive manifest changed during backup.");
+            if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != expectedManifest ||
+                archive.Directory.ObserveFile(markerName) != markerStamp)
+                throw new IOException("The archive manifest or volume marker changed during backup.");
 
             var status = skipped == 0 ? MetadataArchiveBackupStatus.Complete : MetadataArchiveBackupStatus.Partial;
-            var captured = ValidateBackupFiles(archive.Id, clock().ToUniversalTime(), status, skipped, files, ct);
+            var captured = ValidateBackupFiles(archive.Id, clock().ToUniversalTime(), status, skipped, files, volume, ct);
             return new(status, captured);
 
             void CaptureVersionFolders(string game, GogArchiveAssignment[] scope)
@@ -213,7 +221,8 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     internal static GogArchiveBackupData ValidateBackupFiles(string archiveId, DateTimeOffset captured,
-        MetadataArchiveBackupStatus status, int skipped, IReadOnlyList<GogArchiveBackupFile> files, CancellationToken ct)
+        MetadataArchiveBackupStatus status, int skipped, IReadOnlyList<GogArchiveBackupFile> files,
+        GogArchiveBackupVolume? volume, CancellationToken ct)
     {
         if (!Guid.TryParseExact(archiveId, "N", out _) || captured == default ||
             status is not (MetadataArchiveBackupStatus.Complete or MetadataArchiveBackupStatus.Partial) ||
@@ -231,6 +240,15 @@ internal sealed partial class GogArchiveManifestStore
         if (!entries.Remove(GogArchiveManifest.FileName, out var central) ||
             DecodeManifest(central.Bytes, archiveId).Document is not { } manifest || manifest.Assignments.Length > BackupFileLimit)
             throw new InvalidDataException("The archive backup manifest is invalid.");
+        if (entries.Remove(GogArchiveVolume.MarkerName, out var volumeMarker) != (volume != null) ||
+            volumeMarker != null && !volumeMarker.Bytes.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(archiveId)))
+            throw new InvalidDataException("The archived volume marker does not match the archive ID.");
+        if (volume != null &&
+            (volume.MountId.HasValue != (volume.BootId != null) ||
+             volume.BootId != null && (!Guid.TryParseExact(volume.BootId, "N", out _) || volume.MountId == 0 || volume.FileSystem != null) ||
+             volume.FileSystem is { } fs && (fs.Length != 33 || fs[16] != ':' || !IsHex(fs[..16], 16) ||
+                !string.Equals(fs[17..], volume.Inode.ToString("X16"), StringComparison.Ordinal))))
+            throw new InvalidDataException("The archived volume binding is invalid.");
 
         var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
         var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
@@ -290,7 +308,7 @@ internal sealed partial class GogArchiveManifestStore
             }
         }
         return new(new(status, archiveId, captured, manifest.Assignments.Length, packageCount,
-            bindings.Count - packageCount, skipped), manifest, files, bindings);
+            bindings.Count - packageCount, skipped), manifest, files, bindings, volume);
     }
 
     private static MetadataArchiveBackupStatus BackupVolumeStatus(GogArchiveManifestStatus status) => status switch
@@ -323,6 +341,8 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (path == GogArchiveManifest.FileName)
             return MaxManifestBytes;
+        if (path == GogArchiveVolume.MarkerName)
+            return GogArchiveVolume.MarkerSize;
         var (_, name) = SplitBackupPath(path);
         if (IsReceiptName(name) && IsHex(name[GogArchivePackageReceipt.Prefix.Length..^5], 64))
             return MaxReceiptBytes;
@@ -376,7 +396,9 @@ internal sealed partial class GogArchiveManifestStore
             var nameBytes = System.Text.Encoding.UTF8.GetByteCount(file.Path);
             _bytes += file.Bytes.Length + nameBytes * 2L + 160;
             _indexBytes += nameBytes * 6L + 160;
-            if (++_count > BackupFileLimit || _bytes > BackupBytesLimit || _indexBytes > MetadataBackupService.MaximumArchiveIndexBytes)
+            if (file.Path != GogArchiveVolume.MarkerName)
+                _count++;
+            if (_count > BackupFileLimit || _bytes > BackupBytesLimit || _indexBytes > MetadataBackupService.MaximumArchiveIndexBytes)
                 throw new InvalidDataException("The archive metadata exceeds its backup limit.");
         }
     }

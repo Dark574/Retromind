@@ -2988,6 +2988,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="MetadataBackup.Archive.Result.Failed" xml:space="preserve">
     <value>Archivwiederherstellung konnte nicht abgeschlossen werden.</value>
   </data>
+  <data name="MetadataBackup.Archive.Result.RetentionNotSaved" xml:space="preserve">
+    <value>Speichere vor der Wiederherstellung in den Download-Einstellungen „Alle Installer-Versionen behalten“ für dieses Archiv.</value>
+  </data>
   <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
     <value>Wiederhergestellt</value>
   </data>
@@ -3026,6 +3029,18 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="MetadataBackup.Archive.Emergency.MissingDirectory" xml:space="preserve">
     <value>Mindestens ein gesicherter Spielordner fehlt. Stelle die ursprünglichen Ordner wieder bereit, bevor du das Manifest wiederherstellst.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Ready" xml:space="preserve">
+    <value>Die Archivmarkerdatei fehlt. Das Archiv unter {0} stimmt mit der Sicherung überein.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Retention" xml:space="preserve">
+    <value>Speichere vor der Wiederherstellung in den Download-Einstellungen „Alle Installer-Versionen behalten“.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Confirm" xml:space="preserve">
+    <value>Die fehlende GOG-Archivmarkerdatei unter {0} wiederherstellen?</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Entry" xml:space="preserve">
+    <value>Fehlende Archivmarkerdatei wiederherstellen</value>
   </data>
   <data name="MetadataBackup.Archive.Emergency.Confirm" xml:space="preserve">
     <value>Das beschädigte Manifest durch die vollständige gesicherte Zuordnungsliste ersetzen? Das beschädigte Original wird aufbewahrt. Seit der Sicherung entfernte Zuordnungen können dadurch zurückkehren.</value>

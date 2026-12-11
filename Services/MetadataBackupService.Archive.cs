@@ -16,7 +16,7 @@ namespace Retromind.Services;
 
 public sealed partial class MetadataBackupService
 {
-    private const int ArchiveSectionVersion = 1;
+    private const int ArchiveSectionVersion = 2;
     internal const int MaximumArchiveIndexBytes = 8 * 1024 * 1024;
     internal const string ArchiveIndexEntryName = "gog-archive/index.json";
     internal const string ArchiveFilePrefix = "gog-archive/files/";
@@ -29,7 +29,7 @@ public sealed partial class MetadataBackupService
     };
 
     private sealed record ArchiveIndex(int Version, string ArchiveId, DateTimeOffset CapturedUtc,
-        int Skipped, ArchiveIndexFile[] Files);
+        int Skipped, ArchiveIndexFile[] Files, GogArchiveBackupVolume? Volume);
     private sealed record ArchiveIndexFile(string Path, string Sha256);
 
     private async Task<GogArchiveBackupCapture> CaptureArchiveAsync(string settings, CancellationToken ct)
@@ -67,7 +67,8 @@ public sealed partial class MetadataBackupService
         if (data == null)
             return null;
         var index = new ArchiveIndex(ArchiveSectionVersion, data.Manifest.ArchiveId, data.Info.CapturedUtc!.Value,
-            data.Info.Skipped, data.Files.Select(file => new ArchiveIndexFile(file.Path, ComputeSha256(file.Bytes))).ToArray());
+            data.Info.Skipped, data.Files.Select(file => new ArchiveIndexFile(file.Path, ComputeSha256(file.Bytes))).ToArray(),
+            data.Volume);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(index, ArchiveIndexOptions);
         EnsureEntrySize(ArchiveIndexEntryName, bytes.LongLength, MaximumArchiveIndexBytes);
         return bytes;
@@ -79,7 +80,7 @@ public sealed partial class MetadataBackupService
         if (manifest.FormatVersion == 1)
             return null;
         if (!Enum.IsDefined(manifest.ArchiveStatus) || manifest.ArchiveStatus == MetadataArchiveBackupStatus.Legacy ||
-            zip.Entries.Count > GogArchiveManifestStore.BackupFileLimit + 4)
+            zip.Entries.Count > GogArchiveManifestStore.BackupFileLimit + 5)
             throw new InvalidDataException("Invalid archive backup status or entry count.");
         if (manifest.ArchiveIndexSha256 == null)
         {
@@ -92,7 +93,9 @@ public sealed partial class MetadataBackupService
         var indexBytes = await ReadRequiredEntryAsync(zip, ArchiveIndexEntryName, MaximumArchiveIndexBytes, ct).ConfigureAwait(false);
         VerifyHash(indexBytes, manifest.ArchiveIndexSha256, ArchiveIndexEntryName);
         var index = JsonSerializer.Deserialize<ArchiveIndex>(indexBytes, ArchiveIndexOptions);
-        if (index is not { Version: ArchiveSectionVersion, Files.Length: > 0 and <= GogArchiveManifestStore.BackupFileLimit } ||
+        if (index is not { Version: 1 or ArchiveSectionVersion, Files.Length: > 0 } ||
+            (index.Version == ArchiveSectionVersion) != (index.Volume != null) ||
+            index.Files.Length > GogArchiveManifestStore.BackupFileLimit + (index.Volume != null ? 1 : 0) ||
             index.Files.Length + 4 != zip.Entries.Count)
             throw new InvalidDataException("Invalid or unsupported archive metadata backup index.");
 
@@ -119,7 +122,8 @@ public sealed partial class MetadataBackupService
         }
         if (!entries.Keys.ToHashSet(StringComparer.Ordinal).SetEquals([LibraryEntryName, SettingsEntryName, ManifestEntryName, ArchiveIndexEntryName]))
             throw new InvalidDataException("Unexpected archive metadata backup entries.");
-        return GogArchiveManifestStore.ValidateBackupFiles(index.ArchiveId, index.CapturedUtc, manifest.ArchiveStatus, index.Skipped, files, ct);
+        return GogArchiveManifestStore.ValidateBackupFiles(index.ArchiveId, index.CapturedUtc, manifest.ArchiveStatus,
+            index.Skipped, files, index.Volume, ct);
     }
 
     private async Task<ValidatedBackup> ReadManagedBackupAsync(string path, bool materializeContent, bool materializeArchive,
@@ -160,12 +164,40 @@ public sealed partial class MetadataBackupService
                 .ConfigureAwait(false);
             if (backup.ArchiveData == null || !string.Equals(backup.Manifest.ArchiveIndexSha256, reviewed.IndexSha256, StringComparison.Ordinal))
                 return new(GogArchiveRestoreStatus.Stale, []);
-            return await _archiveStore.RestoreBackupAsync(ResolveArchiveSelection(selection), reviewed.Plan with
+            selection = ResolveArchiveSelection(selection);
+            // A failed settings save must not revive the previously persisted consent after restart.
+            if (selected.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey) &&
+                GogArchiveManifestStore.MarkerRestoreKeepsInstallers(selection) &&
+                !await MarkerRestoreRetentionIsSavedAsync(selection, ct).ConfigureAwait(false))
+                return new(GogArchiveRestoreStatus.RetentionNotSaved, []);
+            return await _archiveStore.RestoreBackupAsync(selection, reviewed.Plan with
                 { Backup = backup.ArchiveData }, selected, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return new(GogArchiveRestoreStatus.Cancelled, []);
+        }
+    }
+
+    private async Task<bool> MarkerRestoreRetentionIsSavedAsync(DownloadSettings selection, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = MetadataFileStorage.OpenRead(Path.Combine(_dataRoot, SettingsService.FileName));
+            if (stream.Length > MaximumJsonEntryBytes)
+                return false;
+            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty(nameof(AppSettings.Downloads), out var value) ||
+                value.Deserialize<DownloadSettings>() is not { } persisted)
+                return false;
+            return persisted.GogArchiveIdentity == selection.GogArchiveIdentity &&
+                FileSystemPathIdentity.Equals(ResolveArchiveSelection(persisted).GogArchiveDirectory, selection.GogArchiveDirectory) &&
+                GogArchiveManifestStore.MarkerRestoreKeepsInstallers(persisted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
+        {
+            return false;
         }
     }
 }

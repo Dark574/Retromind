@@ -20,6 +20,7 @@ internal sealed class GogArchiveVolumeException(DownloadReason reason)
 internal sealed class GogArchiveVolume
 {
     internal const string MarkerName = ".retromind-gog-archive-volume-v1";
+    internal const int MarkerSize = 32;
     private readonly StoreDirectoryDeletionHelper.DirectoryIdentity _anchor;
     private readonly string? _token;
     private readonly string? _mountBoundary;
@@ -60,21 +61,19 @@ internal sealed class GogArchiveVolume
                 return volume;
             }
 
-            var identity = settings.GogArchiveIdentity.Split(':');
-            if (identity.Length != 3 || identity[0] != "v1" || !IsToken(identity[1]) ||
-                !int.TryParse(identity[2], out var depth) || depth is < -1 or > 1024)
+            if (!TryReadConfirmedIdentity(settings, out var token, out var depth))
                 throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
             if (LinuxFileSystemHelper.ReadEntryIdentity(root) == null)
                 throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeMissing);
 
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(root);
-            if (ReadToken(directory) != identity[1])
+            if (ReadToken(directory) != token)
             {
                 throw new GogArchiveVolumeException(IsUnavailable(BoundaryPath(root, depth))
                     ? DownloadReason.ArchiveVolumeMissing : DownloadReason.ArchiveVolumeDifferent);
             }
 
-            return new GogArchiveVolume(root, directory, identity[1], BoundaryPath(root, MountBoundaryDepth(directory)));
+            return new GogArchiveVolume(root, directory, token, BoundaryPath(root, MountBoundaryDepth(directory)));
         }
         catch (Exception ex) when (ex is not GogArchiveVolumeException &&
                                    ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -164,15 +163,27 @@ internal sealed class GogArchiveVolume
         if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) is not { } entry)
             return null;
         using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
-        if (stream.Length != 32)
+        if (stream.Length != MarkerSize)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-        Span<byte> token = stackalloc byte[32];
+        Span<byte> token = stackalloc byte[MarkerSize];
         stream.ReadExactly(token);
         var value = Encoding.ASCII.GetString(token);
         return IsToken(value) ? value : throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
     }
 
     private static bool IsToken(string value) => Guid.TryParseExact(value, "N", out _);
+
+    internal static bool TryReadConfirmedIdentity(DownloadSettings settings, out string token, out int depth)
+    {
+        var identity = settings.GogArchiveIdentity?.Split(':');
+        token = string.Empty;
+        depth = -1;
+        if (identity is not ["v1", var value, var boundary] || !IsToken(value) ||
+            !int.TryParse(boundary, out depth) || depth is < -1 or > 1024)
+            return false;
+        token = value;
+        return true;
+    }
 
     private static string? BoundaryPath(string root, int depth)
     {
@@ -191,7 +202,7 @@ internal sealed class GogArchiveVolume
         return current == null || current.Value.MountId == LinuxFileSystemHelper.ReadEntryIdentity(parent)?.MountId;
     }
 
-    private static int MountBoundaryDepth(StoreDirectoryDeletionHelper.DirectoryIdentity directory)
+    internal static int MountBoundaryDepth(StoreDirectoryDeletionHelper.DirectoryIdentity directory)
     {
         var current = directory.Path;
         for (var depth = 0; Path.GetDirectoryName(current) is { } parent; depth++, current = parent)

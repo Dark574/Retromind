@@ -338,10 +338,16 @@ keyring writers are coordinated across multiple Retromind processes.
   remain visible and are neither counted toward retention nor deleted automatically. Restore validates
   again independently of any earlier listing
 - format 2 can include a versioned GOG archive metadata section. The manifest store captures registered
-  assignments and known package metadata with a shared archive lease before ZIP publication. The metadata
-  backup manager retains the last complete ZIP per archive ID through automatic rotation. Archive-only
-  restore requires a confirmed current medium and an explicit selection of missing entries. Library and
-  settings restore use the existing transaction and preserve an existing live archive binding.
+  assignments, known package metadata and the exact archive volume marker with a shared archive lease
+  before ZIP publication. The backup manager retains the last complete ZIP per archive ID through
+  automatic rotation. Archive-only restore requires a confirmed current medium and an explicit selection
+  of missing entries. Library and settings restore use the existing transaction and preserve an existing live archive binding.
+  Archive section version 2 records the volume marker and directory binding. Version 1 remains readable.
+  A missing marker can be restored separately after confirmation, with a matching configured archive ID,
+  a valid surviving manifest and a matching directory binding. The ext filesystem binding can confirm a
+  remount. Otherwise the recorded unique Linux mount, boot and directory identities must still match.
+  Marker recovery requires the keep-all retention setting in the running and persisted profile before
+  publishing the marker without replacing any existing directory entry.
 - the manifest is limited to 64 KiB and each library/settings JSON entry retains a 512 MiB compatibility
   ceiling. Entry streams must end at their declared size and are rejected on the first trailing byte instead
   of being copied without a bound. Listing, retention, and post-write validation hash and parse entries without

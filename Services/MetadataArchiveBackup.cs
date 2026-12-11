@@ -15,15 +15,17 @@ public sealed record MetadataArchiveBackupInfo(MetadataArchiveBackupStatus Statu
     int Skipped = 0);
 
 internal sealed record GogArchiveBackupFile(string Path, byte[] Bytes);
+internal sealed record GogArchiveBackupVolume(ulong Inode, string? FileSystem, string? BootId = null, ulong? MountId = null);
 internal sealed record GogArchiveBackupData(MetadataArchiveBackupInfo Info, GogArchiveManifest Manifest,
-    IReadOnlyList<GogArchiveBackupFile> Files, IReadOnlyDictionary<string, GogArchiveBackupBinding> Bindings);
+    IReadOnlyList<GogArchiveBackupFile> Files, IReadOnlyDictionary<string, GogArchiveBackupBinding> Bindings,
+    GogArchiveBackupVolume? Volume);
 internal sealed record GogArchiveBackupBinding(string Directory, string Name, IReadOnlyList<GogArchiveAssignment> Assignments,
     string SourceDirectory, GogArchivePackageReceipt? Receipt = null);
 internal sealed record GogArchiveBackupCapture(MetadataArchiveBackupStatus Status, GogArchiveBackupData? Data = null);
 
 internal enum GogArchiveRestoreState { Missing, NeedsAssignment, Identical, Conflict, MissingDirectory, Protected }
 internal enum GogArchiveRestoreOutcome { Restored, Skipped, Failed, Uncertain, Cancelled }
-internal enum GogArchiveRestoreStatus { Finished, Stale, Busy, Cancelled, Failed }
+internal enum GogArchiveRestoreStatus { Finished, Stale, Busy, Cancelled, Failed, RetentionNotSaved }
 internal enum GogArchiveEmergencyState
 {
     NotApplicable, Available, IncompleteBackup, ProtectedManifest, LocalBackupAvailable,

@@ -58,12 +58,15 @@ public sealed partial class MetadataBackupViewModel
         selected.Backup.Archive is { ArchiveId: not null, CapturedUtc: not null };
 
     private bool CanSelectArchiveEntries() => !IsBusy && _archiveReview != null &&
-        ArchiveRows.Any(row => row.CanSelect && row.Entry.Key != GogArchiveEmergencyReview.EntryKey);
+        ArchiveRows.Any(CanSelectMissing);
     private bool CanApplyArchive() => !IsBusy && _archiveReview != null && ArchiveRows.Any(row => row.Chosen);
+
+    private static bool CanSelectMissing(ArchiveRestoreRow row) => row.CanSelect &&
+        row.Entry.Key is not (GogArchiveEmergencyReview.EntryKey or GogArchiveManifestStore.RestoreVolumeMarkerKey);
 
     private void SelectMissingArchiveEntries()
     {
-        foreach (var row in ArchiveRows.Where(row => row.CanSelect && row.Entry.Key != GogArchiveEmergencyReview.EntryKey))
+        foreach (var row in ArchiveRows.Where(CanSelectMissing))
             row.Chosen = true;
     }
 
@@ -112,6 +115,11 @@ public sealed partial class MetadataBackupViewModel
                     ArchiveReviewText += " · " + F("SkippedSource", "{0} entries could not be backed up", summary.Skipped);
                 if (reviewed.Plan.Emergency is { } emergency)
                     ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.Emergency." + emergency.State, emergency.State.ToString());
+                else if (ArchiveRows.FirstOrDefault(row => row.Entry.Key == GogArchiveManifestStore.RestoreVolumeMarkerKey) is { } marker)
+                    ArchiveReviewText += Environment.NewLine + (marker.CanSelect
+                        ? F("VolumeMarker.Ready", "The volume marker is missing. The archive at {0} matches the backup.", reviewed.Plan.Root)
+                        : T("MetadataBackup.Archive.VolumeMarker.Retention",
+                            "To restore the volume marker, save “Keep all installer versions” in Download settings first."));
                 else if (ArchiveRows.Count > 0)
                     ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.ReviewNotice",
                         "Select entries to add. The backup may contain assignments that were deliberately removed later. Restored receipts retain their original verification date.");
@@ -133,6 +141,8 @@ public sealed partial class MetadataBackupViewModel
         {
             var prompt = emergency
                 ? T("MetadataBackup.Archive.Emergency.Confirm", "Replace the damaged manifest with the entire archived assignment list? The damaged original will be kept. Assignments removed since the backup may return.")
+                : choices.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey, StringComparer.Ordinal)
+                ? F("VolumeMarker.Confirm", "Restore the missing GOG archive volume marker at {0}?", reviewed.Plan.Root)
                 : F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length);
             if (!await ConfirmAsync(prompt) ||
                 ct.IsCancellationRequested || !ReferenceEquals(_archiveReview, reviewed))
@@ -177,6 +187,8 @@ public sealed partial class MetadataBackupViewModel
             _selectionChanged = selectionChanged;
             Label = entry.Key == GogArchiveEmergencyReview.EntryKey
                 ? T("MetadataBackup.Archive.Emergency.Entry", "Replace damaged archive manifest from this backup")
+                : entry.Key == GogArchiveManifestStore.RestoreVolumeMarkerKey
+                ? T("MetadataBackup.Archive.VolumeMarker.Entry", "Restore missing archive volume marker")
                 : entry.Assignment is { } assignment
                 ? F("Assignment", "{0} · folder assignment to {1}", assignment.ProductTitle ?? $"GOG {assignment.ProductId}", entry.Path)
                 : entry.Path;

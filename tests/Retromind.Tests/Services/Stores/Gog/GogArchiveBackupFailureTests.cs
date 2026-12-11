@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
@@ -221,6 +222,83 @@ public sealed class GogArchiveBackupFailureTests
             Console.WriteLine("checkpoint");
             if (Console.ReadLine() != "publish")
                 throw new IOException("Archive backup probe stopped.");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivateMount_MarkerRecoveryRechecksTheMediaAndAcceptsAnExtRemount(bool useTmpfs)
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
+            return;
+        using var root = new TemporaryDirectory();
+        var target = root.CreateDirectory("archive");
+        var original = root.CreateDirectory("original");
+        var replacement = root.CreateDirectory("replacement");
+        const string markerName = GogArchiveVolume.MarkerName;
+        var marker = Path.Combine(target, markerName);
+        var mounted = false;
+        if (useTmpfs)
+            GogArchiveManifestTests.MountCommand("mount", "-t", "tmpfs", "-o", "size=4m", "tmpfs", original);
+        try
+        {
+            Mount(original);
+            var fixture = MakeFixture(root);
+            PersistSettings(root, fixture.Settings);
+            var volume = GogArchiveVolume.Validate(fixture.Settings);
+            var binding = volume.ReadCleanupBinding();
+            var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+            var markerBytes = File.ReadAllBytes(marker);
+            File.Copy(Path.Combine(target, GogArchiveManifest.FileName), Path.Combine(replacement, GogArchiveManifest.FileName));
+            File.Delete(marker);
+            var reviewed = await Review(fixture, backup);
+            Assert.Equal(binding != null || reviewed.Plan.Backup.Volume?.MountId != null,
+                reviewed.Plan.Entries.Any(row => row.CanSelect));
+
+            Unmount();
+            File.Copy(Path.Combine(original, GogArchiveManifest.FileName), Path.Combine(target, GogArchiveManifest.FileName));
+            Assert.Empty((await Review(fixture, backup)).Plan.Entries);
+            Mount(replacement);
+            Assert.Empty((await Review(fixture, backup)).Plan.Entries);
+            Assert.Equal(GogArchiveRestoreStatus.Stale, (await Restore(reviewed)).Status);
+            Assert.False(File.Exists(marker));
+            Unmount();
+
+            Mount(original);
+            var mountChanged = LinuxFileSystemHelper.ReadEntryIdentity(target)!.Value.MountId != volume.MountId;
+            if (mountChanged)
+                Assert.Equal(GogArchiveRestoreStatus.Stale, (await Restore(reviewed)).Status);
+            var remounted = await Review(fixture, backup);
+            if (binding == null)
+                Assert.Empty(remounted.Plan.Entries);
+            else
+            {
+                Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single((await Restore(remounted)).Entries).Outcome);
+                Assert.Equal(markerBytes, File.ReadAllBytes(marker));
+            }
+
+            Task<GogArchiveRestoreResult> Restore(PreparedArchiveRestore plan) =>
+                fixture.Service.RestoreArchiveMetadataAsync(plan, fixture.Settings, [GogArchiveManifestStore.RestoreVolumeMarkerKey]);
+        }
+        finally
+        {
+            if (mounted)
+                Unmount();
+            if (useTmpfs)
+                GogArchiveManifestTests.MountCommand("umount", original);
+        }
+
+        void Mount(string source)
+        {
+            GogArchiveManifestTests.MountCommand("mount", "--bind", source, target);
+            mounted = true;
+        }
+
+        void Unmount()
+        {
+            GogArchiveManifestTests.MountCommand("umount", target);
+            mounted = false;
         }
     }
 }

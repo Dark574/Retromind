@@ -2986,6 +2986,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="MetadataBackup.Archive.Result.Failed" xml:space="preserve">
     <value>Archive restore could not finish.</value>
   </data>
+  <data name="MetadataBackup.Archive.Result.RetentionNotSaved" xml:space="preserve">
+    <value>Save “Keep all installer versions” for this archive in Download settings before restoring the marker.</value>
+  </data>
   <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
     <value>Restored</value>
   </data>
@@ -3024,6 +3027,18 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="MetadataBackup.Archive.Emergency.MissingDirectory" xml:space="preserve">
     <value>At least one backed-up game folder is missing. Reconnect or recover the original folders before restoring the manifest.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Ready" xml:space="preserve">
+    <value>The volume marker is missing. The archive at {0} matches the backup.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Retention" xml:space="preserve">
+    <value>To restore the volume marker, save “Keep all installer versions” in Download settings first.</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Confirm" xml:space="preserve">
+    <value>Restore the missing GOG archive volume marker at {0}?</value>
+  </data>
+  <data name="MetadataBackup.Archive.VolumeMarker.Entry" xml:space="preserve">
+    <value>Restore missing archive volume marker</value>
   </data>
   <data name="MetadataBackup.Archive.Emergency.Confirm" xml:space="preserve">
     <value>Replace the damaged manifest with the entire archived assignment list? The damaged original will be kept. Assignments removed since the backup may return.</value>

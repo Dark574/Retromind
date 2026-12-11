@@ -38,6 +38,10 @@ internal sealed partial class GogArchiveManifestStore
                     return Unavailable(GogArchiveManifestStatus.ArchiveMismatch);
                 return ReviewRestore(archive, backup, ct).Plan;
             }
+            catch (GogArchiveVolumeException ex)
+            {
+                return ReviewVolumeMarkerRestore(selection, backup) ?? Unavailable(StatusFor(ex));
+            }
             catch (Exception ex) when (IsFileError(ex)) { return Unavailable(StatusFor(ex)); }
 
             GogArchiveRestorePlan Unavailable(GogArchiveManifestStatus status) =>
@@ -67,7 +71,7 @@ internal sealed partial class GogArchiveManifestStore
             assignmentRows.Add(assignment.ProductId, row);
             rows.Add(row);
         }
-        foreach (var file in backup.Files.Where(file => file.Path != GogArchiveManifest.FileName))
+        foreach (var file in backup.Files.Where(file => backup.Bindings.ContainsKey(file.Path)))
         {
             ct.ThrowIfCancellationRequested();
             var binding = backup.Bindings[file.Path];
@@ -150,8 +154,11 @@ internal sealed partial class GogArchiveManifestStore
         var results = new List<GogArchiveRestoredEntry>();
         var reviewed = plan.Entries.Where(row => row.CanSelect && selected.Contains(row.Key)).ToArray();
         var emergency = selected.Contains(GogArchiveEmergencyReview.EntryKey);
-        if (reviewed.Length == 0 || reviewed.Length != selected.Count || emergency && selected.Count != 1)
+        var volumeMarker = selected.Contains(RestoreVolumeMarkerKey);
+        if (reviewed.Length == 0 || reviewed.Length != selected.Count || (emergency || volumeMarker) && selected.Count != 1)
             return new(GogArchiveRestoreStatus.Stale, results);
+        if (volumeMarker)
+            return RestoreVolumeMarker(selection, plan, ct);
         try
         {
             using var archive = Open(selection);

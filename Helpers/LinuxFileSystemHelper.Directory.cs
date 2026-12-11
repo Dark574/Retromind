@@ -208,6 +208,14 @@ internal static partial class LinuxFileSystemHelper
             return $"{fileSystem.Id:X16}:{Identity.Inode:X16}";
         }
 
+        internal ulong? ReadUniqueMountId()
+        {
+            const uint uniqueMountId = 0x4000; // STATX_MNT_ID_UNIQUE, available since Linux 6.8
+            var fd = _handle.DangerousGetHandle().ToInt32();
+            return Statx(fd, "", EmptyPath, uniqueMountId, out var status) == 0 && (status.Mask & uniqueMountId) != 0
+                ? status.MountId : null;
+        }
+
         internal void Flush()
         {
             if (Fsync(_handle) != 0)
