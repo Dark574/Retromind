@@ -2713,7 +2713,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Bereits erfasst</value>
   </data>
   <data name="GogArchive.Adoption.Rejected" xml:space="preserve">
-    <value>Unzureichender Nachweis oder mehrdeutige Zuordnung</value>
+    <value>Nicht übernommen</value>
   </data>
   <data name="GogArchive.Adoption.Saved" xml:space="preserve">
     <value>Verifiziert und übernommen</value>
@@ -3706,6 +3706,15 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>GOG-Installermetadaten fehlen oder sind unvollständig.</value>
   </data>
   <data name="GogArchive.AdoptionIssue.Ambiguous" xml:space="preserve">
-    <value>Installersatz oder Produkt konnten nicht eindeutig bestimmt werden.</value>
+    <value>Der Installersatz lässt sich keinem GOG-Produkt eindeutig zuordnen.</value>
+  </data>
+  <data name="GogArchive.AdoptionIssue.AmbiguousVariants" xml:space="preserve">
+    <value>Mehrere GOG-Varianten passen zu denselben verifizierten Dateien.</value>
+  </data>
+  <data name="GogArchive.Import.Results.CheckedVariants" xml:space="preserve">
+    <value>Berücksichtigte GOG-Varianten ({0}) · {1}</value>
+  </data>
+  <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
+    <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
 </root>

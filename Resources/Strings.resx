@@ -2711,7 +2711,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Previously recorded</value>
   </data>
   <data name="GogArchive.Adoption.Rejected" xml:space="preserve">
-    <value>Insufficient evidence or ambiguous assignment</value>
+    <value>Not taken over</value>
   </data>
   <data name="GogArchive.Adoption.Saved" xml:space="preserve">
     <value>Verified and recorded</value>
@@ -3704,6 +3704,15 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>GOG installer metadata is missing or incomplete.</value>
   </data>
   <data name="GogArchive.AdoptionIssue.Ambiguous" xml:space="preserve">
-    <value>The matching installer set or its product could not be determined unambiguously.</value>
+    <value>The installer set could not be assigned to a single GOG product.</value>
+  </data>
+  <data name="GogArchive.AdoptionIssue.AmbiguousVariants" xml:space="preserve">
+    <value>Multiple GOG variants match the same verified files.</value>
+  </data>
+  <data name="GogArchive.Import.Results.CheckedVariants" xml:space="preserve">
+    <value>GOG variants considered ({0}) · {1}</value>
+  </data>
+  <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
+    <value>GOG offers a newer installer ({0}).</value>
   </data>
 </root>

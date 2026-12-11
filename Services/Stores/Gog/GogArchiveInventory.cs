@@ -111,16 +111,18 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             }
 
             var session = await LoadCatalogAsync(accountGeneration).ConfigureAwait(false);
+            var bindings = adoption?.IsImport == true
+                ? adoption.BoundInstallers.ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer) : null;
             try
             {
-                await VerifyDirectoriesAsync(session).ConfigureAwait(false);
+                await VerifyDirectoriesAsync(session, bindings).ConfigureAwait(false);
                 VerifyArchive(session);
-                if (adoption?.IsImport == true && _catalogStatus != GogArchiveCatalogStatus.AccountChanged &&
+                if (adoption != null && bindings != null && _catalogStatus != GogArchiveCatalogStatus.AccountChanged &&
                     _readStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
                 {
-                    var bindings = adoption.BoundInstallers.ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer);
                     adoption.IncludeUnverifiedAssignments(ExplainUnmatchedInstaller, id => _products.GetValueOrDefault(id),
                         reference => FindBoundInstallerFiles(reference, bindings));
+                    adoption.IncludeNewerOffers(FindNewerOffers);
                 }
                 return Finish(_readStatus, CatalogProducts(), BuildDirectories());
             }
@@ -350,7 +352,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             }
         }
 
-        private async Task VerifyDirectoriesAsync(GogAuthService.CatalogSession? session)
+        private async Task VerifyDirectoriesAsync(GogAuthService.CatalogSession? session,
+            ILookup<string, GogArchiveInstallerReference>? bindings)
         {
             InvalidateCatalogIfNeeded(session);
             if (adoption?.IsImport == true)
@@ -370,6 +373,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     AddRecordedImportPackages(folder);
                 foreach (var candidate in folder.Candidates)
                     await CompareCurrentAsync(folder, candidate.Product, candidate.Variant, candidate.Consistent).ConfigureAwait(false);
+                var localSets = bindings != null && folder.Packages.Count > 0
+                    ? ImportSets(folder, bindings).Select(set => set.Installer).OfType<GogArchiveLocalInstallerSet>().ToArray() : [];
                 folder.Candidates.Clear();
                 if (adoption?.VerifyHistorical != false)
                     await ReadHistoricalAsync(folder).ConfigureAwait(false);
@@ -383,7 +388,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                 if (adoption != null)
                     adoption.Publish(result, folder.Directory.Entry,
                         () => session == null || auth.IsSameCatalogAccount(session),
-                        name => folder.Files.ContainsKey(name) || folder.Skipped.Contains(name), ct);
+                        name => folder.Files.ContainsKey(name) || folder.Skipped.Contains(name), localSets, ct);
                 if (completedDirectories == null)
                     continue;
                 batch.Add(result);

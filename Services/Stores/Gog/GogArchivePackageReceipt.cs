@@ -109,13 +109,17 @@ internal enum GogArchiveAdoptionStatus
 {
     Saved, AlreadyRecorded, Rejected, StaleAssignment, Changed, Busy, InvalidMetadata, Failed, Uncertain
 }
-internal enum GogArchiveAdoptionIssue { None, NoMatchingOffer, ProviderMetadataUnavailable, Ambiguous }
+internal enum GogArchiveAdoptionIssue { None, NoMatchingOffer, ProviderMetadataUnavailable, Ambiguous, AmbiguousVariants }
+internal sealed record GogArchiveVerificationOffer(GogInstallPlatform Platform, string Language, string Version, string? GroupId = null);
 internal sealed record GogArchiveAdoptionItem(string ProductId, string Source, GogArchiveAdoptionStatus Status,
     GogArchivePackageReceipt? Receipt = null, long MetadataBytes = 0, GogArchiveEvidence? Evidence = null,
     GogArchiveAdoptionIssue Issue = GogArchiveAdoptionIssue.None, IReadOnlyList<GogArchivePartResult>? PartIssues = null)
 {
     internal string? ProductTitle { get; init; }
+    internal GogArchiveInstallerReference? LocalInstaller { get; init; }
     internal IReadOnlyList<string> LocalFiles { get; init; } = [];
+    internal IReadOnlyList<GogArchiveVerificationOffer> Variants { get; init; } = [];
+    internal IReadOnlyList<GogArchiveVerificationOffer> NewerOffers { get; init; } = [];
 }
 internal sealed record GogArchiveAdoptionResult(IReadOnlyList<GogArchiveAdoptionItem> Items,
     GogArchiveInventoryMetrics? Metrics, bool Cancelled = false, GogArchiveReadStatus? ReadStatus = null,

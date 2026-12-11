@@ -97,6 +97,15 @@ public sealed class GogArchiveImportResultsViewModel : ViewModelBase
         else if (item.Evidence is { } evidence)
             lines.Add(GogArchiveStrings.Get("Evidence." + evidence, evidence.ToString()));
 
+        if (item.Variants.Count > 1 || item.Issue == GogArchiveAdoptionIssue.AmbiguousVariants && item.Variants.Count > 0)
+            lines.Add(string.Format(CultureInfo.CurrentCulture,
+                GogArchiveStrings.Get("Import.Results.CheckedVariants", "GOG variants considered ({0}) · {1}"),
+                item.Variants.Count, FormatOffers(item.Variants)));
+        if (item.NewerOffers.Count > 0)
+            lines.Add(string.Format(CultureInfo.CurrentCulture,
+                GogArchiveStrings.Get("Import.Results.NewerOffer", "GOG offers a newer installer ({0})."),
+                FormatOffers(item.NewerOffers)));
+
         foreach (var part in item.PartIssues ?? [])
         {
             var detail = part.Status == GogArchivePartStatus.WrongSize && part.ExpectedSize is { } expected &&
@@ -108,6 +117,12 @@ public sealed class GogArchiveImportResultsViewModel : ViewModelBase
         }
         return string.Join(Environment.NewLine, lines);
     }
+
+    private static string FormatOffers(IReadOnlyList<GogArchiveVerificationOffer> offers) => string.Join(" / ",
+        offers.GroupBy(offer => (offer.Platform, offer.Version))
+            .Select(group => string.Join(" · ", new[] { group.Key.Platform.ToString(),
+                string.Join(", ", group.Select(offer => offer.Language).Distinct().Order(StringComparer.Ordinal)),
+                group.Key.Version }.Where(value => value.Length > 0))));
 
     public sealed record ResultRow(string Product, string Installer, string Status, string Finding, string Source,
         bool HasLocalFiles, bool Successful)

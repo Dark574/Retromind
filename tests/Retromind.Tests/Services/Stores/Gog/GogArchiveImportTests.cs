@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -109,9 +110,86 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(files.Order(StringComparer.Ordinal), row.Installer.Split(Environment.NewLine).Order(StringComparer.Ordinal));
         Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "No installer set in the current GOG offer matches this assignment."),
             row.Finding);
+        Assert.Contains("2.51", row.Finding);
         var diagnostics = Assert.Single(api.InventoryErrors.Reports, entry => entry.Code == "GogArchive.ImportVerificationRun").Context!;
         Assert.Equal("0", diagnostics["InstallerBytesRead"]);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SameLocalSetAcrossTenLanguagesProducesOneResultAndKeepsASeparateInstaller(bool sharedLinks)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string folder = "Metro Example";
+        const string newer = "setup_metro_example_3.0.0.19.exe";
+        string[] oldFiles = ["setup_metro_example_2.0.0.2.exe", "setup_metro_example_2.0.0.2-1.bin", "setup_metro_example_2.0.0.2-2.bin"];
+        foreach (var name in oldFiles.Append(newer))
+            root.CreateFile($"archive/{folder}/{name}", name);
+        root.CreateFile($"archive/{folder}/setup_metro_example_3.0.0.19-1.bin", "local extra file without evidence");
+        string[] languages = ["cz", "de", "es", "fr", "hu", "it", "nl", "pl", "ru", "uk"];
+        var common = sharedLinks ? oldFiles.Select(name => api.Part(name, name)).ToArray() : null;
+        var offers = languages.Select(language => api.Group("windows", language, language, "(gog-2)",
+                common ?? oldFiles.Select(name => api.Part(name, name)).ToArray()))
+            .Append(api.Group("windows", "en", "en", "3.0.0.19", api.Part(newer, newer))).ToArray();
+        api.AddProduct("11", folder, [], offers);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new GogArchiveAssignment("11", folder, folder, InstallerSets: [new(folder, oldFiles[0]), new(folder, newer)]));
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+
+        await vm.ResumeImport.ExecuteAsync(null);
+
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+        Assert.Equal(2, report.Rows.Count);
+        var problem = Assert.Single(report.VisibleRows);
+        Assert.Equal(GogArchiveStrings.Get("Adoption.Rejected", "Not taken over"), problem.Status);
+        Assert.Equal(oldFiles, problem.Installer.Split(Environment.NewLine));
+        Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.AmbiguousVariants", "Multiple GOG variants match the same verified files."), problem.Finding);
+        Assert.Contains(string.Join(", ", languages), problem.Finding);
+        Assert.Contains(string.Format(GogArchiveStrings.Get("Import.Results.NewerOffer", "GOG offers a newer installer ({0})."),
+            "Windows · en · 3.0.0.19"), problem.Finding);
+        Assert.Equal(newer, Assert.Single(report.Rows, item => item.Successful).Installer);
+        var receipt = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        Assert.Equal(newer, Assert.Single(receipt.Files).RelativePath);
+        var diagnostics = Assert.Single(api.InventoryErrors.Reports, entry => entry.Code == "GogArchive.ImportVerificationRun").Context!;
+        Assert.Equal("1", diagnostics["SetsRejected"]);
+        Assert.Equal("1", diagnostics["SetsSaved"]);
+        Assert.Equal("4", diagnostics["HashPasses"]);
+        Assert.Equal("4", diagnostics["InstallerOpens"]);
+        Assert.Single(api.ProductsRequested);
+        Assert.Equal(sharedLinks ? 4 : 31, api.DownlinksRequested);
+        Assert.Equal(api.DownlinksRequested, api.ChecksumsRequested);
+    }
+
+    [Fact]
+    public async Task UnmatchedBoundSetsInOneFolderAreReportedSeparatelyEvenWhenAnotherSetWasRecorded()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        string[] installers = ["setup_game_1.0.exe", "setup_game_2.0.exe", "setup_game_3.0.exe"];
+        foreach (var name in installers)
+            root.CreateFile("archive/Game/" + name, name);
+        // An opaque label is displayed as provider metadata, but cannot establish a newer version.
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "one", "(gog-2)", api.Part(installers[2], installers[2])));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game",
+            InstallerSets: installers.Select(name => new GogArchiveInstallerReference("Game", name)).ToImmutableArray()));
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+
+        await vm.ResumeImport.ExecuteAsync(null);
+
+        var report = Assert.IsType<GogArchiveImportResultsViewModel>(vm.LastImportVerification);
+        Assert.Equal(installers[..2], report.VisibleRows.Select(item => item.Installer));
+        Assert.Equal(installers[2], Assert.Single(report.Rows, item => item.Successful).Installer);
+        Assert.All(report.VisibleRows, item => Assert.Equal(
+            GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "No installer set in the current GOG offer matches this assignment."),
+            item.Finding));
+        Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
     }
 
     [Theory]

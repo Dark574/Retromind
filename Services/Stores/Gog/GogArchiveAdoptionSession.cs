@@ -17,6 +17,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 {
     private readonly ILookup<string, GogArchivePackageReceipt> _receiptsBySource =
         index.Receipts.ToLookup(receipt => receipt.SourceDirectory, FileSystemPathIdentity.Comparer);
+    private readonly Dictionary<(string Directory, string? EntryPoint, string Files), int> _importResultIndices = new();
     internal List<GogArchiveAdoptionItem> Items { get; } = [];
     private bool _targetChanged;
     internal bool IsImport => importProducts != null;
@@ -72,7 +73,8 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             store.IsRecordedAtCurrentLocation(settings, snapshot, receipt));
 
     internal void Publish(GogArchiveDirectoryResult directory, LinuxFileSystemHelper.EntryIdentity sourceIdentity,
-        Func<bool> providerSessionCurrent, Func<string, bool> isLocalFile, CancellationToken ct)
+        Func<bool> providerSessionCurrent, Func<string, bool> isLocalFile, IReadOnlyList<GogArchiveLocalInstallerSet> localSets,
+        CancellationToken ct)
     {
         foreach (var package in directory.Packages)
         {
@@ -96,8 +98,8 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 package.Evidence == GogArchiveEvidence.Historical && selection == null && !includeHistorical ||
                 package.RecordedReceipt?.Evidence == GogArchiveReceiptEvidence.Historical && selection == null)
             {
-                var issue = directory.Mapping == GogArchiveMappingStatus.Ambiguous || package.VariantAmbiguous
-                    ? GogArchiveAdoptionIssue.Ambiguous : GogArchiveAdoptionIssue.None;
+                var issue = directory.Mapping == GogArchiveMappingStatus.Ambiguous ? GogArchiveAdoptionIssue.Ambiguous
+                    : package.VariantAmbiguous ? GogArchiveAdoptionIssue.AmbiguousVariants : GogArchiveAdoptionIssue.None;
                 AddResult(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence,
                     Issue: issue));
                 continue;
@@ -115,38 +117,102 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 Issue = package.Evidence == GogArchiveEvidence.Unverified && package.LegacyRevision == null
                     ? GogArchiveAdoptionIssue.ProviderMetadataUnavailable : GogArchiveAdoptionIssue.None });
 
-            void AddResult(GogArchiveAdoptionItem item) => Add(IsImport ? item with
+            void AddResult(GogArchiveAdoptionItem item)
             {
-                ProductTitle = package.Product.HasKnownTitle ? package.Product.Title : assignment.ProductTitle,
-                LocalFiles = names.Where(isLocalFile).Distinct(StringComparer.Ordinal).ToArray()
-            } : item);
+                if (!IsImport)
+                {
+                    Add(item);
+                    return;
+                }
+                var files = names.Where(isLocalFile).ToHashSet(StringComparer.Ordinal);
+                var sets = localSets.Where(set => set.Files.Any(files.Contains)).Take(2).ToArray();
+                var local = sets is [var set] ? set : null;
+                Add(item with
+                {
+                    ProductTitle = package.Product.HasKnownTitle ? package.Product.Title : assignment.ProductTitle,
+                    LocalInstaller = local?.Reference,
+                    LocalFiles = local != null && item.Status == GogArchiveAdoptionStatus.Rejected ? local.Files : files.ToArray(),
+                    Variants = package.Variant.Language.Length == 0 ? [] :
+                        [new(package.Variant.Platform, package.Variant.Language, package.Variant.Version, package.Variant.GroupId)]
+                });
+            }
         }
     }
 
     internal void IncludeUnverifiedAssignments(Func<string, GogArchiveAdoptionIssue> explain,
         Func<string, GogArchiveProduct?> findProduct, Func<GogArchiveInstallerReference, IReadOnlyList<string>> findLocalFiles)
     {
-        var handled = Items.Select(item => item.ProductId).ToHashSet(StringComparer.Ordinal);
-        foreach (var assignment in snapshot.Assignments)
-            if (IncludesProduct(assignment.ProductId) && !handled.Contains(assignment.ProductId))
+        var resultsByProduct = Items.ToLookup(item => item.ProductId, StringComparer.Ordinal);
+        foreach (var assignment in snapshot.Assignments.Where(assignment => IncludesProduct(assignment.ProductId)))
+        {
+            var results = resultsByProduct[assignment.ProductId];
+            var product = findProduct(assignment.ProductId);
+            var unmatched = new GogArchiveAdoptionItem(assignment.ProductId, assignment.RelativePath, GogArchiveAdoptionStatus.Rejected,
+                Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId))
             {
-                var product = findProduct(assignment.ProductId);
-                Add(new(assignment.ProductId, assignment.RelativePath, GogArchiveAdoptionStatus.Rejected,
-                    Evidence: GogArchiveEvidence.Unverified, Issue: explain(assignment.ProductId))
-                {
-                    ProductTitle = product is { HasKnownTitle: true } ? product.Title : assignment.ProductTitle,
-                    LocalFiles = assignment.BoundInstallers.Where(reference =>
-                            IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]))
-                        .SelectMany(findLocalFiles).Distinct(StringComparer.Ordinal).ToArray()
-                });
+                ProductTitle = product is { HasKnownTitle: true } ? product.Title : assignment.ProductTitle
+            };
+            if (assignment.BoundInstallers.IsEmpty && !results.Any())
+                Add(unmatched);
+            foreach (var reference in assignment.BoundInstallers)
+            {
+                if (!IncludesImportSelection(reference.Directory, assignment.ProductId, [reference.FileName]) ||
+                    results.Any(item => item.LocalInstaller == reference || item.Source == reference.Directory &&
+                        item.LocalFiles.Contains(reference.FileName, StringComparer.Ordinal)))
+                    continue;
+                var files = findLocalFiles(reference);
+                Add(files.Count == 0
+                    ? unmatched with { Source = reference.Directory, Issue = GogArchiveAdoptionIssue.None,
+                        Evidence = GogArchiveEvidence.IncompleteOrDamaged, PartIssues = [new(reference.FileName, GogArchivePartStatus.Missing, null)] }
+                    : unmatched with { Source = reference.Directory, LocalInstaller = reference, LocalFiles = files });
             }
+        }
+    }
+
+    internal void IncludeNewerOffers(Func<GogArchiveAdoptionItem, IReadOnlyList<GogArchiveVerificationOffer>> find)
+    {
+        for (var index = 0; index < Items.Count; index++)
+        {
+            var offers = find(Items[index]);
+            if (offers.Count != 0)
+                Items[index] = Items[index] with { NewerOffers = offers };
+        }
     }
 
     private void Add(GogArchiveAdoptionItem result)
     {
         _targetChanged |= result.Status == GogArchiveAdoptionStatus.StaleAssignment;
+        if (IsImport && result.LocalFiles.Count != 0)
+        {
+            var entryPoint = result.LocalInstaller?.FileName;
+            var key = (result.Source, entryPoint, entryPoint == null ? string.Join('\0', result.LocalFiles.Order(StringComparer.Ordinal)) : string.Empty);
+            if (_importResultIndices.TryGetValue(key, out var index))
+            {
+                var previous = Items[index];
+                var preferred = Priority(result) > Priority(previous) ? result : previous;
+                var sameFinding = previous.Status == result.Status && previous.Issue == result.Issue && previous.Evidence == result.Evidence;
+                Items[index] = preferred with
+                {
+                    Variants = previous.Variants.Concat(result.Variants).Distinct().ToArray(),
+                    PartIssues = sameFinding ? (previous.PartIssues ?? []).Concat(result.PartIssues ?? []).Distinct().ToArray() : preferred.PartIssues,
+                    MetadataBytes = previous.MetadataBytes + result.MetadataBytes
+                };
+                return;
+            }
+            _importResultIndices.Add(key, Items.Count);
+        }
         Items.Add(result);
         progress?.Report(result);
+
+        static int Priority(GogArchiveAdoptionItem item) => item.Status switch
+        {
+            GogArchiveAdoptionStatus.Saved => 6,
+            GogArchiveAdoptionStatus.AlreadyRecorded => 5,
+            not GogArchiveAdoptionStatus.Rejected => 4,
+            _ when item.Issue is GogArchiveAdoptionIssue.AmbiguousVariants or GogArchiveAdoptionIssue.Ambiguous => 3,
+            _ when item.PartIssues is { Count: > 0 } => 2,
+            _ => 1
+        };
     }
 
     private bool HasUsableMetadata(GogArchivePackageReceipt receipt) => !index.Issues.Any(issue =>

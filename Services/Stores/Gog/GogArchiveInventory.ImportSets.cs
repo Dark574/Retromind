@@ -10,6 +10,34 @@ public sealed partial class GogArchiveInventory
 {
     private sealed partial class Scan
     {
+        private IReadOnlyList<GogArchiveVerificationOffer> FindNewerOffers(GogArchiveAdoptionItem item)
+        {
+            if (!_metadata.TryGetValue(item.ProductId, out var metadata))
+                return [];
+            var entryPoints = item.LocalFiles.Where(name => LooksLikeInstaller(name) && !IsPart(name)).Take(2).ToArray();
+            if (entryPoints is not [var entry] ||
+                NumericInstallerVersion(GogArchiveImportNames.ReadInstallerTitles(entry, item.ProductTitle).DisplayVersion) is not { } current)
+                return [];
+            var platform = entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? GogInstallPlatform.Windows : GogInstallPlatform.Linux;
+            return metadata.Groups.Where(group => group.Platform == platform && group.Language.Length > 0 && group.HasConsistentFileList &&
+                    NumericInstallerVersion(group.Version) is { } offered && offered > current)
+                .Select(group => new GogArchiveVerificationOffer(group.Platform, group.Language, group.Version)).Distinct().ToArray();
+
+            static Version? NumericInstallerVersion(string? label)
+            {
+                if (string.IsNullOrWhiteSpace(label))
+                    return null;
+                var number = label.Trim();
+                if (number[0] is 'v' or 'V')
+                    number = number[1..];
+                // Compare strictly higher dotted numbers. Equal numbers with different suffixes have no inferred order.
+                if (number.Length > 0 && char.IsAsciiLetter(number[^1]))
+                    number = number[..^1];
+                return Version.TryParse(number, out var parsed)
+                    ? new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0), Math.Max(parsed.Revision, 0)) : null;
+            }
+        }
+
         private IReadOnlyList<string> FindBoundInstallerFiles(GogArchiveInstallerReference reference,
             ILookup<string, GogArchiveInstallerReference> bound)
         {
