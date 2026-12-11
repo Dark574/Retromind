@@ -54,6 +54,9 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(new[] { original.GenerationId, middle.GenerationId }.Order(StringComparer.Ordinal),
             overview.Receipts.Where(receipt => receipt.Cleanup?.HasRemoval == true)
                 .Select(receipt => receipt.GenerationId).Order(StringComparer.Ordinal));
+        var local = store.CheckLocalInventory(fixture.Settings, default);
+        Assert.Equal(GogArchiveLocalStatus.Complete, local.Status);
+        Assert.DoesNotContain(local.Findings, finding => finding.Kind == GogArchiveLocalFindingKind.MissingInstaller);
     }
 
     [Fact]

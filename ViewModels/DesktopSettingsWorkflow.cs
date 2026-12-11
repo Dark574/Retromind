@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
@@ -79,7 +80,8 @@ public sealed class DesktopSettingsWorkflow
         int? initialTabIndex,
         Func<string, Task<bool>> confirm,
         Action markLibraryDirty,
-        Func<Task<bool>> saveData)
+        Func<Task<bool>> saveData,
+        Action<Window>? openGogArchive = null)
     {
         var settingsVm = await CreateViewModelAsync(getRootItems(), gamepadService, initialTabIndex);
         settingsVm.RequestRunnerVersionRemovalConfirmation += runner =>
@@ -128,10 +130,9 @@ public sealed class DesktopSettingsWorkflow
         settingsVm.RequestClose += dialog.Close;
         settingsVm.RequestOpenLibraryHealth += async () =>
         {
-            var healthDialog = new LibraryHealthView
-            {
-                DataContext = new LibraryHealthViewModel(_libraryHealthService, getRootItems())
-            };
+            var healthDialog = new LibraryHealthView();
+            healthDialog.DataContext = new LibraryHealthViewModel(_libraryHealthService, getRootItems(), () => _settings.Downloads,
+                openGogArchive == null ? null : () => openGogArchive(healthDialog));
             await healthDialog.ShowDialog(dialog);
         };
         dialog.Closed += (_, _) => settingsVm.Dispose();

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services;
 
@@ -14,7 +15,8 @@ public enum LibraryHealthIssueKind
     MissingAsset,
     OrphanedAsset,
     MissingLaunchFile,
-    InconsistentEntry
+    InconsistentEntry,
+    GogArchive
 }
 
 public enum LibraryHealthIssueReason
@@ -31,7 +33,8 @@ public enum LibraryHealthIssueReason
     DuplicateNodeId,
     MissingItemId,
     DuplicateItemId,
-    AssetFolderUnreadable
+    AssetFolderUnreadable,
+    ArchiveFinding
 }
 
 public sealed record LibraryHealthIssue(
@@ -40,19 +43,25 @@ public sealed record LibraryHealthIssue(
     string Owner,
     string NodePath,
     string Location,
-    long? SizeBytes = null);
+    long? SizeBytes = null)
+{
+    internal GogArchiveLocalFindingKind? ArchiveFinding { get; init; }
+}
 
 public sealed record LibraryHealthReport(
     IReadOnlyList<LibraryHealthIssue> Issues,
     int NodeCount,
     int ItemCount,
     int AssetReferenceCount,
-    int AssetFileCount);
+    int AssetFileCount)
+{
+    internal GogArchiveLocalCheck? Archive { get; init; }
+}
 
 /// <summary>
 /// Performs a read-only consistency check between the loaded library tree and
-/// Retromind-managed asset folders. It deliberately never traverses game,
-/// prefix, installer, theme, cache, or backup trees.
+/// Retromind-managed asset folders, with a separate metadata check of the
+/// confirmed GOG installer archive.
 /// </summary>
 public sealed class LibraryHealthService
 {
@@ -63,6 +72,11 @@ public sealed class LibraryHealthService
     private readonly string _dataRoot;
     private readonly string _libraryRoot;
     private readonly StringComparer _pathComparer;
+    private readonly GogArchiveManifestStore _archive = new();
+    private GogArchiveLocalCheck? _lastArchiveCheck;
+
+    internal GogArchiveLocalCheck? LastArchiveCheck => Volatile.Read(ref _lastArchiveCheck);
+    internal event Action? ArchiveChecked;
 
     public LibraryHealthService()
         : this(AppPaths.DataRoot, AppPaths.LibraryRoot)
@@ -80,14 +94,50 @@ public sealed class LibraryHealthService
 
     public Task<LibraryHealthReport> ScanAsync(
         IEnumerable<MediaNode> rootNodes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DownloadSettings? downloadSettings = null)
     {
         ArgumentNullException.ThrowIfNull(rootNodes);
 
         // The observable tree belongs to the UI thread. Capture only immutable
         // values here, then perform all filesystem work on a background thread.
         var snapshot = CreateSnapshot(rootNodes, cancellationToken);
-        return Task.Run(() => ScanCore(snapshot, cancellationToken), cancellationToken);
+        return Task.Run(() => ScanWithArchive(snapshot, downloadSettings, cancellationToken), cancellationToken);
+    }
+
+    private LibraryHealthReport ScanWithArchive(LibrarySnapshot snapshot, DownloadSettings? downloadSettings, CancellationToken ct)
+    {
+        if (downloadSettings == null || !GogArchiveTarget.Capture(downloadSettings).IsConfirmed)
+            return ScanCore(snapshot, ct);
+
+        try
+        {
+            var report = ScanCore(snapshot, ct);
+            var archive = _archive.CheckLocalInventory(downloadSettings, ct);
+            ct.ThrowIfCancellationRequested();
+            PublishArchiveCheck(archive);
+            return report with
+            {
+                Archive = archive,
+                Issues = report.Issues.Concat(archive.Findings.Select(finding => new LibraryHealthIssue(
+                    LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
+                    finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
+                    downloadSettings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
+                    { ArchiveFinding = finding.Kind })).ToArray()
+            };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            PublishArchiveCheck(new(GogArchiveTarget.Capture(downloadSettings), GogArchiveLocalStatus.Cancelled,
+                DateTimeOffset.Now, []));
+            throw;
+        }
+    }
+
+    private void PublishArchiveCheck(GogArchiveLocalCheck archive)
+    {
+        Volatile.Write(ref _lastArchiveCheck, archive);
+        ArchiveChecked?.Invoke();
     }
 
     private LibrarySnapshot CreateSnapshot(

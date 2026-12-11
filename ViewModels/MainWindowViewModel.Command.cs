@@ -1285,7 +1285,8 @@ public partial class MainWindowViewModel
             initialTabIndex,
             message => ShowConfirmDialog(owner, message),
             _libraryTracker.MarkDirty,
-            SaveData);
+            SaveData,
+            healthDialog => _downloads.ShowGogArchive(healthDialog, showLocalCheck: true));
 
         settingsVm.RequestOpenHelpGuides += OpenHelpGuides;
         settingsVm.RequestSortPreviewRefresh += UpdateContent;

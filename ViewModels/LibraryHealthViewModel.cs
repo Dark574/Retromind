@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
@@ -27,6 +29,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
 {
     private readonly LibraryHealthService _service;
     private readonly IReadOnlyList<MediaNode> _rootNodes;
+    private readonly Func<DownloadSettings?>? _getDownloadSettings;
+    private readonly Action? _openArchive;
     private readonly List<LibraryHealthIssueRow> _allRows = new();
     private CancellationTokenSource? _scanCts;
     private LibraryHealthReport? _report;
@@ -55,7 +59,7 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     public string Title => T("LibraryHealth.Title", "Library check");
     public string Description => T(
         "LibraryHealth.Description",
-        "Checks library references and Retromind-managed media folders without changing or deleting anything.");
+        "Checks library references, managed media folders and the confirmed GOG installer archive.");
     public string ScanText => T("LibraryHealth.Scan", "Check again");
     public string CancelText => T("Button_Cancel", "Cancel");
     public string CopyReportText => T("LibraryHealth.CopyReport", "Copy report");
@@ -75,7 +79,13 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         "Orphan detection is limited to the managed media folders of existing categories. Game folders, prefixes, installers, themes, caches and backups are never scanned as orphaned media.");
 
     public bool HasStatusText => !string.IsNullOrWhiteSpace(StatusText);
-    public bool ShowEmptyResult => HasReport && !IsScanning && _allRows.Count == 0;
+    public bool ShowEmptyResult => HasReport && !IsScanning && _allRows.Count == 0 &&
+        (_report?.Archive is not { } archive || archive.Status == GogArchiveLocalStatus.Complete);
+    public bool HasArchiveStatus => _report?.Archive != null;
+    public bool CanOpenArchive => HasArchiveStatus && _openArchive != null;
+    public string ArchiveStatusText => _report?.Archive is { } archive
+        ? GogArchiveStrings.LocalCheck + " · " + GogArchiveStrings.DescribeLocalCheck(archive) : string.Empty;
+    public string OpenArchiveText => DownloadStrings.Archive;
     public int MissingAssetCount => Count(LibraryHealthIssueKind.MissingAsset);
     public int OrphanedAssetCount => Count(LibraryHealthIssueKind.OrphanedAsset);
     public int MissingLaunchFileCount => Count(LibraryHealthIssueKind.MissingLaunchFile);
@@ -87,6 +97,7 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     public IAsyncRelayCommand ScanCommand { get; }
     public IRelayCommand CancelCommand { get; }
     public IAsyncRelayCommand CopyReportCommand { get; }
+    public IRelayCommand OpenArchiveCommand { get; }
     public IRelayCommand CloseCommand { get; }
 
     public event Func<string, Task>? RequestCopy;
@@ -94,23 +105,29 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
 
     public LibraryHealthViewModel(
         LibraryHealthService service,
-        IEnumerable<MediaNode> rootNodes)
+        IEnumerable<MediaNode> rootNodes,
+        Func<DownloadSettings?>? getDownloadSettings = null,
+        Action? openArchive = null)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _rootNodes = rootNodes?.ToArray() ?? throw new ArgumentNullException(nameof(rootNodes));
+        _getDownloadSettings = getDownloadSettings;
+        _openArchive = openArchive;
         FilterOptions =
         [
             new(null, T("LibraryHealth.Filter.All", "All findings")),
             new(LibraryHealthIssueKind.MissingAsset, T("LibraryHealth.Filter.MissingAssets", "Missing media")),
             new(LibraryHealthIssueKind.OrphanedAsset, T("LibraryHealth.Filter.OrphanedAssets", "Orphaned media")),
             new(LibraryHealthIssueKind.MissingLaunchFile, T("LibraryHealth.Filter.MissingLaunchFiles", "Missing launch files")),
-            new(LibraryHealthIssueKind.InconsistentEntry, T("LibraryHealth.Filter.InconsistentEntries", "Inconsistent entries"))
+            new(LibraryHealthIssueKind.InconsistentEntry, T("LibraryHealth.Filter.InconsistentEntries", "Inconsistent entries")),
+            new(LibraryHealthIssueKind.GogArchive, GogArchiveStrings.LocalCheck)
         ];
         _selectedFilter = FilterOptions[0];
 
         ScanCommand = new AsyncRelayCommand(ScanAsync, () => !IsScanning);
         CancelCommand = new RelayCommand(CancelScan, () => IsScanning);
         CopyReportCommand = new AsyncRelayCommand(CopyReportAsync, () => HasReport && !IsScanning);
+        OpenArchiveCommand = new RelayCommand(() => _openArchive?.Invoke());
         CloseCommand = new RelayCommand(Close);
     }
 
@@ -141,11 +158,17 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         _scanCts?.Dispose();
         _scanCts = new CancellationTokenSource();
         IsScanning = true;
+        if (_report != null)
+        {
+            _report = null;
+            HasReport = false;
+            BuildRows(null);
+        }
         StatusText = T("LibraryHealth.Scanning", "Checking library...");
 
         try
         {
-            _report = await _service.ScanAsync(_rootNodes, _scanCts.Token);
+            _report = await _service.ScanAsync(_rootNodes, _scanCts.Token, _getDownloadSettings?.Invoke());
             BuildRows(_report);
             HasReport = true;
             StatusText = string.Format(
@@ -173,12 +196,12 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void BuildRows(LibraryHealthReport report)
+    private void BuildRows(LibraryHealthReport? report)
     {
         _allRows.Clear();
-        _allRows.AddRange(report.Issues.Select(issue => new LibraryHealthIssueRow(
+        _allRows.AddRange((report?.Issues ?? []).Select(issue => new LibraryHealthIssueRow(
             issue,
-            GetIssueText(issue.Reason),
+            issue.ArchiveFinding is { } finding ? GogArchiveStrings.LocalFinding(finding) : GetIssueText(issue.Reason),
             string.IsNullOrWhiteSpace(issue.Owner) ? "–" : issue.Owner,
             string.IsNullOrWhiteSpace(issue.NodePath) ? "–" : issue.NodePath,
             string.IsNullOrWhiteSpace(issue.Location) ? "–" : issue.Location,
@@ -191,6 +214,9 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(InconsistentEntryCount));
         OnPropertyChanged(nameof(OrphanedAssetSizeText));
         OnPropertyChanged(nameof(ShowEmptyResult));
+        OnPropertyChanged(nameof(ArchiveStatusText));
+        OnPropertyChanged(nameof(HasArchiveStatus));
+        OnPropertyChanged(nameof(CanOpenArchive));
     }
 
     private void ApplyFilter()
@@ -214,6 +240,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         var builder = new StringBuilder();
         builder.AppendLine(Title);
         builder.AppendLine(StatusText);
+        if (HasArchiveStatus)
+            builder.AppendLine(ArchiveStatusText);
         builder.AppendLine();
         foreach (var row in _allRows)
         {

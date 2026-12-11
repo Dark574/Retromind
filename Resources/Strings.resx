@@ -1482,7 +1482,7 @@ The program may not have started correctly.</value>
     <data name="LibraryHealth.SettingsHint" xml:space="preserve"><value>Find missing references, orphaned media files and inconsistent library entries. The check does not change or delete anything.</value></data>
     <data name="LibraryHealth.Open" xml:space="preserve"><value>Check library...</value></data>
     <data name="LibraryHealth.Title" xml:space="preserve"><value>Library check</value></data>
-    <data name="LibraryHealth.Description" xml:space="preserve"><value>Checks library references and Retromind-managed media folders without changing or deleting anything.</value></data>
+    <data name="LibraryHealth.Description" xml:space="preserve"><value>Checks library references, managed media folders and the confirmed GOG installer archive.</value></data>
     <data name="LibraryHealth.Scan" xml:space="preserve"><value>Check again</value></data>
     <data name="LibraryHealth.CopyReport" xml:space="preserve"><value>Copy report</value></data>
     <data name="LibraryHealth.Header.Type" xml:space="preserve"><value>Problem</value></data>
@@ -2400,6 +2400,51 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.AssignmentPath" xml:space="preserve">
     <value>Relative folder path</value>
+  </data>
+  <data name="GogArchive.Local.Title" xml:space="preserve">
+    <value>Local archive check</value>
+  </data>
+  <data name="GogArchive.Local.OpenImport" xml:space="preserve">
+    <value>Open import assistant</value>
+  </data>
+  <data name="GogArchive.Local.Verify" xml:space="preserve">
+    <value>Verify installers in assigned folders</value>
+  </data>
+  <data name="GogArchive.Local.MissingDirectory" xml:space="preserve">
+    <value>Assigned archive folder missing</value>
+  </data>
+  <data name="GogArchive.Local.MissingInstaller" xml:space="preserve">
+    <value>Registered installer file missing</value>
+  </data>
+  <data name="GogArchive.Local.ChangedInstaller" xml:space="preserve">
+    <value>Installer metadata differs from the receipt</value>
+  </data>
+  <data name="GogArchive.Local.InstallerCandidate" xml:space="preserve">
+    <value>Installer candidate awaiting verification</value>
+  </data>
+  <data name="GogArchive.Local.UnassignedDirectory" xml:space="preserve">
+    <value>Unassigned folder with installer candidates</value>
+  </data>
+  <data name="GogArchive.Local.Unreadable" xml:space="preserve">
+    <value>Archive entry could not be checked</value>
+  </data>
+  <data name="GogArchive.Local.Status.Complete" xml:space="preserve">
+    <value>{0:N0} registered products checked by file metadata · {1:N0} findings</value>
+  </data>
+  <data name="GogArchive.Local.Status.Partial" xml:space="preserve">
+    <value>Archive check incomplete · {1:N0} findings in the readable areas</value>
+  </data>
+  <data name="GogArchive.Local.Status.Busy" xml:space="preserve">
+    <value>Archive check deferred because an archive write is in progress. Run the library check again.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Changed" xml:space="preserve">
+    <value>The archive changed during the check. Run the library check again.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Unavailable" xml:space="preserve">
+    <value>The archive could not be checked.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Cancelled" xml:space="preserve">
+    <value>Archive check cancelled.</value>
   </data>
   <data name="GogArchive.Manifest.Ready" xml:space="preserve">
     <value>Archive manifest loaded.</value>

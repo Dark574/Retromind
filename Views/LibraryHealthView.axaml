@@ -102,11 +102,14 @@
 
         <StackPanel Grid.Row="5" Spacing="4">
             <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatusText}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ArchiveStatusText}" IsVisible="{Binding HasArchiveStatus}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ScopeHint}" TextWrapping="Wrap" FontSize="11" Opacity="0.6" />
         </StackPanel>
 
         <Grid Grid.Row="6" ColumnDefinitions="Auto,*,Auto">
             <Button Grid.Column="0" Content="{Binding CopyReportText}" Command="{Binding CopyReportCommand}" />
+            <Button Grid.Column="1" Content="{Binding OpenArchiveText}" Command="{Binding OpenArchiveCommand}"
+                    IsVisible="{Binding CanOpenArchive}" HorizontalAlignment="Left" Margin="8,0,0,0" />
             <Button Grid.Column="2" Content="{Binding CloseText}" Command="{Binding CloseCommand}" IsCancel="True" />
         </Grid>
     </Grid>

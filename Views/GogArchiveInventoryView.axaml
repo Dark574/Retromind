@@ -47,9 +47,25 @@
                         <ComboBox ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
                                   PlaceholderText="{x:Static p:GogArchiveStrings.AnyLanguage}" ItemTemplate="{StaticResource ArchiveFilterLabel}" />
                     </WrapPanel>
-                    <Expander Grid.Row="3" Header="{x:Static p:GogArchiveStrings.MetadataProblems}" IsVisible="{Binding HasOverviewIssues}">
-                        <ListBox ItemsSource="{Binding OverviewIssues}" MaxHeight="110" />
-                    </Expander>
+                    <StackPanel Grid.Row="3" Spacing="6">
+                        <Expander Header="{x:Static p:GogArchiveStrings.MetadataProblems}" IsVisible="{Binding HasOverviewIssues}">
+                            <ListBox ItemsSource="{Binding OverviewIssues}" MaxHeight="105" />
+                        </Expander>
+                        <Expander Header="{x:Static p:GogArchiveStrings.LocalCheck}" IsVisible="{Binding HasLocalArchiveCheck}"
+                                  IsExpanded="{Binding ShowLocalArchive, Mode=TwoWay}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding LocalArchiveSummary}" TextWrapping="Wrap" />
+                                <ListBox ItemsSource="{Binding LocalArchiveFindings}" MaxHeight="130"
+                                         IsVisible="{Binding HasLocalArchiveFindings}" />
+                                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                    <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding OpenLocalImport}"
+                                            IsVisible="{Binding CanReviewUnassignedArchive}" />
+                                    <Button Content="{x:Static p:GogArchiveStrings.VerifyLocalInstallers}" Command="{Binding ResumeImport}"
+                                            IsVisible="{Binding CanVerifyLocalArchive}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
                     <Grid Grid.Row="4" ColumnDefinitions="2*,3*" ColumnSpacing="14">
                         <ListBox ItemsSource="{Binding OverviewProducts}" SelectedItem="{Binding SelectedOverviewProduct}">
                             <ListBox.ItemTemplate>

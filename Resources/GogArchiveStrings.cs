@@ -1,3 +1,6 @@
+using System.Globalization;
+using Retromind.Services.Stores.Gog;
+
 namespace Retromind.Resources;
 
 public static class GogArchiveStrings
@@ -67,6 +70,21 @@ public static class GogArchiveStrings
     public static string ImportFetchTitle => Get("Import.FetchTitle", "Load GOG title");
     public static string ImportSelectAll => Get("Import.SelectAll", "Select all clear suggestions");
     public static string ImportResume => Get("Import.Resume", "Continue verification");
+    public static string LocalCheck => Get("Local.Title", "Local archive check");
+    public static string OpenImport => Get("Local.OpenImport", "Open import assistant");
+    public static string VerifyLocalInstallers => Get("Local.Verify", "Verify installers in assigned folders");
+
+    internal static string LocalFinding(GogArchiveLocalFindingKind kind) => Get("Local." + kind, kind.ToString());
+
+    internal static string DescribeLocalCheck(GogArchiveLocalCheck report)
+    {
+        var status = string.Format(CultureInfo.CurrentCulture, Get("Local.Status." + report.Status, report.Status.ToString()),
+            report.ProductCount, report.Findings.Count);
+        if (report.ManifestStatus is { } manifest)
+            status += " " + Get("Manifest." + manifest, manifest.ToString());
+        return $"{report.CheckedAt.ToLocalTime():g} · {status}";
+    }
+
     public static string ImportHistorical => Get("Import.Historical", "Include proven historical sets");
     public static string ImportSave => Get("Import.Save", "Confirm and save selection");
 }

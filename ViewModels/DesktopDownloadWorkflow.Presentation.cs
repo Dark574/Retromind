@@ -45,10 +45,12 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
-    private void ShowGogArchive(Window owner)
+    internal void ShowGogArchive(Window owner, bool showLocalCheck = false)
     {
         if (_gogArchiveWindow is { } existing)
         {
+            if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
+                archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
             existing.Activate();
             return;
         }
@@ -58,6 +60,14 @@ internal sealed partial class DesktopDownloadWorkflow
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
             enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync);
+        model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
+        void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_gogArchiveWindow, dialog))
+                model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck);
+        });
+        if (libraryHealth != null)
+            libraryHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
         dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
@@ -96,6 +106,8 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closed += (_, _) =>
         {
             gogDownloads.ArchivePublished -= RefreshPublished;
+            if (libraryHealth != null)
+                libraryHealth.ArchiveChecked -= RefreshLocalCheck;
             CleanupChanged -= RefreshCleanup;
             model.Dispose();
             _gogArchiveWindow = null;

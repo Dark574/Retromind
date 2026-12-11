@@ -67,6 +67,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
+        OpenLocalImport = new RelayCommand(() => SelectedArchiveTab = 2);
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
@@ -113,6 +114,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             ResetImportPreview();
             ResetCleanupPreview();
             SetManifest(null);
+            RefreshLocalArchiveCheck();
             AssignmentPath = string.Empty;
             ManualId = string.Empty;
             Status = string.Empty;

@@ -1319,14 +1319,21 @@ separate statistics database or persisted aggregate state.
 
 ## Library health check
 
-`LibraryHealthService` performs an explicitly read-only, cancelable comparison between the loaded library tree
-and the filesystem. It reports missing or invalid asset references, missing launch files, duplicate identities or
+`LibraryHealthService` performs a read-only, cancelable comparison of the loaded library tree with
+the filesystem. It reports missing or invalid asset references, missing launch files, duplicate identities or
 asset references, and unreferenced files in the immediate managed asset folders of existing nodes.
 
 The orphan scan deliberately does not recurse indiscriminately through `Library/`: game installations, Wine/Proton
 prefixes, GOG staging data, themes, caches, and backups are outside its scope. Shared asset paths remain live as long
 as at least one node or item references them. The settings **Data** tab opens the report dialog; scanning and copying
 the report never mutates JSON or deletes files.
+
+The same dialog checks the confirmed GOG offline installer archive independently of the library tree.
+The check uses the archive manifest, package receipts and installer file metadata. It reports missing
+or possibly changed installers and unrecorded candidates, including directories with no assignment.
+The archive overview displays the last check for the same target. Candidate actions use the existing
+import and explicit verification flows. An unavailable medium, an active archive writer or an
+incomplete check is indicated separately. The local check makes no provider requests and hashes no installer files.
 
 ## Import and metadata flow
 - `ImportService`: recursive local file import with multi-disc grouping/labeling

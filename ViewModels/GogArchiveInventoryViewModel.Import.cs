@@ -359,6 +359,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
         var historical = ImportHistorical;
+        SelectedArchiveTab = 2;
         IsPackageBusy = true;
         try
         {

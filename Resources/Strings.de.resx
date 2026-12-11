@@ -1480,7 +1480,7 @@ Möglicherweise wurde das Programm nicht korrekt gestartet.</value>
     <data name="LibraryHealth.SettingsHint" xml:space="preserve"><value>Findet fehlende Referenzen, verwaiste Mediendateien und inkonsistente Bibliothekseinträge. Die Prüfung verändert oder löscht nichts.</value></data>
     <data name="LibraryHealth.Open" xml:space="preserve"><value>Bibliothek prüfen...</value></data>
     <data name="LibraryHealth.Title" xml:space="preserve"><value>Bibliotheksprüfung</value></data>
-    <data name="LibraryHealth.Description" xml:space="preserve"><value>Prüft Bibliotheksreferenzen und von Retromind verwaltete Medienordner, ohne etwas zu verändern oder zu löschen.</value></data>
+    <data name="LibraryHealth.Description" xml:space="preserve"><value>Prüft Bibliotheksreferenzen, verwaltete Medienordner und das bestätigte GOG-Installer-Archiv.</value></data>
     <data name="LibraryHealth.Scan" xml:space="preserve"><value>Erneut prüfen</value></data>
     <data name="LibraryHealth.CopyReport" xml:space="preserve"><value>Bericht kopieren</value></data>
     <data name="LibraryHealth.Header.Type" xml:space="preserve"><value>Problem</value></data>
@@ -2402,6 +2402,51 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.AssignmentPath" xml:space="preserve">
     <value>Relativer Verzeichnispfad</value>
+  </data>
+  <data name="GogArchive.Local.Title" xml:space="preserve">
+    <value>Lokale Archivprüfung</value>
+  </data>
+  <data name="GogArchive.Local.OpenImport" xml:space="preserve">
+    <value>Importassistent öffnen</value>
+  </data>
+  <data name="GogArchive.Local.Verify" xml:space="preserve">
+    <value>Installer in zugeordneten Ordnern verifizieren</value>
+  </data>
+  <data name="GogArchive.Local.MissingDirectory" xml:space="preserve">
+    <value>Zugeordneter Archivordner fehlt</value>
+  </data>
+  <data name="GogArchive.Local.MissingInstaller" xml:space="preserve">
+    <value>Registrierte Installer-Datei fehlt</value>
+  </data>
+  <data name="GogArchive.Local.ChangedInstaller" xml:space="preserve">
+    <value>Installer-Dateimerkmale weichen vom Beleg ab</value>
+  </data>
+  <data name="GogArchive.Local.InstallerCandidate" xml:space="preserve">
+    <value>Installer-Kandidat zur Prüfung</value>
+  </data>
+  <data name="GogArchive.Local.UnassignedDirectory" xml:space="preserve">
+    <value>Nicht zugeordneter Ordner mit Installer-Kandidaten</value>
+  </data>
+  <data name="GogArchive.Local.Unreadable" xml:space="preserve">
+    <value>Archiveintrag konnte nicht geprüft werden</value>
+  </data>
+  <data name="GogArchive.Local.Status.Complete" xml:space="preserve">
+    <value>{0:N0} registrierte Produkte anhand der Dateimerkmale geprüft · {1:N0} Befunde</value>
+  </data>
+  <data name="GogArchive.Local.Status.Partial" xml:space="preserve">
+    <value>Archivprüfung unvollständig · {1:N0} Befunde in den lesbaren Bereichen</value>
+  </data>
+  <data name="GogArchive.Local.Status.Busy" xml:space="preserve">
+    <value>Archivprüfung wegen eines laufenden Schreibvorgangs zurückgestellt. Starte die Bibliotheksprüfung erneut.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Changed" xml:space="preserve">
+    <value>Das Archiv hat sich während der Prüfung geändert. Starte die Bibliotheksprüfung erneut.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Unavailable" xml:space="preserve">
+    <value>Das Archiv konnte nicht geprüft werden.</value>
+  </data>
+  <data name="GogArchive.Local.Status.Cancelled" xml:space="preserve">
+    <value>Archivprüfung abgebrochen.</value>
   </data>
   <data name="GogArchive.Manifest.Ready" xml:space="preserve">
     <value>Archivmanifest geladen.</value>

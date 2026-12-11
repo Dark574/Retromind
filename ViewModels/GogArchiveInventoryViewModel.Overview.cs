@@ -16,6 +16,8 @@ namespace Retromind.ViewModels;
 public sealed partial class GogArchiveInventoryViewModel
 {
     private GogArchiveOverview? _overview;
+    private GogArchiveLocalCheck? _lastLocalCheck;
+    private bool _showLocalArchive;
     private GogArchiveComparison? _lastComparison;
     private string _overviewStatus = string.Empty;
     private string _overviewSummary = string.Empty;
@@ -35,6 +37,46 @@ public sealed partial class GogArchiveInventoryViewModel
     public IReadOnlyList<OverviewProductRow> OverviewProducts { get => _visibleProducts; private set => SetProperty(ref _visibleProducts, value); }
     public IReadOnlyList<string> OverviewIssues { get => _overviewIssues; private set => SetProperty(ref _overviewIssues, value); }
     public bool HasOverviewIssues => OverviewIssues.Count > 0;
+    public IRelayCommand OpenLocalImport { get; }
+    public bool ShowLocalArchive
+    {
+        get => _showLocalArchive;
+        set => SetProperty(ref _showLocalArchive, value);
+    }
+
+    private GogArchiveLocalCheck? LocalArchive => _lastLocalCheck is { } report &&
+        ConfirmedSelectionFor(Root) is { } settings && report.Target == GogArchiveTarget.Capture(settings) ? report : null;
+
+    public bool HasLocalArchiveCheck => LocalArchive != null;
+    public string LocalArchiveSummary => LocalArchive is { } report ? GogArchiveStrings.DescribeLocalCheck(report) : string.Empty;
+    public bool HasLocalArchiveFindings => LocalArchive?.Findings.Count > 0;
+    public bool CanReviewUnassignedArchive => LocalArchive?.Findings.Any(finding => finding.NeedsAssignment) == true;
+    public bool CanVerifyLocalArchive => LocalArchive?.Findings.Any(finding =>
+        finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate && !finding.NeedsAssignment) == true;
+    public IReadOnlyList<string> LocalArchiveFindings => LocalArchive?.Findings.Select(finding =>
+        GogArchiveStrings.LocalFinding(finding.Kind) + " · " +
+        (finding.Assignment?.ProductTitle is { } title ? title + " · " : string.Empty) + finding.Path).ToArray() ?? [];
+
+    internal void SetLocalArchiveCheck(GogArchiveLocalCheck? report, bool show = false)
+    {
+        _lastLocalCheck = report;
+        RefreshLocalArchiveCheck();
+        if (show && HasLocalArchiveCheck)
+        {
+            SelectedArchiveTab = 0;
+            ShowLocalArchive = true;
+        }
+    }
+
+    private void RefreshLocalArchiveCheck()
+    {
+        OnPropertyChanged(nameof(HasLocalArchiveCheck));
+        OnPropertyChanged(nameof(LocalArchiveSummary));
+        OnPropertyChanged(nameof(HasLocalArchiveFindings));
+        OnPropertyChanged(nameof(CanReviewUnassignedArchive));
+        OnPropertyChanged(nameof(CanVerifyLocalArchive));
+        OnPropertyChanged(nameof(LocalArchiveFindings));
+    }
 
     public string TitleSearch
     {
@@ -111,6 +153,7 @@ public sealed partial class GogArchiveInventoryViewModel
         SetManifest(manifest);
         _overview = overview;
         OverviewStatus = Describe(manifest);
+        RefreshLocalArchiveCheck();
         RebuildOverview();
         RefreshPackageCommands();
     }

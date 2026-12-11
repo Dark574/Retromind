@@ -29,35 +29,7 @@ internal sealed partial class GogArchiveManifestStore
             try
             {
                 using var archive = Open(selection);
-                var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
-                var manifest = Read(archive);
-                var directories = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
-                var receipts = new List<GogArchivePackageReceipt>();
-                var issues = new List<GogArchiveReceiptIssue>();
-                var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp);
-                if (!result.CanCompare)
-                    return result;
-
-                foreach (var path in manifest.Assignments.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories);
-                }
-                var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
-                receipts.RemoveAll(receipt =>
-                {
-                    var recorded = receipt.Assignment;
-                    if (assignments.TryGetValue(recorded.ProductId, out var current) &&
-                        SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
-                            receipt.Files.Select(file => file.RelativePath)))
-                        return false;
-                    issues.Add(new(FromDirectory(recorded.RelativePath, receipt.FileName),
-                        GogArchiveReceiptProblem.PreviousAssignment, recorded.ProductId));
-                    return true;
-                });
-                if (!MatchesOverview(archive, result, ct))
-                    throw new IOException("The archive metadata changed while the overview was read.");
-                return result;
+                return ReadOverview(archive, ct);
             }
             catch (Exception ex) when (IsFileError(ex))
             {
@@ -65,6 +37,39 @@ internal sealed partial class GogArchiveManifestStore
                     new Dictionary<string, GogArchiveDirectoryObservation>());
             }
         }, ct);
+
+    private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct)
+    {
+        var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+        var manifest = Read(archive);
+        var directories = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
+        var receipts = new List<GogArchivePackageReceipt>();
+        var issues = new List<GogArchiveReceiptIssue>();
+        var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp);
+        if (!result.CanCompare)
+            return result;
+
+        foreach (var path in manifest.Assignments.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories);
+        }
+        var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+        receipts.RemoveAll(receipt =>
+        {
+            var recorded = receipt.Assignment;
+            if (assignments.TryGetValue(recorded.ProductId, out var current) &&
+                SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
+                    receipt.Files.Select(file => file.RelativePath)))
+                return false;
+            issues.Add(new(FromDirectory(recorded.RelativePath, receipt.FileName),
+                GogArchiveReceiptProblem.PreviousAssignment, recorded.ProductId));
+            return true;
+        });
+        if (!MatchesOverview(archive, result, ct))
+            throw new IOException("The archive metadata changed while the overview was read.");
+        return result;
+    }
 
     internal bool IsCurrentOverview(DownloadSettings selection, GogArchiveOverview overview, CancellationToken ct)
     {
