@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
@@ -1139,6 +1140,124 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             Assert.Equal(2, GogArchiveAdoptionTests.ReceiptPaths(root).Length);
         }).WaitAsync(TimeSpan.FromSeconds(45));
     }
+
+    [Fact]
+    public async Task ExeFilterTogglePreservesSelectionsAndAssignmentsWithoutRescanning()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11", "12", "13"], ["11", "12", "13"]);
+        const string installer = "setup_archive_game_1.2_(1234).ExE";
+        const string storedInstaller = "INSTALL.EXE";
+        var generics = new[] { "buck1.exe", "BUCK2.EXE", "BuCk3.eXe", "INSTALL.EXE" };
+        foreach (var name in generics)
+            root.CreateFile($"archive/Misc/{name}", name);
+        root.CreateFile($"archive/Archive Game/{installer}", "GOG installer");
+        root.CreateFile($"archive/Saved Game/{storedInstaller}", "manually assigned installer");
+        api.AddProduct("11", "Archive Game", []);
+        api.AddProduct("12", "Manual Game", []);
+        api.AddProduct("13", "Saved Game", []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new GogArchiveAssignment("13", "Saved Game", "Saved Game", InstallerSets: [new("Saved Game", storedInstaller)]));
+        var before = Snapshot(root);
+        var manifest = File.ReadAllText(GogArchiveManifestTests.Primary(root));
+        var timeout = TimeSpan.FromSeconds(10);
+
+        AvaloniaTestDispatcher.EnsureStarted();
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            using var windows = new ManagedTestWindows(_ => { });
+            using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+                _ => throw new InvalidOperationException("Filtering must not ask to save."), setup.Store);
+            var archive = new GogArchiveInventoryView { DataContext = vm };
+            archive.Show(windows.Owner);
+            vm.SelectedArchiveTab = 2;
+            vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == null);
+            await vm.FindImportSuggestions.ExecuteAsync(null).WaitAsync(timeout);
+
+            var checkbox = Assert.Single(archive.GetVisualDescendants().OfType<CheckBox>(),
+                control => Equals(control.Content, GogArchiveStrings.ShowGenericFiles));
+            var list = Assert.Single(archive.GetVisualDescendants().OfType<ListBox>(),
+                control => ReferenceEquals(control.ItemsSource, vm.ImportRows));
+            var suggested = Assert.Single(vm.ImportRows, row => row.LocalFileName == installer);
+            var confirmed = Assert.Single(vm.ImportRows, row => row.PreviousProductId == "13");
+            Assert.False(checkbox.IsChecked);
+            Assert.DoesNotContain(vm.ImportRows, row => row.SourceFolder == "Misc");
+            suggested.Chosen = true;
+            list.SelectedItem = suggested;
+            var requests = api.RequestPaths.ToArray();
+            var diagnosticCount = api.InventoryErrors.Reports.Count();
+            using var scan = new GogArchiveManifestTests.OpenMonitor([root.GetPath("archive/Misc")]);
+
+            checkbox.IsChecked = true;
+            Assert.True(vm.ShowGenericImportFiles);
+            Assert.Same(suggested, list.SelectedItem);
+            Assert.Equal(generics.Order(), vm.ImportRows.Where(row => row.SourceFolder == "Misc").Select(row => row.LocalFileName).Order());
+            var draft = Assert.Single(vm.ImportRows, row => row.SourceFolder == "Misc" && row.LocalFileName == "buck1.exe");
+            Assert.Equal(GogArchiveImportStatus.NotAssessed, draft.Status);
+            list.SelectedItem = draft;
+            vm.ImportProductInput = "12";
+            Assert.True(vm.UseImportChoice.CanExecute(null));
+            vm.UseImportChoice.Execute(null);
+
+            checkbox.IsChecked = false;
+            Assert.False(vm.ShowGenericImportFiles);
+            Assert.Same(draft, list.SelectedItem);
+            Assert.Same(draft, vm.SelectedImportRow);
+            Assert.Same(draft, Assert.Single(vm.ImportRows, row => row.SourceFolder == "Misc"));
+            Assert.Contains(confirmed, vm.ImportRows);
+            Assert.Equal("12", draft.Choice?.Id);
+            Assert.True(draft.Chosen);
+            Assert.True(suggested.Chosen);
+            Assert.Equal(requests, api.RequestPaths);
+            Assert.Equal(diagnosticCount, api.InventoryErrors.Reports.Count());
+            Assert.False(scan.HasActivity());
+        }).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(manifest, File.ReadAllText(GogArchiveManifestTests.Primary(root)));
+        Assert.Equal(before, Snapshot(root));
+    }
+
+    [Theory]
+    [InlineData("buck1.exe")]
+    [InlineData("BUCK2.EXE")]
+    [InlineData("BuCk3.eXe")]
+    [InlineData("INSTALL.EXE")]
+    [InlineData("uninstall.exe")]
+    [InlineData("SETUP.EXE")]
+    public void ExeFilterHidesGenericNamesRegardlessOfStatus(string name)
+    {
+        foreach (var status in Enum.GetValues<GogArchiveImportStatus>())
+        {
+            var row = ExeFilterRow(status, name);
+            Assert.True(ToImportRow(row).IsGenericExecutable);
+        }
+    }
+
+    [Fact]
+    public void ExeFilterKeepsInstallersWithGogEvidenceOrMultipleParts()
+    {
+        var generic = ExeFilterRow(GogArchiveImportStatus.NotAssessed, "INSTALL.EXE");
+        var candidates = new GogArchiveProduct[] { new("11", "First Game", null), new("12", "Second Game", null) };
+        var visible = new[]
+        {
+            generic with { Hints = GogArchiveImportHint.ProviderName },
+            generic with { ReviewProductId = "11" },
+            generic with { Status = GogArchiveImportStatus.Ambiguous, Products = candidates },
+            generic with { Installer = generic.Installer! with { Files = ["INSTALL.EXE", "INSTALL-1.bin"] } },
+            ExeFilterRow(GogArchiveImportStatus.NotAssessed, "SeTuP_real_game_2.1_(5678).eXe"),
+            ExeFilterRow(GogArchiveImportStatus.NotAssessed, "gog_real_game.EXE"),
+            ExeFilterRow(GogArchiveImportStatus.NotAssessed, "patch_real_game.exe"),
+            ExeFilterRow(GogArchiveImportStatus.NotAssessed, "launch.SH")
+        };
+        Assert.All(visible, row => Assert.False(ToImportRow(row).IsGenericExecutable));
+    }
+
+    private static GogArchiveImportRow ExeFilterRow(GogArchiveImportStatus status, string name) =>
+        new("Misc", status, [], GogArchiveImportHint.None, Installer: new(new("Misc", name), [name], null));
+
+    private static GogArchiveInventoryViewModel.ImportRow ToImportRow(GogArchiveImportRow row) =>
+        new(row, new(), () => { }, new(GogArchiveManifestStatus.Missing));
 
     [Fact]
     public async Task SharedFolderShowsActualSetsAndSupportsIndependentManualChanges()

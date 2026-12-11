@@ -42,6 +42,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Hide generic executables such as INSTALL.EXE in the GOG import assistant unless they have assignment evidence or “Show all EXE files” is enabled.
 - Show a clearly identifiable installer filename version when GOG provides no version for an archived installer.
 - Show owned GOG DLCs when you select their base game in the import assistant. Missing DLC information loads as you keep browsing.
 - Recognize more historical GOG installer names and keep version numbers distinct from sequel numbers. Reviewing open assignments now uses registered base games and local filenames to suggest more DLCs stored in shared folders.

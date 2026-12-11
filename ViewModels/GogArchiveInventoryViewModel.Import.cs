@@ -591,13 +591,10 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Path => _path;
         public string SourceFolder => Installer?.Reference.Directory ?? Path;
         public string LocalFileName => Installer?.Reference.FileName ?? string.Empty;
-        internal bool IsGenericExecutable => !IsManual && PreviousProductId == null && Status == GogArchiveImportStatus.Unknown &&
+        internal bool IsGenericExecutable => !IsManual && PreviousProductId == null &&
             _row is { Hints: GogArchiveImportHint.None, ReviewProductId: null, Products.Count: 0, Installer.Files.Count: 1 } &&
             LocalFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-            !LocalFileName.Contains("setup", StringComparison.OrdinalIgnoreCase) &&
-            !LocalFileName.Contains("install", StringComparison.OrdinalIgnoreCase) &&
-            !LocalFileName.StartsWith("gog", StringComparison.OrdinalIgnoreCase) &&
-            !LocalFileName.StartsWith("patch", StringComparison.OrdinalIgnoreCase);
+            GogArchiveImportNames.ReadInstallerTitles(LocalFileName).SearchTitle is not { Length: > 0 };
         public string LocalInstaller => Installer is { Files.Count: > 1 } set
             ? Format("Import.FileCount", "{0} ({1} files)", LocalFileName, set.Files.Count) : LocalFileName;
         public string LocalFiles => Installer == null ? string.Empty : string.Join(Environment.NewLine, Installer.Files);
