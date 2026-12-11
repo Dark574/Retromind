@@ -2390,7 +2390,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Product from a historical Retromind receipt</value>
   </data>
   <data name="GogArchive.Assignments" xml:space="preserve">
-    <value>Saved folder assignments</value>
+    <value>Manage folder assignments</value>
   </data>
   <data name="GogArchive.LoadAssignments" xml:space="preserve">
     <value>Load assignments</value>
@@ -2504,7 +2504,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Verify installers against available provider checksums or documented historical packages.</value>
   </data>
   <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
-    <value>Show generic executables</value>
+    <value>Show all EXE files</value>
   </data>
   <data name="GogArchive.Manager.TotalsSingular" xml:space="preserve">
     <value>{0} product · {1} installer updates · {2} need attention</value>
@@ -3425,7 +3425,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>GOG temporarily limited access to installer metadata.</value>
   </data>
   <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
-    <value>Cleanup preview</value>
+    <value>Archive cleanup</value>
   </data>
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Keep all installer versions</value>

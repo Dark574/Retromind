@@ -2392,7 +2392,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Produkt aus einem historischen Retromind-Beleg</value>
   </data>
   <data name="GogArchive.Assignments" xml:space="preserve">
-    <value>Gespeicherte Verzeichniszuordnungen</value>
+    <value>Ordnerzuordnungen verwalten</value>
   </data>
   <data name="GogArchive.LoadAssignments" xml:space="preserve">
     <value>Zuordnungen laden</value>
@@ -2506,7 +2506,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Prüft Installer anhand verfügbarer GOG-Prüfsummen oder nachgewiesener historischer Pakete.</value>
   </data>
   <data name="GogArchive.Manager.ShowGeneric" xml:space="preserve">
-    <value>Generische EXE-Dateien anzeigen</value>
+    <value>Alle EXE-Dateien anzeigen</value>
   </data>
   <data name="GogArchive.Manager.TotalsSingular" xml:space="preserve">
     <value>{0} Produkt · {1} Installer-Updates · {2} Fälle mit Handlungsbedarf</value>
@@ -3427,7 +3427,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>GOG hat den Zugriff auf Installer-Metadaten vorübergehend begrenzt.</value>
   </data>
   <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
-    <value>Bereinigungsvorschau</value>
+    <value>Archivbereinigung</value>
   </data>
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Alle Installer-Versionen behalten</value>

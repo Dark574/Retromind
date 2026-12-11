@@ -253,12 +253,15 @@
             </Grid>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsCleanupPage}" Margin="0,8,0,0" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
-            <WrapPanel ItemSpacing="8" LineSpacing="6">
-                <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadCleanupPreview}" />
-                <Button Content="{x:Static p:GogArchiveStrings.CleanupCheck}" Command="{Binding CheckCleanup}" />
-                <Button Content="{x:Static p:GogArchiveStrings.CleanupApprove}" Command="{Binding ApproveCleanup}" />
-                <Button Content="{x:Static p:GogArchiveStrings.CleanupRetry}" Command="{Binding RetryCleanup}" />
-            </WrapPanel>
+            <StackPanel Spacing="8">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupPreview}" FontWeight="SemiBold" />
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadCleanupPreview}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.CleanupCheck}" Command="{Binding CheckCleanup}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.CleanupApprove}" Command="{Binding ApproveCleanup}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.CleanupRetry}" Command="{Binding RetryCleanup}" />
+                </WrapPanel>
+            </StackPanel>
             <StackPanel Grid.Row="1" Spacing="4">
                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupNote}" TextWrapping="Wrap" />
@@ -417,8 +420,7 @@
                         <Button Content="{x:Static p:GogArchiveStrings.ImportSaveAndVerify}" Command="{Binding SaveAndVerifyImport}"
                                 Classes="accent" CornerRadius="5,0,0,5" />
                         <DropDownButton Grid.Column="1" IsEnabled="{Binding CanOpenImportActions}" CornerRadius="0,5,5,0"
-                                        AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportMoreActions}"
-                                        ToolTip.Tip="{x:Static p:GogArchiveStrings.ImportMoreActions}">
+                                        AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportMoreActions}">
                             <DropDownButton.Flyout>
                                 <MenuFlyout>
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.ImportSave}" Command="{Binding SaveImportAssignments}" />

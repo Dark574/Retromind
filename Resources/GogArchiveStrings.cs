@@ -14,7 +14,7 @@ public static class GogArchiveStrings
     public static string Clear => Get("Clear", "Clear assignment");
     public static string Installers => Get("Installers", "Installer sets");
     public static string Protected => Get("Protected", "Unverified or protected files");
-    public static string Assignments => Get("Assignments", "Saved folder assignments");
+    public static string Assignments => Get("Assignments", "Manage folder assignments");
     public static string AssignmentPath => Get("AssignmentPath", "Relative folder path");
     public static string LoadAssignments => Get("LoadAssignments", "Load assignments");
     public static string RestoreManifest => Get("RestoreManifest", "Restore previous manifest");
@@ -51,7 +51,7 @@ public static class GogArchiveStrings
     public static string TechnicalDetails => Get("Manager.Technical", "Technical details");
     public static string OverviewProductId => Get("OverviewProductId", "GOG product ID");
     public static string IntegrityScope => Get("Manager.IntegrityScope", "Verify installers against available provider checksums or documented historical packages.");
-    public static string ShowGenericFiles => Get("Manager.ShowGeneric", "Show generic executables");
+    public static string ShowGenericFiles => Get("Manager.ShowGeneric", "Show all EXE files");
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");
     public static string InstalledUpdates => Get("Updates.Installed", "Installed games");
@@ -65,7 +65,7 @@ public static class GogArchiveStrings
     public static string QueueMarkedUpdates => Get("Queue.Marked", "Queue marked updates");
     public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
     public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
-    public static string CleanupPreview => Get("Cleanup.Preview", "Cleanup preview");
+    public static string CleanupPreview => Get("Cleanup.Preview", "Archive cleanup");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
     public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "The preview itself is read-only. Removal requires permission and a verified replacement.");
