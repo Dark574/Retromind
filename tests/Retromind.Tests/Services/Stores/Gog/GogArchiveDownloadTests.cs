@@ -15,6 +15,148 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveDownloadTests
 {
+    [Theory]
+    [InlineData("Offline/Older title/setup.sh", false)]
+    [InlineData("Offline/setup.sh", false)]
+    [InlineData("Offline/Older title/setup.sh", true)]
+    public async Task UnassignedCollectionDefersOnlyArchivingUntilTheUserChoosesADestination(string original, bool partlyAssigned)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var historical = root.CreateFile(original, "historical byte sequence");
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        if (partlyAssigned)
+        {
+            const string folder = "Older title";
+            var other = root.CreateFile("Offline/Older title/dlc.sh", "another installer set");
+            var identity = Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(other)!.Value;
+            var set = new GogArchiveLocalInstallerSet(new(folder, "dlc.sh"), ["dlc.sh"], identity);
+            Assert.Equal(GogArchiveManifestWriteStatus.Saved,
+                (await store.AddImportAssignmentsAsync(settings, await store.LoadAsync(settings),
+                    [new(new("22", "DLC", folder), Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(Path.GetDirectoryName(other)!), set)],
+                    () => true, default)).Status);
+        }
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "en-2", "2", api.Part("setup.sh", "current")));
+        Serve(api, 1, "setup.sh", "current");
+        await api.SignInAsync();
+        var service = new GogQueuedDownloadService(api.Installer);
+        var plan = Plan(api, settings, "Game", "linux", "en", "en-2", "2", ("setup.sh", "current"));
+        var execution = Execution(settings, plan);
+        var library = execution with { Job = execution.Job with { ArchiveDownload = null } };
+
+        var blocked = await service.DownloadAsync(library, "11", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadReason.ArchiveAssignmentRequired, blocked.Reason);
+        Assert.DoesNotContain("/files/1/setup.sh", api.RequestPaths);
+        var game = library with { Job = library.Job with { Kind = DownloadKind.Update } };
+        var ready = await service.DownloadAsync(game, "11", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.InstallationPending, ready.State);
+        Assert.Equal(DownloadReason.ArchiveAssignmentRequired, ready.Reason);
+        Assert.True(ready.PayloadReady);
+        Assert.DoesNotContain((await store.LoadAsync(settings)).Assignments, assignment => assignment.ProductId == "11");
+        Assert.False(Directory.Exists(root.GetPath("Offline/Game")));
+
+        // The archive overview offers an explicit, pinned target; it may reuse the staged bytes.
+        var completion = await service.DownloadAsync(execution, "11", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.Completed, completion.State);
+        Assert.Single(api.RequestPaths, path => path == "/files/1/setup.sh");
+        var receipt = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        Assert.Equal("Game", receipt.Assignment.RelativePath);
+        Assert.Empty(receipt.Replaces);
+        await store.RunCleanupAsync(settings, [], () => true);
+        Assert.Equal("historical byte sequence", File.ReadAllText(historical));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PublicationUsesNewlyConfirmedAssignmentOrPreservesTheExplicitTarget(
+        bool explicitTarget, bool overlapsInstallation)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "en-2", "2", api.Part("setup.sh", "current")));
+        Serve(api, 1, "setup.sh", "current");
+        await api.SignInAsync();
+        var plan = Plan(api, settings, "Game", "linux", "en", "en-2", "2", ("setup.sh", "current"));
+        var execution = Execution(settings, plan);
+        if (!explicitTarget)
+            execution = execution with { Job = execution.Job with { ArchiveDownload = null, Kind = DownloadKind.Update } };
+        var directory = root.GetPath("Offline", "Older title");
+        api.BeforeRequest = async (path, ct) =>
+        {
+            if (path != "/files/1/setup.sh")
+                return;
+            root.CreateFile("Offline/Older title/setup.sh", "historical byte sequence");
+            ct.ThrowIfCancellationRequested();
+            var snapshot = await store.LoadAsync(settings);
+            Assert.Equal(GogArchiveManifestWriteStatus.Saved,
+                (await store.SaveAsync(settings, snapshot, new("11", "Game", "Older title"))).Status);
+        };
+
+        var outcome = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution, "11",
+            GogInstallPlatform.Linux, overlapsInstallation ? directory : null, null, default);
+        Assert.False(Directory.Exists(root.GetPath("Offline/Game")));
+        Assert.Equal("historical byte sequence", File.ReadAllText(Path.Combine(directory, "setup.sh")));
+        Assert.True(outcome.PayloadReady);
+        var receipts = (await store.LoadOverviewAsync(settings)).Receipts;
+        if (explicitTarget)
+        {
+            Assert.Equal(DownloadState.Failed, outcome.State);
+            Assert.Equal(DownloadReason.ArchiveAssignmentRequired, outcome.Reason);
+            Assert.Empty(receipts);
+        }
+        else
+        {
+            Assert.Equal(DownloadState.InstallationPending, outcome.State);
+            if (overlapsInstallation)
+            {
+                Assert.Equal(DownloadReason.ArchiveAssignmentRequired, outcome.Reason);
+                Assert.Empty(receipts);
+            }
+            else
+                Assert.Equal("Older title", Assert.Single(receipts).Assignment.RelativePath);
+        }
+    }
+
+    [Fact]
+    public async Task ArchiveLeaseDoesNotBlockPreparingAnIndependentGameDownload()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        root.CreateDirectory("Offline", "Game");
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", "Game"));
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "en-2", "2", api.Part("setup.sh", "current")));
+        Serve(api, 1, "setup.sh", "current");
+        await api.SignInAsync();
+        var execution = Execution(settings, Plan(api, settings, "Game", "linux", "en", "en-2", "2", ("setup.sh", "current")));
+        execution = execution with { Job = execution.Job with { ArchiveDownload = null, Kind = DownloadKind.Update } };
+
+        using (var lease = File.Open(root.GetPath("Offline", GogArchiveManifest.LeaseName), FileMode.Open, FileAccess.ReadWrite))
+        {
+            Assert.True(Retromind.Helpers.LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(lease));
+            var ready = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution, "11",
+                GogInstallPlatform.Linux, null, null, default);
+            Assert.Equal(DownloadState.InstallationPending, ready.State);
+            Assert.Equal(DownloadReason.ArchiveBusy, ready.Reason);
+            Assert.True(ready.PayloadReady);
+            Assert.Empty(Directory.GetFileSystemEntries(root.GetPath("Offline/Game")));
+        }
+        var outcome = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution, "11",
+            GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.InstallationPending, outcome.State);
+        Assert.Single(api.RequestPaths, path => path == "/files/1/setup.sh");
+        Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+    }
+
     [Fact]
     public async Task ArchiveJobAndLibraryDownloadShareTheRegisteredDirectoryAndKeepPriorBytes()
     {
@@ -26,6 +168,7 @@ public sealed class GogArchiveDownloadTests
         var archive = root.GetPath("Offline");
         root.CreateFile("Offline/My Game/MOD.exe", "mod");
         root.CreateFile("Offline/My Game/setup.exe", "old executable");
+        var unassigned = root.CreateFile("Offline/Unrelated Unassigned/setup.sh", "another original");
         var snapshot = await store.LoadAsync(settings);
         Assert.Equal(GogArchiveManifestWriteStatus.Saved,
             (await store.SaveAsync(settings, snapshot, new("11", "Game", "My Game"))).Status);
@@ -45,6 +188,7 @@ public sealed class GogArchiveDownloadTests
         Assert.Equal(GogArchiveReceiptEvidence.Provider, first.Evidence);
         Assert.Equal("My Game", first.Assignment.RelativePath);
         Assert.Equal("new executable", File.ReadAllText(Path.Combine(archive, first.SourceDirectory, "setup.exe")));
+        Assert.Equal("another original", File.ReadAllText(unassigned));
         Assert.Equal("first part", File.ReadAllText(Path.Combine(archive, first.SourceDirectory, "setup-1.bin")));
         Assert.Equal("old executable", File.ReadAllText(root.GetPath("Offline/My Game/setup.exe")));
         Assert.Equal("mod", File.ReadAllText(root.GetPath("Offline/My Game/MOD.exe")));

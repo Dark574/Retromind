@@ -176,7 +176,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         var previous = await fixture.Publish("11", "v1", "one");
         await fixture.Publish("11", "v2", "two", [previous]);
         var ready = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        using (GogArchiveManifestStore.HoldArchiveInstallerUse(await fixture.Destination("11")))
+        using (GogArchiveManifestStore.HoldArchiveInstallerUse((await fixture.Destination("11")).Volume))
         {
             var busy = await fixture.Store.CheckCleanupAsync(fixture.Settings, ready, Find(ready, previous));
             Assert.Equal(GogArchiveCleanupStatus.InUse, busy.Status);

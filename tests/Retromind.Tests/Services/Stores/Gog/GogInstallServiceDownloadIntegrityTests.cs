@@ -111,6 +111,9 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var archive = GogInstallerArchive.GetPackageDirectory(settings, package, gameTitle: "My Game");
         Directory.CreateDirectory(archive);
         await File.WriteAllTextAsync(Path.Combine(archive, "dlc.sh"), "existing DLC");
+        var store = new GogArchiveManifestStore();
+        temp.CreateDirectory("Offline", "Confirmed Game");
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("123", "My Game", "Confirmed Game"));
         var oldArchive = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
         if (legacy)
         {
@@ -135,7 +138,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(oldArchive, "setup.sh")));
         var volume = GogArchiveVolume.Validate(settings);
         var destination = await installer.ResolveArchiveDestinationAsync(settings, volume, package, null, default);
-        var overview = await new GogArchiveManifestStore().LoadOverviewAsync(settings);
+        var overview = await store.LoadOverviewAsync(settings);
         var published = Assert.Single(overview.Receipts);
         Assert.Equal(destination.RelativePath, published.Assignment.RelativePath);
         Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(volume.Root, published.SourceDirectory, "setup.sh")));

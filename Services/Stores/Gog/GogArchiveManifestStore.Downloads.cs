@@ -9,11 +9,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveDestination(DownloadSettings Settings, GogArchiveVolume Volume,
-    GogArchiveProduct Product, GogArchiveProduct? BaseProduct, string RelativePath)
+    GogArchiveProduct Product, GogArchiveProduct? BaseProduct, string RelativePath, bool Implicit = false,
+    string? InstallPath = null)
 {
     internal string FullPath => Path.GetFullPath(Path.Combine(Volume.Root, RelativePath));
 }
@@ -25,7 +27,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         var plan = await PlanDirectoryAsync(settings, product, baseProduct, ct).ConfigureAwait(false);
         if (plan.RelativePath == null)
-            throw new IOException("The GOG archive destination needs an explicit assignment.");
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
         volume.VerifyPath(volume.Root);
         return new(settings, volume, product, baseProduct, plan.RelativePath);
     }
@@ -96,16 +98,25 @@ internal sealed partial class GogArchiveManifestStore
 
         destination.Volume.VerifyPath(destination.Volume.Root);
         using var archive = Open(destination.Settings);
-        using var lease = archive.TryLease() ?? throw new IOException("The GOG archive is busy.");
+        using var lease = archive.TryLease() ?? throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
         RequireCurrent();
         var snapshot = Read(archive);
-        var plan = Plan(archive, snapshot, destination.Product, destination.BaseProduct);
-        if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing) ||
-            destination.RelativePath != plan.RelativePath)
+        if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing))
             throw new GogArchiveOfferChanged();
+        var implicitDestination = destination.Implicit && order == null;
+        var plan = Plan(archive, snapshot, destination.Product, destination.BaseProduct, implicitDestination);
+        if (plan.RelativePath is not { } target ||
+            target != (order?.RelativeDirectory ?? destination.RelativePath) &&
+            (!implicitDestination || plan.Kind == GogArchiveDirectoryPlanKind.New))
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
+        try { GogInstallerArchive.EnsureSeparateFromInstallation(Path.Combine(archive.Root, target), destination.InstallPath); }
+        catch (IOException) when (implicitDestination && target != destination.RelativePath)
+        {
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
+        }
 
         var assignment = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == package.GameId) ??
-            new GogArchiveAssignment(package.GameId, destination.Product.Title, destination.RelativePath, destination.Product.BaseProductId);
+            new GogArchiveAssignment(package.GameId, destination.Product.Title, target, destination.Product.BaseProductId);
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
         ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, ct);

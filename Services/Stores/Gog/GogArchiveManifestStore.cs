@@ -381,9 +381,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         _ => GogArchiveManifestStatus.Unavailable
     };
 
-    private static Archive Open(DownloadSettings selection)
+    private static Archive Open(DownloadSettings selection) => Open(GogArchiveVolume.Validate(selection));
+
+    private static Archive Open(GogArchiveVolume volume)
     {
-        var volume = GogArchiveVolume.Validate(selection);
         if (volume.ArchiveId is not { } id)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
         var root = StoreDirectoryDeletionHelper.CaptureDirectory(volume.Root);

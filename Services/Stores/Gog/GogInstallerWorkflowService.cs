@@ -192,27 +192,34 @@ public sealed class GogInstallerWorkflowService
         try
         {
             archiveVolume = GogArchiveVolume.Validate(settings);
+            var previous = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+            var legacy = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
+            archiveVolume.VerifyPath(previous);
+            archiveVolume.VerifyPath(legacy);
+            GogInstallerArchive.EnsureSeparateFromInstallation(previous, request.InstallPath);
+            GogInstallerArchive.EnsureSeparateFromInstallation(legacy, request.InstallPath);
+            legacyArchive = legacy;
             if (archiveVolume.ArchiveId != null)
             {
+                legacyGameArchive = previous;
                 registeredArchive = await _installService.ResolveArchiveDestinationAsync(settings, archiveVolume, package,
-                    request.StoreGameId, cancellationToken).ConfigureAwait(false);
-                legacyGameArchive = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+                    request.StoreGameId, cancellationToken, request.InstallPath).ConfigureAwait(false);
             }
-            archive = registeredArchive?.FullPath ??
-                GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
-            legacyArchive = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
+            archive = registeredArchive?.FullPath ?? previous;
             archiveVolume.VerifyPath(archive);
-            archiveVolume.VerifyPath(legacyArchive);
             GogInstallerArchive.EnsureSeparateFromInstallation(archive, request.InstallPath);
-            GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, request.InstallPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             archive = null;
-            legacyArchive = null;
-            archiveVolume = null;
             registeredArchive = null;
-            archiveProblem = ex is GogArchiveVolumeException volumeFailure ? volumeFailure.Message
+            if (ex is not GogArchivePublicationDeferred { Reason: DownloadReason.ArchiveAssignmentRequired })
+            {
+                legacyGameArchive = null;
+                legacyArchive = null;
+                archiveVolume = null;
+            }
+            archiveProblem = ex is GogArchiveVolumeException or GogArchivePublicationDeferred ? ex.Message
                 : GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified);
             if (settings.KeepGogInstallers)
                 appendLog($"[Storage] {archiveProblem}");
@@ -259,9 +266,9 @@ public sealed class GogInstallerWorkflowService
             var prepared = request.RequireCachedPayload ? request.PreparedPayloadRevision : null;
             try
             {
-                downloadedPackage = await PrepareAsync(archive, legacyArchive, archiveVolume).ConfigureAwait(false);
+                downloadedPackage = await PrepareAsync(archive ?? legacyGameArchive, legacyArchive, archiveVolume).ConfigureAwait(false);
             }
-            catch (GogArchiveVolumeException ex)
+            catch (IOException ex) when (ex is GogArchiveVolumeException or GogArchivePublicationDeferred)
             {
                 archive = null;
                 legacyArchive = null;
@@ -305,6 +312,7 @@ public sealed class GogInstallerWorkflowService
                     var reason = ex switch
                     {
                         GogArchiveVolumeException volumeFailure => volumeFailure.Message,
+                        GogArchivePublicationDeferred deferred => deferred.Message,
                         GogInsufficientDiskSpaceException => GogArchiveVolume.Message(DownloadReason.ArchiveSpace),
                         _ => archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveTransferFailed)
                     };
@@ -413,7 +421,7 @@ public sealed class GogInstallerWorkflowService
     {
         var volume = GogArchiveVolume.Validate(settings);
         var registered = volume.ArchiveId == null ? null : await _installService.ResolveArchiveDestinationAsync(settings, volume,
-            package, baseGameId, ct).ConfigureAwait(false);
+            package, baseGameId, ct, installPath).ConfigureAwait(false);
         var destination = registered?.FullPath ?? GogInstallerArchive.GetPackageDirectory(settings, package, baseGameId, gameTitle);
         GogInstallerArchive.EnsureSeparateFromInstallation(destination, installPath);
         var count = 0;

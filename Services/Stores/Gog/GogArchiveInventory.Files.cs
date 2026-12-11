@@ -12,6 +12,9 @@ namespace Retromind.Services.Stores.Gog;
 
 public sealed partial class GogArchiveInventory
 {
+    internal static bool LooksLikeInstaller(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".bin" or ".sh" or ".run" or ".msi";
+
     private sealed partial class Scan
     {
         private const long CatalogSizeUnit = 1024L * 1024;
@@ -376,9 +379,6 @@ public sealed partial class GogArchiveInventory
             receipt.Files.Select(part => new GogArchivePartResult(part.RelativePath, GogArchivePartStatus.Recorded, null)).ToArray(),
             LegacyRevision: receipt.Evidence == GogArchiveReceiptEvidence.Historical ? receipt.PackageRevision : null,
             RecordedReceipt: receipt);
-
-        private static bool LooksLikeInstaller(string name) =>
-            Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".bin" or ".sh" or ".run" or ".msi";
 
         private static string SearchKey(string value)
         {

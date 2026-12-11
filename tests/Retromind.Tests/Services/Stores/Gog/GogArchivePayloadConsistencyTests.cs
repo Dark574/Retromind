@@ -150,8 +150,10 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             "123", GogInstallPlatform.Linux, null, null, CancellationToken.None, "Fixture");
 
         Assert.Equal(DownloadState.InstallationPending, result.State);
+        Assert.Equal(DownloadReason.ArchiveAssignmentRequired, result.Reason);
         Assert.Equal(revision, result.ResolvedRevision);
         Assert.Equal(revision, result.PayloadRevision);
+        Assert.Equal(GogArchiveManifestStatus.Missing, (await new GogArchiveManifestStore().LoadAsync(settings)).Status);
         var prepared = await service.DownloadInstallerPackageAsync(package, root.GetPath("prepared"), null, null, null,
             CancellationToken.None, archiveDirectory: archive, requireCachedPayload: true,
             preparedPayloadRevision: result.PayloadRevision, archiveVolume: GogArchiveVolume.Validate(settings));

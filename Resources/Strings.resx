@@ -2247,6 +2247,8 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>The GOG archive is on a different drive than the confirmed target.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Download settings.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>The verified GOG installer could not be copied to the archive.</value></data>
+    <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Archiving is deferred. Assign an existing folder in the import wizard or confirm a new folder in the archive overview.</value></data>
+    <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Another operation is using the GOG archive. You can try archiving again later.</value></data>
     <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>There is not enough space on the GOG archive drive.</value></data>
     <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>The network request failed.</value></data>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Legendary output was shortened.</value></data>
@@ -3136,6 +3138,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Queue.Confirm" xml:space="preserve">
     <value>Add {0} installer sets to the download queue?</value>
+  </data>
+  <data name="GogArchive.Queue.CreateDirectory" xml:space="preserve">
+    <value>Confirm to create the listed new folders. To use an existing folder, assign it in the import wizard first.</value>
   </data>
   <data name="GogArchive.Queue.CurrentOffer" xml:space="preserve">
     <value>Archiving a current offer leaves existing installer generations in place.</value>

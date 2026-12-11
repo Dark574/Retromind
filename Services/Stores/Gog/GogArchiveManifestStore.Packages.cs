@@ -115,23 +115,24 @@ internal sealed partial class GogArchiveManifestStore
             return Outcome(GogArchiveAdoptionStatus.Rejected);
 
         var published = false;
+        var names = package.Parts.Select(part => part.Name).ToArray();
         try
         {
             ct.ThrowIfCancellationRequested();
             using var archive = Open(selection);
-            if (!IsSameArchive(archive, expected) || !IsCurrentAssignment(archive, expected, assignment))
+            if (!IsSameArchive(archive, expected))
                 return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
             using var lease = archive.TryLease();
             if (lease == null)
                 return Outcome(GogArchiveAdoptionStatus.Busy);
-            if (!IsCurrentAssignment(archive, expected, assignment))
+            if (CurrentAdoptionAssignment(archive, assignment, source, names) is not { } current)
                 return Outcome(GogArchiveAdoptionStatus.StaleAssignment);
 
             using var directory = archive.OpenDirectory(assignment.RelativePath);
             using var filesDirectory = archive.OpenDirectory(source);
             if (directory == null || filesDirectory?.Identity != sourceIdentity)
                 return Outcome(GogArchiveAdoptionStatus.Changed);
-            var receipt = GogArchivePackageReceipt.Create(archive.Id, assignment, source, package) with
+            var receipt = GogArchivePackageReceipt.Create(archive.Id, current, source, package) with
             {
                 Origin = GogArchiveReceiptOrigin.Adopted, SourceIdentity = sourceIdentity
             };
@@ -167,7 +168,7 @@ internal sealed partial class GogArchiveManifestStore
                 // After publication finish the durability check even if cancellation has arrived.
                 if (!published)
                     ct.ThrowIfCancellationRequested();
-                if (!IsCurrentAssignment(archive, expected, assignment))
+                if (CurrentAdoptionAssignment(archive, assignment, source, names) != current)
                     throw new AdoptionChangedException(GogArchiveAdoptionStatus.StaleAssignment);
                 if (archive.FindDirectory(assignment.RelativePath) != directory.Identity ||
                     archive.FindDirectory(source) != sourceIdentity || !MatchesFiles(archive, filesDirectory, receipt) ||
@@ -210,11 +211,23 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool IsCurrentReceiptAssignment(Archive archive, GogArchiveManifestSnapshot expected, GogArchivePackageReceipt receipt)
     {
-        var assignment = expected.Assignments.FirstOrDefault(entry => SameBinding(entry, receipt.Assignment) &&
-            entry.ProductTitle == receipt.Assignment.ProductTitle);
+        var assignment = expected.Assignments.FirstOrDefault(entry => SameBinding(entry, receipt.Assignment));
+        var names = receipt.Files.Select(file => file.RelativePath);
         return assignment != null &&
-            IncludesInstaller(expected.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)) &&
-            IsCurrentAssignment(archive, expected, assignment);
+            IncludesInstaller(expected.Assignments, assignment, receipt.SourceDirectory, names) &&
+            CurrentAdoptionAssignment(archive, assignment, receipt.SourceDirectory, names) != null;
+    }
+
+    private static GogArchiveAssignment? CurrentAdoptionAssignment(Archive archive, GogArchiveAssignment expected,
+        string source, IEnumerable<string> names)
+    {
+        archive.Verify();
+        var current = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories: false);
+        if (current.Status != GogArchiveManifestStatus.Ready)
+            return null;
+        var assignments = current.Document!.Assignments;
+        var assignment = assignments.FirstOrDefault(entry => SameBinding(entry, expected));
+        return assignment != null && IncludesInstaller(assignments, assignment, source, names) ? assignment : null;
     }
 
     private static bool IsCurrentAssignment(Archive archive, GogArchiveManifestSnapshot expected, GogArchiveAssignment assignment)

@@ -2249,6 +2249,8 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>Das GOG-Archiv liegt auf einem anderen Datenträger als dem bestätigten Ziel.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Download-Einstellungen.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>Der geprüfte GOG-Installer konnte nicht ins Archiv kopiert werden.</value></data>
+    <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Die Archivierung wurde zurückgestellt. Weise im Importassistenten einen vorhandenen Ordner zu oder bestätige einen neuen Ordner in der Archivübersicht.</value></data>
+    <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Ein anderer Vorgang verwendet das GOG-Archiv. Du kannst die Archivierung später erneut versuchen.</value></data>
     <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>Auf dem GOG-Archivdatenträger ist nicht genug Speicherplatz frei.</value></data>
     <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>Die Netzwerkanfrage ist fehlgeschlagen.</value></data>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Die Legendary-Ausgabe wurde gekürzt.</value></data>
@@ -3138,6 +3140,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Queue.Confirm" xml:space="preserve">
     <value>{0} Installer-Sätze in die Warteschlange aufnehmen?</value>
+  </data>
+  <data name="GogArchive.Queue.CreateDirectory" xml:space="preserve">
+    <value>Mit der Bestätigung werden die aufgeführten neuen Ordner angelegt. Wenn du einen vorhandenen Ordner verwenden möchtest, weise ihn zuerst im Importassistenten zu.</value>
   </data>
   <data name="GogArchive.Queue.CurrentOffer" xml:space="preserve">
     <value>Das aktuelle Angebot wird als zusätzliche Generation archiviert.</value>

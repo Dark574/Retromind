@@ -329,6 +329,56 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task AdoptionAndStaleImportPreserveAConcurrentDownloadAssignmentAndReceipt()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = SingleProduct("game");
+        root.CreateFile("archive/Game/setup.sh", "game");
+        var unresolved = root.CreateDirectory("archive", "Unresolved");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var progress = new InlineProgress<GogArchiveInventoryProgress>(value =>
+        {
+            if (value.BytesRead > 0 && blocked.TrySetResult())
+                resume.Wait(TimeSpan.FromSeconds(10));
+        });
+
+        var adoption = api.Inventory.AdoptAsync(setup.Store, setup.Settings, setup.Snapshot, null, scanProgress: progress);
+        string published;
+        try
+        {
+            await blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            const string data = "new game";
+            var package = new GogInstallerPackage("456", GogInstallPlatform.Linux, "New game", "1",
+                [new GogInstallerDownloadFile("", "setup.sh", data.Length)
+                {
+                    Checksum = new(data.Length, Convert.ToHexString(MD5.HashData(System.Text.Encoding.UTF8.GetBytes(data))))
+                }]) { Language = "en", GroupId = "linux" };
+            var file = root.CreateFile("staging/setup.sh", data);
+            var volume = GogArchiveVolume.Validate(setup.Settings);
+            var target = await setup.Store.ResolveDestinationAsync(setup.Settings, volume, new("456", "New game", null), null, default);
+            published = await setup.Store.PublishDownloadAsync(target, package, new(root.GetPath("staging"), file, [file]),
+                null, null, default);
+
+            var stale = await setup.Store.AddImportAssignmentsAsync(setup.Settings, setup.Snapshot,
+                [new(new("789", "Unresolved", "Unresolved"), LinuxFileSystemHelper.ReadEntryIdentity(unresolved))],
+                () => true, default);
+            Assert.Equal(GogArchiveManifestWriteStatus.Stale, stale.Status);
+        }
+        finally { resume.Set(); }
+        var result = await adoption;
+
+        Assert.Equal(GogArchiveAdoptionStatus.Saved, Assert.Single(result.Items).Status);
+        var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
+        Assert.Equal(new[] { "123", "456" }, overview.Manifest.Assignments.Select(assignment => assignment.ProductId));
+        Assert.Equal(GogArchiveReceiptOrigin.Downloaded, Assert.Single(overview.Receipts, item => item.Assignment.ProductId == "456").Origin);
+        Assert.Equal(GogArchiveReceiptOrigin.Adopted, Assert.Single(overview.Receipts, item => item.Assignment.ProductId == "123").Origin);
+        Assert.Equal("new game", File.ReadAllText(Path.Combine(published, "setup.sh")));
+        Assert.Equal("game", File.ReadAllText(root.GetPath("archive/Game/setup.sh")));
+    }
+
+    [Fact]
     public async Task CancellationImmediatelyBeforePublicationLeavesNoReceipt()
     {
         using var root = new TemporaryDirectory();

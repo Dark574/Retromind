@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -241,14 +242,13 @@ internal sealed partial class GogArchiveManifestStore
             Convert.ToHexString(md5.GetHashAndReset()).Equals(part.ProviderMd5, StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static FileStream? HoldArchiveInstallerUse(GogArchiveDestination? destination)
+    internal static FileStream? HoldArchiveInstallerUse(GogArchiveVolume? volume)
     {
-        if (destination == null)
+        if (volume?.ArchiveId == null)
             return null;
-        destination.Volume.VerifyPath(destination.Volume.Root);
-        using var archive = Open(destination.Settings);
+        using var archive = Open(volume);
         var lease = archive.TryExistingLease(exclusive: false, out var exists);
-        return lease == null && exists ? throw new IOException("The GOG installer archive is busy.") : lease;
+        return lease == null && exists ? throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy) : lease;
     }
 
     private sealed class CleanupPathComparer : IEqualityComparer<(string Directory, string File)>

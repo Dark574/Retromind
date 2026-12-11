@@ -398,10 +398,11 @@ public sealed class GogInstallerWorkflowServiceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RunAsync_ReusesDownloadAndHandlesSelectedArchive(bool keepInstaller, bool archiveBlocked)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task RunAsync_ReusesDownloadAndHandlesSelectedArchive(bool keepInstaller, bool archiveBlocked, bool unassignedArchive)
     {
         using var temporaryDirectory = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temporaryDirectory.GetPath("Retromind.AppImage")));
@@ -430,6 +431,11 @@ public sealed class GogInstallerWorkflowServiceTests
         };
         if (settings.GogArchiveDirectory is { } blockedPath)
             File.WriteAllText(blockedPath, "keep");
+        if (unassignedArchive)
+        {
+            temporaryDirectory.CreateFile("Offline/Older title/installer.sh", "historical original");
+            settings = GogArchiveVolume.Confirm(settings with { GogArchiveDirectory = "Offline" });
+        }
 
         var result = await service.RunAsync(
             new GogInstallerWorkflowRequest(
@@ -455,7 +461,14 @@ public sealed class GogInstallerWorkflowServiceTests
             "retromind-install.log", SearchOption.AllDirectories));
         Assert.Contains(output, line => line.Contains("Validating 1/1", StringComparison.Ordinal));
         Assert.Contains(output, line => line.StartsWith("Detailed log file:", StringComparison.Ordinal));
-        Assert.Equal(archiveBlocked, result.ArchivePending);
+        Assert.Equal(archiveBlocked || unassignedArchive, result.ArchivePending);
+        if (unassignedArchive)
+        {
+            Assert.True(File.Exists(installerPath));
+            Assert.Single(Directory.GetDirectories(temporaryDirectory.GetPath("Offline")));
+            Assert.Equal("historical original", File.ReadAllText(temporaryDirectory.GetPath("Offline/Older title/installer.sh")));
+            return;
+        }
         if (archiveBlocked)
         {
             Assert.True(File.Exists(installerPath));

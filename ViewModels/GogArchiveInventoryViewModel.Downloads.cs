@@ -64,6 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var products = comparison.AccountProducts.ToDictionary(product => product.Id, StringComparer.Ordinal);
             var target = GogArchiveTarget.Capture(settings);
             var jobs = new List<GogArchiveDownload>(variants.Count);
+            var newDirectories = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in variants)
             {
                 if (row.Plan is not { Offer.GroupId: { Length: > 0 } group } plan ||
@@ -89,7 +90,11 @@ public sealed partial class GogArchiveInventoryViewModel
                     group, revision, plan.GenerationIds, reason,
                     reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null);
                 if (job.IsValid)
+                {
                     jobs.Add(job);
+                    if (directory.Kind == GogArchiveDirectoryPlanKind.New)
+                        newDirectories.Add(path);
+                }
             }
             if (jobs.Count == 0)
             {
@@ -100,6 +105,10 @@ public sealed partial class GogArchiveInventoryViewModel
             var details = jobs.Take(8).Select(job => $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}");
             var message = Format("Queue.Confirm", "Add {0} installer sets to the download queue?", jobs.Count) +
                 Environment.NewLine + string.Join(Environment.NewLine, details);
+            if (newDirectories.Count > 0)
+                message += Environment.NewLine + GogArchiveStrings.Get("Queue.CreateDirectory",
+                    "Confirm to create the listed new folders. To use an existing folder, assign it in the import wizard first.") +
+                    Environment.NewLine + string.Join(Environment.NewLine, newDirectories.Order(StringComparer.CurrentCulture));
             if (jobs.Any(job => job.Reason == GogArchiveDownloadReason.ArchiveOffer))
                 message += Environment.NewLine + GogArchiveStrings.Get("Queue.CurrentOffer",
                     "Archiving a current offer leaves existing installer generations in place.");

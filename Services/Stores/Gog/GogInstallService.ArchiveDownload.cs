@@ -7,11 +7,16 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog.Auth;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed class GogArchiveOfferChanged() : IOException("The selected GOG installer offer has changed.");
+internal sealed class GogArchivePublicationDeferred(DownloadReason reason) : IOException(GogArchiveVolume.Message(reason))
+{
+    internal DownloadReason Reason { get; } = reason;
+}
 
 public sealed partial class GogInstallService
 {
@@ -19,25 +24,31 @@ public sealed partial class GogInstallService
         _authService.GetCatalogAccountId(generation) is { Length: > 0 } id ? GogArchiveImportCheckpoint.Hash(id) : null;
 
     internal async Task<GogArchiveDestination> ResolveArchiveDestinationAsync(DownloadSettings settings,
-        GogArchiveVolume volume, GogInstallerPackage package, string? baseGameId, CancellationToken ct)
+        GogArchiveVolume volume, GogInstallerPackage package, string? baseGameId, CancellationToken ct,
+        string? installPath = null)
     {
         var parent = package.BaseProductId ?? (baseGameId != package.GameId ? baseGameId : null);
         var product = new GogArchiveProduct(package.GameId, package.ProductTitle ?? package.InstallerName, parent);
         var store = new GogArchiveManifestStore();
-        var plan = await store.PlanDirectoryAsync(settings, product, ct: ct).ConfigureAwait(false);
-        if (plan.RelativePath is { } existing)
-        {
-            volume.VerifyPath(volume.Root);
-            return new(settings, volume, product, null, existing);
-        }
-
+        var plan = await store.PlanDirectoryAsync(settings, product, ct: ct, implicitDestination: true).ConfigureAwait(false);
+        GogArchiveProduct? baseProduct = null;
         if (plan.Kind == GogArchiveDirectoryPlanKind.BaseProductNeeded && parent != null &&
             await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false) is { Length: > 0 } token &&
             await ReadArchiveProductAsync(parent, token, ct, metadataOnly: true).ConfigureAwait(false) is
                 { Title.Length: > 0, BaseProductId: null } metadata)
-            return await store.ResolveDestinationAsync(settings, volume, product, new(parent, metadata.Title, null), ct)
-                .ConfigureAwait(false);
+        {
+            baseProduct = new(parent, metadata.Title, null);
+            plan = await store.PlanDirectoryAsync(settings, product, baseProduct, ct, implicitDestination: true).ConfigureAwait(false);
+        }
+        if (plan.RelativePath is { } existing)
+        {
+            volume.VerifyPath(volume.Root);
+            return new(settings, volume, product, baseProduct, existing, Implicit: true, InstallPath: installPath);
+        }
 
+        if (plan.Kind is GogArchiveDirectoryPlanKind.AssignmentRequired or GogArchiveDirectoryPlanKind.Collision
+            or GogArchiveDirectoryPlanKind.BaseProductNeeded)
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
         throw new IOException("The GOG archive destination needs an explicit assignment.");
     }
 

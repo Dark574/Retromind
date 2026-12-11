@@ -271,6 +271,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
                 return Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
+                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy
                     ? string.Format(CultureInfo.CurrentCulture,
                         T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason)
                     : reason;

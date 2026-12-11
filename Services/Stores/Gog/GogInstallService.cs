@@ -550,7 +550,7 @@ public sealed partial class GogInstallService
                 preparedPayloadRevision != GogInstallerArchive.GetRevision(package))
                 throw new GogInstallerPayloadUnavailableException();
 
-            using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive);
+            using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive?.Volume ?? archiveVolume);
             var cache = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct,
                 preparedPayloadRevision, archiveVolume, registeredArchive).ConfigureAwait(false);
             if (cache == null && legacyGameDirectory != null && legacyGameDirectory != archiveDirectory)
@@ -1443,7 +1443,7 @@ public sealed partial class GogInstallService
         if (!providerVerified && preparedPayloadRevision == null)
             return null;
 
-        using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive);
+        using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive?.Volume ?? archiveVolume);
         var candidates = new List<string>();
         if (registeredArchive != null)
             candidates.AddRange(new GogArchiveManifestStore().DownloadedGenerationDirectories(registeredArchive, package, ct));

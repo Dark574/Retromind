@@ -36,7 +36,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 pinnedDestination = await store.ResolveDestinationAsync(request.Settings, volume,
                     plan.Product, plan.BaseProduct, ct).ConfigureAwait(false);
                 if (pinnedDestination.RelativePath != plan.RelativeDirectory)
-                    throw new GogArchiveOfferChanged();
+                    throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
                 store.ValidateOrder(pinnedDestination, plan, ct);
                 (package, archiveSession) = await installer.ResolveArchiveDownloadAsync(plan, ct).ConfigureAwait(false);
             }
@@ -58,6 +58,10 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             return new(DownloadState.Queued, ResolvedRevision: revision);
         }
         catch (GogArchiveVolumeException ex)
+        {
+            return new(DownloadState.Failed, ex.Reason);
+        }
+        catch (GogArchivePublicationDeferred ex)
         {
             return new(DownloadState.Failed, ex.Reason);
         }
@@ -98,54 +102,28 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         var staging = GogInstallerArchive.GetStagingDirectory(package);
         var pendingPayload = request.Job.Revision == revision ? request.Job.PayloadRevision : null;
         string? archive = null;
+        string? readOnlyArchive = null;
         string? legacyArchive = null;
         GogArchiveVolume? archiveVolume = null;
         var order = request.Job.ArchiveDownload;
         string? publishedGeneration = null;
         GogDownloadedInstallerPackage? downloaded = null;
         var publishing = false;
+        DownloadReason? deferredArchive = null;
+        var limit = request.Settings.BytesPerSecond;
+        var limiter = limit > 0 ? new DownloadRateLimiter(limit, TimeProvider.System) : null;
         try
         {
             if (offlineOnly || request.Settings.KeepGogInstallers)
             {
-                archiveVolume = registeredArchive?.Volume ?? GogArchiveVolume.Validate(request.Settings);
-                if (archiveVolume.ArchiveId != null && registeredArchive == null)
-                    registeredArchive = await installer.ResolveArchiveDestinationAsync(request.Settings, archiveVolume,
-                        package, null, ct).ConfigureAwait(false);
-                if (order != null && registeredArchive?.RelativePath != order.RelativeDirectory)
-                    throw new GogArchiveOfferChanged();
-                archive = registeredArchive?.FullPath ?? GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
-                legacyArchive = order == null ? GogInstallerArchive.GetLegacyPackageDirectory(request.Settings, package) : null;
-                GogInstallerArchive.EnsureSeparateFromInstallation(archive, installPath);
-                if (legacyArchive != null)
-                    GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, installPath);
-                archiveVolume.VerifyPath(archive);
-                var existing = await installer.FindVerifiedArchiveAsync(package, archive, legacyArchive, ct,
-                    pendingPayload, archiveVolume, registeredArchive).ConfigureAwait(false);
-                if (existing == null && registeredArchive != null && order == null)
+                try
                 {
-                    var previous = GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
-                    GogInstallerArchive.EnsureSeparateFromInstallation(previous, installPath);
-                    if (previous != archive)
-                        existing = await installer.FindVerifiedArchiveAsync(package, previous, null, ct,
-                            pendingPayload, archiveVolume).ConfigureAwait(false);
+                    if (await PrepareArchiveAsync().ConfigureAwait(false) is { } existing)
+                        return existing;
                 }
-                if (existing is { } verified)
+                catch (GogArchivePublicationDeferred ex) when (!offlineOnly)
                 {
-                    if (registeredArchive != null)
-                    {
-                        publishing = true;
-                        var files = GogInstallerArchive.GetSafeFileNames(package)
-                            .Select(name => Path.Combine(verified.Directory, name)).ToArray();
-                        // Confirm the receipt under the archive lease, including after an interrupted sync.
-                        await installer.ArchivePackageAsync(package, archive,
-                            new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
-                            registeredArchive: registeredArchive, order: order,
-                            accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                            publishedGeneration: id => publishedGeneration = id)
-                            .ConfigureAwait(false);
-                    }
-                    return Ready(offlineOnly, revision, verified.PayloadRevision, order == null ? null : publishedGeneration);
+                    DeferArchive(ex);
                 }
             }
 
@@ -160,12 +138,12 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 !GogInstallSpaceService.CanFitAdditionalCopy(staging, installPath, space))
                 return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.InstallationSpace).ConfigureAwait(false);
 
-            var limit = request.Settings.BytesPerSecond;
-            var limiter = limit > 0 ? new DownloadRateLimiter(limit, TimeProvider.System) : null;
-            downloaded = await installer.DownloadInstallerPackageAsync(package,
-                staging, new TransferProgress(request.Progress), limiter, null, ct,
-                archiveDirectory: archive, legacyArchiveDirectory: legacyArchive,
-                preparedPayloadRevision: pendingPayload, archiveVolume: archiveVolume, registeredArchive: registeredArchive).ConfigureAwait(false);
+            try { downloaded = await PrepareDownloadAsync().ConfigureAwait(false); }
+            catch (GogArchivePublicationDeferred ex) when (!offlineOnly)
+            {
+                DeferArchive(ex);
+                downloaded = await PrepareDownloadAsync().ConfigureAwait(false);
+            }
             if (archive != null)
             {
                 publishing = true;
@@ -175,13 +153,20 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                     publishedGeneration: id => publishedGeneration = id).ConfigureAwait(false);
             }
 
-            return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision, order == null ? null : publishedGeneration);
+            return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
+                order == null ? null : publishedGeneration, deferredArchive);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
             // The queue keeps its pause/cancel state and persists the payload it can verify on retry.
             return new(DownloadState.Failed, PayloadReady: true,
                 PayloadRevision: downloaded.LocalPayload?.Revision ?? revision, ResolvedRevision: revision);
+        }
+        catch (GogArchivePublicationDeferred ex)
+        {
+            if (!offlineOnly && downloaded != null)
+                return Ready(false, revision, downloaded.LocalPayload?.Revision ?? revision, null, ex.Reason);
+            return await RetainedPayloadAsync(DownloadState.Failed, ex.Reason).ConfigureAwait(false);
         }
         catch (GogArchiveOfferChanged)
         {
@@ -210,6 +195,79 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveVolumeUnverified).ConfigureAwait(false);
         }
 
+        async Task<DownloadOutcome?> PrepareArchiveAsync()
+        {
+            archiveVolume = registeredArchive?.Volume ?? GogArchiveVolume.Validate(request.Settings);
+            if (archiveVolume.ArchiveId != null && registeredArchive == null)
+                registeredArchive = await installer.ResolveArchiveDestinationAsync(request.Settings, archiveVolume,
+                    package, null, ct, installPath).ConfigureAwait(false);
+            archive = registeredArchive?.FullPath ?? GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
+            legacyArchive = order == null ? GogInstallerArchive.GetLegacyPackageDirectory(request.Settings, package) : null;
+            GogInstallerArchive.EnsureSeparateFromInstallation(archive, installPath);
+            if (legacyArchive != null)
+                GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, installPath);
+            archiveVolume.VerifyPath(archive);
+            var existing = await installer.FindVerifiedArchiveAsync(package, archive, legacyArchive, ct,
+                pendingPayload, archiveVolume, registeredArchive).ConfigureAwait(false);
+            if (existing == null && registeredArchive != null && order == null)
+            {
+                var previous = GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
+                GogInstallerArchive.EnsureSeparateFromInstallation(previous, installPath);
+                if (previous != archive)
+                    existing = await installer.FindVerifiedArchiveAsync(package, previous, null, ct,
+                        pendingPayload, archiveVolume).ConfigureAwait(false);
+            }
+            if (existing is { } verified)
+            {
+                if (registeredArchive != null)
+                {
+                    publishing = true;
+                    var files = GogInstallerArchive.GetSafeFileNames(package)
+                        .Select(name => Path.Combine(verified.Directory, name)).ToArray();
+                    // Confirm the receipt under the archive lease, including after an interrupted sync.
+                    await installer.ArchivePackageAsync(package, archive,
+                        new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
+                        registeredArchive: registeredArchive, order: order,
+                        accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
+                        publishedGeneration: id => publishedGeneration = id)
+                        .ConfigureAwait(false);
+                }
+                return Ready(offlineOnly, revision, verified.PayloadRevision, order == null ? null : publishedGeneration);
+            }
+            return null;
+        }
+
+        Task<GogDownloadedInstallerPackage> PrepareDownloadAsync() => installer.DownloadInstallerPackageAsync(package,
+            staging, new TransferProgress(request.Progress), limiter, null, ct, archiveDirectory: archive ?? readOnlyArchive,
+            legacyArchiveDirectory: legacyArchive, preparedPayloadRevision: pendingPayload, archiveVolume: archiveVolume,
+            registeredArchive: registeredArchive);
+
+        void DeferArchive(GogArchivePublicationDeferred ex)
+        {
+            deferredArchive = ex.Reason;
+            publishing = false;
+            var volume = archiveVolume;
+            archive = null;
+            readOnlyArchive = null;
+            legacyArchive = null;
+            archiveVolume = null;
+            registeredArchive = null;
+            if (ex.Reason != DownloadReason.ArchiveAssignmentRequired || volume == null)
+                return;
+            // Legacy layouts can still supply an exact verified payload for installation.
+            try
+            {
+                var previous = GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
+                var legacy = GogInstallerArchive.GetLegacyPackageDirectory(request.Settings, package);
+                GogInstallerArchive.EnsureSeparateFromInstallation(previous, installPath);
+                GogInstallerArchive.EnsureSeparateFromInstallation(legacy, installPath);
+                readOnlyArchive = previous;
+                legacyArchive = legacy;
+                archiveVolume = volume;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+
         async Task<DownloadOutcome> RetainedPayloadAsync(DownloadState state, DownloadReason reason)
         {
             var payload = GogInstallerFingerprint.HasProviderIdentity(package) ? revision
@@ -232,9 +290,10 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         }
     }
 
-    private static DownloadOutcome Ready(bool offlineOnly, string revision, string payloadRevision, string? generation) =>
+    private static DownloadOutcome Ready(bool offlineOnly, string revision, string payloadRevision, string? generation,
+        DownloadReason? deferredArchive = null) =>
         new(offlineOnly ? DownloadState.Completed : DownloadState.InstallationPending,
-            offlineOnly ? DownloadReason.None : DownloadReason.ManualGogInstallation,
+            offlineOnly ? DownloadReason.None : deferredArchive ?? DownloadReason.ManualGogInstallation,
             PayloadReady: true, PayloadRevision: payloadRevision, ResolvedRevision: revision, PublishedArchiveGeneration: generation);
 
     private sealed class TransferProgress(Action<DownloadProgress> publish) : IProgress<GogInstallerDownloadProgress>
