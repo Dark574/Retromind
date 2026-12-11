@@ -3039,14 +3039,20 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Title" xml:space="preserve">
     <value>Importassistent</value>
   </data>
-  <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Ordne lokale Installer-Sätze GOG-Produkten zu. Gespeicherte Zuordnungen kannst du separat verifizieren.</value>
+  <data name="GogArchive.Import.OnlyOpen" xml:space="preserve">
+    <value>Nur offene Zuordnungen</value>
+  </data>
+  <data name="GogArchive.Import.Candidates" xml:space="preserve">
+    <value>Produktkandidaten</value>
+  </data>
+  <data name="GogArchive.Import.VerificationResults" xml:space="preserve">
+    <value>Verifikationsergebnisse</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Ordnervorschläge ermitteln</value>
   </data>
   <data name="GogArchive.Import.SelectAll" xml:space="preserve">
-    <value>Alle eindeutigen Vorschläge auswählen</value>
+    <value>Eindeutige Vorschläge auswählen</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
     <value>Verifizieren und übernehmen</value>
@@ -3055,7 +3061,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Produkt auswählen</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
-    <value>Auswahl bestätigen und speichern</value>
+    <value>Zuordnungen speichern</value>
   </data>
   <data name="GogArchive.Import.All" xml:space="preserve">
     <value>Alle Vorschläge</value>
@@ -3107,6 +3113,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.PreviewSummary" xml:space="preserve">
     <value>{0} eindeutig · {1} mehrdeutig · {2} unbekannt · {3} Widersprüche · {4} bestätigt · {5} nicht bewertbar</value>
+  </data>
+  <data name="GogArchive.Import.ReviewMenu" xml:space="preserve">
+    <value>Nachprüfung</value>
   </data>
   <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
     <value>Auswahl nachprüfen</value>

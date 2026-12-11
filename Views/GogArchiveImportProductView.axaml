@@ -1,0 +1,68 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        xmlns:p="using:Retromind.Resources"
+        x:Class="Retromind.Views.GogArchiveImportProductView"
+        x:DataType="vm:GogArchiveInventoryViewModel"
+        Title="{Binding ImportPickerLabel}" Width="880" Height="650" MinWidth="530" MinHeight="440"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="18" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+        <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid ColumnDefinitions="3*,2*" ColumnSpacing="16">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.ImportInstallerColumn}" FontWeight="SemiBold" />
+                    <SelectableTextBlock Text="{Binding SelectedImportRow.SourceFolder}" TextWrapping="Wrap" Opacity="0.8" />
+                    <SelectableTextBlock Text="{Binding SelectedImportRow.LocalFiles}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <StackPanel IsVisible="{Binding SelectedImportRow.HasCandidates}" Spacing="4">
+                        <TextBlock Text="{x:Static p:GogArchiveStrings.ImportCandidates}" FontWeight="SemiBold" />
+                        <SelectableTextBlock Text="{Binding SelectedImportRow.CandidateDetails}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding SelectedImportRow.Reason}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SelectedImportRow.Hints}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+        <TextBox Grid.Row="1" x:Name="ProductSearch" Text="{Binding ImportProductInput}"
+                 PlaceholderText="{x:Static p:GogArchiveStrings.ImportSearchProducts}"
+                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportSearchProducts}"
+                 IsEnabled="{Binding !IsTargetLocked}" />
+        <ListBox Grid.Row="2" ItemsSource="{Binding ImportProductOptions}" SelectedItem="{Binding SelectedImportProduct}"
+                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportLibraryProducts}"
+                 IsEnabled="{Binding !IsTargetLocked}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportProductOption">
+                    <StackPanel Spacing="2" Classes.dlc="{Binding IsDlc}">
+                        <StackPanel.Styles>
+                            <Style Selector="StackPanel.dlc">
+                                <Setter Property="Margin" Value="14,0,0,0" />
+                            </Style>
+                        </StackPanel.Styles>
+                        <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Label}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Opacity="0.8" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel Grid.Row="3" Spacing="6">
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsDlcLookupRunning}" />
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ResolveImportTitle.IsRunning}" />
+            <TextBlock Text="{Binding DlcLookupStatus}" IsVisible="{Binding HasDlcLookupStatus}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ImportPickerStatus}" TextWrapping="Wrap"
+                       IsVisible="{Binding ImportPickerStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <WrapPanel ItemSpacing="6" LineSpacing="4">
+                    <Button Content="{x:Static p:GogArchiveStrings.ImportFetchDlcs}" Command="{Binding ResolveImportDlcs}"
+                            IsVisible="{Binding CanResolveImportDlcs}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.ImportFetchTitle}" Command="{Binding ResolveImportTitle}"
+                            IsVisible="{Binding CanResolveImportTitle}" />
+                </WrapPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="{x:Static p:DownloadStrings.Cancel}" IsCancel="True" Click="OnCancel" />
+                    <Button Content="{x:Static p:GogArchiveStrings.ImportUseChoice}" Command="{Binding UseImportChoice}" Classes="accent" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -19,6 +19,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool _refreshingImportProductOptions;
     private string? _automaticDlcSelectionId;
     private bool _isDlcLookupRunning;
+    private string _importPickerStatus = string.Empty;
     private readonly Dictionary<string, string> _incompleteDlcLookups = new(StringComparer.Ordinal);
 
     public IRelayCommand OpenImportPicker { get; private set; } = null!;
@@ -26,7 +27,14 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand ResolveImportTitle { get; private set; } = null!;
     public IAsyncRelayCommand ResolveImportDlcs { get; private set; } = null!;
 
-    public ImportColumnLayout ImportColumns { get; } = new();
+    public ImportColumnLayout ImportColumns { get; } = new()
+    {
+        Folder = new(1.65, GridUnitType.Star),
+        Installer = new(2.7, GridUnitType.Star),
+        Product = new(1.75, GridUnitType.Star),
+        Kind = new(0.8, GridUnitType.Star),
+        Status = new(1.1, GridUnitType.Star)
+    };
     public IReadOnlyList<ImportProductOption> ImportProductOptions
     {
         get => _importProductOptions;
@@ -75,7 +83,11 @@ public sealed partial class GogArchiveInventoryViewModel
     }
     public bool HasDlcLookupStatus => DlcLookupStatus.Length != 0;
     public bool CanRemoveImportChoice => SelectedImportRow is { PreviousProductId: not null } or { IsManual: true };
-    public bool HasSelectedImportRow => SelectedImportRow != null;
+    public string ImportPickerStatus
+    {
+        get => _importPickerStatus;
+        private set => SetProperty(ref _importPickerStatus, value);
+    }
 
     public string ImportPickerLabel => SelectedImportRow is { PreviousProductId: not null } or { IsManual: true }
         ? GogArchiveStrings.Get("Import.CorrectProduct", "Correct assignment")
@@ -85,10 +97,11 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         OpenImportPicker = new RelayCommand(() =>
         {
-            IsImportPickerOpen = !IsImportPickerOpen;
-            if (IsImportPickerOpen)
-                RefreshImportProductOptions();
-        }, () => CanEditImportRow() && SelectedImportRow?.Installer?.PrimaryIdentity != null);
+            ImportPickerStatus = string.Empty;
+            RefreshImportProductOptions();
+            IsImportPickerOpen = true;
+            RefreshImportPickerCommands();
+        }, () => !IsImportPickerOpen && CanEditImportRow() && SelectedImportRow?.Installer?.PrimaryIdentity != null);
         UseImportChoice = new RelayCommand(ChooseImportProduct, () => CanEditImportRow() &&
             SelectedImportRow?.Installer?.PrimaryIdentity != null && ProductForImport() != null);
         RemoveImportChoice = new RelayCommand(() =>
@@ -127,6 +140,14 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshImportProductOptions();
     }
 
+    internal void CloseImportPicker()
+    {
+        if (!IsImportPickerOpen)
+            return;
+        IsImportPickerOpen = false;
+        RefreshImportPickerCommands();
+    }
+
     private void RefreshImportPickerCommands()
     {
         OpenImportPicker.NotifyCanExecuteChanged();
@@ -141,7 +162,6 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(DlcLookupStatus));
         OnPropertyChanged(nameof(HasDlcLookupStatus));
         OnPropertyChanged(nameof(CanRemoveImportChoice));
-        OnPropertyChanged(nameof(HasSelectedImportRow));
     }
 
     private void RefreshImportProductOptions()
@@ -198,7 +218,7 @@ public sealed partial class GogArchiveInventoryViewModel
             ? row.Path : installer.Reference.Directory);
         if (!preview.Directories.ContainsKey(path) || !GogArchiveManifestStore.ContainsDirectory(path, installer.Reference.Directory))
         {
-            ImportStatus = GogArchiveStrings.Get("Import.InvalidChoice", "This GOG product is already assigned to a different archive folder.");
+            ImportPickerStatus = GogArchiveStrings.Get("Import.InvalidChoice", "This GOG product is already assigned to a different archive folder.");
             return;
         }
 
@@ -312,14 +332,14 @@ public sealed partial class GogArchiveInventoryViewModel
                 _refreshingImportProductOptions = true;
                 try { SelectedImportProduct = ImportProductOptions.FirstOrDefault(item => item.Product.Id == product.Id); }
                 finally { _refreshingImportProductOptions = false; }
-                ImportStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
+                ImportPickerStatus = Format("Import.TitleLoaded", "GOG title loaded for {0}.", ProductLabel(product));
             }
             else
-                ImportStatus = GogArchiveStrings.Get("Catalog." + status, status.ToString());
+                ImportPickerStatus = GogArchiveStrings.Get("Catalog." + status, status.ToString());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            ImportStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
+            ImportPickerStatus = GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
         }
         finally { IsPackageBusy = false; }
     }

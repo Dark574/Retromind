@@ -3037,14 +3037,20 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.Title" xml:space="preserve">
     <value>Import assistant</value>
   </data>
-  <data name="GogArchive.Import.Instructions" xml:space="preserve">
-    <value>Assign local installer sets to GOG products. You can verify saved assignments separately.</value>
+  <data name="GogArchive.Import.OnlyOpen" xml:space="preserve">
+    <value>Open assignments only</value>
+  </data>
+  <data name="GogArchive.Import.Candidates" xml:space="preserve">
+    <value>Product candidates</value>
+  </data>
+  <data name="GogArchive.Import.VerificationResults" xml:space="preserve">
+    <value>Verification results</value>
   </data>
   <data name="GogArchive.Import.Find" xml:space="preserve">
     <value>Find folder suggestions</value>
   </data>
   <data name="GogArchive.Import.SelectAll" xml:space="preserve">
-    <value>Select all clear suggestions</value>
+    <value>Select clear suggestions</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
     <value>Verify and take over installers</value>
@@ -3053,7 +3059,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Use this product</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
-    <value>Confirm and save selection</value>
+    <value>Save assignments</value>
   </data>
   <data name="GogArchive.Import.All" xml:space="preserve">
     <value>All suggestions</value>
@@ -3105,6 +3111,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.PreviewSummary" xml:space="preserve">
     <value>{0} suggested · {1} ambiguous · {2} unknown · {3} conflicts · {4} confirmed · {5} not assessed</value>
+  </data>
+  <data name="GogArchive.Import.ReviewMenu" xml:space="preserve">
+    <value>Review options</value>
   </data>
   <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
     <value>Check selected case</value>

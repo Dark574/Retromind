@@ -13,6 +13,7 @@ namespace Retromind.ViewModels;
 
 public sealed partial class GogArchiveInventoryViewModel
 {
+    private const string OpenImportFilterKey = "Open";
     private GogArchiveImportPreview? _importPreview;
     private IReadOnlyList<ImportRow> _allImportRows = [];
     private IReadOnlyList<ImportRow> _importRows = [];
@@ -54,7 +55,8 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand ResumeImport { get; private set; } = null!;
 
     public IReadOnlyList<OverviewFilter> ImportFilters { get; } =
-        new[] { new OverviewFilter(null, GogArchiveStrings.Get("Import.All", "All suggestions")) }
+        new[] { new OverviewFilter(OpenImportFilterKey, GogArchiveStrings.Get("Import.OnlyOpen", "Open assignments only")),
+                new OverviewFilter(null, GogArchiveStrings.Get("Import.All", "All suggestions")) }
             .Concat(Enum.GetValues<GogArchiveImportStatus>().Select(status => new OverviewFilter(status.ToString(), ImportLabel(status))))
             .ToArray();
 
@@ -293,7 +295,12 @@ public sealed partial class GogArchiveInventoryViewModel
     private void FilterImportRows()
     {
         var key = ImportFilter?.Key;
-        ImportRows = _allImportRows.Where(row => (key == null || row.Status.ToString() == key) &&
+        ImportRows = _allImportRows.Where(row => (key switch
+        {
+            null => true,
+            OpenImportFilterKey => row.Status != GogArchiveImportStatus.Confirmed,
+            _ => row.Status.ToString() == key
+        }) &&
             (ShowGenericImportFiles || !row.IsGenericExecutable)).ToArray();
         if (SelectedImportRow != null && !ImportRows.Contains(SelectedImportRow))
             SelectedImportRow = null;
@@ -497,10 +504,9 @@ public sealed partial class GogArchiveInventoryViewModel
             ? Format("Import.FileCount", "{0} ({1} files)", LocalFileName, set.Files.Count) : LocalFileName;
         public string LocalFiles => Installer == null ? string.Empty : string.Join(Environment.NewLine, Installer.Files);
         public string Products => Remove ? string.Empty : string.Join(" · ", _manual == null ? _row.Products.Select(item => item.Title) : [_manual.Title]);
-        public string ProductDetails => Remove ? string.Empty : string.Join(Environment.NewLine,
-            _manual == null ? _row.Products.Select(ProductLabel) : [ProductLabel(_manual)]);
+        public bool HasCandidates => Candidates.Count != 0;
+        public string CandidateDetails => string.Join(Environment.NewLine, Candidates.Select(ProductLabel));
         public string InstallerKind => ImportProductKind(Remove ? null : Choice);
-        public bool HasAdditionalFiles => Installer is { Files.Count: > 1 };
         public string StatusLabel => Remove ? GogArchiveStrings.Get("Import.Status.Remove", "Removal pending") :
             IsManual ? GogArchiveStrings.Get("Import.Status.Manual", "Manually chosen") : ImportLabel(Status);
         public bool CanChoose => Status == GogArchiveImportStatus.Suggested || IsManual;
@@ -556,7 +562,6 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             OnPropertyChanged(nameof(Path));
             OnPropertyChanged(nameof(Products));
-            OnPropertyChanged(nameof(ProductDetails));
             OnPropertyChanged(nameof(InstallerKind));
             OnPropertyChanged(nameof(StatusLabel));
             OnPropertyChanged(nameof(CanChoose));

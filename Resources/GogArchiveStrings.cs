@@ -83,8 +83,10 @@ public static class GogArchiveStrings
     public static string AnyLanguage => Get("AnyLanguage", "All languages");
     public static string MetadataProblems => Get("MetadataProblems", "Metadata problems");
     public static string ImportTitle => Get("Import.Title", "Import assistant");
-    public static string ImportInstructions => Get("Import.Instructions", "Review folder suggestions, save your selection, then verify the installers in place.");
+    public static string ImportCandidates => Get("Import.Candidates", "Product candidates");
+    public static string ImportVerificationResults => Get("Import.VerificationResults", "Verification results");
     public static string ImportFind => Get("Import.Find", "Find folder suggestions");
+    public static string ImportReviewMenu => Get("Import.ReviewMenu", "Review options");
     public static string ImportReviewOne => Get("Import.ReviewOne", "Check selected case");
     public static string ImportReviewOpen => Get("Import.ReviewOpen", "Check open cases");
     public static string ImportContinueReview => Get("Import.ContinueReview", "Continue metadata check");
@@ -101,7 +103,7 @@ public static class GogArchiveStrings
     public static string ImportRemoveChoice => Get("Import.RemoveChoice", "Remove assignment");
     public static string ImportFetchDlcs => Get("Import.FetchDlcs", "Retry loading DLCs");
     public static string ImportFetchTitle => Get("Import.FetchTitle", "Load GOG title");
-    public static string ImportSelectAll => Get("Import.SelectAll", "Select all clear suggestions");
+    public static string ImportSelectAll => Get("Import.SelectAll", "Select clear suggestions");
     public static string ImportResume => Get("Import.Resume", "Continue verification");
     public static string LocalCheck => Get("Local.Title", "Local archive check");
     public static string OpenImport => Get("Local.OpenImport", "Open import assistant");
@@ -119,5 +121,5 @@ public static class GogArchiveStrings
     }
 
     public static string ImportHistorical => Get("Import.Historical", "Include proven historical sets");
-    public static string ImportSave => Get("Import.Save", "Confirm and save selection");
+    public static string ImportSave => Get("Import.Save", "Save assignments");
 }

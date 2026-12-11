@@ -27,6 +27,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Review local installer proposals in a full-width table and choose GOG products in a separate dialog. The import assistant shows open assignments by default and lets you bring saved assignments back into view.
 - Select game and GOG installer updates together from one action in the Download Manager. The archive manager makes setup, status details, and product findings easier to find.
 - Review local installer filenames and all parts in the GOG import assistant. Search the GOG library and assign, correct, or remove product links for individual installer sets, including DLCs that share a folder with the base game.
 - Open GOG archive suggestions with a quick preview, check open cases separately, and resume interrupted checks from the last saved results. Confirming folder assignments leaves installer verification as a separate action.

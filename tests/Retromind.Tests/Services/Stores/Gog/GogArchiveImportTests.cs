@@ -568,6 +568,48 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task OpenFilterHidesSavedAssignmentsButVerificationStillIncludesThem()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11", "12"], ["11", "12"]);
+        root.CreateFile("archive/Previously Assigned/setup_previously_assigned.sh", "registered");
+        root.CreateFile("archive/Example Game/setup_example_game.sh", "new");
+        api.AddProduct("11", "Previously Assigned", [],
+            api.Group("linux", "en", "one", "1", api.Part("setup_previously_assigned.sh", "registered")));
+        api.AddProduct("12", "Example Game", [],
+            api.Group("linux", "en", "two", "1", api.Part("setup_example_game.sh", "new")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new GogArchiveAssignment("11", "Previously Assigned", "Previously Assigned"));
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        var open = vm.ImportFilter;
+        var suggested = Assert.Single(vm.ImportRows);
+        Assert.Equal(GogArchiveImportStatus.Suggested, suggested.Status);
+        Assert.Equal("12", suggested.Choice?.Id);
+
+        vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == nameof(GogArchiveImportStatus.Confirmed));
+        Assert.Equal("11", Assert.Single(vm.ImportRows).Choice?.Id);
+        vm.ImportFilter = open;
+        vm.SelectedImportRow = suggested;
+        vm.SelectAllImportSuggestions.Execute(null);
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+        Assert.Empty(vm.ImportRows);
+        Assert.Null(vm.SelectedImportRow);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+
+        vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == null);
+        Assert.Equal(2, vm.ImportRows.Count(row => row.Status == GogArchiveImportStatus.Confirmed));
+        vm.ImportFilter = open;
+        Assert.True(vm.ResumeImport.CanExecute(null));
+        await vm.ResumeImport.ExecuteAsync(null);
+        Assert.Empty(vm.ImportRows);
+        Assert.Equal(2, (await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts.Count);
+    }
+
+    [Fact]
     public async Task SharedFolderShowsActualSetsAndSupportsIndependentManualChanges()
     {
         using var root = new TemporaryDirectory();
@@ -608,6 +650,9 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         var stored = await setup.Store.LoadAsync(setup.Settings);
         Assert.Equal(main, Assert.Single(stored.Assignments.Single(item => item.ProductId == "11").BoundInstallers).FileName);
         Assert.Equal(extra, Assert.Single(stored.Assignments.Single(item => item.ProductId == "12").BoundInstallers).FileName);
+        Assert.Empty(vm.ImportRows);
+        var open = vm.ImportFilter;
+        vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == null);
 
         var assignedExtra = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
         await Pick(assignedExtra, "different 13", "13");
@@ -619,6 +664,8 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == extra);
         vm.RemoveImportChoice.Execute(null);
         await vm.SaveImportAssignments.ExecuteAsync(null);
+        vm.ImportFilter = open;
+        Assert.Equal(extra, Assert.Single(vm.ImportRows).LocalFileName);
         Assert.Equal(main, Assert.Single(Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments).BoundInstallers).FileName);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
         Assert.Equal(requests.Concat(["/products/11", "/products/13"]), api.RequestPaths);
