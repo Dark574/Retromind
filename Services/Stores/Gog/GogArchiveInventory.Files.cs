@@ -163,6 +163,8 @@ public sealed partial class GogArchiveInventory
                 if (folder.Digests.TryGetValue(file.Name, out var cached))
                     return cached?.Stamp == stamp ? cached : null;
 
+                if (adoption?.IsImport == true && importHttp != null)
+                    importHttp.LastInstaller = (folder.RelativePath, file.Name);
                 await using var stream = directory.OpenRegularFile(file.Name, FileMode.Open, FileAccess.Read, file.Identity, out _);
                 if (directory.ObserveOpenedFile(stream) != stamp)
                     throw new IOException("An archive file changed while opening it.");

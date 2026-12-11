@@ -3082,6 +3082,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.Results.Show" xml:space="preserve">
     <value>Show results</value>
   </data>
+  <data name="GogArchive.Import.Results.OpenFailed" xml:space="preserve">
+    <value>The results window could not open. The report is still available. Try opening it again.</value>
+  </data>
   <data name="GogArchive.Import.Results.Last" xml:space="preserve">
     <value>Last verification · {0}</value>
   </data>

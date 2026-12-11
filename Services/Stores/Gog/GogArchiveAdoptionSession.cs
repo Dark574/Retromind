@@ -198,7 +198,8 @@ public sealed partial class GogArchiveInventory
         GogArchiveManifestSnapshot snapshot, GogArchiveAdoptionSelection? selection,
         IProgress<GogArchiveInventoryProgress>? scanProgress = null, IProgress<GogArchiveAdoptionItem>? progress = null,
         CancellationToken ct = default, IReadOnlySet<string>? importProducts = null, bool includeHistorical = false,
-        ILookup<string, GogArchiveInstallerReference?>? importInstallers = null, object? expectedAccount = null)
+        ILookup<string, GogArchiveInstallerReference?>? importInstallers = null, object? expectedAccount = null,
+        GogArchiveVerificationCancellation? cancellation = null)
     {
         if (snapshot.Status != GogArchiveManifestStatus.Ready || selection != null &&
             (selection.Package.VariantAmbiguous ||
@@ -235,6 +236,6 @@ public sealed partial class GogArchiveInventory
         {
             return result = new(session?.Items.ToArray() ?? [], diagnostics?.VerificationMetrics, Cancelled: true);
         }
-        finally { diagnostics?.Report(errorService, null, elapsed.Elapsed, ct.IsCancellationRequested, result); }
+        finally { diagnostics?.Report(errorService, null, elapsed.Elapsed, ct.IsCancellationRequested, result, cancellation); }
     }
 }

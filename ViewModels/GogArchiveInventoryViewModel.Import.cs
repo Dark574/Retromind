@@ -26,6 +26,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private bool _showGenericImportFiles;
     private string? _preferredImportPath;
+    private GogArchiveVerificationCancellation? _verificationCancellation;
 
     private void OpenImportFromOverview()
     {
@@ -161,6 +162,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     internal Task[] CancelImportWorkForClose()
     {
+        _verificationCancellation?.Record(GogArchiveVerificationCancellationReason.WindowClosing);
         var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen,
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport };
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
@@ -474,9 +476,20 @@ public sealed partial class GogArchiveInventoryViewModel
                 ShowProgress();
             }
         });
-        var result = await _inventory.AdoptAsync(_manifestStore, settings, manifest, null, scan, items, ct,
-            importProducts: productIds, includeHistorical: true, importInstallers: installers, expectedAccount: account);
-        finished = true;
+        var cancellation = new GogArchiveVerificationCancellation(ct);
+        _verificationCancellation = cancellation;
+        GogArchiveAdoptionResult result;
+        try
+        {
+            result = await _inventory.AdoptAsync(_manifestStore, settings, manifest, null, scan, items, ct,
+                importProducts: productIds, includeHistorical: true, importInstallers: installers, expectedAccount: account,
+                cancellation: cancellation);
+        }
+        finally
+        {
+            finished = true;
+            _verificationCancellation = null;
+        }
         if (_disposed || root != Root)
             return;
         await ReadOverviewAsync(settings, root, CancellationToken.None);

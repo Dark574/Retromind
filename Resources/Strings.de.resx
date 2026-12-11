@@ -3084,6 +3084,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Results.Show" xml:space="preserve">
     <value>Ergebnisse anzeigen</value>
   </data>
+  <data name="GogArchive.Import.Results.OpenFailed" xml:space="preserve">
+    <value>Das Ergebnisfenster konnte nicht geöffnet werden. Der Bericht ist weiterhin verfügbar. Versuche, ihn erneut zu öffnen.</value>
+  </data>
   <data name="GogArchive.Import.Results.Last" xml:space="preserve">
     <value>Letzte Verifikation · {0}</value>
   </data>

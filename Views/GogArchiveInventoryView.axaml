@@ -438,6 +438,8 @@
                     <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.ImportShowResults}"
                             IsEnabled="{Binding !IsTargetLocked}" Click="OnShowImportVerificationResults" />
                 </Grid>
+                <TextBlock x:Name="ImportResultsOpenError" IsVisible="False"
+                           Text="{x:Static p:GogArchiveStrings.ImportResultsOpenFailed}" TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsAssignmentsPage}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8">

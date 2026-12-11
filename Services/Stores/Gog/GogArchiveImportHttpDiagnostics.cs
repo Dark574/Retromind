@@ -5,12 +5,27 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal enum GogArchiveApiEndpoint { Library, Ownership, Product, Downlink, Checksum }
+internal enum GogArchiveVerificationCancellationReason { Other, CancelButton, WindowClosing, ViewModelDisposed }
+
+internal sealed class GogArchiveVerificationCancellation(CancellationToken token)
+{
+    private int _reason;
+
+    internal GogArchiveVerificationCancellationReason Reason => (GogArchiveVerificationCancellationReason)Volatile.Read(ref _reason);
+
+    internal void Record(GogArchiveVerificationCancellationReason reason)
+    {
+        if (!token.IsCancellationRequested)
+            Interlocked.CompareExchange(ref _reason, (int)reason, (int)GogArchiveVerificationCancellationReason.Other);
+    }
+}
 
 internal delegate void GogArchiveResponseObserver(GogArchiveApiEndpoint endpoint, HttpRequestMessage request, HttpResponseMessage response);
 
@@ -40,6 +55,7 @@ internal sealed class GogArchiveImportHttpDiagnostics(string phase = "Verificati
     private int _responses;
     internal int Responses => _responses;
     internal GogArchiveInventoryMetrics? VerificationMetrics { get; set; }
+    internal (string Directory, string File)? LastInstaller { get; set; }
     private GogArchiveHttpObservation? _firstFailure;
     internal GogArchiveHttpObservation? FirstRestriction { get; private set; }
 
@@ -69,7 +85,7 @@ internal sealed class GogArchiveImportHttpDiagnostics(string phase = "Verificati
     }
 
     internal void Report(IErrorService? errorService, GogArchiveImportPreview? preview, TimeSpan elapsed, bool cancelled,
-        GogArchiveAdoptionResult? verification = null)
+        GogArchiveAdoptionResult? verification = null, GogArchiveVerificationCancellation? cancellation = null)
     {
         if (errorService == null)
             return;
@@ -109,6 +125,15 @@ internal sealed class GogArchiveImportHttpDiagnostics(string phase = "Verificati
         }
         if (verification != null)
         {
+            if (cancelled)
+            {
+                fields["CancellationReason"] = (cancellation?.Reason ?? GogArchiveVerificationCancellationReason.Other).ToString();
+                if (LastInstaller is { } installer)
+                {
+                    fields["LastInstallerDirectory"] = installer.Directory;
+                    fields["LastInstallerFile"] = installer.File;
+                }
+            }
             fields["CatalogStatus"] = verification.CatalogStatus?.ToString() ?? "Unavailable";
             foreach (var group in verification.Items.GroupBy(item => item.Status))
                 fields["Sets" + group.Key] = Count(group.Count());

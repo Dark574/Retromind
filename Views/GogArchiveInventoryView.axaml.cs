@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,7 +8,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using Retromind.Models;
 using Retromind.Resources;
+using Retromind.Services;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
@@ -15,6 +20,7 @@ public partial class GogArchiveInventoryView : Window
 {
     private GogArchiveInventoryViewModel? _model;
     private GogArchiveImportProductView? _importPicker;
+    private GogArchiveImportResultsView? _importResults;
 
     public GogArchiveInventoryView()
     {
@@ -30,6 +36,7 @@ public partial class GogArchiveInventoryView : Window
         if (_model != null)
             _model.PropertyChanged -= OnArchiveModelChanged;
         _importPicker?.Close();
+        _importResults?.Close();
         _model = model;
         if (_model != null)
             _model.PropertyChanged += OnArchiveModelChanged;
@@ -37,8 +44,14 @@ public partial class GogArchiveInventoryView : Window
 
     private async void OnArchiveModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(GogArchiveInventoryViewModel.IsImportPickerOpen) ||
-            sender is not GogArchiveInventoryViewModel model)
+        if (sender is not GogArchiveInventoryViewModel model)
+            return;
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.LastImportVerification) && model.LastImportVerification == null)
+        {
+            _importResults?.Close();
+            return;
+        }
+        if (e.PropertyName != nameof(GogArchiveInventoryViewModel.IsImportPickerOpen))
             return;
         if (!model.IsImportPickerOpen)
         {
@@ -71,10 +84,39 @@ public partial class GogArchiveInventoryView : Window
         model.OpenImportPicker.Execute(null);
     }
 
-    private async void OnShowImportVerificationResults(object? sender, RoutedEventArgs e)
+    private void OnShowImportVerificationResults(object? sender, RoutedEventArgs e)
     {
-        if (_model is { IsTargetLocked: false, LastImportVerification: { } report })
-            await new GogArchiveImportResultsView { DataContext = report }.ShowDialog(this);
+        if (!IsVisible || _model is not { IsTargetLocked: false, LastImportVerification: { } report })
+            return;
+
+        ImportResultsOpenError.IsVisible = false;
+        var dialog = _importResults;
+        try
+        {
+            if (dialog != null)
+            {
+                dialog.DataContext = report;
+                dialog.Activate();
+                return;
+            }
+
+            dialog = new GogArchiveImportResultsView();
+            _importResults = dialog;
+            dialog.Closed += (_, _) => _importResults = null;
+            dialog.DataContext = report;
+            // This read-only report can stay open without taking away input from the archive.
+            dialog.Show(this);
+        }
+        catch (Exception ex)
+        {
+            _importResults = null;
+            if (dialog?.PlatformImpl != null)
+                dialog.Close();
+            ImportResultsOpenError.IsVisible = true;
+            App.Current?.Services?.GetService<IErrorService>()?.Report(new ErrorReport(
+                "GogArchive.ImportResultsOpenFailed", ErrorSeverity.Warning, nameof(GogArchiveInventoryView),
+                GogArchiveStrings.ImportResultsOpenFailed, Context: new Dictionary<string, string> { ["ExceptionType"] = ex.GetType().Name }));
+        }
     }
 
     internal async Task<string?> ChooseFolderAsync()

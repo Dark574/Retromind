@@ -220,8 +220,9 @@ public sealed partial class GogArchiveInventoryViewModel
         TryRefreshPublishedArchive();
     }
 
-    private void CancelWork()
+    private void CancelWork(GogArchiveVerificationCancellationReason reason)
     {
+        _verificationCancellation?.Record(reason);
         Scan.Cancel();
         AdoptSelected.Cancel();
         AdoptBulk.Cancel();

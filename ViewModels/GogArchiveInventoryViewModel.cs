@@ -71,7 +71,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         OpenLocalImport = new RelayCommand(OpenImportFromOverview);
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
-        Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
+        Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
+            () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
@@ -227,7 +228,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     {
         _disposed = true;
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
-        CancelWork();
+        CancelWork(GogArchiveVerificationCancellationReason.ViewModelDisposed);
         Browse.Cancel();
     }
 

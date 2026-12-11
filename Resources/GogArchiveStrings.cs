@@ -87,6 +87,8 @@ public static class GogArchiveStrings
     public static string ImportCandidates => Get("Import.Candidates", "Product candidates");
     public static string ImportVerificationResults => Get("Import.VerificationResults", "Verification results");
     public static string ImportShowResults => Get("Import.Results.Show", "Show results");
+    public static string ImportResultsOpenFailed => Get("Import.Results.OpenFailed",
+        "The results window could not open. The report is still available. Try opening it again.");
     public static string ImportResultProduct => Get("Import.Results.Product", "Game or DLC");
     public static string ImportResultInstaller => Get("Import.Results.Installer", "Local installer");
     public static string ImportResultStatus => Get("Import.Results.Status", "Result");
