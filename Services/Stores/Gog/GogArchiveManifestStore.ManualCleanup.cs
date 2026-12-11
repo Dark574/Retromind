@@ -287,6 +287,8 @@ internal sealed partial class GogArchiveManifestStore
                     TrackCleanupDirectory(archive, directories, folder);
                     SaveStep(file.Part.Name, GogArchiveCleanupStepState.Removed);
                 }
+                if (previous != null)
+                    TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind: false);
                 return Result(GogArchiveCleanupRun.Finished);
 
                 bool MatchesSource((GogArchiveCleanupFile Part, FileStream Input) file) =>

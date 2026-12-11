@@ -42,6 +42,8 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
+    internal bool IsFullyRemoved => Cleanup is { } cleanup && cleanup.Steps.Length == Files.Length &&
+        cleanup.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed);
 
     internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>
         Evidence == GogArchiveReceiptEvidence.Provider && previous.Evidence == GogArchiveReceiptEvidence.Provider &&

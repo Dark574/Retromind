@@ -552,9 +552,10 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             return Assert.Single(overview.Receipts, receipt => receipt.SourceDirectory == Path.GetRelativePath(Archive, published));
         }
 
-        internal async Task<GogArchivePackageReceipt> AdoptInPlace()
+        internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null)
         {
-            var local = Root.CreateFile("Archive/My custom game/setup.sh", "original");
+            var source = subdirectory == null ? "My custom game" : "My custom game/" + subdirectory;
+            var local = Root.CreateFile("Archive/" + source + "/setup.sh", "original");
             var assignment = new GogArchiveAssignment("11", "Game 11", "My custom game");
             var saved = await Store.SaveAsync(Settings, await Store.LoadAsync(Settings), assignment);
             Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
@@ -565,7 +566,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "fixture-group", "old", [metadata]);
             var package = new GogArchivePackageResult(new("11", "Game 11", null), variant, GogArchiveEvidence.Current,
                 [new("setup.sh", GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile("setup.sh"))]);
-            var adopted = Store.PublishPackage(Settings, saved.Snapshot!, assignment, assignment.RelativePath, dir.Identity, package,
+            var adopted = Store.PublishPackage(Settings, saved.Snapshot!, assignment, source, dir.Identity, package,
                 () => true, default);
             Assert.Equal(GogArchiveAdoptionStatus.Saved, adopted.Status);
             return adopted.Receipt!;

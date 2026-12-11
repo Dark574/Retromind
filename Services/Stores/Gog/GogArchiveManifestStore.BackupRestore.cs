@@ -130,7 +130,9 @@ internal sealed partial class GogArchiveManifestStore
         GogArchiveRestoreState CheckFile(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
         {
             // Inspect the named metadata only. In particular, never open files listed inside a receipt.
-            if (FindDirectory(binding.SourceDirectory) == null || FindDirectory(binding.Directory) is not { } expected)
+            var sourceMissing = FindDirectory(binding.SourceDirectory) == null;
+            if (FindDirectory(binding.Directory) is not { } expected ||
+                sourceMissing && (binding.Receipt is not { IsFullyRemoved: true } retired || !IsManagedPublishedGeneration(retired)))
                 return GogArchiveRestoreState.MissingDirectory;
             using var directory = archive.OpenDirectory(binding.Directory);
             if (directory == null || directory.Identity != expected)
@@ -138,13 +140,15 @@ internal sealed partial class GogArchiveManifestStore
             if (directory.ObserveFile(binding.Name) is { } existing)
             {
                 // Compare exact bytes. A damaged or unrecognized file is still protected as existing content.
-                var restored = RestoredMetadata(file, binding);
+                var restored = sourceMissing ? file.Bytes : RestoredMetadata(file, binding);
                 if (existing.Size != file.Bytes.Length && existing.Size != restored.Length)
                     return GogArchiveRestoreState.Conflict;
                 var current = ReadStableMetadata(directory, binding.Name, Math.Max(file.Bytes.Length, restored.Length), existing);
                 return current.AsSpan().SequenceEqual(file.Bytes) || current.AsSpan().SequenceEqual(restored)
                     ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
             }
+            if (sourceMissing)
+                return GogArchiveRestoreState.Protected;
             return assignmentRows[binding.Assignments[0].ProductId].State switch
             {
                 GogArchiveRestoreState.Identical => GogArchiveRestoreState.Missing,

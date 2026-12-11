@@ -22,6 +22,17 @@ internal sealed record GogArchiveDestination(DownloadSettings Settings, GogArchi
 
 internal sealed partial class GogArchiveManifestStore
 {
+    private const string VersionsDirectoryName = "Versions";
+
+    private static string PublishedGenerationName(string product, GogInstallPlatform platform, string? version, string payloadRevision) =>
+        $"{PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(version))} " +
+        $"({product}-{GogInstallerArchive.GetPlatformName(platform)}-{payloadRevision})";
+
+    private static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
+        receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity != null &&
+        receipt.SourceDirectory == FromDirectory(FromDirectory(receipt.Assignment.RelativePath, VersionsDirectoryName),
+            PublishedGenerationName(receipt.Assignment.ProductId, receipt.Platform, receipt.VersionLabel, receipt.PayloadRevision));
+
     internal async Task<GogArchiveDestination> ResolveDestinationAsync(DownloadSettings settings, GogArchiveVolume volume,
         GogArchiveProduct product, GogArchiveProduct? baseProduct, CancellationToken ct)
     {
@@ -178,12 +189,10 @@ internal sealed partial class GogArchiveManifestStore
                 });
             snapshot = Read(archive);
         }
-        const string versionsName = "Versions";
-        using var versions = directory.ReadEntry(versionsName, out _) is { } versionsEntry
-            ? directory.OpenChildDirectory(versionsName, versionsEntry) : directory.CreateChildDirectory(versionsName);
-        var version = PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(package.Version));
-        var generation = $"{version} ({package.GameId}-{GogInstallerArchive.GetPlatformName(package.Platform)}-{payload.Revision})";
-        var source = FromDirectory(FromDirectory(assignment.RelativePath, versionsName), generation);
+        using var versions = directory.ReadEntry(VersionsDirectoryName, out _) is { } versionsEntry
+            ? directory.OpenChildDirectory(VersionsDirectoryName, versionsEntry) : directory.CreateChildDirectory(VersionsDirectoryName);
+        var generation = PublishedGenerationName(package.GameId, package.Platform, package.Version, payload.Revision);
+        var source = FromDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), generation);
         var provider = GogInstallerFingerprint.HasProviderIdentity(package) &&
             !string.IsNullOrWhiteSpace(package.Language);
         if (order != null && !provider)
@@ -360,7 +369,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             RequireCurrent();
             if (archive.FindDirectory(assignment.RelativePath) != directory.Identity ||
-                archive.FindDirectory(FromDirectory(assignment.RelativePath, versionsName)) != versions.Identity)
+                archive.FindDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName)) != versions.Identity)
                 throw new IOException("The GOG archive directory changed during publication.");
         }
 

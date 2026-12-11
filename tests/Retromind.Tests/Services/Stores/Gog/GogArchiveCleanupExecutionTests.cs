@@ -12,6 +12,131 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task CleanupPrunesOnlyEmptyManagedGenerationFoldersAndKeepsTheRecordedHistory(bool manual, bool userContent)
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1.0", "previous");
+        var replacement = await fixture.Publish("11", "2.0", "replacement", [old]);
+        var oldFolder = Path.Combine(fixture.Archive, old.SourceDirectory);
+        var versions = Path.GetDirectoryName(oldFolder)!;
+        var gameFolder = Path.GetDirectoryName(versions)!;
+        var custom = Directory.CreateDirectory(Path.Combine(versions, "My spare folder")).FullName;
+        var userDirectory = Path.Combine(oldFolder, "User data");
+        if (userContent)
+            Directory.CreateDirectory(userDirectory);
+        var settings = manual ? fixture.Settings.ProtectExistingInstallers() : fixture.Settings;
+
+        if (manual)
+        {
+            var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
+            var candidate = Assert.Single(preview.ManualRows);
+            var result = await fixture.Store.RemoveReviewedInstallerAsync(settings, preview, candidate, () => true, default);
+            Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
+            Assert.Equal(old.Files.Length, result.Removed.Count);
+        }
+        else
+        {
+            var job = Completion(settings, replacement, old);
+            Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(settings, [job], () => true));
+        }
+
+        Assert.False(File.Exists(fixture.PartPath(old)));
+        Assert.Equal(userContent, Directory.Exists(oldFolder));
+        Assert.Equal(userContent, Directory.Exists(userDirectory));
+        Assert.True(Directory.Exists(custom));
+        Assert.True(Directory.Exists(versions));
+        Assert.True(Directory.Exists(gameFolder));
+        Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
+        var overview = await fixture.Store.LoadOverviewAsync(settings);
+        Assert.Empty(overview.Issues);
+        var retired = Assert.Single(overview.Receipts, item => item.GenerationId == old.GenerationId);
+        Assert.Equal(old.Files.Length, retired.Cleanup!.Steps.Length);
+        Assert.All(retired.Cleanup.Steps, step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State));
+        var local = fixture.Store.CheckLocalInventory(settings, default);
+        Assert.Equal(GogArchiveLocalStatus.Complete, local.Status);
+        Assert.Empty(local.Findings);
+        var integrity = await fixture.Store.CheckGenerationIntegrityAsync(settings, retired, null, default);
+        Assert.Equal(GogArchiveIntegrityStatus.Complete, integrity.Status);
+        Assert.Equal(old.Files.Length, integrity.Files.Count);
+        Assert.All(integrity.Files, file => Assert.Equal(GogArchiveIntegrityFinding.Removed, file.Finding));
+
+        var backup = await fixture.Store.CaptureBackupAsync(settings, () => DateTimeOffset.UtcNow, default);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Status);
+        Assert.Contains(backup.Data!.Files, file => file.Path == retired.Assignment.RelativePath + "/" + retired.FileName);
+        var restore = await fixture.Store.PreviewBackupRestoreAsync(settings, backup.Data, default);
+        Assert.All(restore.Entries, entry => Assert.Equal(GogArchiveRestoreState.Identical, entry.State));
+        if (!userContent)
+        {
+            File.Move(Path.Combine(fixture.Archive, GogArchiveManifest.FileName), fixture.Root.GetPath("manifest.saved"));
+            var manifestBackup = Path.Combine(fixture.Archive, GogArchiveManifest.BackupName);
+            if (File.Exists(manifestBackup))
+                File.Move(manifestBackup, fixture.Root.GetPath("manifest-backup.saved"));
+            var recovery = await fixture.Store.PlanRecoveryAsync(settings);
+            Assert.Empty(recovery.Issues);
+            Assert.Equal(old.Assignment.ProductId, Assert.Single(recovery.Proposals).Assignment.ProductId);
+        }
+    }
+
+    [Fact]
+    public async Task AUserCreatedSubdirectoryInsideVersionsIsKeptAfterReviewedRemoval()
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.AdoptInPlace("Versions/My own directory");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old], platform: GogInstallPlatform.Linux);
+        var settings = fixture.Settings.ProtectExistingInstallers();
+        var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
+        var result = await fixture.Store.RemoveReviewedInstallerAsync(settings, preview, Assert.Single(preview.ManualRows),
+            () => true, default);
+
+        Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
+        Assert.Single(result.Removed);
+        var oldFolder = Path.Combine(fixture.Archive, old.SourceDirectory);
+        Assert.True(Directory.Exists(oldFolder));
+        Assert.Empty(Directory.GetFileSystemEntries(oldFolder));
+        Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
+    }
+
+    [Fact]
+    public async Task FailureToRemoveAnEmptyGenerationFolderKeepsSuccessfulFileRemovalResults()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux);
+        var replacement = await fixture.Publish("11", "2", "replacement", [old], platform: GogInstallPlatform.Linux);
+        var oldFolder = Path.Combine(fixture.Archive, old.SourceDirectory);
+        var versions = Path.GetDirectoryName(oldFolder)!;
+        var initialMode = File.GetUnixFileMode(versions);
+        var blocked = false;
+        var store = new GogArchiveManifestStore((step, _) =>
+        {
+            if (step == GogArchiveManifestCheckpoint.CleanupResultSaved)
+            {
+                File.SetUnixFileMode(versions, initialMode & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
+                blocked = true;
+            }
+        });
+
+        try
+        {
+            var result = await store.RunCleanupAsync(fixture.Settings, [Completion(fixture.Settings, replacement, old)], () => true);
+            Assert.Equal(GogArchiveCleanupRun.Finished, result);
+            Assert.True(blocked);
+            Assert.True(Directory.Exists(oldFolder));
+            Assert.Empty(Directory.GetFileSystemEntries(oldFolder));
+            var receipt = Find(await store.PreviewCleanupAsync(fixture.Settings), old).Previous;
+            Assert.True(receipt.IsFullyRemoved);
+            Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
+        }
+        finally { File.SetUnixFileMode(versions, initialMode); }
+    }
+
     [Fact]
     public async Task CleanupRequiresCompletedExactQueueGenerationAndReadsOneReplacementForMultiplePredecessors()
     {

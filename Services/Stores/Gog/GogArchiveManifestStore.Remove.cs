@@ -229,6 +229,7 @@ internal sealed partial class GogArchiveManifestStore
                                     checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupResultSaved, label);
                             }
                         }
+                        TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind);
                     }
                 }
             }
@@ -285,6 +286,31 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex))
         {
             return GogArchiveCleanupRun.PersistenceFailed;
+        }
+    }
+
+    private static void TryRemoveCleanedGenerationDirectory(Archive archive, GogArchivePackageReceipt receipt,
+        LinuxFileSystemHelper.DirectoryHandle source, bool canRebind)
+    {
+        if (!receipt.IsFullyRemoved || !IsManagedPublishedGeneration(receipt) ||
+            receipt.SourceIdentity is not { } expected || !SameCleanupEntry(expected, source.Identity, canRebind))
+            return;
+
+        try
+        {
+            if (source.EnumerateNames().Any())
+                return;
+            var parent = ParentOf(receipt.SourceDirectory);
+            using var versions = archive.OpenDirectory(parent);
+            archive.VerifyLease();
+            if (versions == null || archive.FindDirectory(parent) != versions.Identity)
+                return;
+            versions.RemoveEmptyChildDirectory(Path.GetFileName(receipt.SourceDirectory), source.Identity);
+            versions.Flush();
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            // The installer removals have already been recorded. Removing the empty folder is optional.
         }
     }
 

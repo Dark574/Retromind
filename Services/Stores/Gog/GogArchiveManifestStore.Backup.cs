@@ -96,7 +96,7 @@ internal sealed partial class GogArchiveManifestStore
 
             void CaptureVersionFolders(string game, GogArchiveAssignment[] scope)
             {
-                var versions = FromDirectory(game, "Versions");
+                var versions = FromDirectory(game, VersionsDirectoryName);
                 LinuxFileSystemHelper.DirectoryHandle? directory;
                 try { directory = archive.OpenDirectory(versions); }
                 catch (Exception ex) when (IsFileError(ex)) { skipped++; return; }
@@ -162,7 +162,8 @@ internal sealed partial class GogArchiveManifestStore
                                     !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
                                         receipt.Files.Select(part => part.RelativePath)))
                                     return false; // An earlier, no longer registered assignment.
-                                if (receipt.SourceDirectory != path)
+                                if (receipt.SourceDirectory != path && !(receipt.IsFullyRemoved &&
+                                    IsManagedPublishedGeneration(receipt) && archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
                                 return true;
                             });
@@ -278,7 +279,7 @@ internal sealed partial class GogArchiveManifestStore
             var scope = scopes[relative].Concat(sourceScopes[relative].SelectMany(binding => binding.Assignments)).ToList();
             var folderKey = TryReadFolderKey(relative);
             var parent = ParentOf(relative);
-            if (folderKey is { } known && parent != "." && SplitBackupPath(parent).Name == "Versions" &&
+            if (folderKey is { } known && parent != "." && SplitBackupPath(parent).Name == VersionsDirectoryName &&
                 assignments.TryGetValue(known.Product, out var registered) && registered.RelativePath == ParentOf(parent))
                 scope.Add(registered);
 
