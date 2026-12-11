@@ -413,8 +413,20 @@
                 </WrapPanel>
                 <WrapPanel ItemSpacing="6" LineSpacing="4">
                     <Button Content="{x:Static p:GogArchiveStrings.ImportSelectAll}" Command="{Binding SelectAllImportSuggestions}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.ImportSave}" Command="{Binding SaveImportAssignments}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.ImportResume}" Command="{Binding ResumeImport}" />
+                    <Grid ColumnDefinitions="Auto,Auto">
+                        <Button Content="{x:Static p:GogArchiveStrings.ImportSaveAndVerify}" Command="{Binding SaveAndVerifyImport}"
+                                Classes="accent" CornerRadius="5,0,0,5" />
+                        <DropDownButton Grid.Column="1" IsEnabled="{Binding CanOpenImportActions}" CornerRadius="0,5,5,0"
+                                        AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportMoreActions}"
+                                        ToolTip.Tip="{x:Static p:GogArchiveStrings.ImportMoreActions}">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ImportSave}" Command="{Binding SaveImportAssignments}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ImportResume}" Command="{Binding ResumeImport}" />
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                    </Grid>
                 </WrapPanel>
                 <TextBlock Text="{Binding ImportStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding ImportStatus}" />

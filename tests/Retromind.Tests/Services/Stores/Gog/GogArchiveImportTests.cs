@@ -600,6 +600,8 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Empty(vm.ImportRows);
         Assert.Null(vm.SelectedImportRow);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.False(vm.SaveAndVerifyImport.CanExecute(null));
+        Assert.True(vm.CanOpenImportActions);
 
         vm.ImportFilter = Assert.Single(vm.ImportFilters, filter => filter.Key == null);
         Assert.Equal(2, vm.ImportRows.Count(row => row.Status == GogArchiveImportStatus.Confirmed));
@@ -608,6 +610,119 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         await vm.ResumeImport.ExecuteAsync(null);
         Assert.Empty(vm.ImportRows);
         Assert.Equal(2, (await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts.Count);
+    }
+
+    [Fact]
+    public async Task SaveAndVerifyOnlyAdoptsTheSelectedSetAndResumeDoesNotReadItsPayloadAgain()
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        const string pending = "setup_example_game_1.0_(12345).sh";
+        const string selected = "setup_example_game_2.0_(23456).sh";
+        root.CreateFile("archive/Example Game/" + pending, "older");
+        root.CreateFile("archive/Example Game/" + selected, "newer installer");
+        api.AddProduct("11", "Example Game", [],
+            api.Group("linux", "en", "one", "1.0", api.Part(pending, "older")),
+            api.Group("linux", "en", "two", "2.0", api.Part(selected, "newer installer")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var confirmations = 0;
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ =>
+            {
+                confirmations++;
+                return Task.FromResult(true);
+            }, setup.Store);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+
+        await Choose(pending);
+        await vm.SaveImportAssignments.ExecuteAsync(null);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+
+        await Choose(selected);
+        Assert.True(vm.SaveAndVerifyImport.CanExecute(null));
+        await vm.SaveAndVerifyImport.ExecuteAsync(null);
+        Assert.Equal(2, confirmations);
+        Assert.Empty(vm.ImportRows);
+        Assert.True(vm.CanOpenImportActions);
+        var afterSave = await setup.Store.LoadOverviewAsync(setup.Settings);
+        Assert.Equal(2, Assert.Single(afterSave.Manifest.Assignments).BoundInstallers.Length);
+        var receipt = Assert.Single(afterSave.Receipts);
+        Assert.Equal(selected, Assert.Single(receipt.Files).RelativePath);
+        Assert.Null(receipt.CleanupConsent);
+        Assert.Empty(receipt.Replaces);
+
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([root.GetPath("archive", "Example Game", selected)]);
+        await vm.ResumeImport.ExecuteAsync(null);
+        Assert.False(monitor.HasActivity());
+        var resumed = await setup.Store.LoadOverviewAsync(setup.Settings);
+        Assert.Equal(2, resumed.Receipts.Count);
+        Assert.Contains(resumed.Receipts, current => current.GenerationId == receipt.GenerationId);
+
+        async Task Choose(string name)
+        {
+            vm.SelectedImportRow = Assert.Single(vm.ImportRows, row => row.LocalFileName == name);
+            vm.OpenImportPicker.Execute(null);
+            vm.ImportProductInput = "11";
+            vm.SelectedImportProduct = Assert.Single(vm.ImportProductOptions, item => item.Product.Id == "11");
+            if (vm.ResolveImportDlcs.ExecutionTask is { } lookup)
+                await lookup;
+            vm.UseImportChoice.Execute(null);
+            Assert.True(vm.SelectedImportRow!.Chosen);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAndVerifyPreservesTheAssignmentWhenVerificationIsCancelledOrFails(bool cancel)
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        root.CreateFile("archive/Example Game/setup_example_game.sh", "bad!");
+        api.AddProduct("11", "Example Game", [], api.Group("linux", "en", "one", "1", api.Part("setup_example_game.sh", "good")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+        await vm.FindImportSuggestions.ExecuteAsync(null);
+        Assert.Single(vm.ImportRows).Chosen = true;
+
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.BeforeRequest = async (path, ct) =>
+        {
+            if (path == "/products/11")
+            {
+                requested.TrySetResult();
+                if (cancel)
+                    await Task.Delay(Timeout.Infinite, ct);
+            }
+        };
+        var operation = vm.SaveAndVerifyImport.ExecuteAsync(null);
+        try
+        {
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("11", Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments).ProductId);
+            if (cancel)
+            {
+                Assert.True(vm.Cancel.CanExecute(null));
+                vm.Cancel.Execute(null);
+            }
+        }
+        finally
+        {
+            if (cancel)
+                vm.SaveAndVerifyImport.Cancel();
+            await operation;
+        }
+        Assert.Equal("11", Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments).ProductId);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        Assert.Empty(vm.ImportRows);
+        Assert.True(vm.CanOpenImportActions);
+        if (cancel)
+            Assert.Contains(GogArchiveStrings.Get("Cancelled", "Inventory cancelled."), vm.ImportStatus);
+        else
+            Assert.Contains(GogArchiveStrings.Get("Part.Different", "Checksum differs"), Assert.Single(vm.ImportResults).Status);
     }
 
     [Fact]

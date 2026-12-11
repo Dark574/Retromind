@@ -84,23 +84,23 @@ internal sealed partial class DesktopDownloadWorkflow
                 model.RefreshCleanupResults(result);
         });
         CleanupChanged += RefreshCleanup;
-        var waitingForPreview = false;
+        var waitingForImport = false;
         dialog.Closing += async (_, closing) =>
         {
-            if (waitingForPreview)
+            if (waitingForImport)
             {
                 closing.Cancel = true;
                 return;
             }
-            var pending = model.CancelImportPreviewForClose();
+            var pending = model.CancelImportWorkForClose();
             if (pending.Length == 0)
                 return;
             closing.Cancel = true;
-            waitingForPreview = true;
+            waitingForImport = true;
             try { await Task.WhenAll(pending); }
             finally
             {
-                waitingForPreview = false;
+                waitingForImport = false;
                 dialog.Close();
             }
         };

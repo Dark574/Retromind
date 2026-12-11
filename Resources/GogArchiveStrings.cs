@@ -105,7 +105,9 @@ public static class GogArchiveStrings
     public static string ImportFetchDlcs => Get("Import.FetchDlcs", "Retry loading DLCs");
     public static string ImportFetchTitle => Get("Import.FetchTitle", "Load GOG title");
     public static string ImportSelectAll => Get("Import.SelectAll", "Select clear suggestions");
-    public static string ImportResume => Get("Import.Resume", "Continue verification");
+    public static string ImportResume => Get("Import.Resume", "Resume pending verifications");
+    public static string ImportSaveAndVerify => Get("Import.SaveAndVerify", "Save and verify");
+    public static string ImportMoreActions => Get("Import.MoreActions", "More import actions");
     public static string LocalCheck => Get("Local.Title", "Local archive check");
     public static string OpenImport => Get("Local.OpenImport", "Open import assistant");
     public static string VerifyLocalInstallers => Get("Local.Verify", "Verify installers in assigned folders");
@@ -121,5 +123,5 @@ public static class GogArchiveStrings
         return $"{report.CheckedAt.ToLocalTime():g} · {status}";
     }
 
-    public static string ImportSave => Get("Import.Save", "Save assignments");
+    public static string ImportSave => Get("Import.Save", "Save assignments only");
 }

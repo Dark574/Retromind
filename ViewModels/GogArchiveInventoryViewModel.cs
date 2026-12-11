@@ -73,14 +73,14 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Cancel = new RelayCommand(CancelWork, () => Scan.CanBeCanceled || AdoptSelected.CanBeCanceled ||
             AdoptBulk.CanBeCanceled || FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
-            FindImportSuggestions.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
+            FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
             ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckSelectedIntegrity.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
-                     CheckProductOffer, FindImportSuggestions, SaveImportAssignments, ResumeImport, ReviewImportChoice,
+                     CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
                      OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup,
                      CheckIntegrity, CheckSelectedIntegrity })

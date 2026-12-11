@@ -50,8 +50,10 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand DiscardImportReview { get; private set; } = null!;
     public IRelayCommand SelectAllImportSuggestions { get; private set; } = null!;
     public IRelayCommand UseImportChoice { get; private set; } = null!;
+    public IAsyncRelayCommand SaveAndVerifyImport { get; private set; } = null!;
     public IAsyncRelayCommand SaveImportAssignments { get; private set; } = null!;
     public IAsyncRelayCommand ResumeImport { get; private set; } = null!;
+    public bool CanOpenImportActions => SaveImportAssignments.CanExecute(null) || ResumeImport.CanExecute(null);
 
     public IReadOnlyList<OverviewFilter> ImportFilters { get; } =
         new[] { new OverviewFilter(OpenImportFilterKey, GogArchiveStrings.Get("Import.OnlyOpen", "Open assignments only")),
@@ -122,9 +124,11 @@ public sealed partial class GogArchiveInventoryViewModel
         SelectAllImportSuggestions = new RelayCommand(SelectAllSuggested, () => CanSaveImport() &&
             _allImportRows.Any(row => row.Status == GogArchiveImportStatus.Suggested && !row.IsManual));
         ConfigureImportPicker();
-        SaveImportAssignments = new AsyncRelayCommand(SaveImportAssignmentsAsync, () => CanSaveImport() &&
-            _allImportRows.Any(row => row.Chosen && row.CanChoose));
+        SaveAndVerifyImport = new AsyncRelayCommand(ct => SaveImportAssignmentsAsync(verify: true, ct), CanSaveChosenImport);
+        SaveImportAssignments = new AsyncRelayCommand(ct => SaveImportAssignmentsAsync(verify: false, ct), CanSaveChosenImport);
         ResumeImport = new AsyncRelayCommand(ResumeImportAsync, CanAdopt);
+        SaveImportAssignments.CanExecuteChanged += (_, _) => OnPropertyChanged(nameof(CanOpenImportActions));
+        ResumeImport.CanExecuteChanged += (_, _) => OnPropertyChanged(nameof(CanOpenImportActions));
         ImportFilter = ImportFilters[0];
     }
 
@@ -150,9 +154,10 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    internal Task[] CancelImportPreviewForClose()
+    internal Task[] CancelImportWorkForClose()
     {
-        var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs };
+        var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen,
+            ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport };
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
         foreach (var command in running)
             command.Cancel();
@@ -165,6 +170,14 @@ public sealed partial class GogArchiveInventoryViewModel
         preview.Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing &&
         ConfirmedSelectionFor(Root) != null;
 
+    private bool CanSaveChosenImport() => CanSaveImport() && _allImportRows.Any(row => row.Chosen && row.CanChoose);
+
+    private void RefreshSaveImportCommands()
+    {
+        SaveAndVerifyImport.NotifyCanExecuteChanged();
+        SaveImportAssignments.NotifyCanExecuteChanged();
+    }
+
     private void RefreshImportCommands()
     {
         FindImportSuggestions.NotifyCanExecuteChanged();
@@ -175,7 +188,7 @@ public sealed partial class GogArchiveInventoryViewModel
         DiscardImportReview.NotifyCanExecuteChanged();
         SelectAllImportSuggestions.NotifyCanExecuteChanged();
         RefreshImportPickerCommands();
-        SaveImportAssignments.NotifyCanExecuteChanged();
+        RefreshSaveImportCommands();
         ResumeImport.NotifyCanExecuteChanged();
     }
 
@@ -230,7 +243,7 @@ public sealed partial class GogArchiveInventoryViewModel
             _importPreview = preview;
             _allImportRows = preview.Rows.Select(row =>
             {
-                var result = new ImportRow(row, ImportColumns, SaveImportAssignments.NotifyCanExecuteChanged, preview.Manifest);
+                var result = new ImportRow(row, ImportColumns, RefreshSaveImportCommands, preview.Manifest);
                 if (previous != null && previous.Manifest.Status == preview.Manifest.Status &&
                     previous.Manifest.Assignments.SequenceEqual(preview.Manifest.Assignments) &&
                     ReferenceEquals(previous.AccountGeneration, preview.AccountGeneration))
@@ -320,7 +333,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 row.Chosen = true;
     }
 
-    private async Task SaveImportAssignmentsAsync(CancellationToken ct)
+    private async Task SaveImportAssignmentsAsync(bool verify, CancellationToken ct)
     {
         if (!CanSaveImport() || _importPreview is not { } preview || ConfirmedSelectionFor(Root) is not { } settings)
             return;
@@ -335,11 +348,17 @@ public sealed partial class GogArchiveInventoryViewModel
         }).ToArray();
         if (choices.Length == 0)
             return;
+        var installers = verify ? choices.Where(choice => !choice.Remove).ToLookup(choice => choice.Assignment.ProductId,
+            choice => choice.Installer?.Reference, StringComparer.Ordinal) : null;
 
         IsPackageBusy = true;
         try
         {
-            var prompt = Format("Import.Confirm", "Apply {0} selected assignment changes to the archive manifest?", choices.Length);
+            var prompt = installers is { Count: > 0 }
+                ? Format("Import.ConfirmSaveAndVerify",
+                    "Save {0} selected assignment changes, then verify the affected installers and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.",
+                    choices.Length)
+                : Format("Import.Confirm", "Apply {0} selected assignment changes to the archive manifest?", choices.Length);
             if (!await _confirm(prompt) || ct.IsCancellationRequested || _disposed || root != Root)
                 return;
             if (!ReferenceEquals(preview, _importPreview) || !Equals(settings, ConfirmedSelectionFor(root)))
@@ -367,7 +386,18 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (selectedRow?.Installer is { } installer)
                     SelectedImportRow = ImportRows.FirstOrDefault(row => row.Installer?.Reference == installer.Reference);
             }
-            ImportStatus = Format("Import.Saved", "{0} folder assignments saved.", choices.Length);
+            var saved = Format("Import.Saved", "{0} folder assignments saved.", choices.Length);
+            ImportStatus = saved;
+            if (installers is not { Count: > 0 })
+                return;
+            if (ct.IsCancellationRequested)
+                ImportStatus += " · " + GogArchiveStrings.Get("Cancelled", "Inventory cancelled.");
+            else if (!IsCurrent() || !Equals(settings, ConfirmedSelectionFor(root)))
+                ImportStatus += " · " + GogArchiveStrings.Get("Import.VerifyTargetChanged",
+                    "Verification was not started because the archive or GOG account changed.");
+            else if (!ShowImportVerificationRetry(saved))
+                await VerifyImportAsync(settings, result.Snapshot, installers.Select(group => group.Key).ToHashSet(StringComparer.Ordinal),
+                    root, preview.AccountGeneration, ct, installers, saved);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -381,11 +411,8 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!CanAdopt() || _manifest is not { } manifest || ConfirmedSelectionFor(Root) is not { } settings)
             return;
-        if (_inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) is { } retryAt)
-        {
-            ImportStatus = Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime());
+        if (ShowImportVerificationRetry())
             return;
-        }
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
         var productId = IsArchiveHome && SelectedCanVerify ? SelectedOverviewProduct?.Id : null;
@@ -402,16 +429,27 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration) || !Equals(settings, ConfirmedSelectionFor(root)))
                 return;
-            await VerifyImportAsync(settings, manifest, productIds, root, ct);
+            await VerifyImportAsync(settings, manifest, productIds, root, account, ct);
         }
         finally { IsPackageBusy = false; }
     }
 
+    private bool ShowImportVerificationRetry(string? saved = null)
+    {
+        if (_inventory.ImportRetryAt(GogArchiveInventory.ImportCheckpointPath) is not { } retryAt)
+            return false;
+        ImportStatus = (saved == null ? string.Empty : saved + " · ") +
+            Format("ComparisonRetryAfter", "Retry after {0:g}", retryAt.ToLocalTime());
+        return true;
+    }
+
     private async Task VerifyImportAsync(DownloadSettings settings, GogArchiveManifestSnapshot manifest,
-        IReadOnlySet<string> productIds, string root, CancellationToken ct)
+        IReadOnlySet<string> productIds, string root, object account, CancellationToken ct,
+        ILookup<string, GogArchiveInstallerReference?>? installers = null, string? savedAssignments = null)
     {
         ImportResults = [];
-        ImportStatus = GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
+        var prefix = savedAssignments == null ? string.Empty : savedAssignments + " · ";
+        ImportStatus = prefix + GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
         var sets = 0;
         var bytes = 0L;
         var finished = false;
@@ -432,7 +470,7 @@ public sealed partial class GogArchiveInventoryViewModel
             }
         });
         var result = await _inventory.AdoptAsync(_manifestStore, settings, manifest, null, scan, items, ct,
-            importProducts: productIds, includeHistorical: true);
+            importProducts: productIds, includeHistorical: true, importInstallers: installers, expectedAccount: account);
         finished = true;
         if (_disposed || root != Root)
             return;
@@ -450,9 +488,11 @@ public sealed partial class GogArchiveInventoryViewModel
             ImportStatus += " · " + GogArchiveStrings.Get("Read." + read, read.ToString());
         if (result.CatalogStatus is { } catalog && catalog != GogArchiveCatalogStatus.Available)
             ImportStatus += " · " + GogArchiveStrings.Get("Catalog." + catalog, catalog.ToString());
+        ImportStatus = prefix + ImportStatus;
 
         bool Current() => !finished && !_disposed && root == Root && IsPackageBusy && !ct.IsCancellationRequested;
-        void ShowProgress() => ImportStatus = Format("Import.VerificationProgress", "{0} sets processed · {1:N0} bytes read", sets, bytes);
+        void ShowProgress() => ImportStatus = prefix +
+            Format("Import.VerificationProgress", "{0} sets processed · {1:N0} bytes read", sets, bytes);
     }
 
     private static string ImportLabel(GogArchiveImportStatus status) => GogArchiveStrings.Get("Import.Status." + status, status.ToString());

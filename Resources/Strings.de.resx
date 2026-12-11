@@ -3079,13 +3079,19 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Eindeutige Vorschläge auswählen</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
-    <value>Verifizieren und übernehmen</value>
+    <value>Ausstehende Verifikationen fortsetzen</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
     <value>Produkt auswählen</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
-    <value>Zuordnungen speichern</value>
+    <value>Nur Zuordnungen speichern</value>
+  </data>
+  <data name="GogArchive.Import.SaveAndVerify" xml:space="preserve">
+    <value>Speichern und verifizieren</value>
+  </data>
+  <data name="GogArchive.Import.MoreActions" xml:space="preserve">
+    <value>Weitere Importaktionen</value>
   </data>
   <data name="GogArchive.Import.All" xml:space="preserve">
     <value>Alle Vorschläge</value>
@@ -3222,8 +3228,14 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
     <value>{0} ausgewählte Zuordnungsänderungen im Archivmanifest speichern?</value>
   </data>
+  <data name="GogArchive.Import.ConfirmSaveAndVerify" xml:space="preserve">
+    <value>{0} ausgewählte Zuordnungsänderungen speichern, anschließend die betroffenen Installer verifizieren und erfolgreich geprüfte Sätze übernehmen? Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>
+  </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
     <value>{0} Zuordnungsänderungen gespeichert.</value>
+  </data>
+  <data name="GogArchive.Import.VerifyTargetChanged" xml:space="preserve">
+    <value>Die Verifikation wurde wegen eines Archiv- oder Kontowechsels nicht gestartet.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
     <value>Installer für {0} bestätigte Zuordnungen verifizieren und erfolgreich geprüfte Sätze übernehmen? Vorhandene Belege werden geprüft. Historische Sätze mit übereinstimmenden Belegen werden eingeschränkt übernommen.</value>

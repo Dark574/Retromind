@@ -28,6 +28,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Save selected GOG installer assignments and verify the affected sets in one action. The menu also lets you save assignments only or resume pending verifications.
 - See and copy the local installer filenames and SHA-256 checksums in the archive overview, with exact file sizes and a total for multipart sets.
 - See more of the installer list in the GOG archive overview. The archive path and product count sit directly above the filters, and assignments without a package receipt show as not yet verified.
 - Review local installer proposals in a full-width table and choose GOG products in a separate dialog. The import assistant shows open assignments by default and offers to review them next to the button for finding folder suggestions.

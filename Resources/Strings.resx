@@ -3077,13 +3077,19 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Select clear suggestions</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
-    <value>Verify and take over installers</value>
+    <value>Resume pending verifications</value>
   </data>
   <data name="GogArchive.Import.UseChoice" xml:space="preserve">
     <value>Use this product</value>
   </data>
   <data name="GogArchive.Import.Save" xml:space="preserve">
-    <value>Save assignments</value>
+    <value>Save assignments only</value>
+  </data>
+  <data name="GogArchive.Import.SaveAndVerify" xml:space="preserve">
+    <value>Save and verify</value>
+  </data>
+  <data name="GogArchive.Import.MoreActions" xml:space="preserve">
+    <value>More import actions</value>
   </data>
   <data name="GogArchive.Import.All" xml:space="preserve">
     <value>All suggestions</value>
@@ -3220,8 +3226,14 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
     <value>Apply {0} selected assignment changes to the archive manifest?</value>
   </data>
+  <data name="GogArchive.Import.ConfirmSaveAndVerify" xml:space="preserve">
+    <value>Save {0} selected assignment changes, then verify the affected installers and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.</value>
+  </data>
   <data name="GogArchive.Import.Saved" xml:space="preserve">
     <value>{0} assignment changes saved.</value>
+  </data>
+  <data name="GogArchive.Import.VerifyTargetChanged" xml:space="preserve">
+    <value>Verification was not started because the archive or GOG account changed.</value>
   </data>
   <data name="GogArchive.Import.ConfirmResume" xml:space="preserve">
     <value>Verify installers for {0} confirmed assignments and take over the sets that pass? Existing receipts will be checked. Historical sets with matching evidence are recorded under restricted management.</value>
