@@ -94,14 +94,23 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                     GogArchiveReceiptEvidence.Historical ? GogArchiveEvidence.Historical : GogArchiveEvidence.Recorded });
                 continue;
             }
-            if (directory.Mapping == GogArchiveMappingStatus.Ambiguous || package.VariantAmbiguous ||
+            // IncludesInstaller already excludes sets containing an entry point bound to another product.
+            // An explicit binding identifies this set even when other packages make the directory ambiguous.
+            var conflictingBase = assignment.BaseProductId is { } assignedBase &&
+                package.Product.BaseProductId is { } providerBase && assignedBase != providerBase;
+            var ambiguousMapping = conflictingBase || directory.Mapping == GogArchiveMappingStatus.Ambiguous &&
+                !assignment.BoundInstallers.Any(reference => reference.Directory == directory.RelativePath &&
+                    names.Contains(reference.FileName, StringComparer.Ordinal));
+            var parts = package.Parts.Where(part => part.Status is not
+                (GogArchivePartStatus.Verified or GogArchivePartStatus.Recorded or GogArchivePartStatus.Unchecked)).ToArray();
+            if (ambiguousMapping || package.VariantAmbiguous ||
                 package.Evidence == GogArchiveEvidence.Historical && selection == null && !includeHistorical ||
                 package.RecordedReceipt?.Evidence == GogArchiveReceiptEvidence.Historical && selection == null)
             {
-                var issue = directory.Mapping == GogArchiveMappingStatus.Ambiguous ? GogArchiveAdoptionIssue.Ambiguous
+                var issue = ambiguousMapping ? GogArchiveAdoptionIssue.Ambiguous
                     : package.VariantAmbiguous ? GogArchiveAdoptionIssue.AmbiguousVariants : GogArchiveAdoptionIssue.None;
                 AddResult(new(package.Product.Id, directory.RelativePath, GogArchiveAdoptionStatus.Rejected, Evidence: package.Evidence,
-                    Issue: issue));
+                    Issue: issue, PartIssues: parts));
                 continue;
             }
             if (package.RecordedReceipt is { } recorded)
@@ -111,8 +120,6 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             }
             var result = store.PublishPackage(settings, snapshot, assignment, directory.RelativePath, sourceIdentity,
                 package, providerSessionCurrent, ct);
-            var parts = package.Parts.Where(part => part.Status is not
-                (GogArchivePartStatus.Verified or GogArchivePartStatus.Recorded or GogArchivePartStatus.Unchecked)).ToArray();
             AddResult(result with { Evidence = package.Evidence, PartIssues = parts,
                 Issue = package.Evidence == GogArchiveEvidence.Unverified && package.LegacyRevision == null
                     ? GogArchiveAdoptionIssue.ProviderMetadataUnavailable : GogArchiveAdoptionIssue.None });

@@ -1601,6 +1601,115 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         Assert.Equal(before, Snapshot(root));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ExplicitDlcSetsVerifyIndependentlyInASharedFolder(bool onlyDlcs, bool withConflicts)
+    {
+        using var root = new TemporaryDirectory();
+        const string folder = "Example Game";
+        const string baseId = "11";
+        const string otherBaseId = "12";
+        const string main = "setup_example_game_10.0.6.01_(85664).exe";
+        var dlcs = Enumerable.Range(20, 10).Select(number => new GogArchiveAssignment(number.ToString(),
+            $"Expansion {number}", folder, baseId,
+            InstallerSets: [new(folder, $"setup_example_game_expansion_{number}_10.0.6.01_(85664).exe")])).ToArray();
+        var dlcIds = dlcs.Select(dlc => dlc.ProductId).ToArray();
+        using var api = new Api(dlcIds.Prepend(baseId).Append(otherBaseId).ToArray(), [baseId, otherBaseId]);
+        root.CreateFile($"archive/{folder}/{main}", "main installer");
+        api.AddProduct(baseId, "Example Game", dlcIds,
+            api.Group("windows", "en", "game", "10.0.6.01", api.Part(main, "main installer")));
+        foreach (var dlc in dlcs)
+        {
+            var file = dlc.BoundInstallers[0].FileName;
+            var content = dlc.ProductTitle!;
+            root.CreateFile($"archive/{folder}/{file}", withConflicts && dlc == dlcs[0] ? new string('x', content.Length) : content);
+            // Like the real Order of Battle catalogue, DLC detail responses do not name their parent.
+            var parts = new List<object> { api.Part(file, content) };
+            if (withConflicts && dlc == dlcs[2])
+                parts.Add(api.Part(dlcs[3].BoundInstallers[0].FileName, dlcs[3].ProductTitle!));
+            var groups = new List<object> { api.Group("windows", "en", "en", "10.0.6.01", parts.ToArray()) };
+            if (withConflicts && dlc == dlcs[1])
+                groups.Add(api.Group("windows", "de", "de", "10.0.6.01", api.Part(file, content)));
+            api.AddProduct(dlc.ProductId, content, [], groups.ToArray());
+        }
+        if (withConflicts)
+        {
+            var dlc = dlcs[4];
+            var group = api.Group("windows", "en", "en", "10.0.6.01", api.Part(dlc.BoundInstallers[0].FileName, dlc.ProductTitle!));
+            api.Responses[$"/products/{dlc.ProductId}"] = () => ProductResponse(dlc, group, otherBaseId);
+        }
+
+        var baseAssignment = new GogArchiveAssignment(baseId, "Example Game", folder, InstallerSets: [new(folder, main)]);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, [baseAssignment, .. dlcs]);
+        GogArchivePackageReceipt? existingBase = null;
+        if (onlyDlcs)
+            existingBase = GogArchiveAdoptionTests.Saved(await api.Inventory.AdoptAsync(setup.Store, setup.Settings,
+                setup.Snapshot, null, importProducts: new HashSet<string> { baseId }));
+
+        var before = Snapshot(root);
+        var existingRequests = api.RequestPaths.Count;
+        var selected = onlyDlcs ? dlcs : [baseAssignment, .. dlcs];
+        var references = selected.ToLookup(assignment => assignment.ProductId,
+            assignment => (GogArchiveInstallerReference?)assignment.BoundInstallers[0]);
+        var result = await api.Inventory.AdoptAsync(setup.Store, setup.Settings, setup.Snapshot, null,
+            importProducts: references.Select(group => group.Key).ToHashSet(StringComparer.Ordinal), importInstallers: references);
+
+        Assert.False(result.Cancelled);
+        Assert.Equal(selected.Select(assignment => "/products/" + assignment.ProductId).Order(), api.RequestPaths.Skip(existingRequests)
+            .Where(path => path.StartsWith("/products/", StringComparison.Ordinal)).Order());
+        Assert.Equal(selected.Select(assignment => assignment.ProductId).Order(), result.Items.Select(item => item.ProductId).Order());
+        if (!withConflicts)
+            Assert.Equal(selected.Length, result.Metrics!.HashPasses);
+        var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
+        Assert.Equal(before, Snapshot(root));
+        Assert.Equal(setup.Snapshot.Assignments.ToArray(), overview.Manifest.Assignments.ToArray());
+        Assert.Empty(overview.Issues);
+        if (existingBase != null)
+            Assert.Equal(existingBase.GenerationId, Assert.Single(overview.Receipts, receipt => receipt.Assignment.ProductId == baseId).GenerationId);
+        var rejected = withConflicts ? new[] { dlcIds[0], dlcIds[1], dlcIds[2], dlcIds[4] } : [];
+        foreach (var assignment in selected.Where(assignment => !rejected.Contains(assignment.ProductId)))
+        {
+            var item = Assert.Single(result.Items, item => item.ProductId == assignment.ProductId);
+            Assert.Equal(GogArchiveAdoptionStatus.Saved, item.Status);
+            Assert.Equal(assignment.BoundInstallers[0].FileName, Assert.Single(item.Receipt!.Files).RelativePath);
+            Assert.Equal(assignment, item.Receipt.Assignment);
+        }
+
+        if (withConflicts)
+        {
+            var checksum = Assert.Single(result.Items, item => item.ProductId == dlcIds[0]);
+            Assert.Equal(GogArchiveAdoptionStatus.Rejected, checksum.Status);
+            Assert.Equal(GogArchiveAdoptionIssue.None, checksum.Issue);
+            var part = Assert.Single(checksum.PartIssues!);
+            Assert.Equal(GogArchivePartStatus.Different, part.Status);
+            Assert.Equal(dlcs[0].BoundInstallers[0].FileName, part.Name);
+            Assert.Contains(GogArchiveStrings.Get("Part.Different", "Checksum differs"), GogArchiveImportResultsViewModel.DescribeFindings(checksum));
+
+            var variants = Assert.Single(result.Items, item => item.ProductId == dlcIds[1]);
+            Assert.Equal(GogArchiveAdoptionStatus.Rejected, variants.Status);
+            Assert.Equal(GogArchiveAdoptionIssue.AmbiguousVariants, variants.Issue);
+            Assert.Equal(2, variants.Variants.Count);
+
+            var conflict = Assert.Single(result.Items, item => item.ProductId == dlcIds[2]);
+            Assert.Equal(GogArchiveAdoptionStatus.Rejected, conflict.Status);
+            var parentConflict = Assert.Single(result.Items, item => item.ProductId == dlcIds[4]);
+            Assert.Equal(GogArchiveAdoptionStatus.Rejected, parentConflict.Status);
+            Assert.Equal(GogArchiveAdoptionIssue.Ambiguous, parentConflict.Issue);
+            Assert.DoesNotContain(overview.Receipts, receipt => rejected.Contains(receipt.Assignment.ProductId));
+        }
+
+        static HttpResponseMessage ProductResponse(GogArchiveAssignment dlc, object group, string baseProductId) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                id = dlc.ProductId, title = dlc.ProductTitle, base_product = new { id = baseProductId },
+                downloads = new { installers = new[] { group } }
+            }), Encoding.UTF8, "application/json")
+        };
+    }
+
     [Fact]
     public async Task ImportBatchRejectsStaleManifestAccountAndDirectoryWithoutOverwriting()
     {
