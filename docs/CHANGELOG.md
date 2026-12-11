@@ -43,6 +43,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Prevent a Linux startup crash when the desktop and Retromind load different HarfBuzz versions.
 - Hide generic executables such as INSTALL.EXE in the GOG import assistant unless they have assignment evidence or “Show all EXE files” is enabled.
 - Show a clearly identifiable installer filename version when GOG provides no version for an archived installer.
 - Show owned GOG DLCs when you select their base game in the import assistant. Missing DLC information loads as you keep browsing.

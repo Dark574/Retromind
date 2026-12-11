@@ -139,6 +139,7 @@ internal sealed class Program
     private static AppBuilder BuildAvaloniaApp(bool isBigModeOnly, bool useWayland,
         (SettingsService Service, AppSettings? Settings)? startupSettings)
     {
+        LinuxHarfBuzz.Register();
         var builder = AppBuilder.Configure(() => new App
             {
                 StartupSettings = startupSettings,
