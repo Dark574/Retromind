@@ -256,6 +256,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckCleanup.Cancel();
         ApproveCleanup.Cancel();
         RetryCleanup.Cancel();
+        RemoveReviewedInstaller.Cancel();
         CheckIntegrity.Cancel();
         CheckInstallerIntegrity.Cancel();
     }

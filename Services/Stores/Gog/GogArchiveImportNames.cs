@@ -20,7 +20,7 @@ internal static class GogArchiveImportNames
     private static readonly Regex Qualifier = new($@"[_ -]+(?:{Language}|{Platform}|gog(?:[-_]v?[0-9]+)?)$", Options);
     private static readonly Regex VersionArchitecture = new(@"[_ -]+(?:32|64)$", Options);
     private static readonly Regex DottedVersion = new(
-        @"[_ -]+(?<version>v?[0-9]+(?:\.[0-9]+[a-z]?)+)(?:[-_](?:(?<otherVersion>v[0-9]+|[0-9]+(?:\.[0-9]+)+|\([0-9]+(?:\.[0-9]+)+\))|[0-9]{2,}|gog|hotfix[0-9]*|rc[0-9]+|release|lang_update|win[0-9]+_fix))*$", Options);
+        @"[_ -]+(?<version>v?[0-9]+(?:\.[0-9]+[a-z]?)+(?:-(?:[a-f][0-9][0-9a-f]{2}|[0-9]{4}))?)(?:[-_](?:(?<otherVersion>v[0-9]+|[0-9]+(?:\.[0-9]+)+|\([0-9]+(?:\.[0-9]+)+\))|[0-9]{2,}|gog|hotfix[0-9]*|rc[0-9]+|release|lang_update|win[0-9]+_fix))*$", Options);
     private static readonly Regex TaggedVersion = new(@"[_ -]+(?<version>v[0-9]+[a-z]?|rc[0-9]+)$", Options);
     private static readonly Regex NumericVersion = new(@"[_ -]+[0-9]{2,}$", Options);
     private static readonly Regex LinuxNumbers = new(@"(?:_(?:v?[0-9]+[a-z]?|linux|gog)){2,}$", Options);
@@ -96,6 +96,8 @@ internal static class GogArchiveImportNames
             value = value[..suffix.Index].TrimEnd('_', '-', ' ');
         return value;
     }
+
+    internal static string PartStem(string name) => Multipart.Replace(Path.GetFileNameWithoutExtension(name), string.Empty);
 
     internal static string Title(string value)
     {

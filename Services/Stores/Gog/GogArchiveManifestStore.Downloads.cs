@@ -118,7 +118,7 @@ internal sealed partial class GogArchiveManifestStore
 
     internal async Task<string> PublishDownloadAsync(GogArchiveDestination destination, GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct,
-        Action<string>? publishedGeneration = null)
+        Action<string>? publishedGeneration = null, string? installedRevision = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -290,7 +290,8 @@ internal sealed partial class GogArchiveManifestStore
         RequireFiles();
         if (!IsCurrentAssignment(archive, registered, assignment))
             throw new GogArchiveOfferChanged();
-        if (FindReceipt(archive, assignment.RelativePath, receipt.FileName) is { } prior)
+        var prior = FindReceipt(archive, assignment.RelativePath, receipt.FileName);
+        if (prior != null)
         {
             if (!prior.Files.SequenceEqual(receipt.Files) || prior.PackageRevision != receipt.PackageRevision)
                 throw new IOException("A receipt for different installer files already exists.");
@@ -298,13 +299,18 @@ internal sealed partial class GogArchiveManifestStore
         }
         else
             SaveReceipt(receipt, expected: null);
-        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant })
-            RecordReplacement(order);
+        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } update)
+            RecordReplacement(candidate => update.Generations.Contains(candidate.GenerationId), update.CleanupConsent);
+        else if (order == null && prior == null && installedRevision != null)
+            RecordReplacement(candidate => candidate.PackageRevision == installedRevision &&
+                candidate.Cleanup?.HasRemoval != true &&
+                IncludesInstaller(snapshot.Assignments, assignment, candidate.SourceDirectory, candidate.Files.Select(part => part.RelativePath)) &&
+                !receipts.Any(other => other.Replaces.Any(link => link.GenerationId == candidate.GenerationId)), consent: null);
         RequireFiles();
         publishedGeneration?.Invoke(receipt.GenerationId);
         return Path.GetFullPath(Path.Combine(archive.Root, source));
 
-        void RecordReplacement(GogArchiveDownload update)
+        void RecordReplacement(Func<GogArchivePackageReceipt, bool> matches, Guid? consent)
         {
             // The complete replacement and its own receipt must be durable before any predecessor references are visible.
             var stamp = directory.ObserveFile(receipt.FileName);
@@ -315,7 +321,7 @@ internal sealed partial class GogArchiveManifestStore
             // Older edges already document earlier generations of the explicitly selected variant.
             var replaced = receipts.Where(candidate => published.IsReplacementFor(candidate))
                 .SelectMany(candidate => candidate.Replaces).Select(link => link.GenerationId).ToHashSet(StringComparer.Ordinal);
-            var predecessors = receipts.Where(candidate => update.Generations.Contains(candidate.GenerationId) &&
+            var predecessors = receipts.Where(candidate => matches(candidate) &&
                     !replaced.Contains(candidate.GenerationId) && published.IsReplacementFor(candidate))
                 .Select(GogArchivePredecessor.From).ToImmutableArray();
             if (predecessors.IsEmpty)
@@ -323,7 +329,7 @@ internal sealed partial class GogArchiveManifestStore
             var currentConsent = destination.Settings.CleanupConsentFor(archive.Id);
             SaveReceipt(published with
             {
-                Predecessors = predecessors, CleanupConsent = update.CleanupConsent == currentConsent ? currentConsent : null
+                Predecessors = predecessors, CleanupConsent = consent == currentConsent ? currentConsent : null
             }, stamp);
         }
 

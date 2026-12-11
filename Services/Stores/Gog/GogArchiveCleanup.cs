@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Retromind.Helpers;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -14,7 +15,7 @@ internal enum GogArchiveCleanupStatus
 internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
-    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing
+    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles
 }
 
 internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, GogArchivePackageReceipt? Replacement,
@@ -29,7 +30,19 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
 }
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
-    Guid? Consent, long PotentialBytes, TimeSpan Elapsed);
+    Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
+{
+    internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
+}
+
+internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
+    string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,
+    LinuxFileSystemHelper.FileStamp Source, IReadOnlyList<GogArchiveCleanupFile> Files)
+{
+    internal long Bytes => Files.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Stamp.Size));
+}
+
+internal sealed record GogArchiveManualCleanupResult(GogArchiveCleanupRun Status, IReadOnlyList<string> Removed);
 
 internal readonly record struct GogArchiveCleanupFile(string Directory, string Name, LinuxFileSystemHelper.FileStamp Stamp);
 

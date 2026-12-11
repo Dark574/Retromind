@@ -70,7 +70,7 @@ public sealed partial class GogArchiveInventory
             var unpaired = new Dictionary<string, List<ArchiveFile>>(FileSystemPathIdentity.Comparer);
             foreach (var file in files.Where(file => IsPart(file.Name)))
             {
-                var stem = PartStem(file.Name);
+                var stem = GogArchiveImportNames.PartStem(file.Name);
                 var exact = Path.GetFileNameWithoutExtension(file.Name);
                 var possible = primary.Where(candidate =>
                     FileSystemPathIdentity.Equals(Path.GetFileNameWithoutExtension(candidate.Name), exact)).Take(2).ToArray();
@@ -153,12 +153,5 @@ public sealed partial class GogArchiveInventory
 
         private static bool IsPart(string name) => Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase);
 
-        private static string PartStem(string name)
-        {
-            var stem = Path.GetFileNameWithoutExtension(name);
-            var split = stem.LastIndexOf('-');
-            return split >= 0 && split + 1 < stem.Length && stem.AsSpan(split + 1).IndexOfAnyExceptInRange('0', '9') < 0
-                ? stem[..split] : stem;
-        }
     }
 }

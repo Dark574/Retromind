@@ -67,6 +67,9 @@ public static class GogArchiveStrings
     public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
     public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
     public static string CleanupPreview => Get("Cleanup.Preview", "Archive cleanup");
+    public static string CleanupShowProtected => Get("Cleanup.ShowProtected", "Show protected installers");
+    public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Approve removal of the old installer");
+    public static string CleanupVerifiedReplacement => Get("Cleanup.VerifiedReplacement", "GOG evidence available");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
     public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "The preview itself is read-only. Removal requires permission and a verified replacement.");

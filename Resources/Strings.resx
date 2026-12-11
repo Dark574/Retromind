@@ -3503,16 +3503,43 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>The preview itself is read-only. Removal requires permission and a verified replacement.</value>
   </data>
   <data name="GogArchive.Cleanup.Note" xml:space="preserve">
-    <value>Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.</value>
+    <value>Sets without GOG evidence require individual approval. The check covers the observed files and cooperating processes.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ShowProtected" xml:space="preserve">
+    <value>Show protected installers</value>
+  </data>
+  <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
+    <value>Approve removal of the old installer</value>
+  </data>
+  <data name="GogArchive.Cleanup.VerifiedReplacement" xml:space="preserve">
+    <value>GOG evidence available</value>
+  </data>
+  <data name="GogArchive.Cleanup.ManualConfirm" xml:space="preserve">
+    <value>Permanently remove the listed installer files once the replacement has been fully verified?</value>
+  </data>
+  <data name="GogArchive.Cleanup.ManualNoProof" xml:space="preserve">
+    <value>There is no sufficient GOG evidence for the old installer.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
+    <value>Review for manual removal</value>
+  </data>
+  <data name="GogArchive.Cleanup.ManualRemoved" xml:space="preserve">
+    <value>{0} files confirmed removed.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reclaimable" xml:space="preserve">
+    <value>Potentially reclaimable space · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.IgnoredFiles" xml:space="preserve">
+    <value>The set includes files ignored in the import assistant.</value>
   </data>
   <data name="GogArchive.Cleanup.Check" xml:space="preserve">
     <value>Check predecessor and replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Previous" xml:space="preserve">
-    <value>Predecessor</value>
+    <value>Old installer</value>
   </data>
   <data name="GogArchive.Cleanup.Replacement" xml:space="preserve">
-    <value>Replacement</value>
+    <value>Verified replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
     <value>Automatically remove eligible superseded installers after future documented replacements in this archive? Existing dates and receipts do not grant permission.</value>
@@ -3521,7 +3548,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Read {0} for the selected installer sets.</value>
   </data>
   <data name="GogArchive.Cleanup.Summary" xml:space="preserve">
-    <value>{0} possible candidates · {1} documented space that could be reclaimed</value>
+    <value>{0} possible candidates · {1} potentially reclaimable</value>
   </data>
   <data name="GogArchive.Cleanup.Size" xml:space="preserve">
     <value>{0} documented</value>

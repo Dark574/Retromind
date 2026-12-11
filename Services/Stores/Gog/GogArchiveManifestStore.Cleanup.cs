@@ -31,6 +31,8 @@ internal sealed partial class GogArchiveManifestStore
         var sharedPaths = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => (receipt.SourceDirectory, file.RelativePath)))
             .GroupBy(path => path, new CleanupPathComparer()).Where(group => group.Skip(1).Any())
             .Select(group => group.Key).ToHashSet(new CleanupPathComparer());
+        var ignored = overview.Manifest.IgnoredImports.SelectMany(item => item.Files.Select(name => (item.Directory, name)))
+            .ToHashSet(new CleanupPathComparer());
         var sharedInodes = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => Inode(file.FileIdentity)))
             .GroupBy(inode => inode).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
         var rows = new List<GogArchiveCleanupRow>(overview.Receipts.Count);
@@ -75,7 +77,9 @@ internal sealed partial class GogArchiveManifestStore
                 reason = GogArchiveCleanupReason.InsufficientEvidence;
             else if (replacement != null && status != GogArchiveCleanupStatus.MetadataProblem)
             {
-                if (receipt.Files.Any(file => sharedPaths.Contains((receipt.SourceDirectory, file.RelativePath)) ||
+                if (receipt.Files.Any(file => ignored.Contains((receipt.SourceDirectory, file.RelativePath))))
+                    reason = GogArchiveCleanupReason.IgnoredFiles;
+                else if (receipt.Files.Any(file => sharedPaths.Contains((receipt.SourceDirectory, file.RelativePath)) ||
                     sharedInodes.Contains(Inode(file.FileIdentity))))
                     reason = GogArchiveCleanupReason.SharedFiles;
                 else

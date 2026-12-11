@@ -408,7 +408,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var ordered = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).ToArray();
             Generations = ordered.Select(receipt => new OverviewGenerationRow(receipt)).ToArray();
             var providerChecked = ordered.FirstOrDefault() is
-                { Evidence: GogArchiveReceiptEvidence.Provider, Origin: GogArchiveReceiptOrigin.Adopted } checkedReceipt &&
+                { Evidence: GogArchiveReceiptEvidence.Provider, Origin: GogArchiveReceiptOrigin.Adopted or GogArchiveReceiptOrigin.Downloaded } checkedReceipt &&
                 checkedReceipt.Cleanup?.HasRemoval != true
                 ? checkedReceipt.VerifiedUtc : (DateTimeOffset?)null;
             Status = comparison?.Status ?? (providerChecked.HasValue ? GogArchiveUpdateStatus.Current :

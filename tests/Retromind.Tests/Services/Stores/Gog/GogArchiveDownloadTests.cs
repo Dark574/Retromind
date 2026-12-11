@@ -15,6 +15,50 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveDownloadTests
 {
+    [Fact]
+    public async Task RegularQueueUpdateLinksItsInstalledPackageAndShowsProviderCheckWithoutAnOfferRefresh()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        const string file = "setup.sh";
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        var service = new GogQueuedDownloadService(api.Installer);
+        await api.SignInAsync();
+
+        var previous = await DownloadAsync(1, "one", "initial", null);
+        var update = await DownloadAsync(2, "two", "replacement", previous.ResolvedRevision);
+        var overview = await store.LoadOverviewAsync(settings);
+        var current = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == update.ResolvedRevision);
+        var retired = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == previous.ResolvedRevision);
+        Assert.Equal(GogArchivePredecessor.From(retired), Assert.Single(current.Replaces));
+        Assert.Null(current.CleanupConsent);
+        Assert.True(File.Exists(root.GetPath("Offline", retired.SourceDirectory, file)));
+
+        var requests = api.RequestPaths.Count;
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        var variant = Assert.Single(Assert.Single(model.ArchiveRows).Product.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Current, variant.Status);
+        Assert.Contains(current.VerifiedUtc.ToLocalTime().ToString("g"), variant.Details);
+        Assert.Equal(requests, api.RequestPaths.Count);
+
+        async Task<DownloadOutcome> DownloadAsync(int part, string version, string contents, string? installed)
+        {
+            api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", version, api.Part(file, contents)));
+            Serve(api, part, file, contents);
+            var request = new DownloadExecution(new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update,
+                "", false, false, false, DownloadState.Queued, ArchiveTarget: GogArchiveTarget.Capture(settings)),
+                settings, false, _ => { }, () => false);
+            var result = await service.DownloadAsync(request, "11", GogInstallPlatform.Linux, null, installed, default, "Game");
+            Assert.Equal(DownloadState.InstallationPending, result.State);
+            Assert.Equal(DownloadReason.ManualGogInstallation, result.Reason);
+            return result;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

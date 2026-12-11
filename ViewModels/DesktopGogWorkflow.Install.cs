@@ -361,7 +361,8 @@ internal sealed partial class DesktopGogWorkflow
                         ValidatePackageFiles: operation != GogInstallOperation.Update,
                         IsInstallDirectoryReferenced: destination.IsReferenced,
                         ConfirmedDirectory: destination.Directory,
-                        PreparedPayloadRevision: queuedPayload?.PayloadRevision),
+                        PreparedPayloadRevision: queuedPayload?.PayloadRevision,
+                        InstalledArchiveRevision: operation == GogInstallOperation.Update ? InstalledGogArchiveRevision(item) : null),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
                     () => failurePhase = GogInstallationPhase.MayBeIncomplete);

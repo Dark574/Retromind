@@ -271,7 +271,9 @@ internal sealed partial class DesktopGogWorkflow
                         DownloadSettings: downloadSettings,
                         ResolvedPrefix: windowsPrefix,
                         IsInstallDirectoryReferenced: isInstallDirectoryReferenced,
-                        ConfirmedDirectory: target),
+                        ConfirmedDirectory: target,
+                        InstalledArchiveRevision: isUpdate ? InstalledGogArchiveRevision(
+                            installed!.InstalledVersion, installed.InstalledProviderSignature) : null),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
                 if (!workflowResult.Success && workflowResult.PayloadMayBeIncomplete)

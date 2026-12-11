@@ -266,21 +266,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 try
                 {
-                    RequireSnapshot();
-                    using var folder = archive.OpenDirectory(receipt.Assignment.RelativePath) ?? throw new CleanupStateException();
-                    var expected = folder.ObserveFile(receipt.FileName) ?? throw new CleanupStateException();
-                    var updated = receipt with { Cleanup = state };
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
-                    if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
-                        throw new CleanupStateException();
-                    Write(archive, receipt.FileName, expected.Identity, bytes, () => { }, () =>
-                    {
-                        // The staging metadata file legitimately changed this directory stamp.
-                        TrackDirectory(receipt.Assignment.RelativePath);
-                        RequireSnapshot();
-                    }, folder);
-                    TrackDirectory(receipt.Assignment.RelativePath, receipt.FileName);
-                    return updated;
+                    return WriteCleanupProgress(archive, overview, observations, receipt, state);
                 }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
                 {
@@ -288,29 +274,8 @@ internal sealed partial class GogArchiveManifestStore
                 }
             }
 
-            void TrackDirectory(string path, string? updated = null)
-            {
-                if (!observations.TryGetValue(path, out var observed))
-                    return;
-                using var folder = archive.OpenDirectory(path) ?? throw new CleanupStateException();
-                var stamp = folder.ObserveDirectory();
-                if (observed.Stamp?.Identity != stamp.Identity ||
-                    !folder.EnumerateNames().Where(IsReceiptName).ToHashSet(StringComparer.Ordinal)
-                        .SetEquals(observed.Metadata.Select(entry => entry.Name)))
-                    throw new CleanupStateException();
-
-                var files = new List<GogArchiveReceiptObservation>();
-                foreach (var entry in observed.Metadata)
-                {
-                    var found = folder.ObserveFile(entry.Name) ?? throw new CleanupStateException();
-                    if (entry.Name != updated && entry.Stamp != found)
-                        throw new CleanupStateException();
-                    files.Add(new(entry.Name, found));
-                }
-                if (folder.ObserveDirectory() != stamp)
-                    throw new CleanupStateException();
-                observations[path] = new(stamp, files);
-            }
+            void TrackDirectory(string path, string? updated = null) =>
+                TrackCleanupDirectory(archive, observations, path, updated);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -321,6 +286,52 @@ internal sealed partial class GogArchiveManifestStore
         {
             return GogArchiveCleanupRun.PersistenceFailed;
         }
+    }
+
+    private GogArchivePackageReceipt WriteCleanupProgress(Archive archive, GogArchiveOverview overview,
+        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt receipt, GogArchiveCleanupProgress state)
+    {
+        if (!MatchesOverview(archive, overview, CancellationToken.None))
+            throw new CleanupStateException();
+        using var folder = archive.OpenDirectory(receipt.Assignment.RelativePath) ?? throw new CleanupStateException();
+        var expected = folder.ObserveFile(receipt.FileName) ?? throw new CleanupStateException();
+        var updated = receipt with { Cleanup = state };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
+        if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
+            throw new CleanupStateException();
+        Write(archive, receipt.FileName, expected.Identity, bytes, () => { }, () =>
+        {
+            // The staging metadata file legitimately changed this directory stamp.
+            TrackCleanupDirectory(archive, observations, receipt.Assignment.RelativePath);
+            if (!MatchesOverview(archive, overview, CancellationToken.None))
+                throw new CleanupStateException();
+        }, folder);
+        TrackCleanupDirectory(archive, observations, receipt.Assignment.RelativePath, receipt.FileName);
+        return updated;
+    }
+
+    private static void TrackCleanupDirectory(Archive archive, Dictionary<string, GogArchiveDirectoryObservation> observations,
+        string path, string? updated = null)
+    {
+        if (!observations.TryGetValue(path, out var observed))
+            return;
+        using var folder = archive.OpenDirectory(path) ?? throw new CleanupStateException();
+        var stamp = folder.ObserveDirectory();
+        if (observed.Stamp?.Identity != stamp.Identity ||
+            !folder.EnumerateNames().Where(IsReceiptName).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(observed.Metadata.Select(entry => entry.Name)))
+            throw new CleanupStateException();
+        var files = new List<GogArchiveReceiptObservation>();
+        foreach (var entry in observed.Metadata)
+        {
+            var found = folder.ObserveFile(entry.Name) ?? throw new CleanupStateException();
+            if (entry.Name != updated && entry.Stamp != found)
+                throw new CleanupStateException();
+            files.Add(new(entry.Name, found));
+        }
+        if (folder.ObserveDirectory() != stamp)
+            throw new CleanupStateException();
+        observations[path] = new(stamp, files);
     }
 
     private static LinuxFileSystemHelper.DirectoryHandle? OpenCleanupSource(Archive archive,

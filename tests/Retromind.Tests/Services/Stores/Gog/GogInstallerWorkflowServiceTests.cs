@@ -621,6 +621,53 @@ public sealed class GogInstallerWorkflowServiceTests
     }
 
     [Fact]
+    public async Task DlcUpdateRecordsItsInstalledArchivePredecessorWithoutAutomaticCleanupConsent()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        var executable = temp.CreateFile("Library/Games/Game/game.x86_64", "base game");
+        var installPath = Path.GetDirectoryName(executable)!;
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, installPath, executable);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        temp.CreateDirectory("Offline", "Game");
+        var store = new GogArchiveManifestStore();
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings, await store.LoadAsync(settings),
+            new("123", "Game", "Game"))).Status);
+        var service = CreateService(temp.RootPath);
+        var installed = await InstallDlcAsync("1", null);
+        var updated = await InstallDlcAsync("2", installed);
+        var receipts = (await store.LoadOverviewAsync(settings)).Receipts;
+        var previous = Assert.Single(receipts, receipt => receipt.PackageRevision == installed);
+        var replacement = Assert.Single(receipts, receipt => receipt.PackageRevision == updated);
+        Assert.Equal("456", replacement.Assignment.ProductId);
+        Assert.Equal("123", replacement.Assignment.BaseProductId);
+        Assert.Equal(GogArchivePredecessor.From(previous), Assert.Single(replacement.Replaces));
+        Assert.Null(replacement.CleanupConsent);
+        Assert.Equal("installed 2", File.ReadAllText(Path.Combine(installPath, "addon.dat")));
+        Assert.Equal("base game", File.ReadAllText(executable));
+
+        async Task<string> InstallDlcAsync(string version, string? prior)
+        {
+            var request = PrepareRequest(item, installPath, dlc: true);
+            var path = Path.Combine(request.StagingDirectory, "installer.sh");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("printf 'installed'", $"printf 'installed {version}'"));
+            var package = request.InstallerPackage with
+            {
+                Version = version, ProductTitle = "Expansion", BaseProductId = "123", GroupId = "linux-en",
+                Language = "en", Files = [VerifiedInstallerFile("https://invalid.example/installer.sh", path)]
+            };
+            var result = await service.RunAsync(request with
+            {
+                InstallerPackage = package, DownloadSettings = settings, InstalledArchiveRevision = prior
+            }, _ => { });
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.False(result.ArchivePending);
+            return GogInstallerArchive.GetRevision(package);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_ManualMainGameAndDlcShareArchiveFolder()
     {
         using var temp = new TemporaryDirectory();

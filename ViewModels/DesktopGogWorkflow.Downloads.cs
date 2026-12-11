@@ -41,9 +41,7 @@ internal sealed partial class DesktopGogWorkflow
             if (job.Automatic && sharedGames.Count > 0)
                 return new(DownloadState.Failed, DownloadReason.SharedInstallDirectory);
 
-            revision = GogInstallerArchive.GetRevision(
-                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
-                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature));
+            revision = InstalledGogArchiveRevision(item);
         }
 
         if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
@@ -53,6 +51,13 @@ internal sealed partial class DesktopGogWorkflow
         return await service.DownloadAsync(execution, gameId, platform.Value, installPath, revision, ct, item.Title)
             .ConfigureAwait(false);
     }
+
+    private static string? InstalledGogArchiveRevision(MediaItem item) =>
+        InstalledGogArchiveRevision(item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
+            item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature));
+
+    private static string? InstalledGogArchiveRevision(string? version, string? signature) =>
+        GogInstallerFingerprint.IsProviderSignature(signature) ? GogInstallerArchive.GetRevision(version, signature) : null;
 
     private async Task<DownloadOutcome> RunQueuedInstallationAsync(MediaItem item, GogInstallPlatform platform,
         DownloadExecution execution)
