@@ -74,6 +74,11 @@ public sealed partial class GogArchiveInventoryViewModel
             await ReadCleanupPreviewAsync(ct);
         }, CanLoadCleanup);
         LoadCleanupPreview = new AsyncRelayCommand(ReadCleanupPreviewAsync, CanLoadCleanup);
+        LoadCleanupPreview.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IAsyncRelayCommand.IsRunning) && !LoadCleanupPreview.IsRunning)
+                TryRefreshCleanupPreview();
+        };
         CheckCleanup = new AsyncRelayCommand(CheckCleanupAsync,
             () => CanLoadCleanup() && ConfirmedSelectionFor(Root) != null && SelectedCleanup?.Result?.CanCheck == true);
         ApproveCleanup = new AsyncRelayCommand(ApproveCleanupAsync,
@@ -167,10 +172,15 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_disposed)
             return;
         _lastCleanupRun = result;
-        if (SelectedArchiveTab != 1)
+        RequestCleanupPreviewRefresh();
+    }
+
+    private void RequestCleanupPreviewRefresh()
+    {
+        if (!IsCleanupPage)
             return;
         _refreshCleanupResults = true;
-        RefreshCleanupCommands();
+        TryRefreshCleanupPreview();
     }
 
     private bool CanLoadCleanup() => !_disposed && !IsTargetLocked && !string.IsNullOrWhiteSpace(Root);
@@ -189,7 +199,7 @@ public sealed partial class GogArchiveInventoryViewModel
         try
         {
             var preview = await _manifestStore.PreviewReviewedCleanupAsync(settings, ct);
-            if (_disposed || ct.IsCancellationRequested || !Equals(settings, ConfirmedSelectionFor(Root)))
+            if (_disposed || _refreshCleanupResults || ct.IsCancellationRequested || !Equals(settings, ConfirmedSelectionFor(Root)))
                 return;
             _cleanupPreview = preview;
             var reviewed = preview.ManualRows.Select(row => row.Previous?.GenerationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -272,11 +282,16 @@ public sealed partial class GogArchiveInventoryViewModel
         ApproveCleanup.NotifyCanExecuteChanged();
         RetryCleanup.NotifyCanExecuteChanged();
         RemoveReviewedInstaller.NotifyCanExecuteChanged();
-        if (_refreshCleanupResults && LoadCleanupPreview.CanExecute(null))
-        {
-            _refreshCleanupResults = false;
+        TryRefreshCleanupPreview();
+    }
+
+    private void TryRefreshCleanupPreview()
+    {
+        if (!_refreshCleanupResults || !LoadCleanupPreview.CanExecute(null))
+            return;
+        _refreshCleanupResults = false;
+        if (IsCleanupPage)
             LoadCleanupPreview.Execute(null);
-        }
     }
 
     public sealed class CleanupRow

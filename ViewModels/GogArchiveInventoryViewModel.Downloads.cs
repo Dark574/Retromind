@@ -98,6 +98,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ResetCleanupPreview();
         _refreshPublishedArchive = true;
         TryRefreshPublishedArchive();
+        RequestCleanupPreviewRefresh();
     }
 
     private void TryRefreshPublishedArchive()

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -11,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
@@ -117,7 +119,9 @@ public partial class GogArchiveInventoryView : Window
         e.Handled = true;
     }
 
-    internal Task<bool> LaunchArchiveFolderAsync(string path) => Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+    internal Task<bool> LaunchArchiveFolderAsync(string path, CancellationToken ct) =>
+        OperatingSystem.IsLinux() ? SystemFileManagerLauncher.OpenLinuxDirectoryAsync(path, ct) :
+            Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
 
     private async void OnAssignFolderDirectly(object? sender, RoutedEventArgs e)
     {

@@ -2683,7 +2683,10 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Wähle einen Ordner innerhalb des bestätigten Archivs.</value>
   </data>
   <data name="GogArchive.OpenArchiveFolderFailed" xml:space="preserve">
-    <value>Der zugeordnete Archivordner konnte nicht geöffnet werden.</value>
+    <value>Der Dateimanager konnte diesen Archivordner nicht öffnen: {0}</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolderUnavailable" xml:space="preserve">
+    <value>Der zugeordnete Ordner ist nicht erreichbar. Prüfe, ob das Archivmedium angeschlossen ist.</value>
   </data>
   <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
     <value>Es ist kein gültiger vorheriger Manifeststand vorhanden.</value>

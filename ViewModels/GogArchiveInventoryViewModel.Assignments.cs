@@ -17,7 +17,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private readonly GogArchiveManifestStore _manifestStore;
     private readonly Func<string, Task<bool>> _confirm;
     private readonly Func<Task<string?>> _chooseFolder;
-    private readonly Func<string, Task<bool>>? _openFolder;
+    private readonly Func<string, CancellationToken, Task<bool>>? _openFolder;
     private GogArchiveManifestSnapshot? _manifest;
     private string _manifestStatus = string.Empty;
     private string _assignmentPath = string.Empty;
@@ -187,17 +187,22 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!CanManageProductFolder(row) || _manifest is not { } expected || _openFolder == null ||
             ConfirmedSelectionFor(Root) is not { } settings)
             return;
+        string? folder = null;
         try
         {
-            var folder = await _manifestStore.ResolveAssignmentFolderAsync(settings, expected, row!.Product.Id, ct);
+            folder = await _manifestStore.ResolveAssignmentFolderAsync(settings, expected, row!.Product.Id, ct);
             if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(_manifest, expected))
                 return;
-            if (folder != null && await _openFolder(folder))
+            if (folder != null && await _openFolder(folder, ct))
                 return;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
-        OverviewStatus = GogArchiveStrings.Get("OpenArchiveFolderFailed", "The assigned archive folder could not be opened.");
+        if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(_manifest, expected))
+            return;
+        OverviewStatus = folder == null
+            ? GogArchiveStrings.Get("OpenArchiveFolderUnavailable", "The assigned folder is unavailable. Check that the archive medium is connected.")
+            : Format("OpenArchiveFolderFailed", "The file manager could not open this archive folder: {0}", folder);
     }
 
     private async Task RestoreManifestAsync()

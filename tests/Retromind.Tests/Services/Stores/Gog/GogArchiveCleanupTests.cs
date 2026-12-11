@@ -13,6 +13,62 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("alpha 1.12.0.19", "alpha_1.12.0.18", true)]
+    [InlineData("alpha 1.12.0.19", "alpha_1.12.0.20", false)]
+    [InlineData("alpha 1.12.0.19", "alpha_mod_1.12.0.18", false)]
+    [InlineData("alpha 1.12.0.19", "beta_1.12.0.18", false)]
+    [InlineData("alpha 1.12.0.20", "alpha_1.12.0.18", false)]
+    [InlineData("1.12.0.19", "alpha_1.12.0.18", false)]
+    public async Task ManualCleanupRequiresCorroboratedPrereleaseNameAndRefreshesAnOpenPreview(
+        string offered, string oldLabel, bool candidateExpected)
+    {
+        using var fixture = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        const string product = "1446930743";
+        const string folder = "Foundation";
+        var oldStem = $"setup_foundation_{oldLabel}_(64bit)_(95105)";
+        var old = fixture.Root.CreateFile($"Archive/{folder}/{oldStem}.exe", "original installer");
+        var part = fixture.Root.CreateFile($"Archive/{folder}/{oldStem}-1.bin", "original installer data");
+        var reference = new GogArchiveInstallerReference(folder, oldStem + ".exe");
+        var assignment = await fixture.Store.SaveAsync(fixture.Settings, await fixture.Store.LoadAsync(fixture.Settings),
+            new(product, folder, folder, InstallerSets: [reference]));
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, assignment.Status);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store);
+        await vm.LoadAssignments.ExecuteAsync(null);
+        await vm.OpenCleanupPreview.ExecuteAsync(null);
+        Assert.Empty(vm.CleanupRows);
+
+        var replacement = await fixture.Publish(product, offered, "provider payload",
+            installerFileName: "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe");
+        using (var monitor = new GogArchiveManifestTests.OpenMonitor([old, part, fixture.PartPath(replacement)]))
+        {
+            vm.ArchivePublished();
+            await vm.LoadAssignments.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+            await vm.LoadCleanupPreview.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(monitor.HasActivity());
+        }
+
+        Assert.Empty(api.RequestPaths);
+        Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments).BoundInstallers);
+        if (candidateExpected)
+        {
+            var candidate = Assert.Single(vm.CleanupRows).Manual!;
+            Assert.Equal(reference, candidate.Installer);
+            Assert.Equal("alpha 1.12.0.18", candidate.Version);
+            Assert.Equal(replacement.GenerationId, candidate.Replacement.GenerationId);
+            Assert.Equal(new[] { oldStem + "-1.bin", oldStem + ".exe" }, candidate.Files.Select(file => file.Name));
+            Assert.Null(candidate.Previous);
+            await vm.RemoveReviewedInstaller.ExecuteAsync(null);
+        }
+        else
+            Assert.Empty(vm.CleanupRows);
+        Assert.True(File.Exists(old));
+        Assert.True(File.Exists(part));
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+    }
+
     [Fact]
     public async Task CleanupViewDefaultsToReviewableSetsAndStillRequiresExplicitConfirmation()
     {

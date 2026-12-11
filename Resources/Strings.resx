@@ -2681,7 +2681,10 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Choose a folder inside the confirmed archive.</value>
   </data>
   <data name="GogArchive.OpenArchiveFolderFailed" xml:space="preserve">
-    <value>The assigned archive folder could not be opened.</value>
+    <value>The file manager could not open this archive folder: {0}</value>
+  </data>
+  <data name="GogArchive.OpenArchiveFolderUnavailable" xml:space="preserve">
+    <value>The assigned folder is unavailable. Check that the archive medium is connected.</value>
   </data>
   <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
     <value>There is no valid previous archive manifest.</value>

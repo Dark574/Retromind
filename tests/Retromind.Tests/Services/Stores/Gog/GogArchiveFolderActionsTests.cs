@@ -9,6 +9,36 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveFolderActionsTests
 {
     [Fact]
+    public async Task FolderOpenReportsOpenerFailureAndDistinguishesAnUnavailableDirectory()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api([], [], signedIn: false);
+        const string relative = "Game #1";
+        var folder = root.CreateDirectory("archive", relative);
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var store = new GogArchiveManifestStore();
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", relative));
+        var opened = new List<string>();
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), store, openFolder: (path, _) =>
+            {
+                opened.Add(path);
+                return Task.FromResult(false);
+            });
+        await vm.LoadAssignments.ExecuteAsync(null);
+        var row = Assert.Single(vm.ArchiveRows);
+        await vm.OpenProductFolder.ExecuteAsync(row);
+        Assert.Equal(folder, Assert.Single(opened));
+        Assert.Contains(folder, vm.OverviewStatus);
+
+        Directory.Delete(folder);
+        await vm.OpenProductFolder.ExecuteAsync(row);
+        Assert.Single(opened);
+        Assert.Equal(Retromind.Resources.GogArchiveStrings.Get("OpenArchiveFolderUnavailable", ""),
+            vm.OverviewStatus);
+    }
+
+    [Fact]
     public async Task FolderChangeKeepsBindingsInsideNewFolderAndCanBeUndoneWithoutChangingReceipts()
     {
         using var root = new TemporaryDirectory();
@@ -170,7 +200,7 @@ public sealed class GogArchiveFolderActionsTests
             {
                 prompts.Add(message);
                 return Task.FromResult(result);
-            }, setup.Store, downloadInstaller: (id, _) => download = id, openFolder: path =>
+            }, setup.Store, downloadInstaller: (id, _) => download = id, openFolder: (path, _) =>
             {
                 opened = path;
                 return Task.FromResult(true);

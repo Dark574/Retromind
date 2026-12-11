@@ -45,6 +45,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Review older GOG alpha and beta installers for manual removal when the verified replacement confirms the version series. An open cleanup preview refreshes after archiving.
+- Open GOG archive folders in the Linux desktop file manager from the AppImage and show when the folder or the file manager is unavailable.
 - Remove empty managed version folders after successful GOG installer cleanup and retain the corresponding package receipts and cleanup history.
 - Review superseded GOG installers after regular game and DLC updates. Archive cleanup focuses on candidates and lets you approve individual imported sets after the replacement is verified. Newly verified downloads show when GOG was checked.
 - GOG game and DLC installation dialogs follow the global automatic archiving setting. When it is disabled, you can archive installers for one installation. Prepared GOG downloads show when the installer is already in the archive.

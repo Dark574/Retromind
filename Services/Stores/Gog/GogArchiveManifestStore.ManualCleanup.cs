@@ -80,15 +80,18 @@ internal sealed partial class GogArchiveManifestStore
                     ct.ThrowIfCancellationRequested();
                     var primary = reference.FileName;
                     var folder = reference.Directory;
-                    if (!IsInstallerEntry(primary) || documented.Contains((folder, primary)) || ignored.Contains((folder, primary)) ||
-                        !MatchesTitle(primary, canonical))
+                    if (!IsInstallerEntry(primary) || documented.Contains((folder, primary)) || ignored.Contains((folder, primary)))
+                        continue;
+                    var original = GogArchiveImportNames.ReadInstallerTitles(primary, title);
+                    if (original is not { CanSupportAssignment: true, HasVersion: true })
                         continue;
                     var platform = Path.GetExtension(primary).Equals(".exe", StringComparison.OrdinalIgnoreCase)
                         ? GogInstallPlatform.Windows : GogInstallPlatform.Linux;
-                    var replacement = offers[productId].Where(receipt => receipt.Platform == platform &&
-                        receipt.Files.Count(part => IsInstallerEntry(part.RelativePath)) == 1 &&
-                        receipt.Files.Any(part => IsInstallerEntry(part.RelativePath) && MatchesTitle(part.RelativePath, canonical)) &&
-                        !HasRelevantCleanupIssue(overview, folder, receipt.Assignment.RelativePath) && IsReady(receipt))
+                    var replacement = offers[productId].Where(receipt => receipt.Platform == platform)
+                        .Select(receipt => (Receipt: receipt, Version: MatchReviewedInstaller(original, receipt, canonical)))
+                        .Where(candidate => candidate.Version != null &&
+                            !HasRelevantCleanupIssue(overview, folder, candidate.Receipt.Assignment.RelativePath) &&
+                            IsReady(candidate.Receipt))
                         .Take(2).ToArray();
                     if (replacement is not [var available])
                         continue;
@@ -107,8 +110,8 @@ internal sealed partial class GogArchiveManifestStore
                         var observed = files.Select(name => (name, stamp: source.ObserveFile(name))).ToArray();
                         if (observed.Any(part => part.stamp is not { Size: > 0 }) || source.ObserveDirectory() != stamp)
                             continue;
-                        rows.Add(new(assignment, reference, GogArchiveImportNames.ReadInstallerTitles(primary, title).DisplayVersion ?? string.Empty,
-                            null, available, stamp, observed.Select(part => new GogArchiveCleanupFile(folder, part.name, part.stamp!.Value)).ToArray()));
+                        rows.Add(new(assignment, reference, available.Version!, null, available.Receipt, stamp,
+                            observed.Select(part => new GogArchiveCleanupFile(folder, part.name, part.stamp!.Value)).ToArray()));
                     }
                     catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { }
                 }
@@ -162,9 +165,29 @@ internal sealed partial class GogArchiveManifestStore
     private static bool IsInstallerEntry(string name) =>
         Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".sh" or ".run";
 
-    private static bool MatchesTitle(string name, string title) =>
-        GogArchiveImportNames.ReadInstallerTitles(name) is { CanSupportAssignment: true, HasVersion: true } parsed &&
-        parsed.Stems.Contains(title, StringComparer.Ordinal);
+    private static string? MatchReviewedInstaller(GogArchiveImportNames.InstallerTitles original,
+        GogArchivePackageReceipt receipt, string title)
+    {
+        if (receipt.Files.Where(part => IsInstallerEntry(part.RelativePath)).Take(2).ToArray() is not [var file] ||
+            GogArchiveImportNames.ReadInstallerTitles(file.RelativePath) is not { CanSupportAssignment: true, HasVersion: true } replacement)
+            return null;
+        if (original.Stems.Contains(title, StringComparer.Ordinal) && replacement.Stems.Contains(title, StringComparer.Ordinal))
+            return original.DisplayVersion ?? string.Empty;
+
+        // The recorded provider version distinguishes a release stage from a word in the game's title.
+        // Require the same qualified title on both sides and corroborate the replacement's exact version.
+        if (receipt.VersionLabel?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is not
+                [var stage, var label] ||
+            stage.ToLowerInvariant() is not ("alpha" or "beta") ||
+            !Version.TryParse(label, out var current) ||
+            !Version.TryParse(replacement.DisplayVersion, out var offered) || offered != current ||
+            !Version.TryParse(original.DisplayVersion, out var previous) || previous >= current)
+            return null;
+        var qualifiedTitle = title + " " + stage.ToLowerInvariant();
+        return original.Stems.Contains(qualifiedTitle, StringComparer.Ordinal) &&
+            replacement.Stems.Contains(qualifiedTitle, StringComparer.Ordinal)
+            ? stage + " " + original.DisplayVersion : null;
+    }
 
     private static IReadOnlyList<string> ReadExplicitInstallerFiles(LinuxFileSystemHelper.DirectoryHandle source,
         GogArchiveInstallerReference reference)
