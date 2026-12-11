@@ -19,7 +19,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public IRelayCommand BackToArchive { get; private set; } = null!;
     public IRelayCommand OpenAssignments { get; private set; } = null!;
-    public IRelayCommand OpenIntegrity { get; private set; } = null!;
     public IRelayCommand OpenRecovery { get; private set; } = null!;
     public IRelayCommand DownloadInstaller { get; private set; } = null!;
     public IRelayCommand ToggleDlcGroup { get; private set; } = null!;
@@ -27,7 +26,6 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool IsArchiveHome => SelectedArchiveTab == 0;
     public bool IsCleanupPage => SelectedArchiveTab == 1;
     public bool IsImportPage => SelectedArchiveTab == 2;
-    public bool IsIntegrityPage => SelectedArchiveTab == 3;
     public bool IsAssignmentsPage => SelectedArchiveTab == 4;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
     public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
@@ -128,7 +126,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 LoadAssignments.Execute(null);
         });
         OpenAssignments = new RelayCommand(() => SelectedArchiveTab = 4);
-        OpenIntegrity = new RelayCommand(OpenIntegrityPage);
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
         DownloadInstaller = new RelayCommand(() =>
         {
@@ -158,10 +155,13 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsCleanupPage));
         OnPropertyChanged(nameof(IsImportPage));
-        OnPropertyChanged(nameof(IsIntegrityPage));
         OnPropertyChanged(nameof(IsAssignmentsPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
         OnPropertyChanged(nameof(IsProviderVerificationPage));
+        if (!IsArchiveHome)
+            ConfirmArchiveIntegrity = false;
+        RequestArchiveIntegrity.NotifyCanExecuteChanged();
+        CheckInstallerIntegrity.NotifyCanExecuteChanged();
     }
 
     private void RefreshArchiveHeader()
@@ -178,6 +178,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ArchiveCleanupPolicy));
         OnPropertyChanged(nameof(ArchiveSetupError));
         OnPropertyChanged(nameof(ArchiveSetupNotice));
+        RefreshIntegrityPresentation();
         DownloadInstaller?.NotifyCanExecuteChanged();
     }
 

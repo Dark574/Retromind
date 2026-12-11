@@ -141,7 +141,13 @@ public sealed partial class GogArchiveInventoryViewModel
     public OverviewGenerationRow? SelectedOverviewGeneration
     {
         get => _selectedOverviewGeneration;
-        set => SetProperty(ref _selectedOverviewGeneration, value);
+        set
+        {
+            if (!SetProperty(ref _selectedOverviewGeneration, value))
+                return;
+            CheckInstallerIntegrity.NotifyCanExecuteChanged();
+            RefreshIntegrityPresentation();
+        }
     }
 
     private static OverviewFilter AllFilter(string key, string fallback) => new(null, GogArchiveStrings.Get(key, fallback));
@@ -417,6 +423,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         internal OverviewGenerationRow(GogArchivePackageReceipt receipt)
         {
+            Receipt = receipt;
             Version = GetDisplayVersion(receipt);
             Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256)).ToArray();
             if (Files.Count > 1)
@@ -439,6 +446,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 ? Format("OverviewInstallerVersion", "{0} (Installer)", version) : UnspecifiedVersion;
         }
 
+        internal GogArchivePackageReceipt Receipt { get; }
         public string Version { get; }
         public string Verification { get; }
         public string Management { get; }

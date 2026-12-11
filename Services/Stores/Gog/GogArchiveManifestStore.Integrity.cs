@@ -25,8 +25,14 @@ internal sealed partial class GogArchiveManifestStore
         IProgress<GogArchiveIntegrityProgress>? progress, CancellationToken ct) =>
         Task.Run(() => CheckIntegrityCoreAsync(selection, productIds, progress, ct));
 
+    internal Task<GogArchiveIntegrityResult> CheckGenerationIntegrityAsync(DownloadSettings selection, GogArchivePackageReceipt expected,
+        IProgress<GogArchiveIntegrityProgress>? progress, CancellationToken ct) =>
+        Task.Run(() => CheckIntegrityCoreAsync(selection, new HashSet<string>(StringComparer.Ordinal) { expected.Assignment.ProductId },
+            progress, ct, expected));
+
     private async Task<GogArchiveIntegrityResult> CheckIntegrityCoreAsync(DownloadSettings selection,
-        IReadOnlySet<string> productIds, IProgress<GogArchiveIntegrityProgress>? progress, CancellationToken ct)
+        IReadOnlySet<string> productIds, IProgress<GogArchiveIntegrityProgress>? progress, CancellationToken ct,
+        GogArchivePackageReceipt? expected = null)
     {
         var findings = new List<GogArchiveIntegrityFile>();
         long bytes = 0;
@@ -50,20 +56,35 @@ internal sealed partial class GogArchiveManifestStore
             reading = true;
             var assignments = overview.Manifest.Assignments.Where(assignment =>
                 productIds.Count == 0 || productIds.Contains(assignment.ProductId)).ToArray();
-            var recorded = overview.Receipts.Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+            var receipts = overview.Receipts;
+            var issues = overview.Issues.Where(issue => issue.Problem != GogArchiveReceiptProblem.MissingDirectory);
+            if (expected != null)
+            {
+                var selected = receipts.FirstOrDefault(receipt => receipt.GenerationId == expected.GenerationId);
+                if (selected == null || selected.ArchiveId != expected.ArchiveId || selected.VerifiedUtc != expected.VerifiedUtc ||
+                    selected.SourceIdentity != expected.SourceIdentity || !selected.Files.SequenceEqual(expected.Files) ||
+                    !assignments.Any(assignment => SameBinding(assignment, selected.Assignment) &&
+                        IncludesInstaller(overview.Manifest.Assignments, assignment, selected.SourceDirectory,
+                            selected.Files.Select(file => file.RelativePath))))
+                    return Result(GogArchiveIntegrityStatus.Changed);
+                receipts = [selected];
+                var receiptPath = FromDirectory(selected.Assignment.RelativePath, selected.FileName);
+                issues = issues.Where(issue => FileSystemPathIdentity.Equals(issue.RelativePath, receiptPath));
+            }
+            var recorded = receipts.Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
             foreach (var assignment in assignments.Where(assignment => !recorded.Contains(assignment.ProductId)))
             {
                 var kind = overview.Directories[assignment.RelativePath].Stamp == null
                     ? GogArchiveIntegrityFinding.Missing : GogArchiveIntegrityFinding.Unrecorded;
                 findings.Add(new(assignment.ProductTitle ?? assignment.ProductId, assignment.RelativePath, kind));
             }
-            foreach (var issue in overview.Issues.Where(issue => issue.Problem != GogArchiveReceiptProblem.MissingDirectory))
+            foreach (var issue in issues)
                 findings.Add(new(issue.ProductId ?? string.Empty, issue.RelativePath, GogArchiveIntegrityFinding.ReceiptIssue,
                     ReceiptProblem: issue.Problem));
 
             // Historical receipts can refer to the same physical file. Resolve and read each name once,
             // then compare that observation with every generation that documents it.
-            var files = overview.Receipts.SelectMany(receipt =>
+            var files = receipts.SelectMany(receipt =>
             {
                 var removed = receipt.Cleanup?.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed)
                     .Select(step => step.Index).ToHashSet();

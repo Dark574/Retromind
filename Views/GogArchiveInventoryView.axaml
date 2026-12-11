@@ -17,6 +17,34 @@
         <DataTemplate x:Key="ArchiveFinding" x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" ToolTip.Tip="{Binding Details}" />
         </DataTemplate>
+        <DataTemplate x:Key="OfflineIntegrityResult" x:DataType="vm:GogArchiveInventoryViewModel+IntegrityPanel">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <ProgressBar Height="4" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}"
+                             IsVisible="{Binding IsRunning}" />
+                <TextBlock Text="{Binding Progress}" TextWrapping="Wrap" />
+                <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding IsRunning}" />
+                <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           IsVisible="{Binding Result, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding FindingsSummary}" TextWrapping="Wrap" IsVisible="{Binding HasIssues}" />
+                <Expander Header="{x:Static p:GogArchiveStrings.IntegrityFindings}" IsVisible="{Binding HasIssues}"
+                          IsExpanded="{Binding ShowFindingsByDefault, Mode=OneTime}" HorizontalAlignment="Stretch">
+                    <ListBox ItemsSource="{Binding Issues}" MaxHeight="220" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+IntegrityRow">
+                                <StackPanel Spacing="3">
+                                    <TextBlock Text="{Binding Status}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Product}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Text="{Binding Path}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Version}" Opacity="0.75" TextWrapping="Wrap"
+                                               IsVisible="{Binding Version, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
     <Grid x:Name="PageLayout" Margin="18" RowDefinitions="Auto,Auto,*" Classes.archive-home="{Binding IsArchiveHome}">
         <Grid.Styles>
@@ -56,7 +84,8 @@
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.Assignments}" Command="{Binding OpenAssignments}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.Integrity}" Command="{Binding OpenIntegrity}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding RequestArchiveIntegrity}" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ProviderVerification}" Command="{Binding OpenProviderVerification}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
                                 </MenuFlyout>
                             </Button.Flyout>
@@ -68,6 +97,26 @@
                 <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" Opacity="0.75" />
                 <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" FontWeight="SemiBold"
                            IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Border IsVisible="{Binding ConfirmArchiveIntegrity}" Margin="0,5" Padding="10"
+                        BorderBrush="#44888888" BorderThickness="1" CornerRadius="6">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{x:Static p:GogArchiveStrings.OfflineIntegrityScope}" TextWrapping="Wrap" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="4">
+                            <Button x:Name="ConfirmArchiveIntegrityButton" Classes="accent" Content="{x:Static p:GogArchiveStrings.CheckAllIntegrity}"
+                                    Command="{Binding CheckIntegrity}" />
+                            <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding DismissArchiveIntegrity}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border IsVisible="{Binding HeaderIntegrity, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0,5" Padding="10"
+                        BorderBrush="#44888888" BorderThickness="1" CornerRadius="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <ContentControl x:Name="HeaderIntegrityPanel" Content="{Binding HeaderIntegrity}"
+                                        ContentTemplate="{StaticResource OfflineIntegrityResult}" />
+                        <Button Grid.Column="1" Content="{x:Static p:Strings.Button_Close}" Command="{Binding DismissArchiveIntegrity}"
+                                IsVisible="{Binding CanDismissArchiveIntegrity}" VerticalAlignment="Top" />
+                    </Grid>
+                </Border>
             </StackPanel>
             <Grid Grid.Row="1">
                 <StackPanel x:Name="ArchiveLoadingPanel" IsVisible="{Binding ShowInitialArchiveLoading}"
@@ -256,6 +305,11 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <Button x:Name="CheckInstallerIntegrityButton" Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}"
+                                                Command="{Binding CheckInstallerIntegrity}" />
+                                        <ContentControl x:Name="InstallerIntegrityPanel" Content="{Binding InstallerIntegrity}"
+                                                        ContentTemplate="{StaticResource OfflineIntegrityResult}"
+                                                        IsVisible="{Binding InstallerIntegrity, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>
@@ -516,49 +570,6 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-        </Grid>
-        <Grid Grid.Row="2" IsVisible="{Binding IsIntegrityPage}" RowDefinitions="Auto,*" RowSpacing="14">
-            <StackPanel Spacing="5">
-                <TextBlock Text="{x:Static p:GogArchiveStrings.Integrity}" FontSize="23" FontWeight="SemiBold" />
-                <TextBlock Text="{x:Static p:GogArchiveStrings.OfflineIntegrityScope}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Grid Grid.Row="1" ColumnDefinitions="2*,5*" ColumnSpacing="16">
-                <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="7" IsEnabled="{Binding !IsTargetLocked}">
-                    <TextBlock Text="{x:Static p:GogArchiveStrings.RegisteredProducts}" FontWeight="SemiBold" />
-                    <ListBox Grid.Row="1" ItemsSource="{Binding IntegrityProducts}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+IntegrityProduct">
-                                <CheckBox IsChecked="{Binding Marked, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding Title}" TextWrapping="Wrap" ToolTip.Tip="{Binding Title}" />
-                                </CheckBox>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Button Grid.Row="2" Command="{Binding CheckSelectedIntegrity}" Content="{x:Static p:GogArchiveStrings.CheckSelectedIntegrity}" />
-                    <Button Grid.Row="3" Command="{Binding CheckIntegrity}" Content="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" />
-                </Grid>
-                <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
-                    <TextBlock Text="{Binding IntegrityProgress}" TextWrapping="Wrap" />
-                    <ProgressBar Grid.Row="1" Height="5" Value="{Binding IntegrityPercent, Mode=OneWay}" IsVisible="{Binding IsIntegrityRunning}" />
-                    <TextBlock Grid.Row="2" Text="{Binding IntegrityResult}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                    <ListBox Grid.Row="3" ItemsSource="{Binding IntegrityRows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+IntegrityRow">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" ToolTip.Tip="{Binding Details}">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Product}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding FileName}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Version}" Opacity="0.75" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding Status}" MaxWidth="220" TextWrapping="Wrap" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Button Grid.Row="4" Content="{x:Static p:GogArchiveStrings.ProviderVerification}" Command="{Binding OpenProviderVerification}"
-                            IsEnabled="{Binding !IsTargetLocked}" />
-                </Grid>
-            </Grid>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsProviderVerificationPage}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
             <WrapPanel ItemSpacing="8">

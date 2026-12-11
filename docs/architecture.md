@@ -1341,9 +1341,9 @@ The archive overview displays the last check for the same target. Candidate acti
 import and explicit verification flows. An unavailable medium, an active archive writer or an
 incomplete check is indicated separately. The local check makes no provider requests and hashes no installer files.
 
-The archive manager also offers a separate, explicitly started offline integrity check for chosen
-products or the whole registered archive. It compares current files with the SHA-256 values and file
-metadata in V2 receipts, including historical generations. A shared file path is hashed once and
+The archive overview can run an explicitly started offline integrity check for the selected installer
+generation or, after confirmation, the whole registered archive. It compares current files with the
+SHA-256 values and file metadata in V2 receipts, including historical generations. A shared file path is hashed once and
 compared against every receipt that lists it. The check uses handle-relative reads, validates the
 confirmed medium during the run, and checks for changed archive metadata before reporting completion.
 Short shared leases protect the metadata observations while independent downloads can keep working.

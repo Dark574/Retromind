@@ -80,12 +80,12 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
             ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled ||
-            CheckIntegrity.CanBeCanceled || CheckSelectedIntegrity.CanBeCanceled);
+            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport, ReviewImportChoice,
                      ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
                      OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup,
-                     CheckIntegrity, CheckSelectedIntegrity })
+                     CheckIntegrity, CheckInstallerIntegrity })
             command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
@@ -121,6 +121,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             LastImportVerification = null;
             ResetImportPreview();
             ResetCleanupPreview();
+            ResetIntegrityPresentation();
             SetManifest(null);
             RefreshLocalArchiveCheck();
             AssignmentPath = string.Empty;

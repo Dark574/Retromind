@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
@@ -54,7 +55,12 @@ public sealed class GogArchiveIntegrityTests
         await model.LoadAssignments.ExecuteAsync(null);
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([game, dlc]))
         {
-            model.OpenIntegrity.Execute(null);
+            Assert.False(model.CheckIntegrity.CanExecute(null));
+            model.RequestArchiveIntegrity.Execute(null);
+            Assert.True(model.ConfirmArchiveIntegrity);
+            Assert.True(model.CheckIntegrity.CanExecute(null));
+            model.DismissArchiveIntegrity.Execute(null);
+            Assert.False(model.CheckIntegrity.CanExecute(null));
             Assert.False(monitor.HasActivity());
         }
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([dlc, outside]))
@@ -74,6 +80,16 @@ public sealed class GogArchiveIntegrityTests
         Assert.Equal(GogArchiveIntegrityFinding.Match, Finding(dlc));
         Assert.Equal(GogArchiveIntegrityFinding.Match, Finding(historical));
         Assert.Contains(result.Files, file => file.Generation == receipt.GenerationId);
+
+        model.RequestArchiveIntegrity.Execute(null);
+        await model.CheckIntegrity.ExecuteAsync(null);
+        Assert.False(model.ConfirmArchiveIntegrity);
+        var archiveReport = Assert.IsType<GogArchiveInventoryViewModel.IntegrityPanel>(model.HeaderIntegrity);
+        Assert.Equal(4, archiveReport.Issues.Count);
+        Assert.True(model.CanDismissArchiveIntegrity);
+        model.DismissArchiveIntegrity.Execute(null);
+        Assert.Null(model.HeaderIntegrity);
+
         Assert.Equal(requests, api.RequestPaths.Count);
         foreach (var (path, data) in evidence)
             Assert.Equal(data, File.ReadAllBytes(path));
@@ -81,6 +97,79 @@ public sealed class GogArchiveIntegrityTests
 
         GogArchiveIntegrityFinding Finding(string path) => Assert.Single(result.Files,
             file => file.RelativePath == Path.GetRelativePath(root.GetPath("archive"), path)).Finding;
+    }
+
+    [Fact]
+    public async Task InstallerCheckReadsOnlyTheSelectedGenerationAndKeepsItsResultWithThatGeneration()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        var oldMain = root.CreateFile("archive/Game/setup_old.exe", "game");
+        var oldData = root.CreateFile("archive/Game/setup_old-1.bin", "data");
+        var newMain = root.CreateFile("archive/Game/setup_new.exe", "newer");
+        api.AddProduct("11", "Game", [],
+            api.Group("windows", "en", "old", "1", api.Part("setup_old.exe", "game"), api.Part("setup_old-1.bin", "data")),
+            api.Group("windows", "en", "new", "1", api.Part("setup_new.exe", "newer")));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
+        Assert.Equal(2, (await Adopt(api, setup)).Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        File.WriteAllText(oldData, "fail");
+        var requests = api.RequestPaths.Count;
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => throw new InvalidOperationException("The check must not open a dialog."));
+        Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
+        await model.LoadAssignments.ExecuteAsync(null);
+        var generations = model.SelectedOverviewVariant!.Generations;
+        var old = Assert.Single(generations, generation => generation.Files.Count == 2);
+        var newer = Assert.Single(generations, generation => generation.Files.Count == 1);
+        Assert.Equal(old.Version, newer.Version);
+        model.SelectedOverviewGeneration = null;
+        Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
+        model.SelectedOverviewGeneration = old;
+        Assert.True(model.CheckInstallerIntegrity.CanExecute(null));
+
+        using (var other = new GogArchiveManifestTests.OpenMonitor([newMain]))
+        {
+            await model.CheckInstallerIntegrity.ExecuteAsync(null);
+            Assert.False(other.HasActivity());
+        }
+
+        var report = Assert.IsType<GogArchiveInventoryViewModel.IntegrityPanel>(model.InstallerIntegrity);
+        Assert.Equal("Game/setup_old-1.bin", Assert.Single(report.Issues).Path);
+        Assert.Equal(GogArchiveStrings.Get("Integrity.File.Damaged", "Size or SHA-256 differs"), Assert.Single(report.Issues).Status);
+        Assert.StartsWith("2", report.Progress);
+        Assert.Null(model.HeaderIntegrity);
+        model.SelectedOverviewGeneration = newer;
+        Assert.Null(model.InstallerIntegrity);
+
+        using (var other = new GogArchiveManifestTests.OpenMonitor([oldMain, oldData]))
+        {
+            await model.CheckInstallerIntegrity.ExecuteAsync(null);
+            Assert.False(other.HasActivity());
+        }
+
+        Assert.Empty(model.InstallerIntegrity!.Issues);
+        Assert.Equal(GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed"), model.InstallerIntegrity.Result);
+        model.SelectedOverviewGeneration = old;
+        Assert.Same(report, model.InstallerIntegrity);
+        Assert.Equal(requests, api.RequestPaths.Count);
+    }
+
+    [Fact]
+    public async Task RemovedSelectedReceiptStopsBeforeReadingPayload()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = SingleProduct("original");
+        var payload = root.CreateFile("archive/Game/setup.sh", "original");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        var receipt = Saved(await Adopt(api, setup));
+        File.Delete(Assert.Single(ReceiptPaths(root)));
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([payload]);
+
+        var result = await setup.Store.CheckGenerationIntegrityAsync(setup.Settings, receipt, null, default);
+
+        Assert.Equal(GogArchiveIntegrityStatus.Changed, result.Status);
+        Assert.Empty(result.Files);
+        Assert.False(monitor.HasActivity());
     }
 
     [Fact]

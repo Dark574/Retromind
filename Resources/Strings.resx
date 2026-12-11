@@ -2458,9 +2458,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Manager.Manage" xml:space="preserve">
     <value>Manage</value>
   </data>
-  <data name="GogArchive.Manager.Integrity" xml:space="preserve">
-    <value>Integrity check</value>
-  </data>
   <data name="GogArchive.Manager.Restore" xml:space="preserve">
     <value>Restore archive metadata</value>
   </data>
@@ -3623,28 +3620,31 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Documented installer generations</value>
   </data>
   <data name="GogArchive.Integrity.Scope" xml:space="preserve">
-    <value>Checks all documented installer generations against the SHA-256 values stored in the package receipts. The check runs offline and leaves the archive unchanged.</value>
-  </data>
-  <data name="GogArchive.Integrity.Products" xml:space="preserve">
-    <value>Registered products</value>
-  </data>
-  <data name="GogArchive.Integrity.CheckSelected" xml:space="preserve">
-    <value>Check selected products</value>
+    <value>This offline check compares all documented installer generations with the SHA-256 checksums in their package receipts.</value>
   </data>
   <data name="GogArchive.Integrity.CheckAll" xml:space="preserve">
     <value>Check entire archive</value>
   </data>
   <data name="GogArchive.Integrity.Provider" xml:space="preserve">
-    <value>Provider verification and adoption</value>
+    <value>Compare installers with GOG</value>
   </data>
-  <data name="GogArchive.Integrity.Dlc" xml:space="preserve">
-    <value>DLC</value>
+  <data name="GogArchive.Integrity.CheckInstaller" xml:space="preserve">
+    <value>Check installer</value>
+  </data>
+  <data name="GogArchive.Integrity.Findings" xml:space="preserve">
+    <value>Show findings</value>
+  </data>
+  <data name="GogArchive.Integrity.Confirmed" xml:space="preserve">
+    <value>Integrity confirmed</value>
+  </data>
+  <data name="GogArchive.Integrity.Generation" xml:space="preserve">
+    <value>Installer check · {0} · {1} · {2}</value>
   </data>
   <data name="GogArchive.Integrity.Progress" xml:space="preserve">
     <value>{0} of {1} file paths checked · {2} read</value>
   </data>
   <data name="GogArchive.Integrity.Status.Complete" xml:space="preserve">
-    <value>Integrity check complete. See the findings below.</value>
+    <value>Integrity check complete.</value>
   </data>
   <data name="GogArchive.Integrity.Status.Incomplete" xml:space="preserve">
     <value>Incomplete. Some products or receipts could not be checked.</value>
