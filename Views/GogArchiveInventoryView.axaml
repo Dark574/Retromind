@@ -82,6 +82,8 @@
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
+                                              IsEnabled="{Binding CanWriteAssignments}" Click="OnAssignFolderDirectly" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CleanupPreview}" Command="{Binding OpenCleanupPreview}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding RequestArchiveIntegrity}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.ProviderVerification}" Command="{Binding OpenProviderVerification}" />
@@ -145,6 +147,19 @@
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                         Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}"
                                         IsVisible="{Binding CanReloadUnavailableArchive}" />
+                                <StackPanel Spacing="6" IsVisible="{Binding ShowDirectFolderAssignment}">
+                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                            Content="{x:Static p:GogArchiveStrings.Manage}">
+                                        <Button.Flyout>
+                                            <MenuFlyout>
+                                                <MenuItem Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
+                                                          IsEnabled="{Binding CanWriteAssignments}" Click="OnAssignFolderDirectly" />
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" TextAlignment="Center"
+                                               IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                </StackPanel>
                             </StackPanel>
                             <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}">
                                 <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="125"
@@ -491,8 +506,6 @@
                     <Button Content="{Binding ImportPickerLabel}" Command="{Binding OpenImportPicker}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportRemoveChoice}" Command="{Binding RemoveImportChoice}"
                             IsVisible="{Binding CanRemoveImportChoice}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.ImportReviewOne}" Command="{Binding ReviewImportChoice}" />
-                    <Button Content="{x:Static p:GogArchiveStrings.ImportLeaveOpen}" Command="{Binding LeaveImportOpen}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportIgnoreSelected}" Command="{Binding IgnoreSelectedImports}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportRestoreIgnored}" Command="{Binding RestoreIgnoredImports}"
                             IsVisible="{Binding ShowIgnoredImportRows}" />
@@ -513,21 +526,6 @@
                         </DropDownButton>
                     </Grid>
                 </WrapPanel>
-                <Expander Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
-                          IsVisible="{Binding ShowDirectFolderAssignment}" IsEnabled="{Binding CanWriteAssignments}">
-                    <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="8">
-                        <AutoCompleteBox Text="{Binding ManualId}" ItemsSource="{Binding ProductOptions}"
-                                         MinimumPrefixLength="1" FilterMode="Contains"
-                                         PlaceholderText="{x:Static p:GogArchiveStrings.ManualId}"
-                                         AutomationProperties.Name="{x:Static p:GogArchiveStrings.ManualId}" />
-                        <TextBox Grid.Column="1" Text="{Binding AssignmentPath}"
-                                 PlaceholderText="{x:Static p:GogArchiveStrings.AssignmentPath}"
-                                 AutomationProperties.Name="{x:Static p:GogArchiveStrings.AssignmentPath}" />
-                        <Button Grid.Column="2" Content="{x:Static p:GogArchiveStrings.ChooseAssignmentFolder}"
-                                Command="{Binding BrowseAssignmentFolder}" />
-                        <Button Grid.Column="3" Content="{x:Static p:GogArchiveStrings.Assign}" Command="{Binding Assign}" />
-                    </Grid>
-                </Expander>
                 <TextBlock Text="{Binding ImportStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                            IsVisible="{Binding ImportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            ToolTip.Tip="{Binding ImportStatus}" />

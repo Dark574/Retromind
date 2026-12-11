@@ -3185,7 +3185,7 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <value>Find folder suggestions</value>
   </data>
   <data name="GogArchive.Import.SelectAll" xml:space="preserve">
-    <value>Select clear suggestions</value>
+    <value>Mark all unambiguous suggestions</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
     <value>Resume pending verifications</value>
@@ -3256,9 +3256,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.ReviewMenu" xml:space="preserve">
     <value>Review open assignments</value>
   </data>
-  <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
-    <value>Check selected case</value>
-  </data>
   <data name="GogArchive.Import.ReviewOpen" xml:space="preserve">
     <value>Check open cases</value>
   </data>
@@ -3267,9 +3264,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.Discard" xml:space="preserve">
     <value>Discard preview</value>
-  </data>
-  <data name="GogArchive.Import.LeaveOpen" xml:space="preserve">
-    <value>Leave this case open</value>
   </data>
   <data name="GogArchive.Import.ProductColumn" xml:space="preserve">
     <value>GOG product</value>
@@ -3315,9 +3309,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
     <value>This installer needs its own product assignment.</value>
-  </data>
-  <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
-    <value>This case was deliberately left open.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>You can try assignments here. Saving requires a confirmed archive.</value>

@@ -55,7 +55,6 @@ internal sealed class GogArchiveImportCheckpoint
     public Dictionary<string, GogArchiveImportProduct> Products { get; init; } = new(StringComparer.Ordinal);
     public GogArchiveImportRow[] Rows { get; set; } = [];
     public string[] PendingPaths { get; set; } = [];
-    public HashSet<string> LeftOpen { get; init; } = new(FileSystemPathIdentity.Comparer);
     public bool Paused { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PickerPaused { get; set; }
@@ -122,7 +121,7 @@ internal sealed class GogArchiveImportCheckpoint
     }
 
     private bool IsValid() => CreatedAt != default && Titles != null && Products != null && Rows != null &&
-        PendingPaths != null && LeftOpen != null &&
+        PendingPaths != null &&
         Titles.All(item => GogInstallService.IsArchiveProductId(item.Key) && item.Value != null) &&
         Products.All(item => GogInstallService.IsArchiveProductId(item.Key) &&
             item.Value is { Title: not null, Groups: not null, DlcIds: not null } product &&
@@ -133,8 +132,7 @@ internal sealed class GogArchiveImportCheckpoint
             product.Groups.All(group => group is { Parts: not null, Language: not null, Version: not null } &&
                 Enum.IsDefined(group.Platform) && group.Parts.All(part => part != null &&
                     (part.Name == null || (part.Name is not ("." or "..") && Path.GetFileName(part.Name) == part.Name))))) &&
-        PendingPaths.All(GogArchiveManifestStore.IsRelativeDirectory) &&
-        LeftOpen.All(GogArchiveManifestStore.IsRelativeDirectory);
+        PendingPaths.All(GogArchiveManifestStore.IsRelativeDirectory);
 
     internal static bool IsFresh(DateTimeOffset? fetchedAt) =>
         fetchedAt is { } time && time <= DateTimeOffset.UtcNow && DateTimeOffset.UtcNow - time <= Lifetime;

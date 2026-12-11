@@ -21,8 +21,8 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveImportTests(ITestOutputHelper output)
 {
-    private static readonly GogArchiveImportWork Review = new(GogArchiveImportAction.Review);
-    private static readonly GogArchiveImportWork Continue = new(GogArchiveImportAction.Continue);
+    private const GogArchiveImportAction Review = GogArchiveImportAction.Review;
+    private const GogArchiveImportAction Continue = GogArchiveImportAction.Continue;
 
     [Theory]
     [InlineData(false)]
@@ -608,28 +608,45 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task SelectedReviewUsesKnownProductPlatformAndLanguageBeforeResolvingRoundedSizes()
+    public async Task GlobalReviewIncludesLegacyLeftOpenRowsAndStillLimitsRequestsByPlatformAndLanguage()
     {
         using var root = new TemporaryDirectory();
-        using var api = new Api(["11", "12"], ["11", "12"]);
         root.CreateFile("archive/Box A/setup_first_(de).exe", "first");
         root.CreateFile("archive/Box B/setup_second.exe", "second");
-        api.AddProduct("11", "First", [],
-            api.Group("windows", "en", "en", "1", api.Part("setup_first_(en).exe", "first", catalogSize: 1_048_576)),
-            api.Group("linux", "de", "linux", "1", api.Part("setup_first_(de).sh", "first", catalogSize: 1_048_576)),
-            api.Group("windows", "de", "de", "1", api.Part("setup_first_(de).exe", "first", catalogSize: 1_048_576)));
-        api.AddProduct("12", "Second", [], api.Group("windows", "en", "en", "1", api.Part("setup_second.exe", "second")));
+        var checkpoint = root.GetPath("profile/preview.json");
+        using var api = PrepareApi();
         var setup = await GogArchiveAdoptionTests.Prepare(root, api);
-        await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, checkpointFile: checkpoint);
+        Assert.All(preview.Rows, row => Assert.Equal(GogArchiveImportStatus.Provisional, row.Status));
+        var legacy = JsonNode.Parse(File.ReadAllText(checkpoint))!;
+        legacy["LeftOpen"] = new JsonArray(JsonValue.Create("Box A"));
+        var leftOpen = Assert.Single(legacy["Rows"]!.AsArray(), row => row!["Path"]!.GetValue<string>() == "Box A")!;
+        leftOpen["Status"] = (int)GogArchiveImportStatus.NotAssessed;
+        leftOpen["Reason"] = 9;
+        File.WriteAllText(checkpoint, legacy.ToJsonString());
 
-        var reviewed = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings,
-            work: new(GogArchiveImportAction.Review, "Box A"));
+        using var restarted = PrepareApi();
+        await restarted.SignInAsync();
+        var reviewed = await restarted.Inventory.PreviewImportAsync(setup.Store, setup.Settings,
+            work: Review, checkpointFile: checkpoint);
 
-        Assert.Equal(2, reviewed.HttpResponses);
-        Assert.Equal(new[] { "/products/11", "/downlink/3" }, api.RequestPaths.TakeLast(2));
+        Assert.Equal(new[] { "/products/11", "/downlink/3", "/products/12", "/downlink/4" }, restarted.RequestPaths);
+        Assert.Equal(4, reviewed.HttpResponses);
         Assert.Contains(reviewed.Rows, row => row.Path == "Box A" && row.Status == GogArchiveImportStatus.Suggested);
-        Assert.Contains(reviewed.Rows, row => row.Path == "Box B" && row.Status == GogArchiveImportStatus.Provisional);
+        Assert.Contains(reviewed.Rows, row => row.Path == "Box B" && row.Status == GogArchiveImportStatus.Suggested);
         Assert.Equal(0, reviewed.Metrics.InstallerOpens);
+        Assert.False(File.Exists(checkpoint));
+
+        static Api PrepareApi()
+        {
+            var fixture = new Api(["11", "12"], ["11", "12"]);
+            fixture.AddProduct("11", "First", [],
+                fixture.Group("windows", "en", "en", "1", fixture.Part("setup_first_(en).exe", "first", catalogSize: 1_048_576)),
+                fixture.Group("linux", "de", "linux", "1", fixture.Part("setup_first_(de).sh", "first", catalogSize: 1_048_576)),
+                fixture.Group("windows", "de", "de", "1", fixture.Part("setup_first_(de).exe", "first", catalogSize: 1_048_576)));
+            fixture.AddProduct("12", "Second", [], fixture.Group("windows", "en", "en", "1", fixture.Part("setup_second.exe", "second")));
+            return fixture;
+        }
     }
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, GogArchiveCatalogStatus.AccessDenied)]
@@ -1730,7 +1747,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         if (failure == HttpStatusCode.Forbidden)
         {
             var resumed = await reopened.Inventory.PreviewImportAsync(setup.Store, setup.Settings,
-                work: new(GogArchiveImportAction.Continue), checkpointFile: checkpoint);
+                work: Continue, checkpointFile: checkpoint);
             Assert.False(resumed.ReviewPaused);
             Assert.Empty(reopened.RequestPaths);
             reopened.AddProduct(failing, "Previously blocked title", []);
@@ -2006,7 +2023,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
                     cancelPreview.Cancel();
             }), cancelPreview.Token);
         Assert.True(cancelled.Cancelled);
-        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: new(GogArchiveImportAction.Continue));
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings, work: Continue);
         var saved = await SaveSuggestions(api, setup, preview);
         using var cancel = new CancellationTokenSource();
         var interrupted = await api.Inventory.AdoptAsync(setup.Store, setup.Settings, saved, null,

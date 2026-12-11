@@ -192,7 +192,7 @@ public sealed partial class GogArchiveInventory
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
         internal async Task<GogAuthService.CatalogSession?> LoadImportAsync(DownloadSettings settings,
-            GogArchiveManifestSnapshot manifest, object account, GogArchiveImportWork work, string? checkpointFile)
+            GogArchiveManifestSnapshot manifest, object account, GogArchiveImportAction work, string? checkpointFile)
         {
             GogAuthService.CatalogSession? session = null;
             try
@@ -240,7 +240,7 @@ public sealed partial class GogArchiveInventory
                     _catalogStatus = GogArchiveCatalogStatus.RateLimited;
                     return session;
                 }
-                if (_review.Paused && (work.Action != GogArchiveImportAction.Continue ||
+                if (_review.Paused && (work != GogArchiveImportAction.Continue ||
                     _review.BlockedStatus == 401 && ReferenceEquals(priorGeneration, session.Generation)))
                 {
                     _catalogStatus = _review.BlockedStatus switch
@@ -254,20 +254,17 @@ public sealed partial class GogArchiveInventory
 
                 if (!_importOwnershipLoaded)
                     await ReadImportAccountAsync(session).ConfigureAwait(false);
-                if (_review.PickerPaused && work.Action == GogArchiveImportAction.Continue)
+                if (_review.PickerPaused && work == GogArchiveImportAction.Continue)
                 {
                     _review.PickerPaused = false;
                     _review.Paused = false;
                     _review.BlockedStatus = null;
                     _review.RetryAt = null;
                 }
-                if (work.Action == GogArchiveImportAction.LeaveOpen && work.Path != null &&
-                    !_review.Paused && _folders.ContainsKey(work.Path))
-                    _review.LeftOpen.Add(work.Path);
-                if (work.Action is GogArchiveImportAction.Review or GogArchiveImportAction.Continue)
+                if (work is GogArchiveImportAction.Review or GogArchiveImportAction.Continue)
                 {
                     ApplyImportMetadata();
-                    if (work.Action == GogArchiveImportAction.Review || _review.Paused || _review.PendingPaths.Length > 0)
+                    if (work == GogArchiveImportAction.Review || _review.Paused || _review.PendingPaths.Length > 0)
                         await ReviewImportAsync(manifest, session, work).ConfigureAwait(false);
                 }
             }
@@ -322,14 +319,14 @@ public sealed partial class GogArchiveInventory
         }
 
         private async Task ReviewImportAsync(GogArchiveManifestSnapshot manifest, GogAuthService.CatalogSession session,
-            GogArchiveImportWork work)
+            GogArchiveImportAction work)
         {
             var state = _review!;
             var rows = BuildImportRows(manifest);
-            var continuing = work.Action == GogArchiveImportAction.Continue || state.Paused;
+            var continuing = work == GogArchiveImportAction.Continue || state.Paused;
             var targetPaths = continuing && state.PendingPaths.Length > 0
                 ? state.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer)
-                : rows.Where(row => IsOpen(row) && (work.Path == null || FileSystemPathIdentity.Equals(work.Path, row.Path)))
+                : rows.Where(IsOpen)
                     .Select(row => row.Path).ToHashSet(FileSystemPathIdentity.Comparer);
             state.PendingPaths = targetPaths.ToArray();
             var blocked = state.BlockedProduct;
@@ -401,7 +398,6 @@ public sealed partial class GogArchiveInventory
         }
 
         private static bool IsOpen(GogArchiveImportRow row) => (row.Products.Count > 0 || row.ReviewProductId != null) &&
-            row.Reason != GogArchiveImportReason.LeftOpen &&
             row.Status is GogArchiveImportStatus.Provisional or GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.NotAssessed;
 
         private async Task ReviewProductAsync(string id, IReadOnlyList<Folder> folders, GogAuthService.CatalogSession session,
@@ -597,13 +593,13 @@ public sealed partial class GogArchiveInventory
             }
         }
 
-        private void SaveImportResults(IReadOnlyList<GogArchiveImportRow> rows, GogArchiveImportWork work,
+        private void SaveImportResults(IReadOnlyList<GogArchiveImportRow> rows, GogArchiveImportAction work,
             GogAuthService.CatalogSession? session)
         {
             if (_review == null || session == null || !auth.IsSameCatalogAccount(session))
                 return;
             _review.Rows = rows.ToArray();
-            if (!_review.Paused && work.Action != GogArchiveImportAction.Preview &&
+            if (!_review.Paused && work != GogArchiveImportAction.Preview &&
                 !rows.Any(IsOpen))
                 GogArchiveImportCheckpoint.Delete(_reviewFile);
             else

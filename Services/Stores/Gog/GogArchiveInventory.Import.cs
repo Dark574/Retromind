@@ -15,10 +15,10 @@ internal enum GogArchiveImportStatus { Confirmed, Suggested, Ambiguous, Unknown,
 internal enum GogArchiveImportReason
 {
     None, WeakEvidence, CompetingProducts, FamilyUnclear, ConflictingEvidence, ExistingAssignment, MultipleFolders,
-    MissingMetadata, Interrupted, LeftOpen, AdditionalInstaller
+    MissingMetadata, Interrupted,
+    AdditionalInstaller = 10 // Keep the retired checkpoint value 9 unused.
 }
-internal enum GogArchiveImportAction { Preview, Review, Continue, LeaveOpen }
-internal sealed record GogArchiveImportWork(GogArchiveImportAction Action, string? Path = null);
+internal enum GogArchiveImportAction { Preview, Review, Continue }
 
 [Flags]
 internal enum GogArchiveImportHint { None = 0, Directory = 1, InstallerName = 2, ProviderName = 4, Marker = 8, Receipt = 16 }
@@ -56,22 +56,21 @@ public sealed partial class GogArchiveInventory
 {
     internal Task<GogArchiveImportPreview> PreviewImportAsync(GogArchiveManifestStore store, DownloadSettings settings,
         IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,
-        GogArchiveImportWork? work = null, string? checkpointFile = null)
+        GogArchiveImportAction work = GogArchiveImportAction.Preview, string? checkpointFile = null)
     {
         var account = auth.CatalogAccountGeneration;
         return Task.Run(async () =>
         {
             await _importGate.WaitAsync(ct).ConfigureAwait(false);
             var elapsed = Stopwatch.StartNew();
-            var action = work ?? new GogArchiveImportWork(GogArchiveImportAction.Preview);
-            var diagnostics = new GogArchiveImportHttpDiagnostics(action.Action.ToString());
+            var diagnostics = new GogArchiveImportHttpDiagnostics(work.ToString());
             GogArchiveImportPreview? preview = null;
             try
             {
                 var manifest = await store.LoadAsync(settings, ct).ConfigureAwait(false);
                 preview = await new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), progress,
                     completedDirectories: null, adoption: null, ct, diagnostics)
-                    .PreviewImportAsync(this, store, settings, manifest, account, action, checkpointFile)
+                    .PreviewImportAsync(this, store, settings, manifest, account, work, checkpointFile)
                     .ConfigureAwait(false);
                 return preview;
             }
@@ -89,7 +88,7 @@ public sealed partial class GogArchiveInventory
         private bool _importOwnershipLoaded;
 
         internal async Task<GogArchiveImportPreview> PreviewImportAsync(GogArchiveInventory owner, GogArchiveManifestStore store,
-            DownloadSettings settings, GogArchiveManifestSnapshot manifest, object account, GogArchiveImportWork work,
+            DownloadSettings settings, GogArchiveManifestSnapshot manifest, object account, GogArchiveImportAction work,
             string? checkpointFile)
         {
             _previewImport = true;
@@ -518,9 +517,7 @@ public sealed partial class GogArchiveInventory
                     .Distinct(FileSystemPathIdentity.Comparer).Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
             var pendingPaths = _review?.Paused == true ? _review.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer) : null;
             return combined.Select(row =>
-                row.Status != GogArchiveImportStatus.Confirmed && _review?.LeftOpen.Contains(row.Path) == true
-                    ? row with { Status = GogArchiveImportStatus.NotAssessed, Reason = GogArchiveImportReason.LeftOpen }
-                    : row.Status == GogArchiveImportStatus.Provisional && pendingPaths?.Contains(row.Path) == true
+                row.Status == GogArchiveImportStatus.Provisional && pendingPaths?.Contains(row.Path) == true
                         ? row with { Status = GogArchiveImportStatus.NotAssessed, Reason = GogArchiveImportReason.Interrupted }
                     : row.Status == GogArchiveImportStatus.Suggested && repeated.Contains(row.Products[0].Id)
                         ? row with { Status = GogArchiveImportStatus.Ambiguous, Reason = GogArchiveImportReason.MultipleFolders }

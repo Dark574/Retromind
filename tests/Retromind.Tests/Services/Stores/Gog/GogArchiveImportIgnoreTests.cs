@@ -49,7 +49,7 @@ public sealed class GogArchiveImportIgnoreTests
         await restarted.SignInAsync();
         var store = new GogArchiveManifestStore();
         var reviewed = await restarted.Inventory.PreviewImportAsync(store, setup.Settings,
-            work: new(GogArchiveImportAction.Review));
+            work: GogArchiveImportAction.Review);
         Assert.Equal("HELPER.EXE", Assert.Single(reviewed.Rows).Installer?.Reference.FileName);
         Assert.DoesNotContain("/products/11", restarted.RequestPaths);
         Assert.Equal(0, reviewed.Metrics.InstallerOpens);
@@ -59,7 +59,7 @@ public sealed class GogArchiveImportIgnoreTests
         Assert.Empty(restored.Snapshot!.IgnoredImports);
         Assert.Equal("original", File.ReadAllText(files[0]));
         Assert.Equal("part", File.ReadAllText(files[1]));
-        var next = await restarted.Inventory.PreviewImportAsync(store, setup.Settings, work: new(GogArchiveImportAction.Review));
+        var next = await restarted.Inventory.PreviewImportAsync(store, setup.Settings, work: GogArchiveImportAction.Review);
         Assert.Contains(next.Rows, row => row.Installer?.Reference.FileName == exe);
         Assert.Contains("/products/11", restarted.RequestPaths);
     }

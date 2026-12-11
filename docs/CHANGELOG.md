@@ -30,6 +30,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Review open GOG import suggestions together and assign folders directly from the archive overview's Manage menu.
 - Open the GOG installer picker with the selected archive game or DLC and its available installers ready to browse.
 - Review GOG installer verification findings in a separate filterable table and copy the full report. The import assistant keeps a compact summary of the last run.
 - Save selected GOG installer assignments and verify the affected sets in one action. The menu also lets you save assignments only or resume pending verifications.

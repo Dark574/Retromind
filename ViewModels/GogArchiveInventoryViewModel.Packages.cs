@@ -236,10 +236,8 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckUpdates.Cancel();
         CheckProductOffer.Cancel();
         FindImportSuggestions.Cancel();
-        ReviewImportChoice.Cancel();
         ReviewOpenImports.Cancel();
         ContinueImportReview.Cancel();
-        LeaveImportOpen.Cancel();
         ResolveImportTitle.Cancel();
         ResolveImportDlcs.Cancel();
         SaveAndVerifyImport.Cancel();
@@ -248,7 +246,6 @@ public sealed partial class GogArchiveInventoryViewModel
         RestoreIgnoredImports.Cancel();
         ResumeImport.Cancel();
         CompareProductInstallers.Cancel();
-        BrowseAssignmentFolder.Cancel();
         ChangeProductFolder.Cancel();
         OpenProductFolder.Cancel();
         OpenCleanupPreview.Cancel();

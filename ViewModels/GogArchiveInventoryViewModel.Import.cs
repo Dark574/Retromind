@@ -37,10 +37,8 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     public IAsyncRelayCommand FindImportSuggestions { get; private set; } = null!;
-    public IAsyncRelayCommand ReviewImportChoice { get; private set; } = null!;
     public IAsyncRelayCommand ReviewOpenImports { get; private set; } = null!;
     public IAsyncRelayCommand ContinueImportReview { get; private set; } = null!;
-    public IAsyncRelayCommand LeaveImportOpen { get; private set; } = null!;
     public IRelayCommand DiscardImportReview { get; private set; } = null!;
     public IRelayCommand SelectAllImportSuggestions { get; private set; } = null!;
     public IRelayCommand UseImportChoice { get; private set; } = null!;
@@ -106,22 +104,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             ResetImportPicker();
             RefreshImportPickerCommands();
-            ReviewImportChoice.NotifyCanExecuteChanged();
-            LeaveImportOpen.NotifyCanExecuteChanged();
             RefreshIgnoreCommands();
         }
     }
 
     private void ConfigureImport()
     {
-        FindImportSuggestions = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.Preview), ct), CanReadImport);
-        ReviewImportChoice = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.Review, SelectedImportRow?.Path), ct),
-            () => CanReviewImport() && SelectedImportRow is { CanReview: true });
-        ReviewOpenImports = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.Review), ct),
+        FindImportSuggestions = new AsyncRelayCommand(ct => RunImportPreviewAsync(GogArchiveImportAction.Preview, ct), CanReadImport);
+        ReviewOpenImports = new AsyncRelayCommand(ct => RunImportPreviewAsync(GogArchiveImportAction.Review, ct),
             () => CanReviewImport() && _allImportRows.Any(row => row.CanReview));
-        ContinueImportReview = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.Continue), ct), CanReadImport);
-        LeaveImportOpen = new AsyncRelayCommand(ct => RunImportPreviewAsync(new(GogArchiveImportAction.LeaveOpen, SelectedImportRow?.Path), ct),
-            () => CanReviewImport() && SelectedImportRow is { CanReview: true });
+        ContinueImportReview = new AsyncRelayCommand(ct => RunImportPreviewAsync(GogArchiveImportAction.Continue, ct), CanReadImport);
         DiscardImportReview = new RelayCommand(DiscardImport, () => CanReadImport() && !IsDlcLookupRunning &&
             !(_importPreview?.RetryAt > DateTimeOffset.UtcNow));
         SelectAllImportSuggestions = new RelayCommand(SelectAllSuggested, () => CanSaveImport() &&
@@ -161,7 +153,7 @@ public sealed partial class GogArchiveInventoryViewModel
     internal Task[] CancelImportWorkForClose()
     {
         _verificationCancellation?.Record(GogArchiveVerificationCancellationReason.WindowClosing);
-        var commands = new[] { FindImportSuggestions, ReviewImportChoice, ReviewOpenImports, ContinueImportReview, LeaveImportOpen,
+        var commands = new[] { FindImportSuggestions, ReviewOpenImports, ContinueImportReview,
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
             IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers };
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
@@ -193,10 +185,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshImportCommands()
     {
         FindImportSuggestions.NotifyCanExecuteChanged();
-        ReviewImportChoice.NotifyCanExecuteChanged();
         ReviewOpenImports.NotifyCanExecuteChanged();
         ContinueImportReview.NotifyCanExecuteChanged();
-        LeaveImportOpen.NotifyCanExecuteChanged();
         DiscardImportReview.NotifyCanExecuteChanged();
         SelectAllImportSuggestions.NotifyCanExecuteChanged();
         RefreshImportPickerCommands();
@@ -230,7 +220,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ImportStatus = GogArchiveStrings.Get("Import.AccountChanged", "The GOG account changed. Find suggestions again.");
     }
 
-    private async Task RunImportPreviewAsync(GogArchiveImportWork work, CancellationToken ct)
+    private async Task RunImportPreviewAsync(GogArchiveImportAction work, CancellationToken ct)
     {
         var root = Root;
         var settings = ConfirmedSelectionFor(root) ?? new DownloadSettings { GogArchiveDirectory = root };
@@ -646,7 +636,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public bool CanChoose => Status == GogArchiveImportStatus.Suggested || IsManual;
         public bool CanMark => CanChoose || CanIgnore || IsIgnored;
         public bool CanReview => !IsIgnored && !IsManual && (_row.Products.Count > 0 || _row.ReviewProductId != null) &&
-            _row.Reason != GogArchiveImportReason.LeftOpen &&
             Status is GogArchiveImportStatus.Provisional or GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.NotAssessed;
         public string Reason => IsIgnored ? string.Empty : Installer is { PrimaryIdentity: null }
             ? GogArchiveStrings.Get("Import.FileMissing", "The recorded installer file is missing.")

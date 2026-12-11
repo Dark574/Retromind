@@ -3187,7 +3187,7 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Ordnervorschläge ermitteln</value>
   </data>
   <data name="GogArchive.Import.SelectAll" xml:space="preserve">
-    <value>Eindeutige Vorschläge auswählen</value>
+    <value>Alle eindeutigen Vorschläge markieren</value>
   </data>
   <data name="GogArchive.Import.Resume" xml:space="preserve">
     <value>Ausstehende Verifikationen fortsetzen</value>
@@ -3258,9 +3258,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.ReviewMenu" xml:space="preserve">
     <value>Offene Zuordnungen prüfen</value>
   </data>
-  <data name="GogArchive.Import.ReviewOne" xml:space="preserve">
-    <value>Auswahl nachprüfen</value>
-  </data>
   <data name="GogArchive.Import.ReviewOpen" xml:space="preserve">
     <value>Offene Fälle nachprüfen</value>
   </data>
@@ -3269,9 +3266,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.Discard" xml:space="preserve">
     <value>Vorschau verwerfen</value>
-  </data>
-  <data name="GogArchive.Import.LeaveOpen" xml:space="preserve">
-    <value>Diesen Fall offenlassen</value>
   </data>
   <data name="GogArchive.Import.ProductColumn" xml:space="preserve">
     <value>GOG-Produkt</value>
@@ -3317,9 +3311,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
     <value>Dieser Installer braucht eine eigene Produktzuordnung.</value>
-  </data>
-  <data name="GogArchive.Import.Reason.LeftOpen" xml:space="preserve">
-    <value>Dieser Fall wurde bewusst offengelassen.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Du kannst Zuordnungen ausprobieren. Zum Speichern muss das Archiv bestätigt sein.</value>

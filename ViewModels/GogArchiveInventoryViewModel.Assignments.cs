@@ -26,7 +26,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public IAsyncRelayCommand LoadAssignments { get; }
     public IAsyncRelayCommand Assign { get; }
-    public IAsyncRelayCommand BrowseAssignmentFolder { get; }
     public IAsyncRelayCommand<ArchiveTableRow> ChangeProductFolder { get; }
     public IAsyncRelayCommand<ArchiveTableRow> RemoveProductAssignment { get; }
     public IAsyncRelayCommand<ArchiveTableRow> OpenProductFolder { get; }
@@ -53,7 +52,7 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _assignmentPath, value ?? string.Empty))
-                Assign.NotifyCanExecuteChanged();
+                RefreshAssignCommand();
         }
     }
 
@@ -63,7 +62,7 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _manualId, value ?? string.Empty))
-                Assign.NotifyCanExecuteChanged();
+                RefreshAssignCommand();
         }
     }
 
@@ -72,7 +71,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public bool CanWriteAssignments => ShowDirectFolderAssignment && !IsManifestBusy && !IsPackageBusy;
 
-    private bool CanAssign() => CanWriteAssignments && GogArchiveManifestStore.IsRelativeDirectory(AssignmentPath) &&
+    public bool CanSubmitFolderAssignment => CanWriteAssignments && GogArchiveManifestStore.IsRelativeDirectory(AssignmentPath) &&
         SelectedProductId() != null;
 
     private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanWriteAssignments && row != null &&
@@ -114,13 +113,13 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task SaveAssignmentAsync()
     {
-        if (!CanAssign() || SelectedProductId() is not { } id)
+        if (!CanSubmitFolderAssignment || SelectedProductId() is not { } id)
             return;
         var previous = _manifest!.Assignments.FirstOrDefault(entry => entry.ProductId == id);
         var product = LookupProduct(id);
         var knownTitle = product?.Title is { } title && title != $"GOG {id}" ? title : previous?.ProductTitle;
         var assignment = new GogArchiveAssignment(id, knownTitle, AssignmentPath, product?.BaseProductId ?? previous?.BaseProductId);
-        await SaveFolderAsync(assignment, previous, outcome => ImportStatus = outcome);
+        await SaveFolderAsync(assignment, previous, outcome => OverviewStatus = outcome);
     }
 
     private Task SaveFolderAsync(GogArchiveAssignment assignment, GogArchiveAssignment? previous, Action<string> report)
@@ -145,7 +144,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!CanManageProductFolder(row) || _manifest is not { } expected)
             return;
         var selected = expected.Assignments.First(entry => entry.ProductId == row!.Product.Id);
-        var folder = await ChooseAssignmentFolderAsync(expected, ct, outcome => OverviewStatus = outcome);
+        var folder = await ChooseAssignmentFolderAsync(expected, _chooseFolder, ct, outcome => OverviewStatus = outcome);
         if (folder != null && folder != selected.RelativePath)
             await SaveFolderAsync(selected with { RelativePath = folder }, selected, outcome => OverviewStatus = outcome);
     }
@@ -163,17 +162,17 @@ public sealed partial class GogArchiveInventoryViewModel
             confirmation, outcome => OverviewStatus = outcome);
     }
 
-    private async Task BrowseAssignmentFolderAsync(CancellationToken ct)
+    internal async Task BrowseAssignmentFolderAsync(Func<Task<string?>> chooseFolder, Action<string> report)
     {
         if (_manifest is { } expected &&
-            await ChooseAssignmentFolderAsync(expected, ct, outcome => ImportStatus = outcome) is { } folder)
+            await ChooseAssignmentFolderAsync(expected, chooseFolder, CancellationToken.None, report) is { } folder)
             AssignmentPath = folder;
     }
 
-    private async Task<string?> ChooseAssignmentFolderAsync(GogArchiveManifestSnapshot expected, CancellationToken ct,
+    private async Task<string?> ChooseAssignmentFolderAsync(GogArchiveManifestSnapshot expected, Func<Task<string?>> chooseFolder, CancellationToken ct,
         Action<string> report)
     {
-        if (await _chooseFolder() is not { } chosen || ct.IsCancellationRequested || !CanWriteAssignments ||
+        if (await chooseFolder() is not { } chosen || ct.IsCancellationRequested || !CanWriteAssignments ||
             !ReferenceEquals(_manifest, expected) || expected.Root is not { } archiveRoot)
             return null;
         var folder = Path.GetRelativePath(archiveRoot, chosen);
@@ -286,8 +285,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshAssignmentCommands()
     {
         LoadAssignments.NotifyCanExecuteChanged();
-        Assign.NotifyCanExecuteChanged();
-        BrowseAssignmentFolder.NotifyCanExecuteChanged();
+        RefreshAssignCommand();
         ChangeProductFolder.NotifyCanExecuteChanged();
         RemoveProductAssignment.NotifyCanExecuteChanged();
         OpenProductFolder.NotifyCanExecuteChanged();
@@ -295,6 +293,12 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowDirectFolderAssignment));
         OnPropertyChanged(nameof(CanWriteAssignments));
         RefreshPackageCommands();
+    }
+
+    private void RefreshAssignCommand()
+    {
+        Assign.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanSubmitFolderAssignment));
     }
 
     private static string Format(string key, string fallback, params object?[] values) =>

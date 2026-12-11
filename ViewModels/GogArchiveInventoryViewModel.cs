@@ -53,8 +53,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         }, () => !IsTargetLocked);
         LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync,
             () => !IsManifestBusy && !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
-        Assign = new AsyncRelayCommand(SaveAssignmentAsync, CanAssign);
-        BrowseAssignmentFolder = new AsyncRelayCommand(BrowseAssignmentFolderAsync, () => CanWriteAssignments);
+        Assign = new AsyncRelayCommand(SaveAssignmentAsync, () => CanSubmitFolderAssignment);
         ChangeProductFolder = new AsyncRelayCommand<ArchiveTableRow>(ChangeProductFolderAsync, CanManageProductFolder);
         RemoveProductAssignment = new AsyncRelayCommand<ArchiveTableRow>(RemoveAssignmentAsync, CanManageProductFolder);
         OpenProductFolder = new AsyncRelayCommand<ArchiveTableRow>(OpenProductFolderAsync,
@@ -83,14 +82,14 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
-            ReviewImportChoice.CanBeCanceled || ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
-            LeaveImportOpen.CanBeCanceled || ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
+            ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
+            ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
             ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
-                     CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport, ReviewImportChoice,
-                     ReviewOpenImports, ContinueImportReview, LeaveImportOpen, ResolveImportTitle, ResolveImportDlcs,
+                     CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
+                     ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
                      OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup, RemoveReviewedInstaller,
                      CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
