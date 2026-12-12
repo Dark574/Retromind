@@ -33,6 +33,7 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
 {
     internal IReadOnlyList<GogOriginalSet> OriginalSets { get; init; } = [];
+    internal IReadOnlyList<GogArchivePackageReceipt> VerifiedReplacementOptions { get; init; } = [];
     internal IReadOnlyList<GogOriginalCleanupStatus> Originals { get; init; } = [];
     internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
 }

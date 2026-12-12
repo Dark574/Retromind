@@ -161,7 +161,7 @@
                                                IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>
                             </StackPanel>
-                            <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}">
                                 <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="125"
@@ -187,6 +187,30 @@
                                       PlaceholderText="{x:Static p:GogArchiveStrings.CleanupAll}" MaxWidth="215"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding CleanupFilter.Label}" />
                         </Grid>
+                        <StackPanel Spacing="6" IsVisible="{Binding IsApprovalMode}">
+                            <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalOfferHint}" TextWrapping="Wrap"
+                                       IsVisible="{Binding IsApprovalOffer}" />
+                            <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                <ComboBox x:Name="OriginalStatusPicker" ItemsSource="{Binding OriginalStatusOptions}"
+                                          SelectedItem="{Binding OriginalStatusFilter}" ItemTemplate="{StaticResource ArchiveFilterLabel}"
+                                          PlaceholderText="{x:Static p:GogArchiveStrings.OriginalAllStatuses}"
+                                          AutomationProperties.Name="{x:Static p:GogArchiveStrings.OriginalStatusFilter}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.OriginalSelectWithVariant}" Command="{Binding MarkEligibleOriginals}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.OriginalApprove}" Command="{Binding ApproveMarkedOriginals}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.OriginalExclude}" Command="{Binding ExcludeMarkedOriginals}" />
+                                <Button Content="{x:Static p:GogArchiveStrings.OriginalRevoke}" Command="{Binding RevokeMarkedOriginals}" />
+                                <Button Content="{Binding FinishApprovalLabel}" Command="{Binding FinishOriginalApprovals}" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ApprovalSelectionSummary}" IsVisible="{Binding HasMatchingOriginals}" />
+                            <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalEmpty}" IsVisible="{Binding !HasMatchingOriginals}" />
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding ApprovalMessage}" TextWrapping="Wrap"
+                                       IsVisible="{Binding ApprovalMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            <ProgressBar Value="{Binding ApprovalProgress}" IsVisible="{Binding IsSavingApprovals}" />
+                            <Button Content="{x:Static p:GogArchiveStrings.OriginalCancel}" Command="{Binding Cancel}"
+                                    IsVisible="{Binding CanCancelApprovals}" />
+                        </StackPanel>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}"
@@ -300,15 +324,23 @@
                                              MaxHeight="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewGenerationRow">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                                               ToolTip.Tip="{Binding Name}" />
-                                                    <TextBlock Text="{Binding Variant}" TextWrapping="Wrap" />
-                                                    <TextBlock Text="{Binding ApprovalStatus}" TextWrapping="Wrap"
-                                                               IsVisible="{Binding ApprovalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                                    <TextBlock Text="{Binding CleanupSummary}" TextWrapping="Wrap"
-                                                               IsVisible="{Binding CleanupSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                                </StackPanel>
+                                                <DockPanel>
+                                                    <Panel DockPanel.Dock="Left"
+                                                           IsVisible="{Binding $parent[ListBox].((vm:GogArchiveInventoryViewModel)DataContext).IsApprovalMode}">
+                                                        <CheckBox Margin="0,0,6,0" IsChecked="{Binding Approval.Marked, Mode=TwoWay}"
+                                                                  IsVisible="{Binding Approval.CanMark, FallbackValue=False}"
+                                                                  AutomationProperties.Name="{Binding Name}" />
+                                                    </Panel>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip.Tip="{Binding Name}" />
+                                                        <TextBlock Text="{Binding Variant}" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding ApprovalStatus}" TextWrapping="Wrap"
+                                                                   IsVisible="{Binding ApprovalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                        <TextBlock Text="{Binding CleanupSummary}" TextWrapping="Wrap"
+                                                                   IsVisible="{Binding CleanupSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                    </StackPanel>
+                                                </DockPanel>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
@@ -343,12 +375,32 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <StackPanel Spacing="4" IsVisible="{Binding SelectedOriginalApproval.CanShowReplacement, FallbackValue=False}">
+                                            <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalProposedReplacement}" FontWeight="SemiBold"
+                                                       IsVisible="{Binding SelectedOriginalApproval.HasVerifiedReplacement, FallbackValue=False}" />
+                                            <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalVariant}" FontWeight="SemiBold"
+                                                       IsVisible="{Binding !SelectedOriginalApproval.HasVerifiedReplacement, FallbackValue=False}" />
+                                            <ComboBox x:Name="OriginalVariantPicker" ItemsSource="{Binding SelectedOriginalApproval.Choices}"
+                                                      SelectedItem="{Binding SelectedOriginalApproval.Choice}" HorizontalAlignment="Stretch"
+                                                      PlaceholderText="{x:Static p:GogArchiveStrings.OriginalChoose}"
+                                                      IsVisible="{Binding SelectedOriginalApproval.ChooseVariant, FallbackValue=False}">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OriginalVariantChoice">
+                                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                            <TextBlock Text="{Binding SelectedOriginalApproval.ReplacementLabel}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding SelectedOriginalApproval.ReplacementEvidence}" TextWrapping="Wrap" Opacity="0.8" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.OriginalLoad}" Command="{Binding LoadOriginalVariants}"
+                                                    IsVisible="{Binding SelectedOriginalApproval.NeedsVariants, FallbackValue=False}" />
+                                        </StackPanel>
                                         <WrapPanel ItemSpacing="6" LineSpacing="4">
                                             <Button x:Name="CheckInstallerIntegrityButton" Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}"
                                                     Command="{Binding CheckInstallerIntegrity}" />
-                                            <Button Content="{x:Static p:GogArchiveStrings.ApproveAutomaticRemoval}" Command="{Binding ApproveOriginal}"
+                                            <Button x:Name="ApproveSelectedOriginal" Content="{x:Static p:GogArchiveStrings.ApproveAutomaticRemoval}" Command="{Binding ApproveOriginal}"
                                                     IsVisible="{Binding CanApproveOriginal}" />
-                                            <Button Content="{x:Static p:GogArchiveStrings.RevokeAutomaticRemoval}" Command="{Binding RevokeOriginal}"
+                                            <Button x:Name="RevokeSelectedOriginal" Content="{x:Static p:GogArchiveStrings.RevokeAutomaticRemoval}" Command="{Binding RevokeOriginal}"
                                                     IsVisible="{Binding CanRevokeOriginal}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.CleanupManualRemove}" Command="{Binding RemoveReviewedInstaller}"
                                                     IsVisible="{Binding CanRemoveReviewedInstaller}" />

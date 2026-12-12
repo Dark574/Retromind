@@ -288,7 +288,8 @@ internal sealed partial class GogArchiveManifestStore
             scope.Claims.Contains(new(l.Revision, receipt.Assignment.ProductId, variant)));
     }
 
-    private static (IReadOnlyList<GogOriginalCleanupStatus> Status, IReadOnlyList<GogOriginalSet> Sets) ReadOriginalCleanupStatus(DownloadSettings settings,
+    private static (IReadOnlyList<GogOriginalCleanupStatus> Status, IReadOnlyList<GogOriginalSet> Sets,
+        IReadOnlyList<GogArchivePackageReceipt> Replacements) ReadOriginalCleanupStatus(DownloadSettings settings,
         GogArchiveCleanupPreview preview, CancellationToken ct)
     {
         var overview = preview.Overview;
@@ -298,7 +299,7 @@ internal sealed partial class GogArchiveManifestStore
             using var archive = Open(settings);
             using var lease = archive.TryExistingLease(false, out _);
             if (lease == null || !MatchesOverview(archive, overview, ct))
-                return ([new("", "", "Protected", "Cleanup.Reason.ArchiveChanged")], []);
+                return ([new("", "", "Protected", "Cleanup.Reason.ArchiveChanged")], [], []);
             var decisions = ReadDecisions(archive, out _);
             var active = decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved).ToDictionary(d => d.Revision);
             var sets = OriginalSets(archive, settings, overview, decisions, ct);
@@ -353,11 +354,24 @@ internal sealed partial class GogArchiveManifestStore
                 rows.Add(new(set.Title, set.Key.Installer.FileName, reason == null ? "Waiting" : "Protected", reason,
                     set.Key, set.Generation));
             }
+            var products = sets.Where(set => !set.Protected).Select(set => set.Key.ProductId).ToHashSet(StringComparer.Ordinal);
+            var replacements = new List<GogArchivePackageReceipt>();
+            foreach (var receipt in overview.Receipts.Where(receipt =>
+                products.Contains(receipt.Assignment.ProductId) && !superseded.Contains(receipt.GenerationId) &&
+                receipt is { Evidence: GogArchiveReceiptEvidence.Provider, Management: GogArchiveManagement.Confirmed,
+                    Origin: GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted, GroupId.Length: > 0 } &&
+                receipt.Cleanup?.HasRemoval != true &&
+                !HasRelevantCleanupIssue(overview, receipt.SourceDirectory, receipt.Assignment.RelativePath)))
+            {
+                ct.ThrowIfCancellationRequested();
+                using var source = OpenCleanupSource(archive, receipt, canRebind: false);
+                if (source != null && MatchFiles(source, receipt, canRebind: false)) replacements.Add(receipt);
+            }
             archive.VerifyLease();
-            return (rows, sets);
+            return (rows, sets, replacements);
         }
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
-        { return ([new("", "", "Protected", "Original.NoAuthority")], []); }
+        { return ([new("", "", "Protected", "Original.NoAuthority")], [], []); }
     }
 
     private static bool SameOriginalPayload(ImmutableArray<GogOriginalPart> parts, GogArchivePackageReceipt replacement) =>

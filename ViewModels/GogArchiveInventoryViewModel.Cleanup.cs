@@ -26,9 +26,6 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand RetryCleanup { get; private set; } = null!;
     public IAsyncRelayCommand RemoveReviewedInstaller { get; private set; } = null!;
     public bool CanCheckCleanup => SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
-    public bool CanApproveOriginal => ShowOriginals != null &&
-        SelectedOverviewGeneration?.Original is { Protected: false, Approved: false };
-    public bool CanRevokeOriginal => SelectedOverviewGeneration?.Original?.Decision?.Kind == GogOriginalDecisionKind.Approved;
     public bool CanRemoveReviewedInstaller => SelectedOverviewGeneration is { } row &&
         (row.Manual != null || _runCleanup != null && CanApproveRemoval(row.Cleanup));
     public bool CanRetryCleanup => _runCleanup != null && RetryTarget != null;
@@ -46,7 +43,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public string CleanupStatus => SelectedOverviewGeneration is { } row && _cleanupFeedback is { } feedback && feedback.Key == row.Key
         ? feedback.Text : string.Empty;
     public bool IsCleanupCancellable => CheckCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled ||
-        RemoveReviewedInstaller.CanBeCanceled || RevokeOriginal.CanBeCanceled;
+        RemoveReviewedInstaller.CanBeCanceled;
     public string CleanupNotice => _cleanupPreview?.Originals.FirstOrDefault(state => state.Key == null)?.Reason is { } reason
         ? GogArchiveStrings.Get(reason, reason)
         : _lastAutomaticCleanupFailure is { } failure ? DescribeCleanupRun(failure) : string.Empty;
@@ -79,41 +76,13 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         _runCleanup = runCleanup;
         CheckCleanup = new AsyncRelayCommand(CheckCleanupAsync, () => CanEditCleanup() && CanCheckCleanup);
-        ApproveOriginal = new AsyncRelayCommand(async () =>
-        {
-            if (CanEditCleanup() && SelectedOverviewGeneration?.Original is { } original && ShowOriginals is { } show &&
-                ConfirmedSelectionFor(Root) is { } settings)
-            {
-                IsPackageBusy = true;
-                try { await show(settings, new HashSet<GogOriginalKey> { original.Key }, false); }
-                finally { IsPackageBusy = false; }
-                ArchiveMetadataChanged();
-            }
-        }, () => CanEditCleanup() && CanApproveOriginal);
-        RevokeOriginal = new AsyncRelayCommand(RevokeOriginalAsync, () => CanEditCleanup() && CanRevokeOriginal);
+        ApproveOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Approved, ct),
+            () => CanEditCleanup() && CanApproveOriginal);
+        RevokeOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Revoked, ct),
+            () => CanEditCleanup() && CanRevokeOriginal);
         RetryCleanup = new AsyncRelayCommand(ct => ChangeCleanupAsync(remove: false, ct), () => CanEditCleanup() && CanRetryCleanup);
         RemoveReviewedInstaller = new AsyncRelayCommand(ct => ChangeCleanupAsync(remove: true, ct),
             () => CanEditCleanup() && CanRemoveReviewedInstaller);
-    }
-
-    private async Task RevokeOriginalAsync(CancellationToken ct)
-    {
-        if (!CanEditCleanup() || !CanRevokeOriginal || SelectedOverviewGeneration?.Original is not { } original ||
-            ConfirmedSelectionFor(Root) is not { } settings) return;
-        var key = SelectedOverviewGeneration.Key;
-        IsPackageBusy = true;
-        try
-        {
-            if (!await _confirm(Format("Cleanup.RevokeConfirm", "Revoke automatic removal approval for {0}?",
-                    Path.Combine(original.Key.Installer.Directory, original.Key.Installer.FileName))) ||
-                ct.IsCancellationRequested || _disposed || settings != ConfirmedSelectionFor(Root)) return;
-            await _manifestStore.SaveOriginalsAsync(settings, [new(original, GogOriginalDecisionKind.Revoked)], ct: ct);
-            SetCleanupFeedback(key, GogArchiveStrings.OriginalSaved);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex) when (GogOriginalApprovalsViewModel.IsReadError(ex))
-        { SetCleanupFeedback(key, GogArchiveStrings.OriginalError); }
-        finally { IsPackageBusy = false; ArchiveMetadataChanged(); }
     }
 
     private async Task ChangeCleanupAsync(bool remove, CancellationToken ct)
@@ -191,13 +160,9 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshCleanupCommands()
     {
         CheckCleanup.NotifyCanExecuteChanged();
-        ApproveOriginal.NotifyCanExecuteChanged();
-        RevokeOriginal.NotifyCanExecuteChanged();
+        RefreshOriginalApprovalCommands();
         RetryCleanup.NotifyCanExecuteChanged();
         RemoveReviewedInstaller.NotifyCanExecuteChanged();
-        ManageOriginals?.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(CanApproveOriginal));
-        OnPropertyChanged(nameof(CanRevokeOriginal));
         OnPropertyChanged(nameof(CanRemoveReviewedInstaller));
         OnPropertyChanged(nameof(CanRetryCleanup));
         OnPropertyChanged(nameof(CanCheckCleanup));

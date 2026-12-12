@@ -31,6 +31,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Review and approve individual or marked original GOG installers in the archive overview, with a verified replacement suggested when the variant is clear.
 - Review cleanup candidates, installer history and automatic removal approvals directly in the GOG archive overview.
 - GOG downloads pick up original installer approvals on their first start. Starting a prepared update can use later approvals and its verified archived installer without downloading it again.
 - GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.

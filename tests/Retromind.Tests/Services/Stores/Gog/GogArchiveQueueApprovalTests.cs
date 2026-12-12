@@ -313,6 +313,55 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
+    public async Task ArchiveDetailsOfferVerifiedRealRtcwReplacementWithExplicitVariantConfirmation()
+    {
+        const string product = "1598952307";
+        const string primary = "setup_realrtcw_5.44c-1.5ee_(64bit)_(95148).exe";
+        const string part = "setup_realrtcw_5.44c-1.5ee_(64bit)_(95148)-1.bin";
+        using var f = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var old = f.Root.CreateFile("Archive/Game/" + primary, "original exe");
+        var bin = f.Root.CreateFile("Archive/Game/" + part, "original bin");
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await f.Store.SaveAsync(f.Settings,
+            await f.Store.LoadAsync(f.Settings), new(product, "RealRTCW", "Game",
+                InstallerSets: [new("Game", primary)]))).Status);
+        var current = await f.Publish(product, "5.44c+december_ee_updates", "provider-confirmed replacement");
+        string? confirmation = null;
+        var accept = false;
+        using var model = new Retromind.ViewModels.GogArchiveInventoryViewModel(api.Inventory, () => f.Settings,
+            () => Task.FromResult<string?>(null), prompt => { confirmation = prompt; return Task.FromResult(accept); }, f.Store);
+        using (var monitor = new GogArchiveManifestTests.OpenMonitor([old, bin, f.PartPath(current)]))
+        {
+            await model.LoadAssignments.ExecuteAsync(null);
+            model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == primary);
+            var selected = Assert.IsType<Retromind.ViewModels.GogArchiveInventoryViewModel.OriginalApprovalRow>(model.SelectedOriginalApproval);
+            Assert.Null(selected.Set.ProvenVariant);
+            Assert.False(selected.ChooseVariant);
+            Assert.True(selected.HasVerifiedReplacement);
+            Assert.Equal(current.GenerationId, selected.Choice!.Replacement!.GenerationId);
+            Assert.Contains("5.44c+december_ee_updates", selected.ReplacementLabel);
+            Assert.True(model.CanApproveOriginal);
+            await model.ApproveOriginal.ExecuteAsync(null);
+            Assert.Contains(primary, confirmation);
+            Assert.Contains(part, confirmation);
+            Assert.Contains(selected.Choice.Label, confirmation);
+            Assert.Null(Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)).Decision);
+            Assert.False(monitor.HasActivity());
+        }
+
+        accept = true;
+        await model.ApproveOriginal.ExecuteAsync(null);
+        var approved = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
+        Assert.True(approved.Approved);
+        Assert.Equal(current.Language, approved.Decision!.Variant!.Language);
+        Assert.Equal(current.GroupId, approved.Decision.Variant.Group);
+        Assert.True(File.Exists(old));
+        Assert.True(File.Exists(bin));
+        Assert.True(File.Exists(f.PartPath(current)));
+        Assert.Empty(api.RequestPaths);
+    }
+
+    [Fact]
     public async Task ArchiveOverviewKeepsDlcAndOriginalSelectionAcrossApprovalRevocationAndCleanup()
     {
         using var f = new Fixture();
@@ -325,15 +374,14 @@ public sealed partial class GogArchiveCleanupTests
         var old = f.Root.GetPath("Archive/Game/" + OriginalExe);
         var other = f.Root.GetPath("Archive/Game/setup_game_11_1.2.exe");
         string? retry = null;
-        IReadOnlySet<GogOriginalKey>? opened = null;
+        string? confirmation = null;
         using var model = new Retromind.ViewModels.GogArchiveInventoryViewModel(api.Inventory, () => f.Settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), f.Store,
+            () => Task.FromResult<string?>(null), prompt => { confirmation = prompt; return Task.FromResult(true); }, f.Store,
             runCleanup: (settings, target, approvals, ct) =>
             {
                 retry = target;
                 return f.Store.RunCleanupAsync(settings, [ArchiveProof(f, receipt, scope)], () => true, target, approvals, ct);
             });
-        model.ShowOriginals = (settings, requested, offer) => { opened = requested; return Task.CompletedTask; };
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([baseFile, old, other, f.PartPath(receipt)]))
         {
             await model.LoadAssignments.ExecuteAsync(null);
@@ -357,8 +405,9 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal("11", model.SelectedArchiveRow?.Product.Id);
         Assert.Equal(2, model.ArchiveRows.Count);
         await model.ApproveOriginal.ExecuteAsync(null);
-        Assert.Equal("11", Assert.Single(opened!).ProductId);
-        Assert.Equal(Path.GetFileName(other), Assert.Single(opened!).Installer.FileName);
+        Assert.Contains(Path.GetFileName(other), confirmation);
+        Assert.DoesNotContain(OriginalExe, confirmation);
+        Assert.True(model.SelectedOriginalApproval!.Set.Approved);
         await model.LoadAssignments.ExecutionTask!;
 
         model.TitleSearch = "Game 11";

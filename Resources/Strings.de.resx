@@ -3796,7 +3796,6 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
     <value>Der Ersatz enthält identische Installer-Daten.</value>
   </data>
-  <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Wähle die Originaldateien aus, die später durch die angegebene GOG-Variante ersetzt werden dürfen. Die Freigabe speichert deine Entscheidung. Dateien ohne Paketbeleg werden zur Identifikation einmal gelesen.</value></data>
   <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Zulässige Ersatzvariante</value></data>
   <data name="GogArchive.Original.Choose" xml:space="preserve"><value>Variante auswählen</value></data>
   <data name="GogArchive.Original.Load" xml:space="preserve"><value>Varianten für dieses Produkt laden</value></data>
@@ -3804,7 +3803,6 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Ausnehmen</value></data>
   <data name="GogArchive.Original.Revoke" xml:space="preserve"><value>Freigabe widerrufen</value></data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Vorgang abbrechen</value></data>
-  <data name="GogArchive.Original.Close" xml:space="preserve"><value>Schließen</value></data>
   <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Freigegeben</value></data>
   <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Ausgenommen</value></data>
   <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Widerrufen</value></data>
@@ -3816,26 +3814,21 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Original.NoVariants" xml:space="preserve"><value>Es konnte keine passende Variante geladen werden. Prüfe die GOG-Anmeldung und die verfügbaren Angebote.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Unterbrochen. Entscheidungen für abgeschlossene Sätze sind gespeichert.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigaben konnten nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und öffne die Liste erneut.</value></data>
-  <data name="GogArchive.Original.Selection" xml:space="preserve"><value>{0} markiert · {1} ohne Ersatzvariante</value></data>
   <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Freigabefähige markieren</value></data>
-  <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>Durch Paketbelege nachgewiesen</value></data>
-  <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Lege fest, welche Ersatzvariante für diese Dateien zulässig ist.</value></data>
-  <data name="GogArchive.Original.Empty" xml:space="preserve"><value>Keine Originalinstaller zur Prüfung vorhanden.</value></data>
+  <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>Die Variante des Originals ist durch einen Paketbeleg nachgewiesen.</value></data>
+  <data name="GogArchive.Original.Empty" xml:space="preserve"><value>Keine passenden Originalinstaller.</value></data>
   <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} von {1} Sätzen gespeichert · {2} gelesen</value></data>
   <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer-Sätze</value></data>
   <data name="GogArchive.Original.Manage" xml:space="preserve"><value>Automatische Löschfreigaben verwalten</value></data>
   <data name="GogArchive.Original.AutomaticRemoval" xml:space="preserve"><value>Automatische Löschung freigeben</value></data>
   <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Löschfreigabe widerrufen</value></data>
-  <data name="GogArchive.Original.Search" xml:space="preserve"><value>Spiele, DLCs oder Installer-Dateien suchen</value></data>
   <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>Alle Bereinigungsstatus</value></data>
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
-  <data name="GogArchive.Cleanup.RevokeConfirm" xml:space="preserve"><value>Die automatische Löschfreigabe für {0} widerrufen?</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Das Entfernen setzt eine Freigabe und einen verifizierten Ersatz voraus.</value></data>
   <data name="GogArchive.Original.AllStatuses" xml:space="preserve"><value>Alle</value></data>
   <data name="GogArchive.Original.StatusFilter" xml:space="preserve"><value>Freigabestatus</value></data>
-  <data name="GogArchive.Original.MarkAll" xml:space="preserve"><value>Alle markieren</value></data>
   <data name="GogArchive.Original.Group" xml:space="preserve"><value>Gruppe {0}</value></data>
   <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>Für diesen Installer liegt ein Problem mit den Archivmetadaten vor.</value></data>
   <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>Der Installer oder ein Dateiteil ist widersprüchlich zugeordnet.</value></data>
@@ -3851,4 +3844,13 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>Der Name weist auf einen MOD, Patch oder Hilfsinstaller hin.</value></data>
   <data name="GogArchive.Original.Protection.UnrecognizedTitle" xml:space="preserve"><value>Der Dateiname lässt sich dem zugeordneten Produkt nicht sicher zuordnen.</value></data>
   <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>Die ursprüngliche Zuordnung des Installer-Satzes fehlt.</value></data>
+  <data name="GogArchive.Original.Marked" xml:space="preserve"><value>{0} Installer-Sätze markiert</value></data>
+  <data name="GogArchive.Original.OfferHint" xml:space="preserve"><value>Diese Originalinstaller können für eine spätere Ablösung freigegeben werden.</value></data>
+  <data name="GogArchive.Original.ProposedReplacement" xml:space="preserve"><value>Vorgesehener Ersatz</value></data>
+  <data name="GogArchive.Original.VariantUnproven" xml:space="preserve"><value>Sprache und Installer-Gruppe des Originals sind nicht nachgewiesen.</value></data>
+  <data name="GogArchive.Original.ConfirmApproval" xml:space="preserve"><value>Dürfen die aufgeführten Originaldateien automatisch entfernt werden, sobald ein verifizierter Ersatz archiviert und eine erforderliche Installation erfolgreich abgeschlossen ist?</value></data>
+  <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Die automatische Löschfreigabe für die aufgeführten Installer-Sätze widerrufen?</value></data>
+  <data name="GogArchive.Original.Done" xml:space="preserve"><value>Fertig</value></data>
+  <data name="GogArchive.Original.LaterAction" xml:space="preserve"><value>Später</value></data>
+  <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Entscheidungen für {0} Installer-Sätze werden gespeichert …</value></data>
 </root>

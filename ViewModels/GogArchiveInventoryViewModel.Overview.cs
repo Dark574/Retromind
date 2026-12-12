@@ -162,12 +162,24 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void UpdateInstallerSets(string? key)
     {
-        var sets = SelectedOverviewProduct?.InstallerSets.Where(row => CleanupFilter?.Key == null ||
-            MatchesCleanupFilter(row) && MatchesInstallerPlatformAndLanguage(row)).ToArray() ?? [];
+        var sets = SelectedOverviewProduct is { } product
+            ? product.InstallerSets.Where(row => MatchesInstallerSet(product, row, TitleSearch.Trim())).ToArray() : [];
         if (!_selectedInstallerSets.SequenceEqual(sets))
             SetProperty(ref _selectedInstallerSets, sets, nameof(SelectedInstallerSets));
         SelectInstallerSet(key);
     }
+
+    private bool MatchesInstallerSet(OverviewProductRow product, OverviewGenerationRow row, string search) =>
+        MatchesOriginalMode(row) && (!IsApprovalMode || MatchesProductSearch(product, search) || MatchesInstallerSearch(row, search)) &&
+        (!IsApprovalMode && CleanupFilter?.Key == null || MatchesCleanupFilter(row) && MatchesInstallerPlatformAndLanguage(row));
+
+    private static bool MatchesProductSearch(OverviewProductRow row, string search) =>
+        search.Length == 0 || row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase) ||
+        row.Family.Contains(search, StringComparison.CurrentCultureIgnoreCase) || row.Id.Contains(search, StringComparison.Ordinal);
+
+    private static bool MatchesInstallerSearch(OverviewGenerationRow row, string search) =>
+        row.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase) ||
+        row.Source.Contains(search, StringComparison.CurrentCultureIgnoreCase);
 
     private void SelectInstallerSet(string? key) =>
         SelectedOverviewGeneration = SelectedInstallerSets.FirstOrDefault(row => row.Key == key) ?? DefaultInstallerSet();
@@ -192,6 +204,9 @@ public sealed partial class GogArchiveInventoryViewModel
             _lastComparison = null;
             _cleanupFeedback = null;
             _lastAutomaticCleanupFailure = null;
+            _originalApprovals.Clear();
+            _loadedOriginalVariants.Clear();
+            if (_overview?.Manifest.ArchiveId != null) ResetApprovalMode();
         }
         SetManifest(manifest, resetOverview: false);
         _cleanupPreview = preview;
@@ -203,6 +218,7 @@ public sealed partial class GogArchiveInventoryViewModel
             : manifest.Status == GogArchiveManifestStatus.Ready ? string.Empty : Describe(manifest);
         RefreshLocalArchiveCheck();
         RebuildOverview();
+        ShowPendingOriginalApprovalOffer(settings);
         RefreshPackageCommands();
     }
 
@@ -270,6 +286,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_disposed)
             return;
         InvalidateImportPreview();
+        _loadedOriginalVariants.Clear();
         if (_knownUpdates is { } known &&
             !ReferenceEquals(known.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration))
             _knownUpdates = null;
@@ -286,6 +303,9 @@ public sealed partial class GogArchiveInventoryViewModel
         _overview = null;
         _cleanupPreview = null;
         _cleanupFeedback = null;
+        _originalApprovals.Clear();
+        _loadedOriginalVariants.Clear();
+        ResetApprovalMode();
         _lastAutomaticCleanupFailure = null;
         OnPropertyChanged(nameof(CleanupNotice));
         _lastComparison = null;
@@ -295,6 +315,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildOverview()
     {
+        RebuildOriginalApprovals(_cleanupPreview);
         var assignments = _overview?.CanCompare == true ? _overview.Manifest.Assignments : [];
         var byId = assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
         var account = (_lastComparison?.AccountProducts ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
@@ -313,10 +334,11 @@ public sealed partial class GogArchiveInventoryViewModel
         var importIssues = (_overview is { } overview && ConfirmedSelectionFor(Root) is { } settings
             ? _inventory.ReadImportVerificationIssues(settings, overview) : []).ToLookup(item => item.ProductId, StringComparer.Ordinal);
         var rows = new List<OverviewProductRow>();
-        foreach (var id in byId.Keys.Concat(account.Keys).Distinct(StringComparer.Ordinal))
+        foreach (var id in byId.Keys.Concat(account.Keys).Concat(originals.Select(group => group.Key)).Distinct(StringComparer.Ordinal))
         {
             var assignment = byId.GetValueOrDefault(id);
-            var parent = assignment != null ? assignment.BaseProductId : account[id].BaseProductId;
+            var unbound = originals[id].FirstOrDefault();
+            var parent = assignment != null ? assignment.BaseProductId : account.GetValueOrDefault(id)?.BaseProductId ?? unbound?.BaseProductId;
             var title = Title(id);
             var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
             var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
@@ -325,7 +347,9 @@ public sealed partial class GogArchiveInventoryViewModel
             if (variants.Count == 0)
                 variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
                     GogArchiveUpdateStatus.NoInstallerProven), []));
-            var installers = BuildInstallerSets(assignment, variants, cleanup, manuals[id], originals[id], history[id]);
+            var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id]);
+            foreach (var installer in installers)
+                installer.Approval = installer.Original is { } original ? _originalApprovals.GetValueOrDefault(original.Key) : null;
             var problems = issuesByProduct[id].Concat(assignment == null ? [] : issuesByPath[assignment.RelativePath]).ToArray();
             rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
                 variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems,
@@ -350,16 +374,20 @@ public sealed partial class GogArchiveInventoryViewModel
                 or GogArchiveUpdateStatus.Ambiguous or GogArchiveUpdateStatus.OfferWithoutReceipt)), issues.Count) : string.Empty;
         FilterOverview();
 
-        string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ?? $"GOG {id}";
+        string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ??
+            originals[id].FirstOrDefault()?.Title ?? $"GOG {id}";
     }
 
     private void FilterOverview()
     {
         var selected = SelectedOverviewProduct?.Id;
         var search = TitleSearch.Trim();
-        OverviewProducts = _overviewProducts.Where(row => (search.Length == 0 || row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                || row.Family.Contains(search, StringComparison.CurrentCultureIgnoreCase) || row.Id.Contains(search, StringComparison.Ordinal)) &&
-            MatchesOverviewFilters(row)).ToArray();
+        OverviewProducts = _overviewProducts.Where(row => (MatchesProductSearch(row, search) ||
+            IsApprovalMode && row.InstallerSets.Any(set => MatchesInstallerSearch(set, search))) &&
+            MatchesOverviewFilters(row, search)).ToArray();
+        FilteredOriginals = IsApprovalMode
+            ? OverviewProducts.SelectMany(product => product.InstallerSets.Where(row => MatchesInstallerSet(product, row, search)))
+                .Select(row => row.Approval).OfType<OriginalApprovalRow>().ToArray() : [];
         RefreshArchiveDownloadCommands();
         SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
         if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
@@ -367,12 +395,13 @@ public sealed partial class GogArchiveInventoryViewModel
             SelectedOverviewVariant = match;
         RebuildArchiveTable();
         UpdateInstallerSets(SelectedOverviewGeneration?.Key);
+        RefreshOriginalApprovalCommands();
     }
 
-    private bool MatchesOverviewFilters(OverviewProductRow row)
+    private bool MatchesOverviewFilters(OverviewProductRow row, string search)
     {
-        if (CleanupFilter?.Key != null)
-            return row.InstallerSets.Any(set => MatchesCleanupFilter(set) && MatchesInstallerPlatformAndLanguage(set)) &&
+        if (IsApprovalMode || CleanupFilter?.Key != null)
+            return row.InstallerSets.Any(set => MatchesInstallerSet(row, set, search)) &&
                 (StatusFilter?.Key == null || row.Variants.Any(variant => variant.Status.ToString() == StatusFilter.Key) ||
                     StatusFilter.Key == "Attention" && HasAttention(row) ||
                     StatusFilter.Key == nameof(GogArchiveUpdateStatus.MetadataError) && row.HasProblems);
@@ -495,14 +524,12 @@ public sealed partial class GogArchiveInventoryViewModel
         public IReadOnlyList<OverviewGenerationRow> Generations { get; }
     }
 
-    private static IReadOnlyList<OverviewGenerationRow> BuildInstallerSets(GogArchiveAssignment? assignment,
+    private static IReadOnlyList<OverviewGenerationRow> BuildInstallerSets(string productId, GogArchiveAssignment? assignment,
         IEnumerable<OverviewVariantRow> variants, Dictionary<string, GogArchiveCleanupRow> cleanup,
         IEnumerable<GogArchiveManualCleanupRow> manualRows, IEnumerable<GogOriginalSet> originals,
         IEnumerable<GogOriginalCleanupStatus> history)
     {
         var documented = variants.SelectMany(v => v.Generations).ToArray();
-        if (assignment == null) return documented;
-
         var manualByGeneration = manualRows.Where(r => r.Previous != null).ToLookup(r => r.Previous!.GenerationId);
         var generationIds = documented.Select(row => row.Receipt!.GenerationId).ToHashSet(StringComparer.Ordinal);
         var originalByGeneration = originals.ToLookup(r =>
@@ -521,9 +548,9 @@ public sealed partial class GogArchiveInventoryViewModel
         var unrecorded = manualRows.Where(row => row.Previous == null).ToLookup(row => row.Installer);
         var local = originalByGeneration[null].ToLookup(row => row.Key.Installer);
         var journals = historyByGeneration[null].ToLookup(row => row.Key!.Installer);
-        return documented.Concat(assignment.BoundInstallers.Concat(local.Select(group => group.Key))
+        return documented.Concat((assignment?.BoundInstallers ?? []).Concat(local.Select(group => group.Key))
             .Concat(journals.Select(group => group.Key)).Distinct().Where(reference => !documentedFiles.Contains(reference))
-            .Select(reference => new OverviewGenerationRow(reference, assignment.ProductId, assignment.ProductTitle,
+            .Select(reference => new OverviewGenerationRow(reference, productId, assignment?.ProductTitle,
                 local[reference].FirstOrDefault(), unrecorded[reference].FirstOrDefault(), journals[reference].ToArray()))).ToArray();
     }
 
@@ -585,6 +612,7 @@ public sealed partial class GogArchiveInventoryViewModel
         internal GogArchivePackageReceipt? Receipt { get; }
         internal string Key { get; }
         internal GogOriginalSet? Original { get; set; }
+        public OriginalApprovalRow? Approval { get; internal set; }
         internal GogArchiveCleanupRow? Cleanup { get; set; }
         internal GogArchiveManualCleanupRow? Manual { get; set; }
         internal IReadOnlyList<GogOriginalCleanupStatus> History { get; set; } = [];
@@ -599,7 +627,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Platform { get; }
         public string? Language { get; }
         public string Variant => string.Join(" · ", new[] { Version, Platform, Language }.Where(value => !string.IsNullOrEmpty(value)));
-        public string ApprovalStatus => Original == null ? string.Empty : GogOriginalApprovalsViewModel.DescribeDecision(Original);
+        public string ApprovalStatus => Approval?.Status ?? string.Empty;
         public string CleanupSummary
         {
             get

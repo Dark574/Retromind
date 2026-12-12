@@ -21,8 +21,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private readonly HashSet<GogOriginalKey> _newOriginals = [];
     private string? _originalArchiveId;
-    internal Func<DownloadSettings, IReadOnlySet<GogOriginalKey>?, bool, Task>? ShowOriginals { get; set; }
-    public IAsyncRelayCommand ManageOriginals { get; private set; } = null!;
 
     internal void RememberOriginalAssignments(string? archiveId, IEnumerable<GogArchiveImportChoice> choices)
     {
@@ -38,16 +36,22 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    internal bool HasOriginalOffer => _newOriginals.Count > 0 && ShowOriginals != null &&
+    internal bool HasOriginalOffer => _newOriginals.Count > 0 &&
         _originalArchiveId is { } id && ConfirmedSelectionFor(Root) is { } settings &&
         GogArchiveVolume.TryReadConfirmedIdentity(settings, out var token, out _) && token == id && settings.CleanupConsentFor(id) != null;
 
-    internal Task FinishOriginalImportAsync()
+    internal async Task<bool> FinishOriginalImportAsync()
     {
+        if (!HasOriginalOffer)
+        {
+            _newOriginals.Clear();
+            return false;
+        }
         var scope = _newOriginals.ToHashSet();
-        var offer = HasOriginalOffer;
         _newOriginals.Clear();
-        return offer ? ShowOriginals!(_settings(), scope, true) : Task.CompletedTask;
+        if (LoadAssignments.IsRunning && LoadAssignments.ExecutionTask is { } pending) await pending;
+        else if (LoadAssignments.CanExecute(null)) await LoadAssignments.ExecuteAsync(null);
+        return !_disposed && EnterOriginalApprovalMode(PendingOriginals(scope));
     }
 
     public IRelayCommand BackToArchive { get; private set; } = null!;
@@ -157,20 +161,13 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
-        ManageOriginals = new AsyncRelayCommand(async () =>
-        {
-            if (ConfirmedSelectionFor(Root) is not { } settings || ShowOriginals == null) return;
-            await ShowOriginals(settings, null, false);
-            ArchiveMetadataChanged();
-        }, () => CanEditCleanup() && ShowOriginals != null);
         BackToArchive = new AsyncRelayCommand(async () =>
         {
-            if (IsImportPage) await FinishOriginalImportAsync();
+            if (IsImportPage && await FinishOriginalImportAsync()) return;
             SelectedArchiveTab = 0;
-            if (LoadAssignments.CanExecute(null))
-                LoadAssignments.Execute(null);
-        }, () => !IsImportPage || ShowOriginals == null ||
-            !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
+            if (LoadAssignments.IsRunning && LoadAssignments.ExecutionTask is { } pending) await pending;
+            else if (LoadAssignments.CanExecute(null)) await LoadAssignments.ExecuteAsync(null);
+        }, () => !IsImportPage || !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
         SaveAndVerifyImport.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         SaveImportAssignments.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
@@ -266,14 +263,15 @@ public sealed partial class GogArchiveInventoryViewModel
         var discoveryFilter = !string.IsNullOrWhiteSpace(TitleSearch) || StatusFilter?.Key != null ||
             PlatformFilter?.Key != null || LanguageFilter?.Key != null || CleanupFilter?.Key != null;
         var found = new HashSet<string>(OverviewProducts.Select(row => row.Id), StringComparer.Ordinal);
-        foreach (var family in _overviewProducts.Where(row => row.Registered).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
+        foreach (var family in _overviewProducts.Where(row => row.Registered || IsApprovalMode && row.InstallerSets.Any(set => set.Approval != null)).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
         {
             var members = family.Where(row => found.Contains(row.Id)).ToArray();
             if (members.Length == 0)
                 continue;
             var parent = family.FirstOrDefault(row => row.Id == family.Key);
             var children = members.Where(row => row.Id != family.Key).ToArray();
-            var expanded = discoveryFilter || _expandedFamilies.Contains(family.Key);
+            var expanded = discoveryFilter || IsApprovalOffer || IsApprovalMode && parent != null && !found.Contains(parent.Id) ||
+                _expandedFamilies.Contains(family.Key);
             if (parent != null)
                 rows.Add(new(parent, ArchiveColumns, children.Length > 0, expanded, false, HasAttention(parent)));
             if (parent == null || expanded)
@@ -282,7 +280,8 @@ public sealed partial class GogArchiveInventoryViewModel
         _updatingArchiveRows = true;
         try { ArchiveRows = rows; }
         finally { _updatingArchiveRows = false; }
-        SelectedArchiveRow = rows.FirstOrDefault(row => row.Product.Id == selection) ?? rows.FirstOrDefault();
+        SelectedArchiveRow = rows.FirstOrDefault(row => row.Product.Id == selection && (!IsApprovalMode || found.Contains(selection))) ??
+            (IsApprovalMode ? rows.FirstOrDefault(row => found.Contains(row.Product.Id)) : null) ?? rows.FirstOrDefault();
         RefreshArchiveHeader();
         RefreshLocalProduct();
     }

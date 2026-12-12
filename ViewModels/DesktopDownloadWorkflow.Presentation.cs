@@ -46,12 +46,15 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
-    internal void ShowGogArchive(Window owner, bool showLocalCheck = false)
+    internal void ShowGogArchive(Window owner, bool showLocalCheck = false, DownloadSettings? offerOriginals = null)
     {
         if (_gogArchiveWindow is { } existing)
         {
-            if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
-                archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
+            if (existing.DataContext is GogArchiveInventoryViewModel archive)
+            {
+                if (showLocalCheck) archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
+                if (offerOriginals != null) archive.RequestOriginalApprovalOffer(offerOriginals);
+            }
             existing.Activate();
             return;
         }
@@ -63,7 +66,6 @@ internal sealed partial class DesktopDownloadWorkflow
             manifestStore: _cleanupArchive, enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync);
-        model.ShowOriginals = (settings, scope, offer) => ShowOriginalApprovalsAsync(dialog, settings, scope, offer);
         model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -74,7 +76,11 @@ internal sealed partial class DesktopDownloadWorkflow
         if (libraryHealth != null)
             libraryHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
-        dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
+        dialog.Opened += (_, _) =>
+        {
+            if (offerOriginals != null) model.RequestOriginalApprovalOffer(offerOriginals);
+            else model.LoadAssignments.Execute(null);
+        };
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gogArchiveWindow, dialog))
@@ -87,29 +93,33 @@ internal sealed partial class DesktopDownloadWorkflow
                 model.RefreshCleanupResults(result);
         });
         CleanupChanged += RefreshCleanup;
-        var waitingForImport = false;
+        var closingAfterReview = false;
+        var finishing = false;
         dialog.Closing += async (_, closing) =>
         {
-            if (waitingForImport)
+            if (closingAfterReview) return;
+            if (finishing || model.CanCancelApprovals)
             {
                 closing.Cancel = true;
                 return;
             }
             var pending = model.CancelImportWorkForClose();
-            if (pending.Length == 0 && !model.HasOriginalOffer)
+            if (pending.Length == 0 && !model.HasOriginalOffer && !model.IsApprovalOffer)
                 return;
             closing.Cancel = true;
-            waitingForImport = true;
+            finishing = true;
             try
             {
                 await Task.WhenAll(pending);
-                await model.FinishOriginalImportAsync();
-            }
-            finally
-            {
-                waitingForImport = false;
+                if (model.IsApprovalOffer)
+                {
+                    if (!await model.LeaveOriginalApprovalModeAsync(default)) return;
+                }
+                else if (await model.FinishOriginalImportAsync()) return;
+                closingAfterReview = true;
                 Dispatcher.UIThread.Post(dialog.Close);
             }
+            finally { finishing = false; }
         };
         _gogArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
@@ -124,29 +134,19 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
-    internal async Task ShowOriginalApprovalsAsync(Window owner, DownloadSettings settings,
-        IReadOnlySet<GogOriginalKey>? scope = null, bool offer = true)
+    internal async Task OfferOriginalApprovalsAsync(Window owner, DownloadSettings settings)
     {
         if (gogArchive == null || workspace.Settings.Downloads != settings) return;
-        var model = new GogOriginalApprovalsViewModel(_cleanupArchive, settings, scope, offer, async (id, ct) =>
-        {
-            var variants = await gogArchive.ReadOriginalVariantsAsync(id, ct);
-            return workspace.Settings.Downloads == settings ? variants : [];
-        });
         try
         {
-            await model.ReloadAsync();
-            if ((!offer || model.Rows.Count > 0) && owner.IsVisible && workspace.Settings.Downloads == settings)
-                await new GogOriginalApprovalsView { DataContext = model }.ShowDialog(owner);
+            var originals = await _cleanupArchive.ReadOriginalsAsync(settings);
+            if (originals.Any(set => set is { Decision: null, Protected: false }) &&
+                owner.IsVisible && workspace.Settings.Downloads == settings)
+                ShowGogArchive(owner, offerOriginals: settings);
         }
-        catch (Exception ex) when (GogOriginalApprovalsViewModel.IsReadError(ex))
+        catch (Exception ex) when (GogArchiveInventoryViewModel.IsOriginalReadError(ex))
         {
             if (owner.IsVisible) await DesktopDialogs.ShowInfoAsync(owner, GogArchiveStrings.OriginalError);
-        }
-        finally
-        {
-            if (_gogArchiveWindow is { DataContext: GogArchiveInventoryViewModel archive } window && window != owner)
-                archive.ArchiveMetadataChanged();
         }
     }
 

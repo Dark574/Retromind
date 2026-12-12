@@ -97,7 +97,7 @@ public sealed class GogOriginalApprovalsTests
 
         if (protection != null)
         {
-            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, GogOriginalApprovalsViewModel.DescribeDecision(original));
+            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original, [], [], null, () => { }).Status);
             await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
                 [new(original, GogOriginalDecisionKind.Approved, English)]));
         }
@@ -133,44 +133,45 @@ public sealed class GogOriginalApprovalsTests
             new(Find(3), GogOriginalDecisionKind.Excluded),
             new(Find(4), GogOriginalDecisionKind.Revoked)
         ]);
-        GogOriginalVariant[] offered = [English with { Group = "installer_windows_en_alt" }, English with { Group = "installer_windows_en" }];
-        int requests = 0;
-        var model = new GogOriginalApprovalsViewModel(setup.Store, setup.Settings, null, false, (_, _) =>
+        api.AddProduct("11", "Example Game", [],
+            api.Group("windows", "en", "installer_windows_en_alt", "1", api.Part("setup_a.exe", "a")),
+            api.Group("windows", "en", "installer_windows_en", "2", api.Part("setup_b.exe", "b")));
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        model.ManageOriginals.Execute(null);
+        Assert.True(model.IsApprovalMode);
+        Assert.Equal(6, model.FilteredOriginals.Count);
+        foreach (var (option, expected) in model.OriginalStatusOptions.Skip(1).Zip(filenames))
         {
-            requests++;
-            return Task.FromResult<IReadOnlyList<GogOriginalVariant>>(offered);
-        });
-        await model.ReloadAsync();
-        Assert.Equal(6, model.VisibleRows.Count);
-        foreach (var (option, expected) in model.StatusOptions.Skip(1).Zip(filenames))
-        {
-            model.StatusFilter = option;
-            Assert.Equal(expected, Assert.Single(model.VisibleRows).Set.Key.Installer.FileName);
+            model.OriginalStatusFilter = option;
+            Assert.Equal(expected, Assert.Single(model.FilteredOriginals).Set.Key.Installer.FileName);
         }
-        model.Search = "1.2";
-        Assert.Empty(model.VisibleRows);
-        model.StatusFilter = model.StatusOptions[1];
-        Assert.Equal(filenames[0], model.Selected!.Set.Key.Installer.FileName);
-        Assert.Equal(0, requests);
+        model.TitleSearch = "1.2";
+        Assert.Empty(model.FilteredOriginals);
+        model.OriginalStatusFilter = model.OriginalStatusOptions[1];
+        Assert.Equal(filenames[0], model.SelectedOriginalApproval!.Set.Key.Installer.FileName);
+        Assert.Empty(api.RequestPaths);
 
-        await model.LoadVariants.ExecuteAsync(null);
-        Assert.Equal(1, requests);
-        var choices = model.Selected.VariantChoices;
+        await model.LoadOriginalVariants.ExecuteAsync(null);
+        Assert.Single(api.RequestPaths);
+        var original = model.SelectedOriginalApproval!;
+        var choices = original.Choices;
         Assert.Equal(2, choices.Count);
         Assert.Equal(2, choices.Select(choice => choice.Label).Distinct().Count());
         Assert.All(choices, choice => Assert.DoesNotContain("installer_windows_en", choice.Label));
-        model.SelectWithVariant.Execute(null);
-        Assert.False(model.Selected.Marked);
-        model.Selected.SelectedVariantChoice = choices.Single(choice => choice.Value == offered[0]);
-        model.Selected.SelectedVariantChoice = null; // The selection binding resets when replacing its item source.
-        Assert.Equal(offered[0], model.Selected.Variant);
-        model.SelectWithVariant.Execute(null);
-        Assert.True(model.Selected.Marked);
-        await model.Approve.ExecuteAsync(null);
-        Assert.Empty(model.VisibleRows);
-        model.StatusFilter = model.StatusOptions[2];
-        Assert.Equal(offered[0], Assert.Single(model.VisibleRows).Set.Decision!.Variant);
-        Assert.Empty(api.RequestPaths);
+        Assert.False(model.MarkEligibleOriginals.CanExecute(null));
+        var selected = choices.Single(choice => choice.Variant.Group == "installer_windows_en_alt");
+        original.Choice = selected;
+        original.Choice = null; // Rebinding the ComboBox must leave the explicit choice intact.
+        Assert.Same(selected, original.Choice);
+        model.MarkEligibleOriginals.Execute(null);
+        Assert.True(original.Marked);
+        await model.ApproveMarkedOriginals.ExecuteAsync(null);
+        Assert.Empty(model.FilteredOriginals);
+        model.OriginalStatusFilter = model.OriginalStatusOptions[2];
+        Assert.Equal(selected.Variant, Assert.Single(model.FilteredOriginals).Set.Decision!.Variant);
+        Assert.Single(api.RequestPaths);
     }
 
     [Fact]
@@ -218,20 +219,22 @@ public sealed class GogOriginalApprovalsTests
         var receipt = GogArchiveAdoptionTests.Saved(await GogArchiveAdoptionTests.Adopt(api, setup, new(folder, historical)));
         var requests = api.RequestPaths.ToArray();
         using var monitor = new GogArchiveManifestTests.OpenMonitor([file]);
-        var model = new GogOriginalApprovalsViewModel(setup.Store, setup.Settings, null, false, api.Inventory.ReadOriginalVariantsAsync);
-        await model.ReloadAsync();
-        Assert.Null(model.Selected!.Variant);
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        Assert.Null(model.SelectedOriginalApproval!.Choice);
         Assert.Equal(requests, api.RequestPaths);
-        await model.LoadVariants.ExecuteAsync(null);
-        var offered = Assert.Single(model.Selected.Options);
-        Assert.Null(model.Selected.Variant);
+        await model.LoadOriginalVariants.ExecuteAsync(null);
+        var offered = Assert.Single(model.SelectedOriginalApproval!.Choices);
+        Assert.Same(offered, model.SelectedOriginalApproval.Choice);
+        Assert.False(model.SelectedOriginalApproval.HasVerifiedReplacement);
+        Assert.False(model.SelectedOriginalApproval.ChooseVariant);
         Assert.Single(api.RequestPaths.Skip(requests.Length));
-        model.Selected.Variant = offered;
-        model.Selected.Marked = true;
-        await model.Approve.ExecuteAsync(null);
-        Assert.True(model.Selected!.Set.Approved);
-        Assert.Equal(receipt.GenerationId, model.Selected.Set.Decision?.Generation);
-        Assert.Empty(model.Selected.Set.Decision!.LocalParts);
+        await model.ApproveOriginal.ExecuteAsync(null);
+        var adopted = model.SelectedOriginalApproval!.Set;
+        Assert.True(adopted.Approved);
+        Assert.Equal(receipt.GenerationId, adopted.Decision?.Generation);
+        Assert.Empty(adopted.Decision!.LocalParts);
         Assert.False(monitor.HasActivity());
     }
 
@@ -334,32 +337,28 @@ public sealed class GogOriginalApprovalsTests
         var settings = automatic ? setup.Settings.AllowFutureCleanup(id) : setup.Settings;
         using var inventory = new GogArchiveInventoryViewModel(api.Inventory, () => settings, () => Task.FromResult<string?>(null),
             _ => Task.FromResult(true), setup.Store);
-        var prompts = 0;
-        inventory.ShowOriginals = async (_, scope, offer) =>
-        {
-            Assert.True(offer);
-            Assert.Single(scope!);
-            var dialog = new GogOriginalApprovalsViewModel(setup.Store, settings, scope, true, (_, _) => throw new InvalidOperationException());
-            await dialog.ReloadAsync();
-            Assert.Single(dialog.Rows);
-            await dialog.DeferAsync();
-            Assert.Empty(dialog.Rows);
-            prompts++;
-        };
         await inventory.LoadAssignments.ExecuteAsync(null);
         inventory.OpenLocalImport.Execute(null);
         await inventory.FindImportSuggestions.ExecuteAsync(null);
         inventory.SelectAllImportSuggestions.Execute(null);
         await inventory.SaveAndVerifyImport.ExecuteAsync(null);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
-        Assert.Equal(0, prompts);
+        Assert.False(inventory.IsApprovalMode);
         await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)inventory.BackToArchive).ExecuteAsync(null);
         Assert.True(inventory.IsArchiveHome);
-        await inventory.FinishOriginalImportAsync();
-        Assert.Equal(automatic ? 1 : 0, prompts);
-        var activation = new GogOriginalApprovalsViewModel(setup.Store, settings, null, true, (_, _) => throw new InvalidOperationException());
-        await activation.ReloadAsync();
-        Assert.Equal(automatic ? 0 : 1, activation.Rows.Count);
+        Assert.Equal(automatic, inventory.IsApprovalOffer);
+        if (automatic)
+        {
+            Assert.Single(inventory.FilteredOriginals);
+            Assert.True(await inventory.LeaveOriginalApprovalModeAsync(default));
+            Assert.Equal(GogOriginalDecisionKind.Later, Assert.Single(await setup.Store.ReadOriginalsAsync(settings)).Decision?.Kind);
+        }
+        Assert.False(await inventory.FinishOriginalImportAsync());
+        var enabled = automatic ? settings : setup.Settings.AllowFutureCleanup(id);
+        settings = enabled;
+        inventory.RequestOriginalApprovalOffer(settings);
+        await inventory.LoadAssignments.ExecutionTask!;
+        Assert.Equal(!automatic, inventory.IsApprovalOffer);
     }
 
     [Theory]
@@ -411,25 +410,26 @@ public sealed class GogOriginalApprovalsTests
         using var api = new Api(["11"], ["11"]);
         var file = root.CreateFile("archive/Game/" + Primary, "exe");
         var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(Primary));
-        var model = new GogOriginalApprovalsViewModel(setup.Store, setup.Settings, null, false, (_, _) =>
-            Task.FromResult<IReadOnlyList<GogOriginalVariant>>([English]));
+        api.AddProduct("11", "Example Game", [], api.Group("windows", "en", "main", "1", api.Part("setup_a.exe", "a")));
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
         using (var watch = new GogArchiveManifestTests.OpenMonitor([file]))
         {
-            await model.ReloadAsync();
-            model.SelectAll.Execute(null);
-            await model.Exclude.ExecuteAsync(null);
-            Assert.Equal(GogOriginalDecisionKind.Excluded, Assert.Single(model.Rows).Set.Decision?.Kind);
-            var offer = new GogOriginalApprovalsViewModel(setup.Store, setup.Settings, null, true, (_, _) => throw new InvalidOperationException());
-            await offer.ReloadAsync();
-            Assert.Empty(offer.Rows);
-            await model.LoadVariants.ExecuteAsync(null);
-            Assert.Null(model.Selected!.Variant);
+            await model.LoadAssignments.ExecuteAsync(null);
+            model.ManageOriginals.Execute(null);
+            Assert.Single(model.FilteredOriginals).Marked = true;
+            await model.ExcludeMarkedOriginals.ExecuteAsync(null);
+            Assert.Equal(GogOriginalDecisionKind.Excluded, Assert.Single(model.FilteredOriginals).Set.Decision?.Kind);
+            Assert.True(await model.LeaveOriginalApprovalModeAsync(default));
+            model.RequestOriginalApprovalOffer(setup.Settings);
+            await model.LoadAssignments.ExecutionTask!;
+            Assert.False(model.IsApprovalOffer);
+            await model.LoadOriginalVariants.ExecuteAsync(null);
+            Assert.NotNull(model.SelectedOriginalApproval!.Choice);
             Assert.False(watch.HasActivity());
         }
-        model.Selected!.Variant = Assert.Single(model.Selected.Options);
-        model.Selected.Marked = true;
-        await model.Approve.ExecuteAsync(null);
-        Assert.True(Assert.Single(model.Rows).Set.Approved);
+        await model.ApproveOriginal.ExecuteAsync(null);
+        Assert.True(model.SelectedOriginalApproval!.Set.Approved);
     }
 
     [Fact]

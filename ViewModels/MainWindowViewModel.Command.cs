@@ -1335,7 +1335,7 @@ public partial class MainWindowViewModel
                 },
                 refreshAchievements: forceRefresh =>
                     RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh),
-                offerOriginals: settings => _downloads.ShowOriginalApprovalsAsync(owner, settings));
+                offerOriginals: settings => _downloads.OfferOriginalApprovalsAsync(owner, settings));
         }
         finally
         {

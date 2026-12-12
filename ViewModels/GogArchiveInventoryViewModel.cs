@@ -73,6 +73,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
+        ConfigureOriginalApprovals();
         OpenLocalImport = new RelayCommand(OpenImportFromOverview);
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
@@ -84,19 +85,20 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
-            CheckCleanup.CanBeCanceled || RevokeOriginal.CanBeCanceled || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
+            CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
-                     CheckCleanup, RevokeOriginal, RetryCleanup, RemoveReviewedInstaller,
+                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal,
+                     ApproveMarkedOriginals, ExcludeMarkedOriginals, RevokeMarkedOriginals, FinishOriginalApprovals, LoadOriginalVariants,
                      CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
             command.PropertyChanged += (_, _) =>
             {
                 Cancel.NotifyCanExecuteChanged();
-                if (command == CheckCleanup || command == RetryCleanup || command == RemoveReviewedInstaller || command == RevokeOriginal)
-                    OnPropertyChanged(nameof(IsCleanupCancellable));
+                OnPropertyChanged(nameof(IsCleanupCancellable));
+                OnPropertyChanged(nameof(CanCancelApprovals));
             };
         LoadAssignments.PropertyChanged += (_, args) =>
         {
