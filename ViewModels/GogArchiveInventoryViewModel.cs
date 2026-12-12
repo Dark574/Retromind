@@ -84,16 +84,25 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
-            OpenCleanupPreview.CanBeCanceled || LoadCleanupPreview.CanBeCanceled || CheckCleanup.CanBeCanceled ||
-            ApproveCleanup.CanBeCanceled || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
+            CheckCleanup.CanBeCanceled || RevokeOriginal.CanBeCanceled || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
         foreach (var command in new[] { AdoptSelected, AdoptBulk, FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
-                     OpenCleanupPreview, LoadCleanupPreview, CheckCleanup, ApproveCleanup, RetryCleanup, RemoveReviewedInstaller,
+                     CheckCleanup, RevokeOriginal, RetryCleanup, RemoveReviewedInstaller,
                      CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
-            command.PropertyChanged += (_, _) => Cancel.NotifyCanExecuteChanged();
+            command.PropertyChanged += (_, _) =>
+            {
+                Cancel.NotifyCanExecuteChanged();
+                if (command == CheckCleanup || command == RetryCleanup || command == RemoveReviewedInstaller || command == RevokeOriginal)
+                    OnPropertyChanged(nameof(IsCleanupCancellable));
+            };
+        LoadAssignments.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IAsyncRelayCommand.IsRunning) && !LoadAssignments.IsRunning)
+                TryRefreshPublishedArchive();
+        };
         _inventory.CatalogAccountChanged += OnCatalogAccountChanged;
         Scan.PropertyChanged += (_, _) =>
         {
@@ -128,7 +137,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             _preferredImportPath = null;
             LastImportVerification = null;
             ResetImportPreview();
-            ResetCleanupPreview();
             ResetIntegrityPresentation();
             SetManifest(null);
             RefreshLocalArchiveCheck();

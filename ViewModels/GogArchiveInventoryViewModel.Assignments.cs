@@ -263,7 +263,7 @@ public sealed partial class GogArchiveInventoryViewModel
         finally { IsManifestBusy = false; }
     }
 
-    private void SetManifest(GogArchiveManifestSnapshot? snapshot)
+    private void SetManifest(GogArchiveManifestSnapshot? snapshot, bool resetOverview = true)
     {
         _manifest = snapshot;
         if (_importPreview == null)
@@ -271,7 +271,7 @@ public sealed partial class GogArchiveInventoryViewModel
             UpdateIgnoredImportRows(snapshot);
             FilterImportRows();
         }
-        ResetOverview();
+        if (resetOverview) ResetOverview();
         _recoveryPlan = null;
         RecoveryRows = [];
         ReceiptRows = [];

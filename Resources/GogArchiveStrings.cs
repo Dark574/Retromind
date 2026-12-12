@@ -8,13 +8,19 @@ public static class GogArchiveStrings
     public static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
+    public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
+    public static string ManageOriginalApprovals => Get("Original.Manage", "Manage automatic removal approvals");
+    public static string ApproveAutomaticRemoval => Get("Original.AutomaticRemoval", "Approve automatic removal");
+    public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
+    public static string SearchOriginals => Get("Original.Search", "Search games, DLCs or installer files");
+    public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
     public static string OriginalSelection => Get("Original.Selection", "{0} selected · {1} without a replacement variant");
     public static string OriginalSelectWithVariant => Get("Original.SelectWithVariant", "Select sets with a variant");
     public static string OriginalProvenVariant => Get("Original.ProvenVariant", "Documented by package receipts");
     public static string OriginalManualVariant => Get("Original.ManualVariant", "Choose the replacement allowed for these files.");
     public static string OriginalEmpty => Get("Original.Empty", "No original installer sets to review.");
     public static string OriginalProgress => Get("Original.Progress", "{0} of {1} sets saved · {2} read");
-    public static string OriginalCleanupHistory => Get("Original.CleanupHistory", "Original installer cleanup status");
+    public static string OriginalCleanupHistory => Get("Original.CleanupHistory", "Cleanup history");
     public static string OriginalTitle => Get("Original.Title", "Approve original installers…");
     public static string OriginalExplanation => Get("Original.Explanation", "Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.");
     public static string OriginalVariant => Get("Original.Variant", "Allowed replacement variant");
@@ -61,7 +67,6 @@ public static class GogArchiveStrings
     public static string ArchiveAttention => Get("Manager.ArchiveAttention", "Archive-wide findings");
     public static string ProductFindings => Get("Manager.ProductFindings", "Package receipt findings");
     public static string VerificationFindings => Get("Manager.VerificationFindings", "Findings from the last verification");
-    public static string DocumentedGenerations => Get("Manager.DocumentedGenerations", "Documented installer generations");
     public static string OfflineIntegrityScope => Get("Integrity.Scope", "Checks documented generations against stored SHA-256 values.");
     public static string CheckInstallerIntegrity => Get("Integrity.CheckInstaller", "Check installer");
     public static string CheckAllIntegrity => Get("Integrity.CheckAll", "Check entire archive");
@@ -92,17 +97,11 @@ public static class GogArchiveStrings
     public static string QueueMarkedUpdates => Get("Queue.Marked", "Queue marked updates");
     public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
     public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
-    public static string CleanupPreview => Get("Cleanup.Preview", "Archive cleanup");
-    public static string CleanupShowProtected => Get("Cleanup.ShowProtected", "Show protected installers");
-    public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Approve removal of the old installer");
-    public static string CleanupVerifiedReplacement => Get("Cleanup.VerifiedReplacement", "GOG evidence available");
+    public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Remove old installer");
+    public static string CleanupSafety => Get("Cleanup.Safety", "Removal requires approval and a verified replacement.");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
-    public static string CleanupReadOnly => Get("Cleanup.ReadOnly", "The preview itself is read-only. Removal requires permission and a verified replacement.");
-    public static string CleanupApprove => Get("Cleanup.Approve", "Approve marked originals");
-    public static string CleanupMarkOriginals => Get("Cleanup.MarkOriginals", "Mark original set for approval");
-    public static string CleanupRetry => Get("Cleanup.Retry", "Retry selected cleanup");
-    public static string CleanupNote => Get("Cleanup.Note", "Unrecorded files are protected. A check reflects the files and cooperating processes observed at that time.");
+    public static string CleanupRetry => Get("Cleanup.Retry", "Retry cleanup");
     public static string CleanupCheck => Get("Cleanup.Check", "Check predecessor and replacement");
     public static string CleanupPrevious => Get("Cleanup.Previous", "Predecessor");
     public static string CleanupReplacement => Get("Cleanup.Replacement", "Replacement");

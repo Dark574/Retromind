@@ -248,10 +248,8 @@ public sealed partial class GogArchiveInventoryViewModel
         CompareProductInstallers.Cancel();
         ChangeProductFolder.Cancel();
         OpenProductFolder.Cancel();
-        OpenCleanupPreview.Cancel();
-        LoadCleanupPreview.Cancel();
         CheckCleanup.Cancel();
-        ApproveCleanup.Cancel();
+        RevokeOriginal.Cancel();
         RetryCleanup.Cancel();
         RemoveReviewedInstaller.Cancel();
         CheckIntegrity.Cancel();

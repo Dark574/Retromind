@@ -143,6 +143,11 @@ internal sealed partial class DesktopDownloadWorkflow
         {
             if (owner.IsVisible) await DesktopDialogs.ShowInfoAsync(owner, GogArchiveStrings.OriginalError);
         }
+        finally
+        {
+            if (_gogArchiveWindow is { DataContext: GogArchiveInventoryViewModel archive } window && window != owner)
+                archive.ArchiveMetadataChanged();
+        }
     }
 
     private static DownloadStore? StoreFor(MediaItem? item)

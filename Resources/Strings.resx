@@ -3484,29 +3484,14 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
     <value>GOG temporarily limited access to installer metadata.</value>
   </data>
-  <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
-    <value>Archive cleanup</value>
-  </data>
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Keep all installer versions</value>
   </data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
     <value>Remove superseded installers after successful replacement</value>
   </data>
-  <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
-    <value>The preview itself is read-only. Removal requires permission and a verified replacement.</value>
-  </data>
-  <data name="GogArchive.Cleanup.Note" xml:space="preserve">
-    <value>Sets without GOG evidence require individual approval. The check covers the observed files and cooperating processes.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ShowProtected" xml:space="preserve">
-    <value>Show protected installers</value>
-  </data>
   <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
-    <value>Approve removal of the old installer</value>
-  </data>
-  <data name="GogArchive.Cleanup.VerifiedReplacement" xml:space="preserve">
-    <value>GOG evidence available</value>
+    <value>Remove old installer</value>
   </data>
   <data name="GogArchive.Cleanup.ManualConfirm" xml:space="preserve">
     <value>Permanently remove the listed installer files once the replacement has been fully verified?</value>
@@ -3553,12 +3538,6 @@ Imported original installers still require separate approval before deletion.</v
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>
-  </data>
-  <data name="GogArchive.Cleanup.Summary" xml:space="preserve">
-    <value>{0} possible candidates · {1} potentially reclaimable</value>
-  </data>
-  <data name="GogArchive.Cleanup.Size" xml:space="preserve">
-    <value>{0} documented</value>
   </data>
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} read for verification</value>
@@ -3617,35 +3596,8 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Cleanup.Reason.LeaseMissing" xml:space="preserve">
     <value>The existing archive lock could not be verified</value>
   </data>
-  <data name="GogArchive.Cleanup.Origin.Unspecified" xml:space="preserve">
-    <value>Origin undocumented in this receipt</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Downloaded" xml:space="preserve">
-    <value>Downloaded and published by Retromind</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Adopted" xml:space="preserve">
-    <value>Verified and adopted in place</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
-    <value>Restored from metadata backup</value>
-  </data>
-  <data name="GogArchive.Cleanup.Approve" xml:space="preserve">
-    <value>Approve marked originals</value>
-  </data>
   <data name="GogArchive.Cleanup.Retry" xml:space="preserve">
-    <value>Retry selected cleanup</value>
-  </data>
-  <data name="GogArchive.Cleanup.MarkOriginals" xml:space="preserve">
-    <value>Mark original set for approval</value>
-  </data>
-  <data name="GogArchive.Cleanup.SelectOriginals" xml:space="preserve">
-    <value>Mark the original installer sets to approve.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ApprovePrompt" xml:space="preserve">
-    <value>Approve removal of these original installer files after verification?</value>
-  </data>
-  <data name="GogArchive.Cleanup.Result" xml:space="preserve">
-    <value>{0} confirmed removed · {1} logical bytes · {2} pending</value>
+    <value>Retry cleanup</value>
   </data>
   <data name="GogArchive.Cleanup.Block.Replacement" xml:space="preserve">
     <value>Cleanup blocked by incomplete or changed replacement</value>
@@ -3712,9 +3664,6 @@ Imported original installers still require separate approval before deletion.</v
   </data>
   <data name="GogArchive.Manager.ProductFindings" xml:space="preserve">
     <value>Package receipt findings</value>
-  </data>
-  <data name="GogArchive.Manager.DocumentedGenerations" xml:space="preserve">
-    <value>Documented installer generations</value>
   </data>
   <data name="GogArchive.Integrity.Scope" xml:space="preserve">
     <value>This offline check compares all documented installer generations with the SHA-256 checksums in their package receipts.</value>
@@ -3813,7 +3762,7 @@ Imported original installers still require separate approval before deletion.</v
     <value>GOG offers a newer installer ({0}).</value>
   </data>
   <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
-    <value>Original installer cleanup status</value>
+    <value>Cleanup history</value>
   </data>
   <data name="GogArchive.Original.Cleanup.Waiting" xml:space="preserve">
     <value>Approved – awaiting replacement</value>
@@ -3873,4 +3822,15 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Choose the replacement allowed for these files.</value></data>
   <data name="GogArchive.Original.Empty" xml:space="preserve"><value>No original installer sets to review.</value></data>
   <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} of {1} sets saved · {2} read</value></data>
+  <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer sets</value></data>
+  <data name="GogArchive.Original.Manage" xml:space="preserve"><value>Manage automatic removal approvals</value></data>
+  <data name="GogArchive.Original.AutomaticRemoval" xml:space="preserve"><value>Approve automatic removal</value></data>
+  <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Revoke removal approval</value></data>
+  <data name="GogArchive.Original.Search" xml:space="preserve"><value>Search games, DLCs or installer files</value></data>
+  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>All cleanup statuses</value></data>
+  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Cleanup candidates</value></data>
+  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Cleanup needs attention</value></data>
+  <data name="GogArchive.Cleanup.RevokeConfirm" xml:space="preserve"><value>Revoke automatic removal approval for {0}?</value></data>
+  <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Cleanup run finished. See the status for this installer set.</value></data>
+  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Removal requires approval and a verified replacement.</value></data>
 </root>

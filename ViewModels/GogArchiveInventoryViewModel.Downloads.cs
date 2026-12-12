@@ -95,24 +95,27 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (_disposed || ConfirmedSelectionFor(Root) == null)
             return;
-        ResetCleanupPreview();
+        _lastComparison = null;
+        ArchiveMetadataChanged();
+    }
+
+    internal void ArchiveMetadataChanged()
+    {
+        if (_disposed) return;
         _refreshPublishedArchive = true;
         TryRefreshPublishedArchive();
-        RequestCleanupPreviewRefresh();
     }
 
     private void TryRefreshPublishedArchive()
     {
-        if (!_refreshPublishedArchive || _disposed || !LoadAssignments.CanExecute(null))
+        if (!_refreshPublishedArchive || _disposed || LoadAssignments.IsRunning || !LoadAssignments.CanExecute(null))
             return;
         _refreshPublishedArchive = false;
-        _lastComparison = null;
         LoadAssignments.Execute(null);
     }
 
     internal void RefreshConfiguredArchive()
     {
-        ResetCleanupPreview();
         _refreshConfiguredArchive = true;
         TryRefreshConfiguredArchive();
     }

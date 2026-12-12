@@ -22,6 +22,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
     private double _progress;
     private bool _markingRows;
     private Row? _selected;
+    private string _search = string.Empty;
 
     internal GogOriginalApprovalsViewModel(GogArchiveManifestStore store, DownloadSettings settings,
         IReadOnlySet<GogOriginalKey>? scope, bool offer, Func<string, CancellationToken, Task<IReadOnlyList<GogOriginalVariant>>> loadVariants)
@@ -43,13 +44,41 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
     }
 
     public bool IsOffer { get; }
-    public bool IsEmpty => Rows.Count == 0;
-    public string SelectionSummary => string.Format(GogArchiveStrings.OriginalSelection, Rows.Count(r => r.Marked),
-        Rows.Count(r => r.Marked && r.Variant == null));
+    public bool IsEmpty => VisibleRows.Count == 0;
+    public string SelectionSummary => string.Format(GogArchiveStrings.OriginalSelection, VisibleRows.Count(r => r.Marked),
+        VisibleRows.Count(r => r.Marked && r.Variant == null));
     public bool Busy => _operation != null;
     public double Progress { get => _progress; private set => SetProperty(ref _progress, value); }
     public string Message { get => _message; private set => SetProperty(ref _message, value); }
     public IReadOnlyList<Row> Rows { get; private set; } = [];
+    private IReadOnlyList<Row> _visibleRows = [];
+    public IReadOnlyList<Row> VisibleRows => _visibleRows;
+    public string Search
+    {
+        get => _search;
+        set
+        {
+            if (SetProperty(ref _search, value ?? string.Empty))
+            {
+                RefreshVisibleRows(Selected?.Set.Key);
+                Changed();
+            }
+        }
+    }
+
+    private bool MatchesSearch(Row row)
+    {
+        var term = Search.Trim();
+        return term.Length == 0 || row.Title.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+            row.Source.Contains(term, StringComparison.CurrentCultureIgnoreCase) || row.Set.Key.ProductId.Contains(term, StringComparison.Ordinal);
+    }
+
+    private void RefreshVisibleRows(GogOriginalKey? selection)
+    {
+        SetProperty(ref _visibleRows, Rows.Where(MatchesSearch).ToArray(), nameof(VisibleRows));
+        Selected = VisibleRows.FirstOrDefault(row => row.Set.Key == selection) ?? VisibleRows.FirstOrDefault();
+    }
+
     public Row? Selected
     {
         get => _selected;
@@ -82,10 +111,12 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
                         row.Variant = old.Variant;
                     row.Marked = old.Marked;
                 }
+                else if (!IsOffer && _scope?.Count == 1)
+                    row.Marked = true;
                 return row;
             }).ToArray();
         OnPropertyChanged(nameof(Rows));
-        Selected = Rows.FirstOrDefault(r => r.Set.Key == selectedKey) ?? Rows.FirstOrDefault();
+        RefreshVisibleRows(selectedKey);
         Changed();
     }
 
@@ -97,7 +128,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         _markingRows = true;
         try
         {
-            foreach (var row in Rows)
+            foreach (var row in VisibleRows)
                 row.Marked = !row.Set.Protected && (!withVariant || row.Variant != null);
         }
         finally { _markingRows = false; Changed(); }
@@ -105,13 +136,13 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
 
     private bool MarkedFor(Func<Row, bool> predicate)
     {
-        var selected = Rows.Where(r => r.Marked).ToArray();
+        var selected = VisibleRows.Where(r => r.Marked).ToArray();
         return !Busy && selected.Length > 0 && selected.All(predicate);
     }
 
     private async Task<bool> ApplyAsync(GogOriginalDecisionKind kind)
     {
-        var choices = Rows.Where(r => kind == GogOriginalDecisionKind.Later || r.Marked)
+        var choices = (kind == GogOriginalDecisionKind.Later ? Rows : VisibleRows.Where(r => r.Marked))
             .Select(r => new GogOriginalSelection(r.Set, kind, r.Variant)).ToArray();
         var total = choices.Where(x => kind == GogOriginalDecisionKind.Approved && x.Set.Generation == null &&
             !(x.Set.Current && x.Set.Decision?.LocalParts.Length > 0)).Sum(x => x.Set.Parts.Sum(p => p.Stamp.Size));
@@ -140,7 +171,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
                 catch (Exception ex) when (IsReadError(ex))
                 {
                     Rows = [];
-                    Selected = null;
+                    RefreshVisibleRows(null);
                     OnPropertyChanged(nameof(Rows));
                     throw;
                 }
@@ -190,6 +221,11 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         LoadVariants.NotifyCanExecuteChanged();
     }
 
+    internal static string DescribeDecision(GogOriginalSet set) => set.Protected ? GogArchiveStrings.OriginalProtected :
+        set.Decision == null ? GogArchiveStrings.OriginalOpen :
+            !set.Approved && set.Decision.Kind == GogOriginalDecisionKind.Approved ? GogArchiveStrings.OriginalChanged :
+            GogArchiveStrings.Get("Original." + set.Decision.Kind, set.Decision.Kind.ToString());
+
     public sealed class Row : ViewModelBase
     {
         private readonly Action _changed;
@@ -211,10 +247,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         public string PlatformLanguage => $"{Set.Platform} · {Set.ProvenVariant?.Language ?? "–"}";
         public string Files => string.Join(Environment.NewLine, Set.Parts.Select(p => $"{p.Name} · {GogInstallSpaceService.FormatByteSize(p.Stamp.Size)}"));
         public bool CanChoose => !Set.Protected && Set.ProvenVariant == null;
-        public string Status => Set.Protected ? GogArchiveStrings.OriginalProtected :
-            Set.Decision == null ? GogArchiveStrings.OriginalOpen :
-            !Set.Approved && Set.Decision.Kind == GogOriginalDecisionKind.Approved ? GogArchiveStrings.OriginalChanged :
-            GogArchiveStrings.Get("Original." + Set.Decision.Kind, Set.Decision.Kind.ToString());
+        public string Status => DescribeDecision(Set);
         public bool Marked { get => _marked; set { if (SetProperty(ref _marked, value)) _changed(); } }
         public GogOriginalVariant? Variant { get => _variant; set { if (SetProperty(ref _variant, value)) _changed(); } }
         public IReadOnlyList<GogOriginalVariant> Options { get; private set; } = [];

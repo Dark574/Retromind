@@ -20,7 +20,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
     [InlineData("alpha 1.12.0.19", "beta_1.12.0.18", false)]
     [InlineData("alpha 1.12.0.20", "alpha_1.12.0.18", false)]
     [InlineData("1.12.0.19", "alpha_1.12.0.18", false)]
-    public async Task ManualCleanupRequiresCorroboratedPrereleaseNameAndRefreshesAnOpenPreview(
+    public async Task ManualCleanupRequiresCorroboratedPrereleaseNameAndRefreshesTheArchiveOverview(
         string offered, string oldLabel, bool candidateExpected)
     {
         using var fixture = new Fixture();
@@ -37,8 +37,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings,
             () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store);
         await vm.LoadAssignments.ExecuteAsync(null);
-        await vm.OpenCleanupPreview.ExecuteAsync(null);
-        Assert.Empty(vm.CleanupRows);
+        Assert.Null(Assert.Single(vm.SelectedInstallerSets).Manual);
+        Assert.False(vm.CheckInstallerIntegrity.CanExecute(null));
 
         var replacement = await fixture.Publish(product, offered, "provider payload",
             installerFileName: "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe");
@@ -46,7 +46,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         {
             vm.ArchivePublished();
             await vm.LoadAssignments.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
-            await vm.LoadCleanupPreview.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+            vm.TitleSearch = "Found";
+            vm.CleanupFilter = vm.OverviewCleanupOptions[1];
             Assert.False(monitor.HasActivity());
         }
 
@@ -54,7 +55,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments).BoundInstallers);
         if (candidateExpected)
         {
-            var candidate = Assert.Single(vm.CleanupRows).Manual!;
+            var candidate = Assert.Single(vm.SelectedInstallerSets).Manual!;
             Assert.Equal(reference, candidate.Installer);
             Assert.Equal("alpha 1.12.0.18", candidate.Version);
             Assert.Equal(replacement.GenerationId, candidate.Replacement.GenerationId);
@@ -63,14 +64,14 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             await vm.RemoveReviewedInstaller.ExecuteAsync(null);
         }
         else
-            Assert.Empty(vm.CleanupRows);
+            Assert.Empty(vm.SelectedInstallerSets);
         Assert.True(File.Exists(old));
         Assert.True(File.Exists(part));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
     }
 
     [Fact]
-    public async Task CleanupViewDefaultsToReviewableSetsAndStillRequiresExplicitConfirmation()
+    public async Task CleanupFilterShowsReviewableSetsAndRemovalRequiresExplicitConfirmation()
     {
         using var fixture = new Fixture();
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
@@ -85,21 +86,24 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
                 confirmation = message;
                 return Task.FromResult(false);
             }, fixture.Store);
-        await model.OpenCleanupPreview.ExecuteAsync(null);
+        await model.LoadAssignments.ExecuteAsync(null);
 
-        var candidate = Assert.Single(model.CleanupRows);
-        Assert.True(candidate.CanManualRemove);
-        Assert.Equal("1.3.1.0", candidate.Previous);
-        Assert.Equal("1.3.1.2", candidate.Replacement);
-        Assert.DoesNotContain(current.GenerationId[..12], candidate.Replacement);
-        model.ShowProtectedCleanup = true;
-        Assert.Equal(3, model.CleanupRows.Count);
-        Assert.Same(candidate, model.SelectedCleanup);
-        model.ShowProtectedCleanup = false;
-        Assert.Same(candidate, Assert.Single(model.CleanupRows));
+        Assert.Equal(3, model.SelectedInstallerSets.Count);
+        model.CleanupFilter = model.OverviewCleanupOptions[1];
+        var selected = Assert.Single(model.SelectedInstallerSets);
+        Assert.Same(selected, model.SelectedOverviewGeneration);
+        Assert.True(model.CanRemoveReviewedInstaller);
+        var candidate = Assert.IsType<GogArchiveManualCleanupRow>(selected.Manual);
+        Assert.Equal("1.3.1.0", selected.Version);
+        Assert.Equal("1.3.1.2", candidate.Replacement.VersionLabel);
+        Assert.Equal(current.GenerationId, candidate.Replacement.GenerationId);
+        model.CleanupFilter = model.OverviewCleanupOptions[0];
+        Assert.Equal(3, model.SelectedInstallerSets.Count);
+        Assert.Same(selected, model.SelectedOverviewGeneration);
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
-        Assert.Contains("setup-1.bin", confirmation);
-        Assert.Contains(candidate.Size, confirmation);
+        Assert.Contains(Path.Combine(old.SourceDirectory, "setup-1.bin"), confirmation);
+        Assert.Contains(Path.Combine(current.SourceDirectory, "setup-1.bin"), confirmation);
+        Assert.DoesNotContain("other language", confirmation);
         Assert.All(fixture.PayloadPaths(), path => Assert.True(File.Exists(path)));
         Assert.True(File.Exists(fixture.PartPath(old)));
         Assert.True(File.Exists(fixture.PartPath(current)));

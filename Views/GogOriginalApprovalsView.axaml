@@ -4,8 +4,11 @@
         Title="{x:Static p:GogArchiveStrings.OriginalTitle}" Width="1020" Height="700" MinWidth="680" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="16" RowSpacing="10">
-        <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalExplanation}" TextWrapping="Wrap" />
-        <ListBox Grid.Row="1" Name="InstallerList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" IsEnabled="{Binding !Busy}">
+        <StackPanel Spacing="8">
+            <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalExplanation}" TextWrapping="Wrap" />
+            <TextBox Name="ApprovalSearch" Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchOriginals}" IsEnabled="{Binding !Busy}" />
+        </StackPanel>
+        <ListBox Grid.Row="1" Name="InstallerList" ItemsSource="{Binding VisibleRows}" SelectedItem="{Binding Selected}" IsEnabled="{Binding !Busy}">
             <ListBox.Styles>
                 <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
             </ListBox.Styles>

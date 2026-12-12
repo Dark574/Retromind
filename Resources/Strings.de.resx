@@ -3486,29 +3486,14 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="Downloads.Reason.GogRateLimited" xml:space="preserve">
     <value>GOG hat den Zugriff auf Installer-Metadaten vorübergehend begrenzt.</value>
   </data>
-  <data name="GogArchive.Cleanup.Preview" xml:space="preserve">
-    <value>Archivbereinigung</value>
-  </data>
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Alle Installer-Versionen behalten</value>
   </data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
     <value>Veraltete Installer nach erfolgreichem Ersatz automatisch entfernen</value>
   </data>
-  <data name="GogArchive.Cleanup.ReadOnly" xml:space="preserve">
-    <value>Die Vorschau selbst ist schreibgeschützt. Eine Entfernung erfordert die Freigabe und einen verifizierten Ersatz.</value>
-  </data>
-  <data name="GogArchive.Cleanup.Note" xml:space="preserve">
-    <value>Sätze ohne GOG-Nachweis erfordern eine einzelne Freigabe. Die Prüfung gilt für die beobachteten Dateien und kooperierenden Prozesse.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ShowProtected" xml:space="preserve">
-    <value>Geschützte Installer anzeigen</value>
-  </data>
   <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
-    <value>Alten Installer zur Löschung freigeben</value>
-  </data>
-  <data name="GogArchive.Cleanup.VerifiedReplacement" xml:space="preserve">
-    <value>GOG-Nachweis vorhanden</value>
+    <value>Alten Installer entfernen</value>
   </data>
   <data name="GogArchive.Cleanup.ManualConfirm" xml:space="preserve">
     <value>Die aufgeführten Dateien endgültig entfernen, nachdem der Ersatz vollständig geprüft wurde?</value>
@@ -3555,12 +3540,6 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
-  </data>
-  <data name="GogArchive.Cleanup.Summary" xml:space="preserve">
-    <value>{0} mögliche Kandidaten · {1} potenziell freigebbarer Speicher</value>
-  </data>
-  <data name="GogArchive.Cleanup.Size" xml:space="preserve">
-    <value>{0} laut Paketbeleg</value>
   </data>
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} zur Prüfung gelesen</value>
@@ -3619,35 +3598,8 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Cleanup.Reason.LeaseMissing" xml:space="preserve">
     <value>Die vorhandene Archivsperre konnte nicht verifiziert werden</value>
   </data>
-  <data name="GogArchive.Cleanup.Origin.Unspecified" xml:space="preserve">
-    <value>Herkunft in diesem Beleg nicht dokumentiert</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Downloaded" xml:space="preserve">
-    <value>Von Retromind heruntergeladen und veröffentlicht</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Adopted" xml:space="preserve">
-    <value>Am Originalspeicherort geprüft und übernommen</value>
-  </data>
-  <data name="GogArchive.Cleanup.Origin.Restored" xml:space="preserve">
-    <value>Aus einer Metadatensicherung wiederhergestellt</value>
-  </data>
-  <data name="GogArchive.Cleanup.Approve" xml:space="preserve">
-    <value>Markierte Originale freigeben</value>
-  </data>
   <data name="GogArchive.Cleanup.Retry" xml:space="preserve">
-    <value>Ausgewählte Bereinigung wiederholen</value>
-  </data>
-  <data name="GogArchive.Cleanup.MarkOriginals" xml:space="preserve">
-    <value>Originalsatz zur Freigabe markieren</value>
-  </data>
-  <data name="GogArchive.Cleanup.SelectOriginals" xml:space="preserve">
-    <value>Markiere die Original-Installer-Sätze zur Freigabe.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ApprovePrompt" xml:space="preserve">
-    <value>Diese Original-Installer nach erfolgreicher Prüfung zur Löschung freigeben?</value>
-  </data>
-  <data name="GogArchive.Cleanup.Result" xml:space="preserve">
-    <value>{0} bestätigt entfernt · {1} logische Dateigröße · {2} ausstehend</value>
+    <value>Bereinigung wiederholen</value>
   </data>
   <data name="GogArchive.Cleanup.Block.Replacement" xml:space="preserve">
     <value>Bereinigung wegen unvollständigem oder verändertem Ersatz gesperrt</value>
@@ -3714,9 +3666,6 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   </data>
   <data name="GogArchive.Manager.ProductFindings" xml:space="preserve">
     <value>Befunde zu Paketbelegen</value>
-  </data>
-  <data name="GogArchive.Manager.DocumentedGenerations" xml:space="preserve">
-    <value>Dokumentierte Installer-Generationen</value>
   </data>
   <data name="GogArchive.Integrity.Scope" xml:space="preserve">
     <value>Diese Offline-Prüfung vergleicht alle dokumentierten Installer-Generationen mit den SHA-256-Prüfsummen aus ihren Paketbelegen.</value>
@@ -3815,7 +3764,7 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
     <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
   <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
-    <value>Bereinigungsstatus der Originalinstaller</value>
+    <value>Bereinigungshistorie</value>
   </data>
   <data name="GogArchive.Original.Cleanup.Waiting" xml:space="preserve">
     <value>Freigegeben – wartet auf Ersatz</value>
@@ -3875,4 +3824,15 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Lege fest, welche Ersatzvariante für diese Dateien zulässig ist.</value></data>
   <data name="GogArchive.Original.Empty" xml:space="preserve"><value>Keine Originalinstaller zur Prüfung vorhanden.</value></data>
   <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} von {1} Sätzen gespeichert · {2} gelesen</value></data>
+  <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer-Sätze</value></data>
+  <data name="GogArchive.Original.Manage" xml:space="preserve"><value>Automatische Löschfreigaben verwalten</value></data>
+  <data name="GogArchive.Original.AutomaticRemoval" xml:space="preserve"><value>Automatische Löschung freigeben</value></data>
+  <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Löschfreigabe widerrufen</value></data>
+  <data name="GogArchive.Original.Search" xml:space="preserve"><value>Spiele, DLCs oder Installer-Dateien suchen</value></data>
+  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>Alle Bereinigungsstatus</value></data>
+  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
+  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
+  <data name="GogArchive.Cleanup.RevokeConfirm" xml:space="preserve"><value>Die automatische Löschfreigabe für {0} widerrufen?</value></data>
+  <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
+  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Das Entfernen setzt eine Freigabe und einen verifizierten Ersatz voraus.</value></data>
 </root>

@@ -35,7 +35,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public bool IsIntegrityRunning { get => _isIntegrityRunning; private set => SetProperty(ref _isIntegrityRunning, value); }
 
-    public IntegrityPanel? InstallerIntegrity => SelectedOverviewGeneration?.Receipt.GenerationId is { } generation &&
+    public IntegrityPanel? InstallerIntegrity => SelectedOverviewGeneration?.Receipt?.GenerationId is { } generation &&
         _installerChecks.TryGetValue(generation, out var panel) ? panel : null;
 
     // Keep an active check and its cancel button reachable when the user selects a different generation.

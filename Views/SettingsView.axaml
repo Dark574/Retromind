@@ -1176,7 +1176,7 @@
                                     <Button Content="{x:Static p:GogArchiveStrings.CleanupRemove}"
                                             Command="{Binding AllowGogCleanupCommand}" />
                                 </WrapPanel>
-                                <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupSafety}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

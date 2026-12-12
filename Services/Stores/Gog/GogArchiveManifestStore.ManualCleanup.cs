@@ -18,8 +18,8 @@ internal sealed partial class GogArchiveManifestStore
         if (preview.Overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             return preview;
         var manual = await Task.Run(() => FindManualCleanupRows(selection, preview, ct), ct).ConfigureAwait(false);
-        var originals = await Task.Run(() => ReadOriginalCleanupStatus(selection, preview, ct), ct).ConfigureAwait(false);
-        return preview with { ManualRows = manual, Originals = originals };
+        var (originals, sets) = await Task.Run(() => ReadOriginalCleanupStatus(selection, preview, ct), ct).ConfigureAwait(false);
+        return preview with { ManualRows = manual, Originals = originals, OriginalSets = sets };
     }
 
     private static IReadOnlyList<GogArchiveManualCleanupRow> FindManualCleanupRows(DownloadSettings selection,

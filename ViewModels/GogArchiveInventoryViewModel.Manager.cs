@@ -16,6 +16,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private readonly HashSet<string> _expandedFamilies = new(StringComparer.Ordinal);
     private IReadOnlyList<ArchiveTableRow> _archiveRows = [];
     private ArchiveTableRow? _selectedArchiveRow;
+    private bool _updatingArchiveRows;
     private GogArchiveOfferSnapshot? _knownUpdates;
 
     private readonly HashSet<GogOriginalKey> _newOriginals = [];
@@ -57,7 +58,12 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand ToggleDlcGroup { get; private set; } = null!;
     public ImportColumnLayout ArchiveColumns { get; } = new() { Status = new(1.6, GridUnitType.Star) };
     public bool IsArchiveHome => SelectedArchiveTab == 0;
-    public bool IsCleanupPage => SelectedArchiveTab == 1;
+    private int _selectedArchiveTab;
+    public int SelectedArchiveTab
+    {
+        get => _selectedArchiveTab;
+        set { if (SetProperty(ref _selectedArchiveTab, value)) RefreshArchiveNavigation(); }
+    }
     public bool IsImportPage => SelectedArchiveTab == 2;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
     public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
@@ -117,7 +123,7 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _selectedArchiveRow;
         set
         {
-            if (!SetProperty(ref _selectedArchiveRow, value))
+            if (_updatingArchiveRows || !SetProperty(ref _selectedArchiveRow, value))
                 return;
             SelectedOverviewProduct = value?.Product;
             RefreshLocalProduct();
@@ -155,8 +161,8 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (ConfirmedSelectionFor(Root) is not { } settings || ShowOriginals == null) return;
             await ShowOriginals(settings, null, false);
-            RequestCleanupPreviewRefresh();
-        });
+            ArchiveMetadataChanged();
+        }, () => CanEditCleanup() && ShowOriginals != null);
         BackToArchive = new AsyncRelayCommand(async () =>
         {
             if (IsImportPage) await FinishOriginalImportAsync();
@@ -206,12 +212,12 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         OnPropertyChanged(nameof(IsArchiveHome));
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
-        OnPropertyChanged(nameof(IsCleanupPage));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
         OnPropertyChanged(nameof(IsProviderVerificationPage));
         if (!IsArchiveHome)
             ConfirmArchiveIntegrity = false;
+        RefreshCleanupCommands();
         RequestArchiveIntegrity.NotifyCanExecuteChanged();
         CheckInstallerIntegrity.NotifyCanExecuteChanged();
     }
@@ -258,7 +264,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var selection = SelectedArchiveRow?.Product.Id;
         var rows = new List<ArchiveTableRow>();
         var discoveryFilter = !string.IsNullOrWhiteSpace(TitleSearch) || StatusFilter?.Key != null ||
-            PlatformFilter?.Key != null || LanguageFilter?.Key != null;
+            PlatformFilter?.Key != null || LanguageFilter?.Key != null || CleanupFilter?.Key != null;
         var found = new HashSet<string>(OverviewProducts.Select(row => row.Id), StringComparer.Ordinal);
         foreach (var family in _overviewProducts.Where(row => row.Registered).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
         {
@@ -273,7 +279,9 @@ public sealed partial class GogArchiveInventoryViewModel
             if (parent == null || expanded)
                 rows.AddRange(children.Select(child => new ArchiveTableRow(child, ArchiveColumns, false, false, parent != null, HasAttention(child))));
         }
-        ArchiveRows = rows;
+        _updatingArchiveRows = true;
+        try { ArchiveRows = rows; }
+        finally { _updatingArchiveRows = false; }
         SelectedArchiveRow = rows.FirstOrDefault(row => row.Product.Id == selection) ?? rows.FirstOrDefault();
         RefreshArchiveHeader();
         RefreshLocalProduct();

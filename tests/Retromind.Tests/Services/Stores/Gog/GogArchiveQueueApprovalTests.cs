@@ -312,6 +312,73 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(6, reads.Count);
     }
 
+    [Fact]
+    public async Task ArchiveOverviewKeepsDlcAndOriginalSelectionAcrossApprovalRevocationAndCleanup()
+    {
+        using var f = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var scope = await ApproveParts(f, parent: "22", twice: true);
+        var baseFile = f.Root.CreateFile("Archive/Game/setup_game_22_1.1.exe", "base installer");
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await f.Store.SaveAsync(f.Settings, await f.Store.LoadAsync(f.Settings),
+            new("22", "Game 22", "Game", InstallerSets: [new("Game", Path.GetFileName(baseFile))]))).Status);
+        var receipt = await f.Publish("11", "replacement", "new", parent: "22", originalOrder: scope);
+        var old = f.Root.GetPath("Archive/Game/" + OriginalExe);
+        var other = f.Root.GetPath("Archive/Game/setup_game_11_1.2.exe");
+        string? retry = null;
+        IReadOnlySet<GogOriginalKey>? opened = null;
+        using var model = new Retromind.ViewModels.GogArchiveInventoryViewModel(api.Inventory, () => f.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), f.Store,
+            runCleanup: (settings, target, approvals, ct) =>
+            {
+                retry = target;
+                return f.Store.RunCleanupAsync(settings, [ArchiveProof(f, receipt, scope)], () => true, target, approvals, ct);
+            });
+        model.ShowOriginals = (settings, requested, offer) => { opened = requested; return Task.CompletedTask; };
+        using (var monitor = new GogArchiveManifestTests.OpenMonitor([baseFile, old, other, f.PartPath(receipt)]))
+        {
+            await model.LoadAssignments.ExecuteAsync(null);
+            var parent = Assert.Single(model.ArchiveRows);
+            model.ToggleDlcGroup.Execute(parent);
+            model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == "11");
+            model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
+            Assert.True(model.CanRevokeOriginal);
+            Assert.True(model.CanRetryCleanup);
+            Assert.False(model.CanApproveOriginal);
+            Assert.False(monitor.HasActivity());
+        }
+
+        // Revoke only the other set in the same folder and refresh the view.
+        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == Path.GetFileName(other));
+        await model.RevokeOriginal.ExecuteAsync(null);
+        await model.LoadAssignments.ExecutionTask!;
+        Assert.Equal(Path.GetFileName(other), model.SelectedOverviewGeneration?.Name);
+        Assert.True(model.CanApproveOriginal);
+        Assert.False(model.CanRetryCleanup);
+        Assert.Equal("11", model.SelectedArchiveRow?.Product.Id);
+        Assert.Equal(2, model.ArchiveRows.Count);
+        await model.ApproveOriginal.ExecuteAsync(null);
+        Assert.Equal("11", Assert.Single(opened!).ProductId);
+        Assert.Equal(Path.GetFileName(other), Assert.Single(opened!).Installer.FileName);
+        await model.LoadAssignments.ExecutionTask!;
+
+        model.TitleSearch = "Game 11";
+        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
+        var expected = model.SelectedOverviewGeneration.Original!.Decision!.Revision;
+        await model.RetryCleanup.ExecuteAsync(null);
+        await model.LoadAssignments.ExecutionTask!;
+        Assert.Equal(expected.ToString("N"), retry);
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(other));
+        Assert.True(File.Exists(baseFile));
+        Assert.True(File.Exists(f.PartPath(receipt)));
+        Assert.Equal("Game 11", model.TitleSearch);
+        Assert.Equal(OriginalExe, model.SelectedOverviewGeneration?.Name);
+        Assert.Equal("Cleaned", Assert.Single(model.SelectedOverviewGeneration!.History).State);
+        Assert.Equal(2, model.SelectedOverviewGeneration.CleanupSteps.Count);
+        Assert.False(model.CanRetryCleanup);
+        Assert.Empty(api.RequestPaths);
+    }
+
     private static DownloadJob ReadQueueJob(string path) => Assert.Single(
         JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllBytes(path))!.Jobs);
 }

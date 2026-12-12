@@ -32,11 +32,14 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
 {
+    internal IReadOnlyList<GogOriginalSet> OriginalSets { get; init; } = [];
     internal IReadOnlyList<GogOriginalCleanupStatus> Originals { get; init; } = [];
     internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
 }
 
-internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null);
+internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null,
+    GogOriginalKey? Key = null, string? Generation = null, Guid? RetryRevision = null,
+    IReadOnlyList<string>? Files = null, GogArchiveCleanupProgress? Progress = null);
 
 internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
     string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,
