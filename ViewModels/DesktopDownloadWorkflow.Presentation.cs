@@ -64,7 +64,8 @@ internal sealed partial class DesktopDownloadWorkflow
             manifestStore: _cleanupArchive, enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
-            openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null);
+            openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
+            profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly);
         model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 
 namespace Retromind.Models;
@@ -135,6 +136,14 @@ public class AppSettings
 
     public double TreeColumnWidth { get; set; } = 250;
     public double DetailColumnWidth { get; set; } = 300;
+
+    [JsonConverter(typeof(GogArchiveColumnWidthsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? GogArchiveOverviewColumnWidths { get; set; }
+
+    [JsonConverter(typeof(GogArchiveColumnWidthsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? GogArchiveImportColumnWidths { get; set; }
     
     /// <summary>
     /// Zoom level for the media grid tiles

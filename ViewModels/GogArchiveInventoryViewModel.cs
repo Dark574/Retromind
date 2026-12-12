@@ -23,7 +23,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Task<GogArchiveCleanupRun>>? runCleanup = null,
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
         Func<string, CancellationToken, Task<bool>>? openFolder = null,
-        MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null)
+        MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null,
+        AppSettings? profileSettings = null, Action? saveProfileSettings = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -31,6 +32,10 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         _confirm = confirm;
         _chooseFolder = chooseFolder;
         _openFolder = openFolder;
+        _profileSettings = profileSettings;
+        _saveProfileSettings = saveProfileSettings;
+        ArchiveColumns.Restore(profileSettings?.GogArchiveOverviewColumnWidths, includeFolder: false);
+        ImportColumns.Restore(profileSettings?.GogArchiveImportColumnWidths, includeFolder: true);
         var configured = settings().GogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         Browse = new AsyncRelayCommand(async () =>

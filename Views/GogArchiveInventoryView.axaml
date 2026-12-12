@@ -54,6 +54,9 @@
             <Style Selector="Grid#PageLayout.archive-home">
                 <Setter Property="RowSpacing" Value="0" />
             </Style>
+            <Style Selector="GridSplitter">
+                <Setter Property="ShowsPreview" Value="True" />
+            </Style>
         </Grid.Styles>
         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding !IsArchiveHome}">
             <Button Content="{x:Static p:GogArchiveStrings.BackToArchive}" Command="{Binding BackToArchive}"
@@ -181,18 +184,18 @@
                     </StackPanel>
                     <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="16">
                         <Grid RowDefinitions="Auto,*">
-                            <Grid Margin="6,2,14,4">
+                            <Grid x:Name="ArchiveColumnHeader" Margin="6,2,14,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="26" />
-                                    <ColumnDefinition Width="{Binding ArchiveColumns.Installer, Mode=TwoWay}" />
+                                    <ColumnDefinition MinWidth="40" />
                                     <ColumnDefinition Width="6" />
-                                    <ColumnDefinition Width="{Binding ArchiveColumns.Kind, Mode=TwoWay}" />
+                                    <ColumnDefinition MinWidth="40" />
                                     <ColumnDefinition Width="6" />
-                                    <ColumnDefinition Width="{Binding ArchiveColumns.Product, Mode=TwoWay}" />
+                                    <ColumnDefinition MinWidth="40" />
                                     <ColumnDefinition Width="6" />
-                                    <ColumnDefinition Width="{Binding ArchiveColumns.Status, Mode=TwoWay}" />
+                                    <ColumnDefinition MinWidth="40" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
                                 <TextBlock Grid.Column="3" Text="{x:Static p:GogArchiveStrings.PlatformColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
@@ -216,13 +219,13 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="26" />
-                                                <ColumnDefinition Width="{Binding Columns.Installer}" />
+                                                <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="40" />
                                                 <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Kind}" />
+                                                <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="40" />
                                                 <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Product}" />
+                                                <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="40" />
                                                 <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Status}" />
+                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="40" />
                                             </Grid.ColumnDefinitions>
                                             <Button Padding="3,0" Content="{Binding Indicator}" IsVisible="{Binding HasChildren}"
                                                     Command="{Binding $parent[ListBox].((vm:GogArchiveInventoryViewModel)DataContext).ToggleDlcGroup}"
@@ -388,18 +391,18 @@
                 <TextBlock Text="{Binding IgnoredImportCount}" VerticalAlignment="Center" Opacity="0.75" />
             </WrapPanel>
             <Grid Grid.Row="1" RowDefinitions="Auto,*">
-                <Grid Margin="5,0,16,5">
+                <Grid x:Name="ImportColumnHeader" Margin="5,0,16,5">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="27" />
-                        <ColumnDefinition Width="{Binding ImportColumns.Folder, Mode=TwoWay}" />
+                        <ColumnDefinition MinWidth="40" />
                         <ColumnDefinition Width="7" />
-                        <ColumnDefinition Width="{Binding ImportColumns.Installer, Mode=TwoWay}" />
+                        <ColumnDefinition MinWidth="40" />
                         <ColumnDefinition Width="7" />
-                        <ColumnDefinition Width="{Binding ImportColumns.Product, Mode=TwoWay}" />
+                        <ColumnDefinition MinWidth="40" />
                         <ColumnDefinition Width="7" />
-                        <ColumnDefinition Width="{Binding ImportColumns.Kind, Mode=TwoWay}" />
+                        <ColumnDefinition MinWidth="40" />
                         <ColumnDefinition Width="7" />
-                        <ColumnDefinition Width="{Binding ImportColumns.Status, Mode=TwoWay}" />
+                        <ColumnDefinition MinWidth="40" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.ImportFolderColumn}"
                                FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
@@ -439,15 +442,15 @@
                                   DoubleTapped="OnImportRowDoubleTapped">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="27" />
-                                    <ColumnDefinition Width="{Binding Columns.Folder}" />
+                                    <ColumnDefinition Width="{Binding Columns.Folder}" MinWidth="40" />
                                     <ColumnDefinition Width="7" />
-                                    <ColumnDefinition Width="{Binding Columns.Installer}" />
+                                    <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="40" />
                                     <ColumnDefinition Width="7" />
-                                    <ColumnDefinition Width="{Binding Columns.Product}" />
+                                    <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="40" />
                                     <ColumnDefinition Width="7" />
-                                    <ColumnDefinition Width="{Binding Columns.Kind}" />
+                                    <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="40" />
                                     <ColumnDefinition Width="7" />
-                                    <ColumnDefinition Width="{Binding Columns.Status}" />
+                                    <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="40" />
                                 </Grid.ColumnDefinitions>
                                 <CheckBox IsChecked="{Binding Chosen}" IsEnabled="{Binding CanMark}"
                                           AutomationProperties.Name="{Binding LocalInstaller}" VerticalAlignment="Center" />

@@ -29,8 +29,36 @@ public partial class GogArchiveInventoryView : Window
     public GogArchiveInventoryView()
     {
         InitializeComponent();
+        foreach (var splitter in ArchiveColumnHeader.Children.Concat(ImportColumnHeader.Children).OfType<GridSplitter>())
+        {
+            splitter.DragCompleted += (sender, _) => SaveColumnWidths(sender);
+            splitter.KeyUp += (sender, args) =>
+            {
+                if (args.Key is Key.Left or Key.Right)
+                    SaveColumnWidths(sender);
+            };
+        }
         DataContextChanged += (_, _) => ObserveModel(DataContext as GogArchiveInventoryViewModel);
         Closed += (_, _) => ObserveModel(null);
+    }
+
+    private void SaveColumnWidths(object? source)
+    {
+        if (_model is not { } model || source is not GridSplitter { Parent: Grid header }) return;
+        var isImport = header == ImportColumnHeader;
+        if (!isImport && header != ArchiveColumnHeader) return;
+
+        // GridSplitter writes local column widths. Share them with the rows after the resize.
+        var columns = isImport ? model.ImportColumns : model.ArchiveColumns;
+        var widths = header.ColumnDefinitions.Where((_, index) => index % 2 == 1).Select(column => column.Width).ToArray();
+        columns.SetWidths(widths, includeFolder: isImport);
+        model.CompleteColumnResize(isImport);
+    }
+
+    private static void SetHeaderWidths(Grid header, IReadOnlyList<GridLength> widths)
+    {
+        for (var index = 0; index < widths.Count; index++)
+            header.ColumnDefinitions[2 * index + 1].Width = widths[index];
     }
 
     private void ObserveModel(GogArchiveInventoryViewModel? model)
@@ -43,7 +71,11 @@ public partial class GogArchiveInventoryView : Window
         _importResults?.Close();
         _model = model;
         if (_model != null)
+        {
+            SetHeaderWidths(ArchiveColumnHeader, _model.ArchiveColumns.GetWidths(includeFolder: false));
+            SetHeaderWidths(ImportColumnHeader, _model.ImportColumns.GetWidths(includeFolder: true));
             _model.PropertyChanged += OnArchiveModelChanged;
+        }
     }
 
     private async void OnArchiveModelChanged(object? sender, PropertyChangedEventArgs e)

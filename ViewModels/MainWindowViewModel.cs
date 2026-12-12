@@ -523,7 +523,8 @@ public partial class MainWindowViewModel : ViewModelBase
             PublishImportAsync: PublishStoreImportAsync,
             GetLibraryVersion: () => _libraryTracker.DirtyVersion,
             GetSettingsVersion: () => _persistence.SettingsVersion,
-            SaveStoreMetadataAsync: _persistence.SaveLibraryAsync));
+            SaveStoreMetadataAsync: _persistence.SaveLibraryAsync,
+            SaveSettingsOnly: SaveSettingsOnly));
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         

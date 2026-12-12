@@ -450,18 +450,4 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    public sealed class ImportColumnLayout : ViewModelBase
-    {
-        private GridLength _folder = new(1, GridUnitType.Star);
-        private GridLength _installer = new(2, GridUnitType.Star);
-        private GridLength _product = new(1, GridUnitType.Star);
-        private GridLength _kind = new(0.75, GridUnitType.Star);
-        private GridLength _status = new(0.9, GridUnitType.Star);
-
-        public GridLength Folder { get => _folder; set => SetProperty(ref _folder, value); }
-        public GridLength Installer { get => _installer; set => SetProperty(ref _installer, value); }
-        public GridLength Product { get => _product; set => SetProperty(ref _product, value); }
-        public GridLength Kind { get => _kind; set => SetProperty(ref _kind, value); }
-        public GridLength Status { get => _status; set => SetProperty(ref _status, value); }
-    }
 }
