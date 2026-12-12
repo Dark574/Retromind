@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -22,6 +23,8 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _loadCts;
     private string? _requestedProductId;
     private bool _refreshingProducts, _disposed;
+    private bool _hideArchivedGames;
+    private IReadOnlySet<string> _archivedGameIds = FrozenSet<string>.Empty;
     private string _search = string.Empty, _status = string.Empty;
     private IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> _products = [];
     private IReadOnlyList<Variant> _variants = [];
@@ -68,12 +71,26 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         get => _search;
         set
         {
-            if (!SetProperty(ref _search, value ?? string.Empty)) return;
-            var selected = SelectedProduct?.Product.Id;
-            FilterProducts(selected);
-            if (selected != null && SelectedProduct == null)
-                ClearSelection();
+            if (SetProperty(ref _search, value ?? string.Empty))
+                RefilterProducts();
         }
+    }
+    public bool HideArchivedGames
+    {
+        get => _hideArchivedGames;
+        set
+        {
+            if (SetProperty(ref _hideArchivedGames, value))
+                RefilterProducts();
+        }
+    }
+
+    internal void SetArchivedGames(IReadOnlySet<string> productIds)
+    {
+        if (_disposed || _archivedGameIds.SetEquals(productIds)) return;
+        _archivedGameIds = productIds;
+        if (HideArchivedGames)
+            RefilterProducts();
     }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
@@ -111,6 +128,10 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             return;
         if (id != null)
         {
+            // An explicit choice from the archive overview should remain selectable for other variants.
+            if (HideArchivedGames && _archivedGameIds.Contains(id) &&
+                (_catalog ?? known)?.Comparison.AccountProducts.FirstOrDefault(product => product.Id == id)?.BaseProductId == null)
+                SetProperty(ref _hideArchivedGames, false, nameof(HideArchivedGames));
             SetProperty(ref _search, string.Empty, nameof(Search));
             if (_catalog != null)
                 FilterProducts(id);
@@ -225,6 +246,14 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         SelectedVariant = null;
     }
 
+    private void RefilterProducts()
+    {
+        var selected = SelectedProduct?.Product.Id;
+        FilterProducts(selected);
+        if (selected != null && SelectedProduct == null)
+            ClearSelection();
+    }
+
     private void FilterProducts(string? selected)
     {
         var source = _catalog?.Comparison.AccountProducts ?? [];
@@ -232,6 +261,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         var words = Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var products = source.Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
             byId.GetValueOrDefault(product.BaseProductId ?? string.Empty), false, true))
+            .Where(item => !HideArchivedGames || item.IsDlc || !_archivedGameIds.Contains(item.Product.Id))
             .Where(item => words.All(word => item.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
             .OrderBy(item => item.FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.IsDlc).ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();

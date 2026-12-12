@@ -509,17 +509,50 @@ internal sealed partial class GogArchiveManifestStore
                 .OfType<GogArchiveManualCleanupRow>().ToArray();
             var approvedKeys = sets.Where(set => set.Decision?.Kind == GogOriginalDecisionKind.Approved)
                 .Select(set => set.Key).ToHashSet();
+            var archivedGames = FindArchivedGames(archive, sets, replacements, overview.Receipts, removedOriginals, ct);
             if (!MatchesOverview(archive, overview, ct))
                 return preview with { RemovedGenerations = new HashSet<string>(), RemovedOriginals = new HashSet<GogOriginalKey>(),
                     Originals = [new("", "", "Protected", "Cleanup.Reason.ArchiveChanged")] };
             archive.VerifyLease();
-            return preview with { Originals = rows, OriginalSets = sets, VerifiedReplacementOptions = replacements,
+            return preview with { Originals = rows, OriginalSets = sets, VerifiedReplacementOptions = replacements, ArchivedGameIds = archivedGames,
                 ManualRows = [.. reviewed, .. preview.ManualRows.Where(row =>
                     !approvedKeys.Contains(new(row.Assignment.ProductId, row.Installer)) &&
                     !removedOriginals.Contains(new(row.Assignment.ProductId, row.Installer)))] };
         }
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
         { return preview with { Originals = [new("", "", "Protected", "Original.NoAuthority")] }; }
+    }
+
+    private static HashSet<string> FindArchivedGames(Archive archive, IReadOnlyList<GogOriginalSet> originals,
+        IReadOnlyList<GogArchivePackageReceipt> observedReplacements, IReadOnlyList<GogArchivePackageReceipt> receipts,
+        IReadOnlySet<GogOriginalKey> removedOriginals, CancellationToken ct)
+    {
+        var result = observedReplacements.Where(receipt => receipt.Assignment.BaseProductId == null)
+            .Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+        foreach (var set in originals.Where(set => set.BaseProductId == null && set.Generation == null &&
+                     !set.Protected && !removedOriginals.Contains(set.Key)))
+        {
+            if (set.Decision is not { LocalParts.Length: > 0 } previous || previous.LocalParts.All(expected =>
+                    set.Parts.Any(part => part.Name == expected.Name && part.Stamp.Size == expected.Stamp.Size)))
+                result.Add(set.Key.ProductId);
+        }
+
+        foreach (var receipt in receipts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var assignment = receipt.Assignment;
+            if (assignment.BaseProductId != null || receipt.IsFullyRemoved || result.Contains(assignment.ProductId))
+                continue;
+            // The receipt already lists every part. Observe those paths without walking the directory or opening payloads.
+            try
+            {
+                using var source = archive.OpenDirectory(receipt.SourceDirectory);
+                if (source != null && receipt.Files.All(file => source.ObserveFile(file.RelativePath)?.Size == file.Size))
+                    result.Add(assignment.ProductId);
+            }
+            catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { }
+        }
+        return result;
     }
 
     private static IEnumerable<(GogOriginalKey Key, IReadOnlyList<string> Files)> JournaledOriginalRemovals(GogArchiveOverview overview) =>

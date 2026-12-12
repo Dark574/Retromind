@@ -2601,6 +2601,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>GOG-Bibliothek neu laden</value>
   </data>
+  <data name="GogArchive.Picker.HideArchivedGames" xml:space="preserve">
+    <value>Bereits archivierte Spiele ausblenden</value>
+  </data>
   <data name="GogArchive.Picker.Loading" xml:space="preserve">
     <value>GOG-Produkte und Installer-Angebote werden geladen …</value>
   </data>

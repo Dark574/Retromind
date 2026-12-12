@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -178,11 +179,29 @@ internal sealed partial class DesktopDownloadWorkflow
             (snapshot, ct) => workspace.Settings.Downloads is { } settings
                 ? GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, snapshot, settings, ct)
                 : Task.FromResult(false));
+        var archiveModel = owner.DataContext as GogArchiveInventoryViewModel;
+        if (archiveModel != null)
+        {
+            model.SetArchivedGames(archiveModel.ArchivedGameIds);
+            archiveModel.PropertyChanged += RefreshArchivedGames;
+        }
         dialog.DataContext = model;
         dialog.Opened += (_, _) => model.OpenForProduct(productId, known);
-        dialog.Closed += (_, _) => { model.Dispose(); _installerPicker = null; };
+        dialog.Closed += (_, _) =>
+        {
+            if (archiveModel != null)
+                archiveModel.PropertyChanged -= RefreshArchivedGames;
+            model.Dispose();
+            _installerPicker = null;
+        };
         _installerPicker = dialog;
         dialog.Show(owner);
+
+        void RefreshArchivedGames(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(GogArchiveInventoryViewModel.ArchivedGameIds))
+                model.SetArchivedGames(archiveModel!.ArchivedGameIds);
+        }
 
         async Task<int> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan, CancellationToken ct)
         {

@@ -78,6 +78,7 @@ public static class GogArchiveStrings
     public static string ArchiveUpdates => Get("Updates.Archive", "GOG offline installers");
     public static string QueueMarkedSelection => Get("Updates.QueueMarked", "Queue selected updates");
     public static string ReloadCatalog => Get("Picker.Reload", "Reload GOG library");
+    public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide already archived games");
     public static string InventoryActions => Get("InventoryActions", "Inventory and management");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
     public static string CheckUpdates => Get("CheckUpdates", "Check for installer updates");

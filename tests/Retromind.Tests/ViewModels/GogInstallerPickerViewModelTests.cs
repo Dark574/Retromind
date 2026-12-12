@@ -7,6 +7,57 @@ namespace Retromind.Tests.ViewModels;
 public sealed class GogInstallerPickerViewModelTests
 {
     [Fact]
+    public async Task ArchivedGamesFilterCombinesWithSearchAndKeepsDlcsVisible()
+    {
+        var fixture = new Fixture();
+        using var picker = fixture.CreatePicker();
+        picker.SetArchivedGames(new HashSet<string> { "11", "44" });
+        picker.OpenForProduct(null, null);
+        await picker.LoadingTask;
+        Assert.False(picker.HideArchivedGames);
+        Assert.Contains(picker.Products, item => item.Product.Id == "11");
+
+        picker.HideArchivedGames = true;
+        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "11");
+        Assert.Contains(picker.Products, item => item.Product.Id == "44" && item.IsDlc);
+        picker.Search = "First";
+        Assert.Equal("44", Assert.Single(picker.Products).Product.Id);
+        picker.HideArchivedGames = false;
+        Assert.Equal(["11", "44"], picker.Products.Select(item => item.Product.Id));
+        Assert.Equal(new string?[] { null }, fixture.Requests);
+        Assert.Empty(fixture.Validated);
+    }
+
+    [Fact]
+    public async Task ANewArchiveSnapshotFiltersTheSelectedGameWithoutLoadingOffers()
+    {
+        var fixture = new Fixture();
+        using var picker = fixture.CreatePicker();
+        picker.OpenForProduct("11", null);
+        await picker.LoadingTask;
+        picker.SelectedVariant = Assert.Single(picker.Variants);
+        picker.HideArchivedGames = true;
+        Assert.True(picker.Queue.CanExecute(null));
+
+        picker.SetArchivedGames(new HashSet<string> { "11" });
+        Assert.Null(picker.SelectedProduct);
+        Assert.Null(picker.SelectedVariant);
+        Assert.Empty(picker.Variants);
+        Assert.False(picker.Queue.CanExecute(null));
+        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "11");
+        Assert.Equal(["11"], fixture.Requests);
+        Assert.Empty(fixture.Validated);
+        Assert.Empty(fixture.Queued);
+
+        picker.OpenForProduct("11", null);
+        await picker.LoadingTask;
+        Assert.False(picker.HideArchivedGames);
+        Assert.Equal("11", picker.SelectedProduct?.Product.Id);
+        Assert.Single(picker.Variants);
+        Assert.Null(picker.SelectedVariant);
+    }
+
+    [Fact]
     public async Task RapidSelectionOnlyLoadsTheLastProductAndKeepsDownloadExplicit()
     {
         var fixture = new Fixture();
@@ -193,7 +244,7 @@ public sealed class GogInstallerPickerViewModelTests
                         GogArchivePlanKind.ReplaceDifferentPackage))
             ];
             return new(_settings, _overview, new(status, _account,
-                [new("11", "First", null), new("22", "Second", null), new("33", "Third", null)],
+                [new("11", "First", null), new("22", "Second", null), new("33", "Third", null), new("44", "Expansion", "11")],
                 variants, new(0, 0, 0, 0, 0, TimeSpan.Zero)));
         }
     }

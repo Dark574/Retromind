@@ -31,6 +31,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Optionally hide base games with a complete local installer in the GOG download picker.
 - Keep customized column widths when reopening the GOG archive overview or import assistant.
 - See which GOG archive recovery options are available, with dates for the previous archive state and the latest complete backup.
 - Approve explicitly assigned GOG originals even when their version, language or installer group is unknown. A verified replacement must match the product, platform and any documented variant details.

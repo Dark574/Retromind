@@ -6,8 +6,11 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="12">
         <TextBlock Text="{x:Static p:GogArchiveStrings.DownloadInstaller}" FontSize="23" FontWeight="SemiBold" />
-        <TextBox Grid.Row="1" Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.ImportSearchProducts}"
-                 IsEnabled="{Binding !IsQueueing}" />
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" IsEnabled="{Binding !IsQueueing}">
+            <TextBox Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.ImportSearchProducts}" />
+            <CheckBox Grid.Column="1" IsChecked="{Binding HideArchivedGames}"
+                      Content="{x:Static p:GogArchiveStrings.HideArchivedGames}" VerticalAlignment="Center" />
+        </Grid>
         <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="16" IsEnabled="{Binding !IsQueueing}">
             <ListBox ItemsSource="{Binding Products}" SelectedItem="{Binding SelectedProduct}" AutoScrollToSelectedItem="True">
                 <ListBox.ItemTemplate>
