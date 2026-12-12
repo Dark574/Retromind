@@ -47,6 +47,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Action buttons in the Download Manager, GOG archive overview and import assistant stay on one row whenever they fit.
 - Review older GOG alpha and beta installers for manual removal when the verified replacement confirms the version series. An open cleanup preview refreshes after archiving.
 - Open GOG archive folders in the Linux desktop file manager from the AppImage and show when the folder or the file manager is unavailable.
 - Remove empty managed version folders after successful GOG installer cleanup and retain the corresponding package receipts and cleanup history.

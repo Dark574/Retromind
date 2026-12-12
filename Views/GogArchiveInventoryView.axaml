@@ -73,10 +73,10 @@
         </Panel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsVisible="{Binding IsArchiveHome}">
             <StackPanel Spacing="3" IsVisible="{Binding ShowArchiveTable}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <TextBlock Text="{x:Static p:GogArchiveStrings.Overview}" FontSize="22" FontWeight="SemiBold"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
-                    <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="4" VerticalAlignment="Top">
+                    <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="4" HorizontalAlignment="Right" VerticalAlignment="Top">
                         <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding DownloadInstaller}" />
                         <Button Content="{x:Static p:GogArchiveStrings.ImportExisting}" Command="{Binding OpenLocalImport}" />
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
@@ -514,8 +514,6 @@
                     <Button Content="{x:Static p:GogArchiveStrings.ImportIgnoreSelected}" Command="{Binding IgnoreSelectedImports}" />
                     <Button Content="{x:Static p:GogArchiveStrings.ImportRestoreIgnored}" Command="{Binding RestoreIgnoredImports}"
                             IsVisible="{Binding ShowIgnoredImportRows}" />
-                </WrapPanel>
-                <WrapPanel ItemSpacing="6" LineSpacing="4">
                     <Button Content="{x:Static p:GogArchiveStrings.ImportSelectAll}" Command="{Binding SelectAllImportSuggestions}" />
                     <Grid ColumnDefinitions="Auto,Auto">
                         <Button Content="{x:Static p:GogArchiveStrings.ImportSaveAndVerify}" Command="{Binding SaveAndVerifyImport}"
