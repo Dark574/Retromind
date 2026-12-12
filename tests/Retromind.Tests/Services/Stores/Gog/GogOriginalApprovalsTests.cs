@@ -64,6 +64,115 @@ public sealed class GogOriginalApprovalsTests
         Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/products/", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("setup_realrtcw_5.44c-1.5ee_(64bit)_(95148)", false, null)]
+    [InlineData("setup_realrtcw_5.44c-1.5ee_(64bit)_(95148)", true, nameof(GogOriginalProtection.IncompleteSet))]
+    [InlineData("setup_realrtcw_-_cursed_sands_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
+    [InlineData("setup_realrtcw_mod_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.AuxiliaryInstaller))]
+    [InlineData("setup_another_game_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
+    [InlineData("setup_realrtcw_5.44c-1.5ee", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
+    public async Task ConfirmedMultipartOriginalCanBeApprovedWithoutInterpretingItsVersion(
+        string stem, bool numberingGap, string? protection)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["1598952307"], ["1598952307"]);
+        const string folder = "Return to Castle Wolfenstein";
+        var filename = stem + ".exe";
+        var partName = stem + (numberingGap ? "-2.bin" : "-1.bin");
+        var primary = root.CreateFile($"archive/{folder}/{filename}", "setup");
+        var part = root.CreateFile($"archive/{folder}/{partName}", "part");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new GogArchiveAssignment("1598952307", "RealRTCW", folder, InstallerSets: [new(folder, filename)]));
+
+        GogOriginalSet original;
+        using (var watch = new GogArchiveManifestTests.OpenMonitor([primary, part]))
+        {
+            original = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+            Assert.Equal(protection, original.Protection?.Kind.ToString());
+            Assert.Equal(2, original.Parts.Length);
+            Assert.Null(original.ProvenVariant);
+            Assert.Null(original.Version);
+            Assert.False(watch.HasActivity());
+        }
+
+        if (protection != null)
+        {
+            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, GogOriginalApprovalsViewModel.DescribeDecision(original));
+            await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
+                [new(original, GogOriginalDecisionKind.Approved, English)]));
+        }
+        else
+        {
+            await setup.Store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)]);
+            var approved = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+            Assert.True(approved.Approved);
+            Assert.Equal(English, approved.Decision!.Variant);
+            Assert.Equal(2, approved.Decision.LocalParts.Length);
+            Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        }
+        Assert.True(File.Exists(primary));
+        Assert.True(File.Exists(part));
+        Assert.Empty(api.RequestPaths);
+    }
+
+    [Fact]
+    public async Task ApprovalFiltersCombineWithSearchAndPreserveDistinctVariantIdentities()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        var filenames = Enumerable.Range(1, 5).Select(i => $"setup_example_game_{i}.2.exe")
+            .Append("setup_example_game_mod.exe").ToArray();
+        foreach (var name in filenames) root.CreateFile("archive/Game/" + name, name);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(filenames));
+        var sets = await setup.Store.ReadOriginalsAsync(setup.Settings);
+        GogOriginalSet Find(int index) => sets.Single(row => row.Key.Installer.FileName == filenames[index]);
+        await setup.Store.SaveOriginalsAsync(setup.Settings,
+        [
+            new(Find(1), GogOriginalDecisionKind.Approved, English),
+            new(Find(2), GogOriginalDecisionKind.Later),
+            new(Find(3), GogOriginalDecisionKind.Excluded),
+            new(Find(4), GogOriginalDecisionKind.Revoked)
+        ]);
+        GogOriginalVariant[] offered = [English with { Group = "installer_windows_en_alt" }, English with { Group = "installer_windows_en" }];
+        int requests = 0;
+        var model = new GogOriginalApprovalsViewModel(setup.Store, setup.Settings, null, false, (_, _) =>
+        {
+            requests++;
+            return Task.FromResult<IReadOnlyList<GogOriginalVariant>>(offered);
+        });
+        await model.ReloadAsync();
+        Assert.Equal(6, model.VisibleRows.Count);
+        foreach (var (option, expected) in model.StatusOptions.Skip(1).Zip(filenames))
+        {
+            model.StatusFilter = option;
+            Assert.Equal(expected, Assert.Single(model.VisibleRows).Set.Key.Installer.FileName);
+        }
+        model.Search = "1.2";
+        Assert.Empty(model.VisibleRows);
+        model.StatusFilter = model.StatusOptions[1];
+        Assert.Equal(filenames[0], model.Selected!.Set.Key.Installer.FileName);
+        Assert.Equal(0, requests);
+
+        await model.LoadVariants.ExecuteAsync(null);
+        Assert.Equal(1, requests);
+        var choices = model.Selected.VariantChoices;
+        Assert.Equal(2, choices.Count);
+        Assert.Equal(2, choices.Select(choice => choice.Label).Distinct().Count());
+        Assert.All(choices, choice => Assert.DoesNotContain("installer_windows_en", choice.Label));
+        model.SelectWithVariant.Execute(null);
+        Assert.False(model.Selected.Marked);
+        model.Selected.SelectedVariantChoice = choices.Single(choice => choice.Value == offered[0]);
+        model.Selected.SelectedVariantChoice = null; // The selection binding resets when replacing its item source.
+        Assert.Equal(offered[0], model.Selected.Variant);
+        model.SelectWithVariant.Execute(null);
+        Assert.True(model.Selected.Marked);
+        await model.Approve.ExecuteAsync(null);
+        Assert.Empty(model.VisibleRows);
+        model.StatusFilter = model.StatusOptions[2];
+        Assert.Equal(offered[0], Assert.Single(model.VisibleRows).Set.Decision!.Variant);
+        Assert.Empty(api.RequestPaths);
+    }
+
     [Fact]
     public async Task ProviderReceiptProvesVariantWithoutReadingPayloadOrGrantingExistingCleanupRights()
     {

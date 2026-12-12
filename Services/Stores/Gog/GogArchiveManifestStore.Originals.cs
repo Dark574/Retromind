@@ -317,52 +317,74 @@ internal sealed partial class GogArchiveManifestStore
                     ? GogInstallPlatform.Windows : GogInstallPlatform.Linux);
                 var parts = ImmutableArray.CreateBuilder<GogOriginalPart>();
                 LinuxFileSystemHelper.EntryIdentity? directoryId = null;
-                var blocked = records.Length > 1 || !IsInstallerEntry(reference.FileName) ||
-                    HasRelevantCleanupIssue(overview, reference.Directory, assignment.RelativePath) ||
-                    receipt != null && (receipt.Origin != GogArchiveReceiptOrigin.Adopted ||
-                        receipt.Assignment.ProductId != assignment.ProductId || receipt.Cleanup?.HasRemoval == true);
+                GogOriginalProtectionReason? protection = null;
+                if (records.Length > 1 || receipt != null && receipt.Assignment.ProductId != assignment.ProductId)
+                    Protect(GogOriginalProtection.SharedFile, reference.FileName);
+                if (!IsInstallerEntry(reference.FileName)) Protect(GogOriginalProtection.UnsupportedFile, reference.FileName);
+                if (HasRelevantCleanupIssue(overview, reference.Directory, assignment.RelativePath))
+                    Protect(GogOriginalProtection.Metadata);
+                if (receipt != null && receipt.Origin != GogArchiveReceiptOrigin.Adopted)
+                    Protect(GogOriginalProtection.ManagedGeneration);
+                if (receipt?.Cleanup?.HasRemoval == true) Protect(GogOriginalProtection.CleanupStarted);
                 try
                 {
                     using var dir = archive.OpenDirectory(reference.Directory);
-                    if (dir != null)
+                    if (dir == null)
+                        Protect(GogOriginalProtection.MissingDirectory, reference.Directory);
+                    else
                     {
                         directoryId = dir.Identity;
                         var names = ReadExplicitInstallerFiles(dir, reference);
                         if (receipt != null)
                         {
                             var documented = receipt.Files.Select(f => f.RelativePath).ToHashSet(StringComparer.Ordinal);
-                            blocked |= names.Count == 0 || names.Any(n => !documented.Contains(n)) || !documented.Contains(reference.FileName) ||
-                                documented.Count(IsInstallerEntry) != 1 || receipt.SourceIdentity is not { } identity ||
-                                !SameCleanupEntry(identity, dir.Identity, rebindReceipt);
+                            if (names.Count == 0 || names.Any(n => !documented.Contains(n)) || !documented.Contains(reference.FileName) ||
+                                documented.Count(IsInstallerEntry) != 1)
+                                Protect(GogOriginalProtection.IncompleteSet);
+                            if (receipt.SourceIdentity is not { } identity || !SameCleanupEntry(identity, dir.Identity, rebindReceipt))
+                                Protect(GogOriginalProtection.ChangedReceipt);
                             names = documented.Order(StringComparer.Ordinal).ToArray();
                         }
-                        else
-                        {
-                            blocked |= !IsBoundOriginal(manifest, assignment, reference, names);
-                        }
+                        else if (OriginalBindingProtection(manifest, assignment, reference, names) is { } reason)
+                            Protect(reason);
                         foreach (var name in names.Order(StringComparer.Ordinal))
                         {
                             var file = (reference.Directory, name);
                             var recorded = receipt?.Files.FirstOrDefault(f => f.RelativePath == name);
-                            var stamp = dir.ObserveFile(name);
-                            blocked |= stamp is not { Size: > 0 } || ignored.Contains(file) ||
-                                receipts[file].Any(other => other != receipt) ||
-                                bound[file].Any(id => id != key.ProductId || name != reference.FileName) ||
-                                recorded != null && (stamp == null || !SameCleanupStamp(recorded.FileIdentity, stamp.Value, rebindReceipt));
-                            if (stamp is { } value)
-                                parts.Add(new(name, value, recorded?.Sha256));
+                            if (ignored.Contains(file)) Protect(GogOriginalProtection.IgnoredFile, name);
+                            if (receipts[file].Any(other => other != receipt)) Protect(GogOriginalProtection.SharedFile, name);
+                            if (bound[file].Any(id => id != key.ProductId || name != reference.FileName))
+                                Protect(GogOriginalProtection.ConflictingAssignment, name);
+                            try
+                            {
+                                if (dir.ObserveFile(name) is not { Size: > 0 } stamp)
+                                    Protect(GogOriginalProtection.IncompleteSet, name);
+                                else
+                                {
+                                    if (recorded != null && !SameCleanupStamp(recorded.FileIdentity, stamp, rebindReceipt))
+                                        Protect(GogOriginalProtection.ChangedReceipt, name);
+                                    parts.Add(new(name, stamp, recorded?.Sha256));
+                                }
+                            }
+                            catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+                            { Protect(GogOriginalProtection.UnsafeFile, name); }
                         }
                     }
                 }
-                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { blocked = true; }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+                { Protect(GogOriginalProtection.UnsafeFile, reference.Directory); }
                 var files = parts.ToImmutable();
-                blocked |= files.IsEmpty || !files.Any(f => f.Name == reference.FileName);
+                if (files.IsEmpty || !files.Any(f => f.Name == reference.FileName))
+                    Protect(GogOriginalProtection.IncompleteSet, reference.FileName);
+
+                void Protect(GogOriginalProtection reason, string? file = null) =>
+                    protection ??= new(reason, file);
                 var proven = ProvenOriginalVariant(receipt, owned);
                 var fingerprint = OriginalFingerprint(archive.Id, fileSystem, marker, directoryId, key, assignment,
                     receipt?.GenerationId, proven, files);
                 result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
                     GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
-                    receipt?.GenerationId, fingerprint, files, blocked, proven, variants.Where(v => v.Platform == platform).ToArray(),
+                    receipt?.GenerationId, fingerprint, files, protection, proven, variants.Where(v => v.Platform == platform).ToArray(),
                     decisions.GetValueOrDefault(key), assignment.BaseProductId, fileSystem));
             }
         }
@@ -372,7 +394,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             var assignment = manifest.Assignments.FirstOrDefault(a => a.ProductId == old.Key.ProductId);
             result.Add(new(old.Key, assignment?.ProductTitle ?? $"GOG {old.Key.ProductId}", null, old.Variant!.Platform,
-                old.Generation, old.Fingerprint, old.LocalParts, true, null, [], old));
+                old.Generation, old.Fingerprint, old.LocalParts, new(GogOriginalProtection.MissingBinding), null, [], old));
         }
         return result;
     }
@@ -396,28 +418,30 @@ internal sealed partial class GogArchiveManifestStore
         });
     }
 
-    private static bool IsBoundOriginal(GogArchiveManifestSnapshot manifest, GogArchiveAssignment assignment,
+    private static GogOriginalProtection? OriginalBindingProtection(GogArchiveManifestSnapshot manifest, GogArchiveAssignment assignment,
         GogArchiveInstallerReference reference, IReadOnlyList<string> names)
     {
-        if (names.Count == 0 || !IncludesInstaller(manifest.Assignments, assignment, reference.Directory, names) ||
-            ContainsDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), reference.Directory))
-            return false;
+        if (names.Count == 0)
+            return GogOriginalProtection.IncompleteSet;
+        if (!assignment.BoundInstallers.Contains(reference) ||
+            !IncludesInstaller(manifest.Assignments, assignment, reference.Directory, names))
+            return GogOriginalProtection.ConflictingAssignment;
+        if (ContainsDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), reference.Directory))
+            return GogOriginalProtection.ManagedGeneration;
 
         var description = reference.Directory + "/" + Path.GetFileNameWithoutExtension(reference.FileName);
         if (GogArchiveImportNames.Title(description).Split(' ').Any(t =>
             t is "mod" or "mods" or "modpack" or "trainer" or "uninstaller" or "patch"))
-            return false;
-        var parsed = GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle);
-        if (!parsed.CanSupportAssignment || string.IsNullOrWhiteSpace(assignment.ProductTitle) ||
-            !parsed.Stems.Contains(GogArchiveImportNames.Title(assignment.ProductTitle), StringComparer.Ordinal))
-            return false;
+            return GogOriginalProtection.AuxiliaryInstaller;
+        if (!GogArchiveImportNames.MatchesBoundOriginalTitle(reference.FileName, assignment.ProductTitle))
+            return GogOriginalProtection.UnrecognizedTitle;
 
         var prefix = Path.GetFileNameWithoutExtension(reference.FileName) + "-";
         var numbered = names.Where(n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) &&
                 n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Select(n => int.TryParse(Path.GetFileNameWithoutExtension(n).AsSpan(prefix.Length), out var number) ? number : -1)
             .Order().ToArray();
-        return numbered.SequenceEqual(Enumerable.Range(1, numbered.Length));
+        return numbered.SequenceEqual(Enumerable.Range(1, numbered.Length)) ? null : GogOriginalProtection.IncompleteSet;
     }
 
     private static GogOriginalVariant? ProvenOriginalVariant(GogArchivePackageReceipt? receipt, GogArchivePackageReceipt[] history)

@@ -3794,16 +3794,14 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
     <value>The replacement contains identical installer data.</value>
   </data>
-  <data name="GogArchive.Original.Title" xml:space="preserve"><value>Approve original installers…</value></data>
   <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.</value></data>
   <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Allowed replacement variant</value></data>
   <data name="GogArchive.Original.Choose" xml:space="preserve"><value>Choose a variant</value></data>
   <data name="GogArchive.Original.Load" xml:space="preserve"><value>Load variants for this product</value></data>
-  <data name="GogArchive.Original.Approve" xml:space="preserve"><value>Approve selected sets</value></data>
-  <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Exclude selected sets</value></data>
+  <data name="GogArchive.Original.Approve" xml:space="preserve"><value>Approve</value></data>
+  <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Exclude</value></data>
   <data name="GogArchive.Original.Revoke" xml:space="preserve"><value>Revoke approval</value></data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Cancel operation</value></data>
-  <data name="GogArchive.Original.LaterAction" xml:space="preserve"><value>Defer remaining sets</value></data>
   <data name="GogArchive.Original.Close" xml:space="preserve"><value>Close</value></data>
   <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Approved</value></data>
   <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Excluded</value></data>
@@ -3817,7 +3815,7 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Interrupted. Decisions for completed sets have been saved.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approvals. Check the archive medium, file changes and access, then reopen the list.</value></data>
   <data name="GogArchive.Original.Selection" xml:space="preserve"><value>{0} selected · {1} without a replacement variant</value></data>
-  <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Select sets with a variant</value></data>
+  <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Mark eligible sets</value></data>
   <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>Documented by package receipts</value></data>
   <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Choose the replacement allowed for these files.</value></data>
   <data name="GogArchive.Original.Empty" xml:space="preserve"><value>No original installer sets to review.</value></data>
@@ -3833,4 +3831,22 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Cleanup.RevokeConfirm" xml:space="preserve"><value>Revoke automatic removal approval for {0}?</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Cleanup run finished. See the status for this installer set.</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Removal requires approval and a verified replacement.</value></data>
+  <data name="GogArchive.Original.AllStatuses" xml:space="preserve"><value>All</value></data>
+  <data name="GogArchive.Original.StatusFilter" xml:space="preserve"><value>Approval status</value></data>
+  <data name="GogArchive.Original.MarkAll" xml:space="preserve"><value>Mark all</value></data>
+  <data name="GogArchive.Original.Group" xml:space="preserve"><value>Group {0}</value></data>
+  <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>The archive has a metadata issue for this installer.</value></data>
+  <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>The installer or one of its parts has a conflicting product assignment.</value></data>
+  <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>The file is not a supported installer entry.</value></data>
+  <data name="GogArchive.Original.Protection.ManagedGeneration" xml:space="preserve"><value>The set belongs to a managed archive generation.</value></data>
+  <data name="GogArchive.Original.Protection.CleanupStarted" xml:space="preserve"><value>Cleanup is already recorded for this generation.</value></data>
+  <data name="GogArchive.Original.Protection.ChangedReceipt" xml:space="preserve"><value>The installer or its folder differs from the package receipt.</value></data>
+  <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>The installer folder is missing.</value></data>
+  <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Files are missing, empty or cannot be assigned uniquely to the set.</value></data>
+  <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>The path is unreadable, linked or points to a different file system.</value></data>
+  <data name="GogArchive.Original.Protection.IgnoredFile" xml:space="preserve"><value>A file in this set is on the ignore list.</value></data>
+  <data name="GogArchive.Original.Protection.SharedFile" xml:space="preserve"><value>Another package receipt also references this file.</value></data>
+  <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>The name indicates a mod, patch or auxiliary installer.</value></data>
+  <data name="GogArchive.Original.Protection.UnrecognizedTitle" xml:space="preserve"><value>The filename does not establish a reliable match to the assigned product.</value></data>
+  <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>The original installer assignment is no longer available.</value></data>
 </root>

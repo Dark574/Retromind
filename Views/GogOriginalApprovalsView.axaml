@@ -1,12 +1,22 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:p="using:Retromind.Resources" xmlns:vm="using:Retromind.ViewModels"
         x:Class="Retromind.Views.GogOriginalApprovalsView" x:DataType="vm:GogOriginalApprovalsViewModel"
-        Title="{x:Static p:GogArchiveStrings.OriginalTitle}" Width="1020" Height="700" MinWidth="680" MinHeight="480"
+        Title="{x:Static p:GogArchiveStrings.ManageOriginalApprovals}" Width="1020" Height="700" MinWidth="680" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="16" RowSpacing="10">
         <StackPanel Spacing="8">
             <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalExplanation}" TextWrapping="Wrap" />
-            <TextBox Name="ApprovalSearch" Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchOriginals}" IsEnabled="{Binding !Busy}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding !Busy}">
+                <TextBox Name="ApprovalSearch" Text="{Binding Search}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchOriginals}" />
+                <ComboBox Grid.Column="1" Name="ApprovalStatusFilter" ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding StatusFilter}"
+                          AutomationProperties.Name="{x:Static p:GogArchiveStrings.OriginalStatusFilter}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GogOriginalApprovalsViewModel+StatusOption">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </Grid>
         </StackPanel>
         <ListBox Grid.Row="1" Name="InstallerList" ItemsSource="{Binding VisibleRows}" SelectedItem="{Binding Selected}" IsEnabled="{Binding !Busy}">
             <ListBox.Styles>
@@ -20,9 +30,9 @@
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
                             <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="2"><TextBlock Text="{Binding PlatformLanguage}"/><TextBlock Text="{Binding Version}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{Binding PlatformLanguage}" TextWrapping="Wrap"/><TextBlock Text="{Binding Version}"/></StackPanel>
                         <TextBlock Grid.Column="3" Text="{Binding Size}"/>
-                        <TextBlock Grid.Column="4" Text="{Binding Status}" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="4" Text="{Binding Status}" TextWrapping="Wrap" ToolTip.Tip="{Binding Status}"/>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>
@@ -33,8 +43,14 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalVariant}" FontWeight="SemiBold"/>
                 <TextBlock Text="{Binding Selected.VariantEvidence}" TextWrapping="Wrap" Opacity="0.8"/>
-                <ComboBox Name="VariantPicker" ItemsSource="{Binding Selected.Options}" SelectedItem="{Binding Selected.Variant}"
-                          IsEnabled="{Binding Selected.CanChoose}" HorizontalAlignment="Stretch" PlaceholderText="{x:Static p:GogArchiveStrings.OriginalChoose}"/>
+                <ComboBox Name="VariantPicker" ItemsSource="{Binding Selected.VariantChoices}" SelectedItem="{Binding Selected.SelectedVariantChoice}"
+                          IsEnabled="{Binding Selected.CanChoose}" HorizontalAlignment="Stretch" PlaceholderText="{x:Static p:GogArchiveStrings.OriginalChoose}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GogOriginalApprovalsViewModel+VariantChoice">
+                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                 <Button Content="{x:Static p:GogArchiveStrings.OriginalLoad}" Command="{Binding LoadVariants}" IsVisible="{Binding Selected.CanChoose}"/>
             </StackPanel>
             <ScrollViewer Grid.Column="1" MaxHeight="116">
@@ -47,13 +63,13 @@
             <TextBlock Name="Feedback" Text="{Binding Message}" TextWrapping="Wrap"/>
         </StackPanel>
         <WrapPanel Grid.Row="4" ItemSpacing="8" LineSpacing="6">
-            <Button Content="{x:Static p:GogArchiveStrings.SelectAll}" Command="{Binding SelectAll}" IsEnabled="{Binding !Busy}"/>
+            <Button Content="{x:Static p:GogArchiveStrings.OriginalMarkAll}" Command="{Binding SelectAll}" IsEnabled="{Binding !Busy}"/>
             <Button Content="{x:Static p:GogArchiveStrings.OriginalSelectWithVariant}" Command="{Binding SelectWithVariant}" IsEnabled="{Binding !Busy}"/>
             <Button Name="Approve" Content="{x:Static p:GogArchiveStrings.OriginalApprove}" Command="{Binding Approve}"/>
             <Button Content="{x:Static p:GogArchiveStrings.OriginalExclude}" Command="{Binding Exclude}"/>
             <Button Name="Revoke" Content="{x:Static p:GogArchiveStrings.OriginalRevoke}" Command="{Binding Revoke}"/>
             <Button Content="{x:Static p:GogArchiveStrings.OriginalCancel}" IsVisible="{Binding Busy}" Command="{Binding Cancel}"/>
-            <Button Name="CloseAction" IsEnabled="{Binding !Busy}" Click="CloseClicked"/>
+            <Button Content="{x:Static p:GogArchiveStrings.OriginalClose}" IsEnabled="{Binding !Busy}" Click="CloseClicked"/>
         </WrapPanel>
     </Grid>
 </Window>

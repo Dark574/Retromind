@@ -20,11 +20,19 @@ internal sealed record GogOriginalDecision(GogOriginalKey Key, Guid Revision, Go
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     ImmutableArray<Guid> DirectPlans = default);
 internal sealed record GogOriginalDocument(int Schema, string ArchiveId, ImmutableArray<GogOriginalDecision> Entries, string Checksum);
+internal enum GogOriginalProtection
+{
+    Metadata, ConflictingAssignment, UnsupportedFile, ManagedGeneration, CleanupStarted, ChangedReceipt,
+    MissingDirectory, IncompleteSet, UnsafeFile, IgnoredFile, SharedFile, AuxiliaryInstaller, UnrecognizedTitle, MissingBinding
+}
+internal sealed record GogOriginalProtectionReason(GogOriginalProtection Kind, string? File = null);
 internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? Version, GogInstallPlatform Platform,
-    string? Generation, string Fingerprint, ImmutableArray<GogOriginalPart> Parts, bool Protected,
+    string? Generation, string Fingerprint, ImmutableArray<GogOriginalPart> Parts, GogOriginalProtectionReason? Protection,
     GogOriginalVariant? ProvenVariant, IReadOnlyList<GogOriginalVariant> Variants, GogOriginalDecision? Decision,
     string? BaseProductId = null, string? FileSystem = null)
 {
+    internal bool Protected => Protection != null;
+
     internal bool Approved => Current && Decision?.Kind == GogOriginalDecisionKind.Approved &&
         Decision.Variant is { IsValid: true } variant && variant.Platform == Platform &&
         (ProvenVariant == null || variant == ProvenVariant) && Decision.Generation == Generation &&

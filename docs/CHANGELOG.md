@@ -49,6 +49,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Review original installers with unusual GOG version suffixes, see why protected sets cannot be approved, and filter approval decisions with readable installer variant labels.
 - In the Download Manager, actions for the selected game and for all downloads occupy separate rows that wrap independently. The GOG archive overview and import assistant keep their actions on one row when they fit.
 - Review older GOG alpha and beta installers for manual removal when the verified replacement confirms the version series. An open cleanup preview refreshes after archiving.
 - Open GOG archive folders in the Linux desktop file manager from the AppImage and show when the folder or the file manager is unavailable.

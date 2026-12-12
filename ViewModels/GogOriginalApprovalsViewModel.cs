@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +24,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
     private bool _markingRows;
     private Row? _selected;
     private string _search = string.Empty;
+    private StatusOption _statusFilter;
 
     internal GogOriginalApprovalsViewModel(GogArchiveManifestStore store, DownloadSettings settings,
         IReadOnlySet<GogOriginalKey>? scope, bool offer, Func<string, CancellationToken, Task<IReadOnlyList<GogOriginalVariant>>> loadVariants)
@@ -32,10 +34,11 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         _scope = scope;
         IsOffer = offer;
         _loadVariants = loadVariants;
+        _statusFilter = StatusOptions[0];
         SelectAll = new RelayCommand(() => MarkAll(withVariant: false));
         SelectWithVariant = new RelayCommand(() => MarkAll(withVariant: true));
         Approve = new AsyncRelayCommand(() => ApplyAsync(GogOriginalDecisionKind.Approved),
-            () => MarkedFor(r => !r.Set.Protected && r.Variant != null && r.Options.Contains(r.Variant)));
+            () => MarkedFor(r => r.CanApprove));
         Exclude = new AsyncRelayCommand(() => ApplyAsync(GogOriginalDecisionKind.Excluded), () => MarkedFor(r => !r.Set.Protected));
         Revoke = new AsyncRelayCommand(() => ApplyAsync(GogOriginalDecisionKind.Revoked),
             () => MarkedFor(r => r.Set.Decision?.Kind == GogOriginalDecisionKind.Approved));
@@ -66,6 +69,32 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         }
     }
 
+    public sealed record StatusOption(string? Key, string Label);
+
+    public IReadOnlyList<StatusOption> StatusOptions { get; } =
+    [
+        new(null, GogArchiveStrings.OriginalAllStatuses),
+        new("Open", GogArchiveStrings.OriginalOpen),
+        new("Approved", GogArchiveStrings.Get("Original.Approved", "Approved")),
+        new("Later", GogArchiveStrings.Get("Original.Later", "Deferred")),
+        new("Excluded", GogArchiveStrings.Get("Original.Excluded", "Excluded")),
+        new("Revoked", GogArchiveStrings.Get("Original.Revoked", "Revoked")),
+        new("Protected", GogArchiveStrings.OriginalProtected)
+    ];
+
+    public StatusOption StatusFilter
+    {
+        get => _statusFilter;
+        set
+        {
+            if (SetProperty(ref _statusFilter, value ?? StatusOptions[0]))
+            {
+                RefreshVisibleRows(Selected?.Set.Key);
+                Changed();
+            }
+        }
+    }
+
     private bool MatchesSearch(Row row)
     {
         var term = Search.Trim();
@@ -75,7 +104,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
 
     private void RefreshVisibleRows(GogOriginalKey? selection)
     {
-        SetProperty(ref _visibleRows, Rows.Where(MatchesSearch).ToArray(), nameof(VisibleRows));
+        SetProperty(ref _visibleRows, Rows.Where(row => (StatusFilter.Key == null || row.StatusKey == StatusFilter.Key) && MatchesSearch(row)).ToArray(), nameof(VisibleRows));
         Selected = VisibleRows.FirstOrDefault(row => row.Set.Key == selection) ?? VisibleRows.FirstOrDefault();
     }
 
@@ -129,7 +158,7 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         try
         {
             foreach (var row in VisibleRows)
-                row.Marked = !row.Set.Protected && (!withVariant || row.Variant != null);
+                row.Marked = !withVariant || row.CanApprove;
         }
         finally { _markingRows = false; Changed(); }
     }
@@ -221,10 +250,29 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         LoadVariants.NotifyCanExecuteChanged();
     }
 
-    internal static string DescribeDecision(GogOriginalSet set) => set.Protected ? GogArchiveStrings.OriginalProtected :
-        set.Decision == null ? GogArchiveStrings.OriginalOpen :
-            !set.Approved && set.Decision.Kind == GogOriginalDecisionKind.Approved ? GogArchiveStrings.OriginalChanged :
-            GogArchiveStrings.Get("Original." + set.Decision.Kind, set.Decision.Kind.ToString());
+    private static string DecisionStatus(GogOriginalSet set) => set.Protected ||
+        set.Decision?.Kind == GogOriginalDecisionKind.Approved && !set.Approved ? "Protected" :
+        set.Decision?.Kind.ToString() ?? "Open";
+
+    internal static string DescribeDecision(GogOriginalSet set)
+    {
+        if (set.Protection is { } protection)
+        {
+            var reason = GogArchiveStrings.Get("Original.Protection." + protection.Kind, protection.Kind.ToString());
+            return GogArchiveStrings.OriginalProtected + " · " + reason +
+                (protection.File == null ? string.Empty : " · " + protection.File);
+        }
+        var status = DecisionStatus(set);
+        return status == "Protected" ? GogArchiveStrings.OriginalChanged : GogArchiveStrings.Get("Original." + status, status);
+    }
+
+    private static string LanguageLabel(string language)
+    {
+        try { return CultureInfo.GetCultureInfo(language).DisplayName; }
+        catch (CultureNotFoundException) { return GogArchiveStrings.Get("OverviewUnknown", "Unknown"); }
+    }
+
+    public sealed record VariantChoice(GogOriginalVariant Value, string Label);
 
     public sealed class Row : ViewModelBase
     {
@@ -244,18 +292,56 @@ internal sealed class GogOriginalApprovalsViewModel : ViewModelBase
         public string Size => GogInstallSpaceService.FormatByteSize(Set.Parts.Sum(p => p.Stamp.Size));
         public string Version => string.IsNullOrWhiteSpace(Set.Version) ? "–" : Set.Version;
         public string VariantEvidence => Set.ProvenVariant == null ? GogArchiveStrings.OriginalManualVariant : GogArchiveStrings.OriginalProvenVariant;
-        public string PlatformLanguage => $"{Set.Platform} · {Set.ProvenVariant?.Language ?? "–"}";
+        public string PlatformLanguage => SelectedVariantChoice?.Label ?? Set.Platform.ToString();
         public string Files => string.Join(Environment.NewLine, Set.Parts.Select(p => $"{p.Name} · {GogInstallSpaceService.FormatByteSize(p.Stamp.Size)}"));
         public bool CanChoose => !Set.Protected && Set.ProvenVariant == null;
+        internal bool CanApprove => !Set.Protected && Variant != null && Options.Contains(Variant);
+        internal string StatusKey => DecisionStatus(Set);
         public string Status => DescribeDecision(Set);
         public bool Marked { get => _marked; set { if (SetProperty(ref _marked, value)) _changed(); } }
-        public GogOriginalVariant? Variant { get => _variant; set { if (SetProperty(ref _variant, value)) _changed(); } }
-        public IReadOnlyList<GogOriginalVariant> Options { get; private set; } = [];
+        public GogOriginalVariant? Variant
+        {
+            get => _variant;
+            set
+            {
+                if (!SetProperty(ref _variant, value)) return;
+                OnPropertyChanged(nameof(SelectedVariantChoice));
+                OnPropertyChanged(nameof(PlatformLanguage));
+                _changed();
+            }
+        }
+
+        public VariantChoice? SelectedVariantChoice
+        {
+            get => VariantChoices.FirstOrDefault(choice => choice.Value == Variant);
+            set
+            {
+                // Rebinding the ComboBox clears its selection while it replaces the items.
+                if (value != null && VariantChoices.Contains(value))
+                    Variant = value.Value;
+            }
+        }
+
+        public IReadOnlyList<VariantChoice> VariantChoices { get; private set; } = [];
+        internal IReadOnlyList<GogOriginalVariant> Options { get; private set; } = [];
         internal void AddOptions(IEnumerable<GogOriginalVariant> variants)
         {
-            Options = Options.Concat(variants).Append(Variant).OfType<GogOriginalVariant>()
-                .Where(v => v.Platform == Set.Platform && v.IsValid).Distinct().ToArray();
-            OnPropertyChanged(nameof(Options));
+            var options = Options.Concat(variants).Append(Variant).OfType<GogOriginalVariant>()
+                .Where(v => v.Platform == Set.Platform && v.IsValid).Distinct()
+                .OrderBy(v => v.Language, StringComparer.Ordinal).ThenBy(v => v.Group, StringComparer.Ordinal).ToArray();
+            if (Options.SequenceEqual(options)) return;
+            Options = options;
+            VariantChoices = options.GroupBy(v => (v.Platform, Language: LanguageLabel(v.Language)))
+                .SelectMany(group =>
+                {
+                    var choices = group.ToArray();
+                    var label = $"{group.Key.Platform} · {group.Key.Language}";
+                    return choices.Select((choice, index) => new VariantChoice(choice, choices.Length == 1 ? label :
+                        label + " · " + string.Format(GogArchiveStrings.OriginalGroup, index + 1)));
+                }).ToArray();
+            OnPropertyChanged(nameof(VariantChoices));
+            OnPropertyChanged(nameof(SelectedVariantChoice));
+            OnPropertyChanged(nameof(PlatformLanguage));
         }
     }
 }

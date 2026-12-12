@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Retromind.Resources;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
@@ -13,8 +12,6 @@ public partial class GogOriginalApprovalsView : Window
     public GogOriginalApprovalsView()
     {
         InitializeComponent();
-        Opened += (_, _) => CloseAction.Content = DataContext is GogOriginalApprovalsViewModel { IsOffer: true }
-            ? GogArchiveStrings.OriginalLater : GogArchiveStrings.OriginalClose;
         Closing += async (_, e) =>
         {
             if (_finished || DataContext is not GogOriginalApprovalsViewModel vm) return;
@@ -30,7 +27,6 @@ public partial class GogOriginalApprovalsView : Window
             _closing = false;
             _finished = true;
             if (deferred) Dispatcher.UIThread.Post(Close);
-            else CloseAction.Content = GogArchiveStrings.OriginalClose;
         };
     }
 
