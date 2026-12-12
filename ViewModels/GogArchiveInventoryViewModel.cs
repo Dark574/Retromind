@@ -91,8 +91,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
-                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal,
-                     ApproveMarkedOriginals, ExcludeMarkedOriginals, RevokeMarkedOriginals, FinishOriginalApprovals, LoadOriginalVariants,
+                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, LoadOriginalVariants,
                      CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
             command.PropertyChanged += (_, _) =>
             {
@@ -135,7 +134,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Folders = [];
             Selected = null;
             ProductOptions = [];
-            _newOriginals.Clear();
             _preferredImportPath = null;
             LastImportVerification = null;
             ResetImportPreview();

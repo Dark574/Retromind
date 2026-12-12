@@ -191,7 +191,6 @@ public sealed partial class GogArchiveCleanupTests
             _ => Task.FromResult(true), f.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(replacement.GenerationId, Assert.Single(model.SelectedInstallerSets).Receipt?.GenerationId);
-        model.ManageOriginals.Execute(null);
-        Assert.Empty(model.FilteredOriginals);
+        Assert.Null(model.SelectedOriginalApproval);
     }
 }

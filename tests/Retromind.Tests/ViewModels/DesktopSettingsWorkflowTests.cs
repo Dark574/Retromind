@@ -54,6 +54,7 @@ public sealed class DesktopSettingsWorkflowTests
         await viewModel.ConfirmAutomaticCleanupAsync(() => Task.FromResult(true));
         await viewModel.SaveCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsSaved);
+        Assert.NotNull(settings.Downloads!.GogCleanupConsent);
 
         var operations = new List<string>();
         await workflow.CompleteAsync(
@@ -67,11 +68,6 @@ public sealed class DesktopSettingsWorkflowTests
                 return (AllSaved: false, SettingsSaved: settingsSaved);
             },
             settingsAccepted: () => operations.Add("accepted"),
-            offerOriginals: async selected =>
-            {
-                Assert.Equal(selected.GogCleanupConsent, (await settingsService.LoadAsync()).Downloads!.GogCleanupConsent);
-                operations.Add("originals");
-            },
             refreshAchievements: forceRefresh =>
             {
                 Assert.True(forceRefresh);
@@ -90,12 +86,14 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(keepNewSecrets ? "new-achievement-key" : "old-achievement-key", await account.GetApiKeyAsync());
         Assert.Equal(keepNewSecrets ? "new-scraper-key" : "old-scraper-key", await secrets.GetAsync(scraperKey));
         Assert.Equal(keepNewSecrets ? "new-scraper-key" : "old-scraper-key", Assert.Single(settings.Scrapers).ApiKey);
-        Assert.Equal(settingsSaved, (await settingsService.LoadAsync()).UsePortableHomeInAppImage);
+        var persisted = await settingsService.LoadAsync();
+        Assert.Equal(settingsSaved, persisted.UsePortableHomeInAppImage);
+        Assert.Equal(settingsSaved ? settings.Downloads.GogCleanupConsent : null, persisted.Downloads!.GogCleanupConsent);
         Assert.Equal(!settingsSaved, File.Exists(retroCacheFile));
         Assert.Equal(!settingsSaved, File.Exists(storeCacheFile));
         Assert.True(File.Exists(Path.Combine(retroCachePaths.GetCacheDirectory(), "catalog.json")));
         Assert.True(File.Exists(Path.Combine(storeCachePaths.GetSteamProgressCacheDirectory(), "progress.json")));
-        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "refresh", "originals"] : ["accepted", "save"],
+        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "refresh"] : ["accepted", "save"],
             operations);
     }
 

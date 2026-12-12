@@ -3800,9 +3800,6 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Allowed replacement variant</value></data>
   <data name="GogArchive.Original.Choose" xml:space="preserve"><value>Choose a variant</value></data>
   <data name="GogArchive.Original.Load" xml:space="preserve"><value>Load variants for this product</value></data>
-  <data name="GogArchive.Original.Approve" xml:space="preserve"><value>Approve</value></data>
-  <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Exclude</value></data>
-  <data name="GogArchive.Original.Revoke" xml:space="preserve"><value>Revoke approval</value></data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Cancel operation</value></data>
   <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Approved</value></data>
   <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Excluded</value></data>
@@ -3813,14 +3810,11 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Changed – approval invalid</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Decision saved.</value></data>
   <data name="GogArchive.Original.NoVariants" xml:space="preserve"><value>No suitable variant could be loaded. Check your GOG sign-in and the available offers.</value></data>
-  <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Interrupted. Decisions for completed sets have been saved.</value></data>
-  <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approvals. Check the archive medium, file changes and access, then reopen the list.</value></data>
-  <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Mark eligible sets</value></data>
+  <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Operation cancelled.</value></data>
+  <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.</value></data>
   <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>The original variant is documented by a package receipt.</value></data>
-  <data name="GogArchive.Original.Empty" xml:space="preserve"><value>No matching original installer sets.</value></data>
-  <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} of {1} sets saved · {2} read</value></data>
+  <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} read for verification</value></data>
   <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer sets</value></data>
-  <data name="GogArchive.Original.Manage" xml:space="preserve"><value>Manage automatic removal approvals</value></data>
   <data name="GogArchive.Original.AutomaticRemoval" xml:space="preserve"><value>Approve automatic removal</value></data>
   <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Revoke removal approval</value></data>
   <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>All cleanup statuses</value></data>
@@ -3828,8 +3822,6 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Cleanup needs attention</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Cleanup run finished. See the status for this installer set.</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Removal requires approval and a verified replacement.</value></data>
-  <data name="GogArchive.Original.AllStatuses" xml:space="preserve"><value>All</value></data>
-  <data name="GogArchive.Original.StatusFilter" xml:space="preserve"><value>Approval status</value></data>
   <data name="GogArchive.Original.Group" xml:space="preserve"><value>Group {0}</value></data>
   <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>The archive has a metadata issue for this installer.</value></data>
   <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>The installer or one of its parts has a conflicting product assignment.</value></data>
@@ -3845,13 +3837,9 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>The name indicates a mod, patch or auxiliary installer.</value></data>
   <data name="GogArchive.Original.Protection.UnrecognizedTitle" xml:space="preserve"><value>The filename does not establish a reliable match to the assigned product.</value></data>
   <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>The original installer assignment is no longer available.</value></data>
-  <data name="GogArchive.Original.Marked" xml:space="preserve"><value>{0} installer sets marked</value></data>
-  <data name="GogArchive.Original.OfferHint" xml:space="preserve"><value>Review the original installers that can be approved for future replacement.</value></data>
   <data name="GogArchive.Original.ProposedReplacement" xml:space="preserve"><value>Proposed replacement</value></data>
   <data name="GogArchive.Original.VariantUnproven" xml:space="preserve"><value>The original installer’s language and group are unconfirmed.</value></data>
   <data name="GogArchive.Original.ConfirmApproval" xml:space="preserve"><value>Allow automatic removal of the listed original files once a verified replacement has been archived and any required installation has succeeded?</value></data>
-  <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Revoke automatic removal approval for the listed installer sets?</value></data>
-  <data name="GogArchive.Original.Done" xml:space="preserve"><value>Done</value></data>
-  <data name="GogArchive.Original.LaterAction" xml:space="preserve"><value>Later</value></data>
-  <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Saving decisions for {0} installer sets…</value></data>
+  <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Revoke automatic removal approval for this installer set?</value></data>
+  <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Saving decision…</value></data>
 </root>

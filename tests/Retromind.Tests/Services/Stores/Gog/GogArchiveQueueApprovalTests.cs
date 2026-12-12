@@ -435,9 +435,6 @@ public sealed partial class GogArchiveCleanupTests
         var pending = await api.Inventory.FindPendingVerificationAsync(f.Store, f.Settings, stored.Overview.Manifest, "11", default);
         Assert.DoesNotContain(pending.Sets, reference => reference.FileName == OriginalExe);
 
-        model.ManageOriginals.Execute(null);
-        Assert.DoesNotContain(model.FilteredOriginals, row => row.Set.Key.Installer.FileName == OriginalExe);
-        await model.FinishOriginalApprovals.ExecuteAsync(null);
         f.Root.CreateFile("Archive/Game/" + OriginalExe, "a different file at the old name");
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);

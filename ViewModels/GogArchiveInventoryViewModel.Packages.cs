@@ -251,10 +251,6 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckCleanup.Cancel();
         ApproveOriginal.Cancel();
         RevokeOriginal.Cancel();
-        ApproveMarkedOriginals.Cancel();
-        ExcludeMarkedOriginals.Cancel();
-        RevokeMarkedOriginals.Cancel();
-        FinishOriginalApprovals.Cancel();
         LoadOriginalVariants.Cancel();
         RetryCleanup.Cancel();
         RemoveReviewedInstaller.Cancel();

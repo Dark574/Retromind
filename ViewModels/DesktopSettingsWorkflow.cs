@@ -9,7 +9,6 @@ using Retromind.Services;
 using Retromind.Services.Achievements;
 using Retromind.Services.RetroAchievements;
 using Retromind.Services.SteamAchievements;
-using Retromind.Services.Stores.Gog;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
@@ -148,8 +147,7 @@ public sealed class DesktopSettingsWorkflow
         Action markLibraryDirty,
         Func<Task<(bool AllSaved, bool SettingsSaved)>> saveData,
         Action settingsAccepted,
-        Func<bool, Task> refreshAchievements,
-        Func<DownloadSettings, Task>? offerOriginals = null)
+        Func<bool, Task> refreshAchievements)
     {
         // A restore leaves the old settings model in memory until the app closes.
         if (requiresRestart)
@@ -191,10 +189,5 @@ public sealed class DesktopSettingsWorkflow
         var cacheLocationChanged = _retroAchievementsCachePathProvider.UsePortableHome(portableHomeIsEnabled);
         cacheLocationChanged |= _storeAchievementCachePathProvider.UsePortableHome(portableHomeIsEnabled);
         await refreshAchievements(cacheLocationChanged);
-
-        if (offerOriginals != null && settingsVm.NewlyConfirmedCleanupConsent is { } consent &&
-            _settings.Downloads is { } downloads &&
-            GogArchiveVolume.TryReadConfirmedIdentity(downloads, out var id, out _) && downloads.CleanupConsentFor(id) == consent)
-            await offerOriginals(downloads);
     }
 }

@@ -46,15 +46,12 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
-    internal void ShowGogArchive(Window owner, bool showLocalCheck = false, DownloadSettings? offerOriginals = null)
+    internal void ShowGogArchive(Window owner, bool showLocalCheck = false)
     {
         if (_gogArchiveWindow is { } existing)
         {
-            if (existing.DataContext is GogArchiveInventoryViewModel archive)
-            {
-                if (showLocalCheck) archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
-                if (offerOriginals != null) archive.RequestOriginalApprovalOffer(offerOriginals);
-            }
+            if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
+                archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
             existing.Activate();
             return;
         }
@@ -76,11 +73,7 @@ internal sealed partial class DesktopDownloadWorkflow
         if (libraryHealth != null)
             libraryHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
-        dialog.Opened += (_, _) =>
-        {
-            if (offerOriginals != null) model.RequestOriginalApprovalOffer(offerOriginals);
-            else model.LoadAssignments.Execute(null);
-        };
+        dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gogArchiveWindow, dialog))
@@ -93,33 +86,27 @@ internal sealed partial class DesktopDownloadWorkflow
                 model.RefreshCleanupResults(result);
         });
         CleanupChanged += RefreshCleanup;
-        var closingAfterReview = false;
-        var finishing = false;
+        var closingAfterImport = false;
+        var waitingForImport = false;
         dialog.Closing += async (_, closing) =>
         {
-            if (closingAfterReview) return;
-            if (finishing || model.CanCancelApprovals)
+            if (closingAfterImport) return;
+            if (waitingForImport || model.CanCancelApprovals)
             {
                 closing.Cancel = true;
                 return;
             }
             var pending = model.CancelImportWorkForClose();
-            if (pending.Length == 0 && !model.HasOriginalOffer && !model.IsApprovalOffer)
-                return;
+            if (pending.Length == 0) return;
             closing.Cancel = true;
-            finishing = true;
+            waitingForImport = true;
             try
             {
                 await Task.WhenAll(pending);
-                if (model.IsApprovalOffer)
-                {
-                    if (!await model.LeaveOriginalApprovalModeAsync(default)) return;
-                }
-                else if (await model.FinishOriginalImportAsync()) return;
-                closingAfterReview = true;
+                closingAfterImport = true;
                 Dispatcher.UIThread.Post(dialog.Close);
             }
-            finally { finishing = false; }
+            finally { waitingForImport = false; }
         };
         _gogArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
@@ -132,22 +119,6 @@ internal sealed partial class DesktopDownloadWorkflow
             _gogArchiveWindow = null;
         };
         dialog.Show(owner);
-    }
-
-    internal async Task OfferOriginalApprovalsAsync(Window owner, DownloadSettings settings)
-    {
-        if (gogArchive == null || workspace.Settings.Downloads != settings) return;
-        try
-        {
-            var originals = await _cleanupArchive.ReadOriginalsAsync(settings);
-            if (originals.Any(set => set is { Decision: null, Protected: false }) &&
-                owner.IsVisible && workspace.Settings.Downloads == settings)
-                ShowGogArchive(owner, offerOriginals: settings);
-        }
-        catch (Exception ex) when (GogArchiveInventoryViewModel.IsOriginalReadError(ex))
-        {
-            if (owner.IsVisible) await DesktopDialogs.ShowInfoAsync(owner, GogArchiveStrings.OriginalError);
-        }
     }
 
     private static DownloadStore? StoreFor(MediaItem? item)

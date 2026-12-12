@@ -17,8 +17,6 @@ namespace Retromind.ViewModels;
 
 public partial class SettingsViewModel
 {
-    internal Guid? NewlyConfirmedCleanupConsent { get; private set; }
-
     public sealed record UpdateModeOption(AutomaticUpdateMode Mode, string Label);
     public UpdateModeOption[] DownloadUpdateModes =>
     [
@@ -179,7 +177,6 @@ public partial class SettingsViewModel
             return;
         volume.VerifyPath(volume.Root);
         DownloadOptions = settings.AllowFutureCleanup(id, volume.ReadCleanupBinding());
-        NewlyConfirmedCleanupConsent = DownloadOptions.GogCleanupConsent;
         OnPropertyChanged(nameof(GogRetentionStatus));
     }
 
