@@ -25,7 +25,10 @@ internal static class GogArchiveDownloadPlanning
         var products = comparison.AccountProducts.ToDictionary(product => product.Id, StringComparer.Ordinal);
         var target = GogArchiveTarget.Capture(settings);
         var result = new List<GogArchivePlannedDownload>();
-        foreach (var plan in selected)
+        var plans = selected.ToArray();
+        var captured = await Task.Run(() => GogArchiveManifestStore.CaptureOriginalScope(settings, Guid.NewGuid(),
+            plans.Select(p => p.ProductId).Distinct().ToArray()), ct).ConfigureAwait(false);
+        foreach (var plan in plans)
         {
             ct.ThrowIfCancellationRequested();
             if (plan.Offer.GroupId is not { Length: > 0 } group ||
@@ -46,9 +49,11 @@ internal static class GogArchiveDownloadPlanning
                 overview.Receipts.Any(receipt => receipt.Assignment.ProductId == product.Id &&
                     receipt.Evidence == GogArchiveReceiptEvidence.Provider) ? GogArchiveDownloadReason.AdditionalVariant :
                     GogArchiveDownloadReason.ArchiveOffer;
+            var scope = captured?.For(product.Id, new(offer.Platform, offer.Language, group));
             var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
                 group, revision, plan.GenerationIds, reason,
-                reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null);
+                reason == GogArchiveDownloadReason.UpdateVariant || scope != null ? settings.CleanupConsentFor(plan.ArchiveId) : null,
+                OriginalScope: scope == null ? null : scope with { Operation = Guid.NewGuid() });
             if (job.IsValid)
                 result.Add(new(job, directory.Kind == GogArchiveDirectoryPlanKind.New));
         }

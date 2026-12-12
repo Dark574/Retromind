@@ -205,8 +205,9 @@ internal sealed partial class DesktopGogWorkflow
         {
             KeepGogInstallers = installRequest.KeepOfflineInstallers
         };
-        var archiveAuthorization = fromQueue ? queuedArchiveAuthorization :
-            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
+        await using var directPlan = fromQueue ? null :
+            await GogArchiveInstallAuthorization.CaptureAsync(downloadSettings, [storeGameId]);
+        var archiveAuthorization = fromQueue ? queuedArchiveAuthorization : directPlan;
         var previousArchiveRevision = GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item)
             ? InstalledGogArchiveRevision(item) : null;
         if (operation == GogInstallOperation.Reinstall &&

@@ -16,7 +16,9 @@ internal sealed record GogOriginalVariant(GogInstallPlatform Platform, string La
 }
 internal sealed record GogOriginalPart(string Name, LinuxFileSystemHelper.FileStamp Stamp, string? Sha256);
 internal sealed record GogOriginalDecision(GogOriginalKey Key, Guid Revision, GogOriginalDecisionKind Kind,
-    string Fingerprint, string? Generation, GogOriginalVariant? Variant, ImmutableArray<GogOriginalPart> LocalParts);
+    string Fingerprint, string? Generation, GogOriginalVariant? Variant, ImmutableArray<GogOriginalPart> LocalParts,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<Guid> DirectPlans = default);
 internal sealed record GogOriginalDocument(int Schema, string ArchiveId, ImmutableArray<GogOriginalDecision> Entries, string Checksum);
 internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? Version, GogInstallPlatform Platform,
     string? Generation, string Fingerprint, ImmutableArray<GogOriginalPart> Parts, bool Protected,

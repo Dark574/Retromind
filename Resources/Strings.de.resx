@@ -3814,6 +3814,39 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
+  <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
+    <value>Bereinigungsstatus der Originalinstaller</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Waiting" xml:space="preserve">
+    <value>Freigegeben – wartet auf Ersatz</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Pending" xml:space="preserve">
+    <value>Bereinigung ausstehend</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Cleaned" xml:space="preserve">
+    <value>Bereinigt</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Protected" xml:space="preserve">
+    <value>Geschützt</value>
+  </data>
+  <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
+    <value>Die ursprüngliche Freigabe fehlt, ist ungültig oder wurde widerrufen.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Parts" xml:space="preserve">
+    <value>Dateiteile fehlen, sind hinzugekommen oder nicht eindeutig zugehörig.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Binding" xml:space="preserve">
+    <value>Die freigegebenen Dateien, die Archivzuordnung oder die Dateiidentitäten haben sich geändert.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Unreadable" xml:space="preserve">
+    <value>Eine Originaldatei oder ihr Verzeichnis konnte nicht sicher gelesen werden.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Checksum" xml:space="preserve">
+    <value>Die SHA-256-Prüfsumme des Originals weicht vom gespeicherten Wert ab.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
+    <value>Der Ersatz enthält identische Installer-Daten.</value>
+  </data>
   <data name="GogArchive.Original.Title" xml:space="preserve"><value>Originalinstaller freigeben …</value></data>
   <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Wähle die Originaldateien aus, die später durch die angegebene GOG-Variante ersetzt werden dürfen. Die Freigabe speichert deine Entscheidung. Dateien ohne Paketbeleg werden zur Identifikation einmal gelesen.</value></data>
   <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Zulässige Ersatzvariante</value></data>

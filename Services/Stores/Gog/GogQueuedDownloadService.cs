@@ -181,7 +181,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             }
 
             return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
-                order == null ? null : publishedGeneration, deferredArchive);
+                offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null, deferredArchive);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
@@ -260,7 +260,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         installAuthorization: request.Job.ArchiveInstallAuthorization)
                         .ConfigureAwait(false);
                 }
-                return Ready(offlineOnly, revision, verified.PayloadRevision, order == null ? null : publishedGeneration);
+                return Ready(offlineOnly, revision, verified.PayloadRevision, offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null);
             }
             return null;
         }

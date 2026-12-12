@@ -23,6 +23,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     LibraryHealthService? libraryHealth = null)
 {
     private CancellationTokenSource? _checkCancellation;
+    private Task _enqueueKnown = Task.CompletedTask;
     private Task _checks = Task.CompletedTask;
     private Task _stopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _checkWake = new(0, 1);
@@ -226,10 +227,17 @@ internal sealed partial class DesktopDownloadWorkflow(
         if (GogMediaItemStateHelper.HasUpdateAvailable(item) &&
             GogMediaItemStateHelper.IsRetromindManagedInstallation(item) &&
             GogMediaItemStateHelper.TryGetGameId(item) is { } gameId)
-            manager.Enqueue(item.Id, DownloadStore.Gog, DownloadKind.Update, revision, automatic: true, storeGameId: gameId);
+            _enqueueKnown = EnqueueAfterAsync(_enqueueKnown, DownloadStore.Gog, gameId);
         else if (EpicMediaItemStateHelper.HasUpdateAvailable(item) &&
                  EpicMediaItemStateHelper.TryGetGameId(item) is { } appName)
-            manager.Enqueue(item.Id, DownloadStore.Epic, DownloadKind.Update, revision, automatic: true, storeGameId: appName);
+            _enqueueKnown = EnqueueAfterAsync(_enqueueKnown, DownloadStore.Epic, appName);
+
+        async Task EnqueueAfterAsync(Task previous, DownloadStore store, string productId)
+        {
+            await previous;
+            if (IsAutoEnabled && !IsExcluded(item))
+                await manager.EnqueueAsync(item.Id, store, DownloadKind.Update, revision, automatic: true, storeGameId: productId);
+        }
     }
 
     private Task<DownloadOutcome> ExecuteAsync(DownloadExecution execution, CancellationToken ct) =>

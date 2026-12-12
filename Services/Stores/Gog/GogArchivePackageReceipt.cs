@@ -40,7 +40,9 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveCleanupProgress? Cleanup = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveInstallCleanup? InstallCleanup = null)
+    GogArchiveInstallCleanup? InstallCleanup = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogOriginalPublication? OriginalPublication = null)
 {
     internal const int CurrentSchema = 2;
     internal const string Prefix = ".retromind-gog-archive-package-";

@@ -33,11 +33,12 @@ internal sealed record DownloadJob(
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
     StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
     GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null,
-    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false)
+    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false, GogOriginalScope? OriginalScope = null)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
-            ? new(Id, target, consent) : null;
+            ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?
+                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation) : null;
 
     internal bool HasArchiveInstallCompletion => this is
     {

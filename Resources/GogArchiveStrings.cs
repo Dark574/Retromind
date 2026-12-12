@@ -14,6 +14,7 @@ public static class GogArchiveStrings
     public static string OriginalManualVariant => Get("Original.ManualVariant", "Choose the replacement allowed for these files.");
     public static string OriginalEmpty => Get("Original.Empty", "No original installer sets to review.");
     public static string OriginalProgress => Get("Original.Progress", "{0} of {1} sets saved · {2} read");
+    public static string OriginalCleanupHistory => Get("Original.CleanupHistory", "Original installer cleanup status");
     public static string OriginalTitle => Get("Original.Title", "Approve original installers…");
     public static string OriginalExplanation => Get("Original.Explanation", "Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.");
     public static string OriginalVariant => Get("Original.Variant", "Allowed replacement variant");

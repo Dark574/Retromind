@@ -33,6 +33,10 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand RetryCleanup { get; private set; } = null!;
     public IAsyncRelayCommand RemoveReviewedInstaller { get; private set; } = null!;
     public IReadOnlyList<CleanupRow> CleanupRows { get => _cleanupRows; private set => SetProperty(ref _cleanupRows, value); }
+    public IReadOnlyList<string> OriginalCleanupStates => _cleanupPreview?.Originals.Select(s =>
+        string.Join(" · ", new[] { s.Title, s.File, GogArchiveStrings.Get("Original.Cleanup." + s.State, s.State),
+            s.Reason == null ? null : GogArchiveStrings.Get(s.Reason, s.Reason) }.Where(t => !string.IsNullOrEmpty(t)))).ToArray() ?? [];
+    public bool HasOriginalCleanupStates => _cleanupPreview?.Originals.Count > 0;
     public IReadOnlyList<string> CleanupIssues { get => _cleanupIssues; private set => SetProperty(ref _cleanupIssues, value); }
     public string CleanupStatus { get => _cleanupStatus; private set => SetProperty(ref _cleanupStatus, value); }
     public bool ShowProtectedCleanup
@@ -202,6 +206,8 @@ public sealed partial class GogArchiveInventoryViewModel
             if (_disposed || _refreshCleanupResults || ct.IsCancellationRequested || !Equals(settings, ConfirmedSelectionFor(Root)))
                 return;
             _cleanupPreview = preview;
+            OnPropertyChanged(nameof(OriginalCleanupStates));
+            OnPropertyChanged(nameof(HasOriginalCleanupStates));
             var reviewed = preview.ManualRows.Select(row => row.Previous?.GenerationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             _allCleanupRows = preview.Rows.Where(row => !reviewed.Contains(row.Previous.GenerationId))
                 .Select(row => new CleanupRow(row)).Concat(preview.ManualRows.Select(row => new CleanupRow(row)))
@@ -267,6 +273,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ResetCleanupPreview()
     {
         _cleanupPreview = null;
+        OnPropertyChanged(nameof(OriginalCleanupStates));
+        OnPropertyChanged(nameof(HasOriginalCleanupStates));
         _allCleanupRows = [];
         CleanupRows = [];
         CleanupIssues = [];
@@ -333,7 +341,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public bool MarkForApproval { get; set; }
         public bool CanApprove => Result is { Reason: GogArchiveCleanupReason.AdoptedConsentRequired } &&
             Result.Previous.Origin == GogArchiveReceiptOrigin.Adopted &&
-            Result.Previous.Cleanup is { OriginalApproved: false } progress && progress.Replacement == Result.Replacement?.GenerationId;
+            Result.Previous.Cleanup is { OriginalApproved: false, OriginalRevision: null } progress && progress.Replacement == Result.Replacement?.GenerationId;
         public bool CanRetry => Result is { Reason: GogArchiveCleanupReason.None } &&
             (Result.Previous.Cleanup is not { } progress || progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Length < Result.Previous.Files.Length ||

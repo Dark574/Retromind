@@ -352,6 +352,10 @@
                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupReadOnly}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupNote}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding CleanupStatus}" TextWrapping="Wrap" />
+                <Expander Header="{x:Static p:GogArchiveStrings.OriginalCleanupHistory}" IsVisible="{Binding HasOriginalCleanupStates}"
+                          HorizontalContentAlignment="Stretch">
+                    <ListBox ItemsSource="{Binding OriginalCleanupStates}" MaxHeight="180" />
+                </Expander>
             </StackPanel>
             <ItemsControl Grid.Row="2" ItemsSource="{Binding CleanupIssues}" MaxHeight="88">
                 <ItemsControl.Template>

@@ -3812,6 +3812,39 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG offers a newer installer ({0}).</value>
   </data>
+  <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
+    <value>Original installer cleanup status</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Waiting" xml:space="preserve">
+    <value>Approved – awaiting replacement</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Pending" xml:space="preserve">
+    <value>Cleanup pending</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Cleaned" xml:space="preserve">
+    <value>Cleaned up</value>
+  </data>
+  <data name="GogArchive.Original.Cleanup.Protected" xml:space="preserve">
+    <value>Protected</value>
+  </data>
+  <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
+    <value>The original approval is missing, invalid or revoked.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Parts" xml:space="preserve">
+    <value>The installer set contains missing, additional or ambiguous parts.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Binding" xml:space="preserve">
+    <value>The approved files, archive binding or file identities have changed.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Unreadable" xml:space="preserve">
+    <value>An original installer file or its directory could not be read safely.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Checksum" xml:space="preserve">
+    <value>The original no longer matches its saved SHA-256 checksum.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
+    <value>The replacement contains identical installer data.</value>
+  </data>
   <data name="GogArchive.Original.Title" xml:space="preserve"><value>Approve original installers…</value></data>
   <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.</value></data>
   <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Allowed replacement variant</value></data>

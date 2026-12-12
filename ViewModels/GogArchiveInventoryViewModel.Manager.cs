@@ -151,8 +151,12 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
-        ManageOriginals = new AsyncRelayCommand(() => ConfirmedSelectionFor(Root) is { } settings && ShowOriginals != null
-            ? ShowOriginals(settings, null, false) : Task.CompletedTask);
+        ManageOriginals = new AsyncRelayCommand(async () =>
+        {
+            if (ConfirmedSelectionFor(Root) is not { } settings || ShowOriginals == null) return;
+            await ShowOriginals(settings, null, false);
+            RequestCleanupPreviewRefresh();
+        });
         BackToArchive = new AsyncRelayCommand(async () =>
         {
             if (IsImportPage) await FinishOriginalImportAsync();

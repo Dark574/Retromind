@@ -200,7 +200,8 @@ internal sealed partial class GogArchiveManifestStore
             throw new GogArchiveOfferChanged();
 
         var files = new List<GogArchiveReceiptPart>(names.Length);
-        if (versions.ReadEntry(generation, out _) is { } existing)
+        var existingGeneration = versions.ReadEntry(generation, out _);
+        if (existingGeneration is { } existing)
         {
             using var previous = versions.OpenChildDirectory(generation, existing);
             for (var index = 0; index < names.Length; index++)
@@ -308,12 +309,12 @@ internal sealed partial class GogArchiveManifestStore
             directory.Flush();
         }
         else
-            SaveReceipt(order == null ? WithReplacement(receipt) : receipt, expected: null);
+            SaveReceipt(WithApprovedOriginals(order == null ? WithReplacement(receipt) : receipt), expected: null);
         if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } &&
             directory.ObserveFile(receipt.FileName) is { } expected &&
             FindReceipt(archive, assignment.RelativePath, receipt.FileName) is
                 { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } stored &&
-            stored.SourceIdentity == final.Identity && stored.GroupId == receipt.GroupId &&
+            (prior == null || stored.OriginalPublication == null) && stored.SourceIdentity == final.Identity && stored.GroupId == receipt.GroupId &&
             stored.Files.SequenceEqual(receipt.Files) && stored.PackageRevision == receipt.PackageRevision)
         {
             // Explicit updates keep the existing two-phase publication. Reused
@@ -325,6 +326,49 @@ internal sealed partial class GogArchiveManifestStore
         RequireFiles();
         publishedGeneration?.Invoke(receipt.GenerationId);
         return Path.GetFullPath(Path.Combine(archive.Root, source));
+
+        GogArchivePackageReceipt WithApprovedOriginals(GogArchivePackageReceipt published)
+        {
+            var scope = order != null ? order.OriginalScope : installAuthorization?.OriginalScope;
+            if (scope == null || !scope.IsValid || existingGeneration != null || !provider ||
+                published.GroupId is not { Length: > 0 } group || destination.Settings.CleanupConsentFor(archive.Id) is not { } consent ||
+                (order != null ? order.CleanupConsent != consent : installAuthorization?.Matches(destination.Settings, archive.Id) != true))
+                return published;
+            var applicable = scope.For(assignment.ProductId, new(published.Platform, published.Language!, group));
+            if (applicable == null || receipts.Any(r => r.Origin == GogArchiveReceiptOrigin.Downloaded &&
+                r.Assignment.ProductId == assignment.ProductId && r.Platform == published.Platform &&
+                r.Language == published.Language && r.GroupId == group && ByteEvidence(r).SequenceEqual(ByteEvidence(published))))
+                return published;
+            Dictionary<GogOriginalKey, GogOriginalDecision> decisions;
+            try { decisions = ReadDecisions(archive, out _); }
+            catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return published; }
+            // A started (including completed or uncertain) file journal already owns this
+            // revision. Later publications cannot move its remainder onto a different replacement.
+            var pinned = receipts.Where(r => r.OriginalPublication != null)
+                .SelectMany(r => r.OriginalPublication!.Originals.Where(l => l.Progress != null).Select(l => l.Revision))
+                .Concat(receipts.Select(r => r.Cleanup?.OriginalRevision).OfType<Guid>()).ToHashSet();
+            var direct = order == null && installAuthorization?.Completion == GogOriginalCompletion.DirectInstallation;
+            var links = decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && !pinned.Contains(d.Revision) &&
+                    (!direct || !d.DirectPlans.IsDefault && d.DirectPlans.Contains(scope.Operation)) &&
+                    applicable.Claims.Any(c => c.Revision == d.Revision && c.ProductId == d.Key.ProductId && c.Variant == d.Variant))
+                .Select(d => (Decision: d, Parts: d.Generation == null ? d.LocalParts : receipts.FirstOrDefault(r =>
+                    r.GenerationId == d.Generation)?.Files.Select(f => new GogOriginalPart(f.RelativePath, f.FileIdentity, f.Sha256))
+                    .ToImmutableArray() ?? []))
+                .Where(x => !x.Parts.IsDefaultOrEmpty && !SameOriginalPayload(x.Parts, published))
+                .Select(x => new GogOriginalReplacement(x.Decision.Revision, x.Decision.Key.Installer, x.Decision.Generation, x.Parts.Length))
+                .ToImmutableArray();
+            if (links.IsEmpty) return published;
+            var completion = order != null ? GogOriginalCompletion.ArchiveOrder : installAuthorization!.Completion;
+            var operation = order != null ? order.CleanupInstallation :
+                completion == GogOriginalCompletion.QueuedDownload ? null : installAuthorization!.Operation;
+            return published with
+            {
+                OriginalPublication = new(scope.Operation, completion, links),
+                CleanupConsent = consent,
+                InstallCleanup = completion == GogOriginalCompletion.QueuedDownload ? published.InstallCleanup :
+                    operation is { } op ? new(op) : null
+            };
+        }
 
         GogArchivePackageReceipt WithReplacement(GogArchivePackageReceipt published, bool allowConsent = true)
         {

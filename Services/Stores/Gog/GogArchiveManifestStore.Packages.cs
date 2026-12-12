@@ -433,10 +433,11 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Replaces.Any(link => link == null || !IsHex(link.GenerationId, 64) ||
                 link.GenerationId == receipt.GenerationId || !IsHex(link.PackageRevision, 64) || !IsHex(link.PayloadRevision, 64)) ||
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
-            receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty ||
+            receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null ||
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
             receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) ||
-            !receipt.Replaces.IsEmpty && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+            !ValidOriginalPublication(receipt) ||
+            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null) && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) ||
                 receipt.SourceIdentity == null))
             return false;
@@ -460,7 +461,7 @@ internal sealed partial class GogArchiveManifestStore
         if (!validEvidence || receipt.ComputeGenerationId() != receipt.GenerationId)
             return false;
         if (receipt.Cleanup is { } cleanup &&
-            (receipt.Evidence != GogArchiveReceiptEvidence.Provider || receipt.Origin is not
+            (receipt.Evidence != GogArchiveReceiptEvidence.Provider && !(receipt.Evidence == GogArchiveReceiptEvidence.Historical && cleanup.OriginalRevision != null) || receipt.Origin is not
                 (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted) ||
              cleanup.JobId == Guid.Empty || cleanup.Consent == Guid.Empty || !IsHex(cleanup.Replacement, 64) ||
              cleanup.Replacement == receipt.GenerationId || cleanup.OriginalApproved && receipt.Origin != GogArchiveReceiptOrigin.Adopted ||
@@ -470,7 +471,8 @@ internal sealed partial class GogArchiveManifestStore
                 step.Failure != GogArchiveCleanupFailure.None && step.State != GogArchiveCleanupStepState.Failed) ||
              cleanup.Steps.Select(step => step.Index).Distinct().Count() != cleanup.Steps.Length ||
              cleanup.Steps.Count(step => step.State == GogArchiveCleanupStepState.Pending) > 1 ||
-             receipt.Origin == GogArchiveReceiptOrigin.Adopted && !cleanup.OriginalApproved && !cleanup.Steps.IsEmpty))
+             cleanup.OriginalRevision == Guid.Empty || cleanup.OriginalRevision != null && (receipt.Origin != GogArchiveReceiptOrigin.Adopted || cleanup.OriginalApproved) ||
+             receipt.Origin == GogArchiveReceiptOrigin.Adopted && !cleanup.OriginalApproved && cleanup.OriginalRevision == null && !cleanup.Steps.IsEmpty))
             return false;
         if (receipt.Evidence == GogArchiveReceiptEvidence.Historical)
             return true;
@@ -485,6 +487,35 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Files.Select(file => new GogInstallerPayload.FileDigest(file.RelativePath, file.Size, file.Sha256)).ToArray());
         return GogArchivePackageReceipt.CurrentRevision(receipt.Assignment.ProductId, variant) == receipt.PackageRevision &&
             payload.Revision == receipt.PayloadRevision;
+    }
+
+    private static bool ValidOriginalPublication(GogArchivePackageReceipt receipt)
+    {
+        if (receipt.OriginalPublication is not { } publication) return true;
+        return publication.Operation != Guid.Empty && Enum.IsDefined(publication.Completion) && receipt.CleanupConsent != null &&
+            (publication.Completion switch
+            {
+                GogOriginalCompletion.ArchiveOrder => true,
+                GogOriginalCompletion.QueuedDownload => receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation,
+                _ => receipt.InstallCleanup?.Operation == publication.Operation
+            }) &&
+            !publication.Originals.IsDefaultOrEmpty &&
+            publication.Originals.All(link => link?.Installer != null && link.Revision != Guid.Empty && link.FileCount > 0 &&
+                IsRelativeDirectory(link.Installer.Directory) && IsReceiptPart(link.Installer.FileName) &&
+                ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&
+                (link.Generation == null || IsHex(link.Generation, 64) && link.Generation != receipt.GenerationId) &&
+                (link.Progress == null || link.Generation == null && link.Progress.OriginalRevision == link.Revision &&
+                    link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == receipt.CleanupConsent &&
+                    link.Progress.JobId == publication.Operation && !link.Progress.OriginalApproved && !link.Progress.Steps.IsDefault &&
+                    Enum.IsDefined(link.Progress.Block) && link.Progress.Steps.All(s => s != null &&
+                        s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) &&
+                        Enum.IsDefined(s.State) && Enum.IsDefined(s.Failure) &&
+                        (s.Failure == GogArchiveCleanupFailure.None || s.State == GogArchiveCleanupStepState.Failed)) &&
+                    link.Progress.Steps.Count(s => s.State == GogArchiveCleanupStepState.Pending) <= 1 &&
+                    link.Progress.Steps.DistinctBy(s => s.OriginalFile).Count() == link.Progress.Steps.Length &&
+                    link.Progress.Steps.DistinctBy(s => s.Index).Count() == link.Progress.Steps.Length)) &&
+            publication.Originals.DistinctBy(l => l.Revision).Count() == publication.Originals.Length &&
+            publication.Originals.DistinctBy(l => l.Installer).Count() == publication.Originals.Length;
     }
 
     private static bool IsReceiptPart(string? name) =>

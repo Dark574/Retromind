@@ -377,21 +377,38 @@ public sealed class DownloadManagerService
         }
     }
 
+    internal Task<bool> EnqueueAsync(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
+        bool automatic = false, string? platform = null, string? storeGameId = null)
+    {
+        lock (_gate)
+        {
+            if (store != DownloadStore.Gog || storeGameId == null || _settings.GogCleanupConsent == null)
+                return Task.FromResult(Enqueue(itemId, store, kind, revision, automatic, platform, storeGameId));
+        }
+        return Task.Run(() => Enqueue(itemId, store, kind, revision, automatic, platform, storeGameId));
+    }
+
     internal bool Enqueue(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
         bool automatic = false, string? platform = null, string? storeGameId = null)
     {
+        DownloadSettings settings;
+        lock (_gate) settings = _settings;
+        var id = Guid.NewGuid();
+        var authorization = store == DownloadStore.Gog ? GogArchiveInstallAuthorization.Capture(settings, id) : null;
+        var scope = authorization != null && storeGameId != null
+            ? GogArchiveManifestStore.CaptureOriginalScope(settings, id, [storeGameId]) : null;
         lock (_gate)
         {
             if (!_loaded || _stopping || _persistenceFailed ||
                 automatic && (_settings.AutomaticUpdates == AutomaticUpdateMode.Disabled || _automaticUpdateExclusions.Contains(itemId)))
                 return false;
 
-            var id = Guid.NewGuid();
+            var target = store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null;
+            var consent = authorization?.Target == target && authorization?.Consent == _settings.GogCleanupConsent
+                ? authorization?.Consent : null;
             var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
-                ArchiveTarget: store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null,
-                ArchiveInstallConsent: store == DownloadStore.Gog
-                    ? GogArchiveInstallAuthorization.Capture(_settings, id)?.Consent : null);
+                ArchiveTarget: target, ArchiveInstallConsent: consent, OriginalScope: consent == null ? null : scope);
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
@@ -441,7 +458,10 @@ public sealed class DownloadManagerService
                         (!IsHistory(job.State) || job.HasArchiveInstallCompletion));
                     plan = installation?.ArchiveTarget == requested.Target &&
                         installation.ArchiveInstallConsent == requested.CleanupConsent
-                        ? requested with { CleanupInstallation = installation.Id } : requested with { CleanupConsent = null };
+                        ? requested with { CleanupInstallation = installation.Id, OriginalScope = CommonOriginals(requested.OriginalScope, installation.OriginalScope) }
+                        : requested with { CleanupConsent = null, OriginalScope = null };
+                    if (plan.Reason != GogArchiveDownloadReason.UpdateVariant && plan.OriginalScope == null)
+                        plan = plan with { CleanupConsent = null, CleanupInstallation = null };
                 }
 
                 if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
@@ -467,6 +487,13 @@ public sealed class DownloadManagerService
             }
             return added > 0 && Save(next) ? added : 0;
         }
+    }
+
+    private static GogOriginalScope? CommonOriginals(GogOriginalScope? order, GogOriginalScope? installation)
+    {
+        if (order == null || installation == null) return null;
+        var common = order.Claims.Intersect(installation.Claims).ToImmutableArray();
+        return common.IsEmpty ? null : order with { Claims = common };
     }
 
     internal bool Change(Guid id, DownloadAction action,
@@ -506,7 +533,7 @@ public sealed class DownloadManagerService
                 {
                     if (job.ArchiveDownload != null || !target.IsValid || archiveApproval != (job, target))
                         return false;
-                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null };
+                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null, OriginalScope = null };
                 }
                 else if (archiveApproval != null)
                     return false;
@@ -535,7 +562,7 @@ public sealed class DownloadManagerService
                     break;
                 case DownloadAction.Install when CanRequestInstallation(job, _queuePaused):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
-                        Automatic = false, OverrideWindow = true, InstallRequested = true, ArchiveInstallApplied = false };
+                        Automatic = false, OverrideWindow = true, InstallRequested = true, ArchiveInstallApplied = false, PublishedArchiveGeneration = null };
                     break;
                 case DownloadAction.Repair when job.State == DownloadState.RepairRequired && !_queuePaused:
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
@@ -764,7 +791,8 @@ public sealed class DownloadManagerService
             else
                 _blockedUntil.Remove(job.Id);
 
-            if (finished is { State: DownloadState.Completed, ArchiveDownload: not null } &&
+            if (finished is { State: DownloadState.Completed, Kind: DownloadKind.OfflineInstaller } &&
+                (finished.ArchiveDownload != null || finished.OriginalScope != null) &&
                 active.InterruptedJob == null && outcome.State == DownloadState.Completed)
                 finished = finished with { PublishedArchiveGeneration = outcome.PublishedArchiveGeneration };
             finished = ConfirmPendingInstallation(finished);

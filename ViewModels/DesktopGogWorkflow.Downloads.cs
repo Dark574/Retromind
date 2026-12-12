@@ -122,7 +122,7 @@ internal sealed partial class DesktopGogWorkflow
             !GogInstallerFingerprint.HasProviderIdentity(package))
             return release;
         var revision = GogInstallerArchive.GetRevision(package);
-        if (revision == predecessor)
+        if (revision == predecessor && authorization.OriginalScope == null)
             return release;
         return () =>
         {

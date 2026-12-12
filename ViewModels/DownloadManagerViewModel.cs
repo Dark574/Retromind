@@ -36,10 +36,10 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         _isExcluded = isExcluded;
         _setExcluded = setExcluded;
 
-        AddUpdate = new RelayCommand(() => Enqueue(DownloadKind.Update), () => _selectedStore() != null && !QueueUnavailable);
-        AddWindowsInstaller = new RelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "windows"),
+        AddUpdate = new AsyncRelayCommand(() => Enqueue(DownloadKind.Update), () => _selectedStore() != null && !QueueUnavailable);
+        AddWindowsInstaller = new AsyncRelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "windows"),
             () => _selectedStore() == DownloadStore.Gog && !QueueUnavailable);
-        AddLinuxInstaller = new RelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "linux"),
+        AddLinuxInstaller = new AsyncRelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "linux"),
             () => _selectedStore() == DownloadStore.Gog && !QueueUnavailable);
         ToggleQueuePause = new RelayCommand(_manager.ToggleQueuePause, () => !QueueUnavailable);
         ShowGogArchive = new RelayCommand(() => showGogArchive?.Invoke(), () => showGogArchive != null);
@@ -182,7 +182,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         _manager.GetFinishingInterruption(job.Id) is not { } interruption ||
         interruption == DownloadState.Paused && action == DownloadAction.Cancel;
 
-    private void Enqueue(DownloadKind kind, string? platform = null)
+    private async Task Enqueue(DownloadKind kind, string? platform = null)
     {
         if (_game == null || _selectedStore() is not { } store)
             return;
@@ -191,7 +191,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             ? GogMediaItemStateHelper.TryGetGameId(_game)
             : EpicMediaItemStateHelper.TryGetGameId(_game);
         if (gameId != null)
-            _manager.Enqueue(_game.Id, store, kind, platform: platform, storeGameId: gameId);
+            await _manager.EnqueueAsync(_game.Id, store, kind, platform: platform, storeGameId: gameId);
     }
 
     private void OnQueueChanged()

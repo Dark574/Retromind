@@ -105,11 +105,13 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&
+        (job.OriginalScope == null || job.ArchiveInstallConsent != null && job.OriginalScope.IsValid && job.OriginalScope.Operation == job.Id) &&
         (!job.ArchiveInstallApplied || job is
             { State: DownloadState.Completed, ArchiveInstallConsent: not null, Revision.Length: 64,
                 StoreGameId: not null, Platform: "windows" or "linux" }) &&
         (job.PublishedArchiveGeneration == null || job is
-            { State: DownloadState.Completed, ArchiveDownload: not null, PublishedArchiveGeneration.Length: 64 } &&
+            { State: DownloadState.Completed, Kind: DownloadKind.OfflineInstaller, PublishedArchiveGeneration.Length: 64 } &&
+            (job.ArchiveDownload != null || job.OriginalScope != null) &&
             job.PublishedArchiveGeneration.All(Uri.IsHexDigit)) &&
         (job.ArchiveDownload == null || job is
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller, InstallRequested: false, RepairRequested: false,

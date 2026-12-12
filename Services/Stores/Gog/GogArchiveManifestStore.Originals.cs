@@ -19,6 +19,27 @@ internal sealed partial class GogArchiveManifestStore
     internal const string OriginalsFile = ".retromind-gog-original-decisions-v1.json";
     private const int MaxOriginalBytes = 16 * 1024 * 1024;
 
+    // A revocation can ask the in-process cleanup reader to release the archive lease.
+    // The durable decision document remains the sole authority.
+    private sealed class OriginalCleanupInterruption { internal volatile bool Requested; }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OriginalCleanupInterruption> ActiveOriginalCleanup = new();
+
+    private async Task<FileStream> AcquireDecisionLeaseAsync(Archive archive, bool withdrawing, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            if (archive.TryExistingLease(true, out var exists) is { } lease) return lease;
+            if (!exists || !withdrawing || clock.Elapsed >= TimeSpan.FromSeconds(5)) throw new IOException("Archive busy.");
+            if (ActiveOriginalCleanup.TryGetValue(archive.Id, out var run))
+            {
+                run.Requested = true;
+                checkpoint?.Invoke(GogArchiveManifestCheckpoint.OriginalWithdrawalRequested, OriginalsFile);
+            }
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
+    }
+
     private static string DecisionHash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions)));
 
     private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisions(Archive archive,
@@ -35,11 +56,14 @@ internal sealed partial class GogArchiveManifestStore
             DecisionHash(new { doc.ArchiveId, doc.Entries }) != doc.Checksum)
             throw new InvalidDataException("Invalid original installer decisions.");
         var result = new Dictionary<GogOriginalKey, GogOriginalDecision>();
+        var revisions = new HashSet<Guid>();
         foreach (var item in doc.Entries)
         {
             if (item?.Key?.Installer == null || !GogInstallService.IsArchiveProductId(item.Key.ProductId) ||
                 !IsRelativeDirectory(item.Key.Installer.Directory) || !IsReceiptPart(item.Key.Installer.FileName) ||
-                item.Revision == Guid.Empty || !Enum.IsDefined(item.Kind) || !IsHex(item.Fingerprint, 64) ||
+                item.Revision == Guid.Empty || !revisions.Add(item.Revision) || !Enum.IsDefined(item.Kind) || !IsHex(item.Fingerprint, 64) ||
+                !item.DirectPlans.IsDefault && (item.DirectPlans.Contains(Guid.Empty) ||
+                    item.DirectPlans.Distinct().Count() != item.DirectPlans.Length) ||
                 item.LocalParts.IsDefault || item.Generation != null && !IsHex(item.Generation, 64) ||
                 item.LocalParts.Any(p => p == null || !IsReceiptPart(p.Name) || p.Stamp.Size <= 0 ||
                     !p.Stamp.Identity.IsRegularFile || p.Sha256 == null || !IsHex(p.Sha256, 64)) ||
@@ -50,6 +74,90 @@ internal sealed partial class GogArchiveManifestStore
         }
         return result;
     }
+
+    internal static GogOriginalScope? CaptureOriginalScope(DownloadSettings settings, Guid operation,
+        IReadOnlyCollection<string> products)
+    {
+        if (!GogArchiveVolume.TryReadConfirmedIdentity(settings, out var id, out _) ||
+            settings.CleanupConsentFor(id) == null || products.Count == 0) return null;
+        try
+        {
+            using var archive = Open(settings);
+            // Planning only captures identities. A stable read is possible even when cleanup
+            // holds the lease. Publication and removal both revalidate under an exclusive lease.
+            var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+            var decisions = ReadDecisions(archive, out var stamp);
+            var claims = PlannedClaims(archive, products, decisions);
+            archive.Verify();
+            return !claims.IsEmpty && archive.Directory.ObserveFile(OriginalsFile) == stamp &&
+                archive.Directory.ObserveFile(GogArchiveManifest.FileName) == manifestStamp ? new(operation, claims) : null;
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
+    }
+
+    private static ImmutableArray<GogOriginalClaim> PlannedClaims(Archive archive, IReadOnlyCollection<string> products,
+        Dictionary<GogOriginalKey, GogOriginalDecision> decisions)
+    {
+        if (decisions.Count == 0) return [];
+        var manifest = Read(archive);
+        if (manifest.Status != GogArchiveManifestStatus.Ready) return [];
+        var ids = manifest.Assignments.Where(a => products.Contains(a.ProductId) ||
+            a.BaseProductId != null && products.Contains(a.BaseProductId)).Select(a => a.ProductId).ToHashSet();
+        return decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && ids.Contains(d.Key.ProductId))
+            .Select(d => new GogOriginalClaim(d.Revision, d.Key.ProductId, d.Variant!)).ToImmutableArray();
+    }
+
+    // Interactive installs have no queue record. Pin their operation to the decision revisions
+    // before starting. Publication transfers the evidence to the new receipt. An abandoned plan
+    // alone can never authorize removal.
+    internal Task<GogOriginalScope?> RecordDirectPlanAsync(DownloadSettings settings, Guid operation,
+        IReadOnlyCollection<string> products) => Task.Run<GogOriginalScope?>(async () =>
+    {
+        try
+        {
+            using var archive = Open(settings);
+            if (settings.CleanupConsentFor(archive.Id) == null || archive.Directory.ObserveFile(OriginalsFile) == null)
+                return null;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            FileStream? acquired;
+            while ((acquired = archive.TryExistingLease(true, out var exists)) == null)
+            {
+                if (!exists || clock.Elapsed >= TimeSpan.FromSeconds(5)) return null;
+                await Task.Delay(50).ConfigureAwait(false);
+            }
+            using var lease = acquired;
+            var decisions = ReadDecisions(archive, out var stamp);
+            var claims = PlannedClaims(archive, products, decisions);
+            if (claims.IsEmpty) return null;
+            var included = claims.Select(c => c.Revision).ToHashSet();
+            foreach (var d in decisions.Values.Where(d => included.Contains(d.Revision)).ToArray())
+                decisions[d.Key] = d with { DirectPlans = d.DirectPlans.IsDefault ? [operation] : d.DirectPlans.Add(operation) };
+            WriteDecisions(archive, decisions, stamp, archive.VerifyLease);
+            return new(operation, claims);
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
+    });
+
+    internal Task FinishDirectPlanAsync(GogArchiveInstallAuthorization authorization) => Task.Run(() =>
+    {
+        try
+        {
+            using var archive = Open(new DownloadSettings { GogArchiveDirectory = authorization.Target.Directory,
+                GogArchiveIdentity = authorization.Target.Identity });
+            using var lease = archive.TryExistingLease(true, out _);
+            if (lease == null) return;
+            var decisions = ReadDecisions(archive, out var stamp);
+            var planned = decisions.Values.Where(d => !d.DirectPlans.IsDefault && d.DirectPlans.Contains(authorization.Operation)).ToArray();
+            if (planned.Length == 0) return;
+            foreach (var d in planned)
+            {
+                var remaining = d.DirectPlans.Remove(authorization.Operation);
+                decisions[d.Key] = d with { DirectPlans = remaining.IsEmpty ? default : remaining };
+            }
+            WriteDecisions(archive, decisions, stamp, archive.VerifyLease);
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { /* Stale plan IDs grant no authority. */ }
+    });
 
     private void WriteDecisions(Archive archive, Dictionary<GogOriginalKey, GogOriginalDecision> decisions,
         LinuxFileSystemHelper.FileStamp? expected, Action check)
@@ -82,7 +190,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             if (item.Kind != GogOriginalDecisionKind.Approved || affected?.Invoke(item) == false)
                 continue;
-            entries[item.Key] = item with { Revision = Guid.NewGuid(), Kind = GogOriginalDecisionKind.Revoked, Variant = null };
+            entries[item.Key] = item with { Revision = Guid.NewGuid(), Kind = GogOriginalDecisionKind.Revoked, Variant = null, DirectPlans = default };
             changed = true;
         }
         if (changed)
@@ -141,12 +249,6 @@ internal sealed partial class GogArchiveManifestStore
         if (selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem != fileSystem)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
         var rebindReceipt = fileSystem != null && fileSystem == selection.GogCleanupFileSystem;
-        // A confirmed ext filesystem and root inode survive remounts. Within this operation
-        // actual handles, mount IDs and stamps are always checked in full.
-        LinuxFileSystemHelper.EntryIdentity StableId(LinuxFileSystemHelper.EntryIdentity id) => fileSystem == null
-            ? id : id with { MountId = 0, DeviceMajor = 0, DeviceMinor = 0 };
-        LinuxFileSystemHelper.FileStamp StableStamp(LinuxFileSystemHelper.FileStamp stamp) =>
-            stamp with { Identity = StableId(stamp.Identity) };
         var paths = new CleanupPathComparer();
         var receipts = overview.Receipts.SelectMany(r => r.Files.Select(f => (File: (r.SourceDirectory, f.RelativePath), Receipt: r)))
             .ToLookup(x => x.File, x => x.Receipt, paths);
@@ -213,13 +315,8 @@ internal sealed partial class GogArchiveManifestStore
                 var files = parts.ToImmutable();
                 blocked |= files.IsEmpty || !files.Any(f => f.Name == reference.FileName);
                 var proven = ProvenOriginalVariant(receipt, owned);
-                var fingerprint = DecisionHash(new
-                {
-                    archive.Id, fileSystem, Marker = StableStamp(marker),
-                    Directory = directoryId is { } id ? StableId(id) : (LinuxFileSystemHelper.EntryIdentity?)null,
-                    key, assignment.RelativePath, assignment.BaseProductId, Generation = receipt?.GenerationId,
-                    Proven = proven, Files = files.Select(p => p with { Stamp = StableStamp(p.Stamp) })
-                });
+                var fingerprint = OriginalFingerprint(archive.Id, fileSystem, marker, directoryId, key, assignment,
+                    receipt?.GenerationId, proven, files);
                 result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
                     GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
                     receipt?.GenerationId, fingerprint, files, blocked, proven, variants.Where(v => v.Platform == platform).ToArray(),
@@ -235,6 +332,25 @@ internal sealed partial class GogArchiveManifestStore
                 old.Generation, old.Fingerprint, old.LocalParts, true, null, [], old));
         }
         return result;
+    }
+
+    private static string OriginalFingerprint(string archiveId, string? fileSystem, LinuxFileSystemHelper.FileStamp marker,
+        LinuxFileSystemHelper.EntryIdentity? directoryId, GogOriginalKey key, GogArchiveAssignment assignment,
+        string? generation, GogOriginalVariant? proven, IEnumerable<GogOriginalPart> files)
+    {
+        // A confirmed ext filesystem and root inode survive remounts. Within this operation
+        // actual handles, mount IDs and stamps are always checked in full.
+        LinuxFileSystemHelper.EntryIdentity StableId(LinuxFileSystemHelper.EntryIdentity id) => fileSystem == null
+            ? id : id with { MountId = 0, DeviceMajor = 0, DeviceMinor = 0 };
+        LinuxFileSystemHelper.FileStamp StableStamp(LinuxFileSystemHelper.FileStamp stamp) =>
+            stamp with { Identity = StableId(stamp.Identity) };
+        return DecisionHash(new
+        {
+            Id = archiveId, fileSystem, Marker = StableStamp(marker),
+            Directory = directoryId is { } id ? StableId(id) : (LinuxFileSystemHelper.EntryIdentity?)null,
+            key, assignment.RelativePath, assignment.BaseProductId, Generation = generation, Proven = proven,
+            Files = files.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => p with { Stamp = StableStamp(p.Stamp) })
+        });
     }
 
     private static bool IsBoundOriginal(GogArchiveManifestSnapshot manifest, GogArchiveAssignment assignment,
@@ -281,7 +397,9 @@ internal sealed partial class GogArchiveManifestStore
         IProgress<long>? bytesRead = null, CancellationToken ct = default, IProgress<int>? setsSaved = null) => Task.Run(async () =>
     {
         using var archive = Open(selection);
-        using var lease = archive.TryExistingLease(true, out _) ?? throw new IOException("Archive busy.");
+        var withdrawing = choices.Any(c => c.Kind != GogOriginalDecisionKind.Approved &&
+            c.Set.Decision?.Kind == GogOriginalDecisionKind.Approved);
+        using var lease = await AcquireDecisionLeaseAsync(archive, withdrawing, ct).ConfigureAwait(false);
         var overview = ReadOverview(archive, ct);
         if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             throw new IOException("Archive unavailable.");
@@ -298,7 +416,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 ct.ThrowIfCancellationRequested();
                 var selected = choice.Set;
-                if (!current.TryGetValue(selected.Key, out var set) || set.Fingerprint != selected.Fingerprint ||
+                if (!current.TryGetValue(selected.Key, out var set) || choice.Kind != GogOriginalDecisionKind.Revoked && set.Fingerprint != selected.Fingerprint ||
                     decisions.GetValueOrDefault(set.Key)?.Revision != selected.Decision?.Revision ||
                     !Enum.IsDefined(choice.Kind))
                     throw new IOException("The reviewed installer set changed.");

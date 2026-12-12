@@ -150,7 +150,7 @@ internal sealed partial class DesktopDownloadWorkflow
             {
                 if (game.Store == DownloadStore.Gog)
                     selectedGameUpdates.Add((game.Item.Id, game.StoreId, game.Revision));
-                if (manager.Enqueue(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
+                if (await manager.EnqueueAsync(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
                     added++;
             }
         }
