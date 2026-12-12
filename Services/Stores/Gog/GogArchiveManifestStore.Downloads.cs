@@ -56,8 +56,9 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return []; }
         // A started (including completed or uncertain) file journal already owns this
         // revision. Later publications cannot move its remainder onto a different replacement.
-        var pinned = receipts.SelectMany(r => r.OriginalPublications()).SelectMany(p => p.Originals)
-            .Where(l => l.Progress != null).Select(l => l.Revision)
+        var pinned = receipts.SelectMany(r => r.OriginalPublications()).SelectMany(p =>
+            p.Originals.Where(l => l.Progress != null || p.Completion == GogOriginalCompletion.ReviewedRemoval))
+            .Select(l => l.Revision)
             .Concat(receipts.Select(r => r.Cleanup?.OriginalRevision).OfType<Guid>()).ToHashSet();
         return decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && !pinned.Contains(d.Revision) &&
                 (!requireDirectPlan || !d.DirectPlans.IsDefault && d.DirectPlans.Contains(applicable.Operation)) &&

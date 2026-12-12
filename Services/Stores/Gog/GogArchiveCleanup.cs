@@ -36,6 +36,8 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
     internal IReadOnlyList<GogArchivePackageReceipt> VerifiedReplacementOptions { get; init; } = [];
     internal IReadOnlyList<GogOriginalCleanupStatus> Originals { get; init; } = [];
     internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
+    internal IReadOnlySet<GogOriginalKey> RemovedOriginals { get; init; } = new HashSet<GogOriginalKey>();
+    internal IReadOnlySet<string> RemovedGenerations { get; init; } = new HashSet<string>();
 }
 
 internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null,
@@ -44,7 +46,7 @@ internal sealed record GogOriginalCleanupStatus(string Title, string File, strin
 
 internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
     string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,
-    LinuxFileSystemHelper.FileStamp Source, IReadOnlyList<GogArchiveCleanupFile> Files)
+    LinuxFileSystemHelper.FileStamp Source, IReadOnlyList<GogArchiveCleanupFile> Files, Guid? OriginalRevision = null)
 {
     internal long Bytes => Files.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Stamp.Size));
 }

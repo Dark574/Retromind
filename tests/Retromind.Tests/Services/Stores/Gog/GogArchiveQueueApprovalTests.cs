@@ -421,10 +421,31 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(File.Exists(baseFile));
         Assert.True(File.Exists(f.PartPath(receipt)));
         Assert.Equal("Game 11", model.TitleSearch);
-        Assert.Equal(OriginalExe, model.SelectedOverviewGeneration?.Name);
-        Assert.Equal("Cleaned", Assert.Single(model.SelectedOverviewGeneration!.History).State);
-        Assert.Equal(2, model.SelectedOverviewGeneration.CleanupSteps.Count);
+        Assert.Equal(receipt.GenerationId, model.SelectedOverviewGeneration?.Receipt?.GenerationId);
+        Assert.DoesNotContain(model.SelectedInstallerSets, row => row.Name == OriginalExe);
         Assert.False(model.CanRetryCleanup);
+        Assert.False(model.CanRevokeOriginal);
+        var stored = await f.Store.PreviewReviewedCleanupAsync(f.Settings, default);
+        var cleaned = Assert.Single(stored.Originals, row => row.File == OriginalExe);
+        Assert.Equal("Cleaned", cleaned.State);
+        Assert.Equal(2, cleaned.Progress!.Steps.Length);
+        Assert.Contains(cleaned.Key!, stored.RemovedOriginals);
+        Assert.DoesNotContain(f.Store.CheckLocalInventory(f.Settings, default).Findings, row =>
+            row.Kind == GogArchiveLocalFindingKind.MissingInstaller && row.Path.EndsWith(OriginalExe, StringComparison.Ordinal));
+        var pending = await api.Inventory.FindPendingVerificationAsync(f.Store, f.Settings, stored.Overview.Manifest, "11", default);
+        Assert.DoesNotContain(pending.Sets, reference => reference.FileName == OriginalExe);
+
+        model.ManageOriginals.Execute(null);
+        Assert.DoesNotContain(model.FilteredOriginals, row => row.Set.Key.Installer.FileName == OriginalExe);
+        await model.FinishOriginalApprovals.ExecuteAsync(null);
+        f.Root.CreateFile("Archive/Game/" + OriginalExe, "a different file at the old name");
+        await model.LoadAssignments.ExecuteAsync(null);
+        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
+        Assert.True(model.SelectedOverviewGeneration.HasCompletedRemoval);
+        Assert.False(model.CanRevokeOriginal);
+        Assert.False(model.CanRemoveReviewedInstaller);
+        await f.Store.RunCleanupAsync(f.Settings, [ArchiveProof(f, receipt, scope)], () => true);
+        Assert.True(File.Exists(old));
         Assert.Empty(api.RequestPaths);
     }
 

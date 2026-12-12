@@ -19,21 +19,26 @@ internal sealed partial class GogArchiveManifestStore
     internal Task<GogArchiveCleanupRun> RunCleanupAsync(DownloadSettings selection, IReadOnlyList<DownloadJob> completedJobs,
         Func<bool> current, string? retry = null, IReadOnlyList<GogArchiveCleanupApproval>? approvals = null,
         CancellationToken ct = default) =>
-        Task.Run(() => RunCleanupCoreAsync(selection, completedJobs, current, retry, approvals, ct), ct);
+        Task.Run(() => RunCleanupCoreAsync(selection, completedJobs, current, retry, approvals, null, ct), ct);
+
+    internal Task<GogArchiveCleanupRun> RunReviewedOriginalCleanupAsync(DownloadSettings selection,
+        GogArchiveManualCleanupRow reviewed, Func<bool> current, CancellationToken ct) =>
+        Task.Run(() => RunCleanupCoreAsync(selection, [], current, null, null, reviewed, ct), ct);
 
     private sealed class CleanupStateException : IOException;
 
     private async Task<GogArchiveCleanupRun> RunCleanupCoreAsync(DownloadSettings selection,
         IReadOnlyList<DownloadJob> completedJobs, Func<bool> current, string? retry,
-        IReadOnlyList<GogArchiveCleanupApproval>? approvals, CancellationToken ct)
+        IReadOnlyList<GogArchiveCleanupApproval>? approvals, GogArchiveManualCleanupRow? reviewed, CancellationToken ct)
     {
-        if (!current() || selection.GogCleanupConsent == null)
+        if (!current() || reviewed == null && selection.GogCleanupConsent == null)
             return GogArchiveCleanupRun.Protected;
 
         try
         {
             using var archive = Open(selection);
-            if (selection.CleanupConsentFor(archive.Id) is not { } consent)
+            var consent = selection.CleanupConsentFor(archive.Id).GetValueOrDefault();
+            if (reviewed == null && consent == Guid.Empty)
                 return GogArchiveCleanupRun.Protected;
             var canRebind = selection.GogCleanupFileSystem != null &&
                 selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
@@ -47,7 +52,7 @@ internal sealed partial class GogArchiveManifestStore
             var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
             if (overview.Manifest.Status is GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.VolumeMissing)
                 return GogArchiveCleanupRun.VolumeUnavailable;
-            if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || overview.Issues.Count != 0 ||
+            if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || reviewed == null && overview.Issues.Count != 0 ||
                 !MatchesOverview(archive, overview, ct))
                 return GogArchiveCleanupRun.Protected;
 
@@ -89,12 +94,16 @@ internal sealed partial class GogArchiveManifestStore
             var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
             try
             {
-                if (chosen == null && (completedJobs.Any(j => j.HasPreparedOriginalCompletion) || receipts.Any(r => r.OriginalPublications().Any())))
+                if (chosen == null && (reviewed != null || completedJobs.Any(j => j.HasPreparedOriginalCompletion) ||
+                    receipts.Any(r => r.OriginalPublications().Any())))
                 {
                     ActiveOriginalCleanup[archive.Id] = interruptOriginals;
                     await RunOriginalReplacementsAsync(archive, selection, overview, receipts, completedJobs, consent, retry,
-                        buffer, path => TrackDirectory(path), canRebind, CleanRecordedPredecessors, SaveReceipt, RequireCurrent, RequireSnapshot, RequireRequested, ct).ConfigureAwait(false);
+                        reviewed, buffer, path => TrackDirectory(path), canRebind, CleanRecordedPredecessors, SaveReceipt,
+                        RequireCurrent, RequireSnapshot, RequireRequested, ct).ConfigureAwait(false);
                 }
+                if (reviewed != null)
+                    return ReviewedRemovalCompleted(receipts, reviewed) ? GogArchiveCleanupRun.Finished : GogArchiveCleanupRun.Protected;
                 foreach (var group in candidates.Where(group => !finishedGroups.Contains(group.Key)))
                 {
                     RequireCurrent();

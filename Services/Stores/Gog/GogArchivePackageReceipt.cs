@@ -60,7 +60,7 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     }
 
     internal GogArchivePackageReceipt WithOriginalPublication(GogOriginalPublication publication) =>
-        publication.Completion == GogOriginalCompletion.PreparedInstallation
+        publication.Completion is GogOriginalCompletion.PreparedInstallation or GogOriginalCompletion.ReviewedRemoval
             ? this with { PreparedPublications = [.. PreparedPublications.Select(p => p.Operation == publication.Operation ? publication : p)] }
             : this with { OriginalPublication = publication };
 

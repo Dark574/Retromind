@@ -58,15 +58,16 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     internal (GogArchiveLocalStatus Status, IReadOnlyList<GogArchivePackageReceipt> Receipts,
-        IReadOnlyList<GogArchivePackageReceipt> Unchanged, IReadOnlyList<GogArchivePackageReceipt> Retired) ReadImportVerificationEvidence(DownloadSettings selection,
+        IReadOnlyList<GogArchivePackageReceipt> Unchanged, IReadOnlyList<GogArchivePackageReceipt> Retired,
+        IReadOnlySet<GogOriginalKey> RemovedOriginals) ReadImportVerificationEvidence(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, string? productId, CancellationToken ct)
     {
         using var archive = Open(selection);
         if (!WriterIdle(archive))
-            return (GogArchiveLocalStatus.Busy, [], [], []);
+            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>());
         var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
         if (!IsSameArchive(archive, expected) || !SameSnapshot(overview.Manifest, expected))
-            return (GogArchiveLocalStatus.Changed, [], [], []);
+            return (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>());
 
         var receipts = new List<GogArchivePackageReceipt>();
         var unchanged = new List<GogArchivePackageReceipt>();
@@ -115,10 +116,14 @@ internal sealed partial class GogArchiveManifestStore
         if (productId != null)
             receipts.AddRange(overview.Receipts.Where(receipt => receipt.Assignment.ProductId != productId));
 
+        var removedOriginals = JournaledOriginalRemovals(overview).Where(removed => (productId == null ||
+            removed.Key.ProductId == productId) && RemovedFilesStillAbsent(archive, removed.Key.Installer.Directory, removed.Files))
+            .Select(removed => removed.Key).ToHashSet();
         if (!WriterIdle(archive))
-            return (GogArchiveLocalStatus.Busy, [], [], []);
+            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>());
         return MatchesOverview(archive, overview, ct)
-            ? (GogArchiveLocalStatus.Complete, receipts, unchanged, retired) : (GogArchiveLocalStatus.Changed, [], [], []);
+            ? (GogArchiveLocalStatus.Complete, receipts, unchanged, retired, removedOriginals)
+            : (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>());
     }
 
     internal bool IsRecordedAtCurrentLocation(DownloadSettings selection, GogArchiveManifestSnapshot expected,
@@ -437,9 +442,12 @@ internal sealed partial class GogArchiveManifestStore
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
             receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) ||
             !ValidOriginalPublication(receipt) || receipt.PreparedByInstallation == Guid.Empty ||
-            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null || !receipt.PreparedPublications.IsDefaultOrEmpty || receipt.PreparedByInstallation != null) && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
-                receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) ||
-                receipt.SourceIdentity == null))
+            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null || receipt.PreparedByInstallation != null ||
+                !receipt.PreparedPublications.IsDefaultOrEmpty && receipt.PreparedPublications.Any(publication =>
+                    publication.Completion != GogOriginalCompletion.ReviewedRemoval)) && receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null || !receipt.PreparedPublications.IsDefaultOrEmpty ||
+                receipt.PreparedByInstallation != null) && (receipt.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted) ||
+                    receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) || receipt.SourceIdentity == null))
             return false;
 
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -492,19 +500,21 @@ internal sealed partial class GogArchiveManifestStore
     private static bool ValidOriginalPublication(GogArchivePackageReceipt receipt)
     {
         if (receipt.OriginalPublication is { } regular && (regular.PreparedConsent != null ||
-            regular.Completion == GogOriginalCompletion.PreparedInstallation || !Valid(regular))) return false;
+            regular.Completion is GogOriginalCompletion.PreparedInstallation or GogOriginalCompletion.ReviewedRemoval || !Valid(regular))) return false;
         if (receipt.PreparedPublications.IsDefaultOrEmpty) return true;
         var operations = new HashSet<Guid>();
         var revisions = new HashSet<Guid>();
-        return receipt.PreparedPublications.All(p => p is { Completion: GogOriginalCompletion.PreparedInstallation, QueueCompleted: true,
-                PreparedConsent: { } consent } && consent != Guid.Empty && Valid(p)) &&
+        return receipt.PreparedPublications.All(p => p is { PreparedConsent: { } consent } && consent != Guid.Empty &&
+                (p.Completion == GogOriginalCompletion.PreparedInstallation && p.QueueCompleted ||
+                 p.Completion == GogOriginalCompletion.ReviewedRemoval && !p.QueueCompleted &&
+                 p.Operation == consent && !p.Originals.IsDefaultOrEmpty && p.Originals.Length == 1) && Valid(p)) &&
             receipt.OriginalPublications().All(p => operations.Add(p.Operation) && p.Originals.All(l => revisions.Add(l.Revision)));
 
         bool Valid(GogOriginalPublication publication) =>
             publication.Operation != Guid.Empty && Enum.IsDefined(publication.Completion) &&
             (publication.Completion switch
             {
-                GogOriginalCompletion.PreparedInstallation => true,
+                GogOriginalCompletion.PreparedInstallation or GogOriginalCompletion.ReviewedRemoval => true,
                 GogOriginalCompletion.ArchiveOrder => receipt.CleanupConsent != null,
                 GogOriginalCompletion.ReappliedDlc => receipt.Assignment.BaseProductId != null &&
                     !publication.QueueCompleted && receipt.InstallCleanup?.Operation == publication.Operation,

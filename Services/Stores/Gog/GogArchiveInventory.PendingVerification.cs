@@ -54,7 +54,8 @@ public sealed partial class GogArchiveInventory
             var unchanged = new List<GogArchivePackageReceipt>();
             try
             {
-                var (status, receipts, matched, retired) = store.ReadImportVerificationEvidence(settings, manifest, productId, ct);
+                var (status, receipts, matched, retired, removedOriginals) =
+                    store.ReadImportVerificationEvidence(settings, manifest, productId, ct);
                 if (status != GogArchiveLocalStatus.Complete)
                     return Result(status);
                 unchanged.AddRange(matched);
@@ -100,7 +101,8 @@ public sealed partial class GogArchiveInventory
                     foreach (var reference in assignment.BoundInstallers)
                     {
                         var local = sets.GetValueOrDefault(reference.Directory)?.FirstOrDefault(set => set.Reference == reference);
-                        if (local == null && removedFiles.Contains((assignment.ProductId, reference.Directory, reference.FileName)))
+                        if (local == null && (removedOriginals.Contains(new(assignment.ProductId, reference)) ||
+                            removedFiles.Contains((assignment.ProductId, reference.Directory, reference.FileName))))
                             continue;
                         if (!Covered(assignment.ProductId, reference, local?.Files ?? [reference.FileName]))
                             pending.Add((assignment.ProductId, reference));

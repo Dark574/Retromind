@@ -18,8 +18,7 @@ internal sealed partial class GogArchiveManifestStore
         if (preview.Overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             return preview;
         var manual = await Task.Run(() => FindManualCleanupRows(selection, preview, ct), ct).ConfigureAwait(false);
-        var (originals, sets, replacements) = await Task.Run(() => ReadOriginalCleanupStatus(selection, preview, ct), ct).ConfigureAwait(false);
-        return preview with { ManualRows = manual, Originals = originals, OriginalSets = sets, VerifiedReplacementOptions = replacements };
+        return await Task.Run(() => ReadOriginalCleanupStatus(selection, preview with { ManualRows = manual }, ct)).ConfigureAwait(false);
     }
 
     private static IReadOnlyList<GogArchiveManualCleanupRow> FindManualCleanupRows(DownloadSettings selection,
@@ -218,6 +217,14 @@ internal sealed partial class GogArchiveManifestStore
     internal async Task<GogArchiveManualCleanupResult> RemoveReviewedInstallerAsync(DownloadSettings selection,
         GogArchiveCleanupPreview preview, GogArchiveManualCleanupRow candidate, Func<bool> current, CancellationToken ct)
     {
+        if (candidate.OriginalRevision != null)
+        {
+            if (!preview.ManualRows.Contains(candidate))
+                return new(GogArchiveCleanupRun.Protected, []);
+            var status = await RunReviewedOriginalCleanupAsync(selection, candidate, current, ct).ConfigureAwait(false);
+            return new(status, status == GogArchiveCleanupRun.Finished
+                ? candidate.Files.Select(file => FromDirectory(file.Directory, file.Name)).ToArray() : []);
+        }
         var result = await RemoveReviewedFilesAsync(selection, preview, candidate, current, ct).ConfigureAwait(false);
         if (result.Status != GogArchiveCleanupRun.Finished || candidate.Previous != null)
             return result;

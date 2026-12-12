@@ -93,6 +93,9 @@ public sealed partial class GogArchiveInventoryViewModel
         var replacements = (preview?.VerifiedReplacementOptions ?? []).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
         foreach (var set in preview?.OriginalSets ?? [])
         {
+            if (preview!.RemovedOriginals.Contains(set.Key) ||
+                (set.Generation ?? set.Decision?.Generation) is { } generation && preview.RemovedGenerations.Contains(generation))
+                continue;
             previous.TryGetValue(set.Key, out var old);
             _originalApprovals.Add(set.Key, new(set, replacements[set.Key.ProductId],
                 _loadedOriginalVariants.GetValueOrDefault(set.Key.ProductId) ?? [], old, RefreshOriginalApprovalCommands));

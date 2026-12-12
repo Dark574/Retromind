@@ -145,6 +145,32 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal("new checksums", File.ReadAllText(fixture.PartPath(replacement)));
         Assert.Equal("other language", File.ReadAllText(fixture.PartPath(german)));
         Assert.Equal("another installed build", File.ReadAllText(fixture.PartPath(unrelated)));
+
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), fixture.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        if (dlc)
+        {
+            model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
+            model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == product);
+        }
+        Assert.DoesNotContain(model.SelectedInstallerSets, generation => generation.Receipt?.GenerationId == old.GenerationId);
+        model.SelectedOverviewVariant = model.SelectedOverviewProduct!.Variants.Single(variant => variant.Language == old.Language);
+        Assert.Equal(replacement.GenerationId, model.SelectedOverviewGeneration?.Receipt?.GenerationId);
+        Assert.DoesNotContain(fixture.Store.CheckLocalInventory(fixture.Settings, default).Findings, finding =>
+            finding.Kind == GogArchiveLocalFindingKind.MissingInstaller &&
+            finding.Path.StartsWith(old.SourceDirectory + "/", StringComparison.Ordinal));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(fixture.PartPath(old))!);
+        File.WriteAllText(fixture.PartPath(old), "a new file in the former generation directory");
+        await model.LoadAssignments.ExecuteAsync(null);
+        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
+        Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
+        Assert.False(model.CanRemoveReviewedInstaller);
+        Assert.False(model.CanRetryCleanup);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.Equal("a new file in the former generation directory", File.ReadAllText(fixture.PartPath(old)));
     }
 
     [Theory]

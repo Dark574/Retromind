@@ -239,10 +239,22 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private bool HasAttention(OverviewProductRow row) => row.HasProblems || row.HasVerificationFindings || FindingsFor(row).Any();
     private IEnumerable<GogArchiveLocalFinding> FindingsFor(OverviewProductRow row) => LocalArchive?.Findings.Where(finding =>
-        finding.Assignment?.ProductId == row.Id || finding.Assignment == null &&
+        finding.Assignment?.ProductId == row.Id && !WasCleaned(finding, row.Id) || finding.Assignment == null &&
         finding.Kind is GogArchiveLocalFindingKind.InstallerCandidate or GogArchiveLocalFindingKind.Unreadable &&
         row.Registered && GogArchiveManifestStore.ContainsDirectory(row.Folder, Path.GetDirectoryName(finding.Path) is { Length: > 0 } dir
             ? dir : ".")) ?? [];
+
+    private bool WasCleaned(GogArchiveLocalFinding finding, string productId)
+    {
+        if (finding.Kind != GogArchiveLocalFindingKind.MissingInstaller || _cleanupPreview is not { } preview)
+            return false;
+        var dir = Path.GetDirectoryName(finding.Path);
+        var reference = new GogArchiveInstallerReference(string.IsNullOrEmpty(dir) ? "." : dir, Path.GetFileName(finding.Path));
+        return preview.RemovedOriginals.Contains(new(productId, reference)) ||
+            preview.RemovedGenerations.Count != 0 && preview.Overview.Receipts.Any(receipt =>
+                preview.RemovedGenerations.Contains(receipt.GenerationId) && receipt.Assignment.ProductId == productId &&
+                receipt.SourceDirectory == reference.Directory && receipt.Files.Any(file => file.RelativePath == reference.FileName));
+    }
     private static ArchiveFindingRow DescribeFinding(GogArchiveLocalFinding finding) =>
         new(GogArchiveStrings.LocalFinding(finding.Kind), finding.Path);
 

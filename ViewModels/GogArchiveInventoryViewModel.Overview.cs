@@ -315,6 +315,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildOverview()
     {
+        var selectedSet = SelectedOverviewGeneration;
+        var selectedProduct = SelectedOverviewProduct?.Id;
         RebuildOriginalApprovals(_cleanupPreview);
         var assignments = _overview?.CanCompare == true ? _overview.Manifest.Assignments : [];
         var byId = assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
@@ -347,9 +349,14 @@ public sealed partial class GogArchiveInventoryViewModel
             if (variants.Count == 0)
                 variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
                     GogArchiveUpdateStatus.NoInstallerProven), []));
-            var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id]);
+            var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id])
+                .Where(installer => installer.Receipt is { } receipt
+                    ? _cleanupPreview?.RemovedGenerations.Contains(receipt.GenerationId) != true
+                    : installer.Reference is not { } reference || _cleanupPreview?.RemovedOriginals.Contains(new(id, reference)) != true)
+                .ToArray();
             foreach (var installer in installers)
-                installer.Approval = installer.Original is { } original ? _originalApprovals.GetValueOrDefault(original.Key) : null;
+                installer.Approval = !installer.HasCompletedRemoval && installer.Original is { } original
+                    ? _originalApprovals.GetValueOrDefault(original.Key) : null;
             var problems = issuesByProduct[id].Concat(assignment == null ? [] : issuesByPath[assignment.RelativePath]).ToArray();
             rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
                 variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), problems,
@@ -373,9 +380,27 @@ public sealed partial class GogArchiveInventoryViewModel
                 or GogArchiveUpdateStatus.NoInstallerProven or GogArchiveUpdateStatus.Unverifiable or GogArchiveUpdateStatus.PossibleChange
                 or GogArchiveUpdateStatus.Ambiguous or GogArchiveUpdateStatus.OfferWithoutReceipt)), issues.Count) : string.Empty;
         FilterOverview();
+        if (selectedSet != null && selectedProduct != null && selectedProduct == SelectedOverviewProduct?.Id)
+            SelectReplacementAfterCleanup(selectedSet, selectedProduct);
 
         string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ??
             originals[id].FirstOrDefault()?.Title ?? $"GOG {id}";
+    }
+
+    private void SelectReplacementAfterCleanup(OverviewGenerationRow previous, string productId)
+    {
+        if (_cleanupPreview is not { } preview) return;
+        string? replacement = null;
+        if (previous.Receipt is { } receipt && preview.RemovedGenerations.Contains(receipt.GenerationId))
+            replacement = preview.Overview.Receipts.FirstOrDefault(row => row.GenerationId == receipt.GenerationId)?.Cleanup?.Replacement;
+        else if (previous.Reference is { } reference && preview.RemovedOriginals.Contains(new(productId, reference)))
+            replacement = preview.Originals.FirstOrDefault(row =>
+                row.State == "Cleaned" && row.Key == new GogOriginalKey(productId, reference))?.Progress?.Replacement;
+        if (replacement != null && SelectedInstallerSets.FirstOrDefault(row => row.Receipt?.GenerationId == replacement) is { } current)
+        {
+            SelectedOverviewVariant = SelectedOverviewProduct?.Variants.FirstOrDefault(variant => variant.Generations.Contains(current));
+            SelectedOverviewGeneration = current;
+        }
     }
 
     private void FilterOverview()
@@ -499,7 +524,7 @@ public sealed partial class GogArchiveInventoryViewModel
             Language = language;
             var ordered = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).ToArray();
             Generations = ordered.Select(receipt => new OverviewGenerationRow(receipt)).ToArray();
-            var providerChecked = ordered.FirstOrDefault() is
+            var providerChecked = ordered.FirstOrDefault(receipt => !receipt.IsFullyRemoved) is
                 { Evidence: GogArchiveReceiptEvidence.Provider, Origin: GogArchiveReceiptOrigin.Adopted or GogArchiveReceiptOrigin.Downloaded } checkedReceipt &&
                 checkedReceipt.Cleanup?.HasRemoval != true
                 ? checkedReceipt.VerifiedUtc : (DateTimeOffset?)null;
@@ -589,6 +614,7 @@ public sealed partial class GogArchiveInventoryViewModel
             GogArchiveManualCleanupRow? manual, IReadOnlyList<GogOriginalCleanupStatus> history)
         {
             Key = productId + "/" + Path.Combine(reference.Directory, reference.FileName);
+            Reference = reference;
             Original = original;
             Manual = manual;
             History = history;
@@ -610,15 +636,17 @@ public sealed partial class GogArchiveInventoryViewModel
         }
 
         internal GogArchivePackageReceipt? Receipt { get; }
+        internal GogArchiveInstallerReference? Reference { get; }
         internal string Key { get; }
         internal GogOriginalSet? Original { get; set; }
         public OriginalApprovalRow? Approval { get; internal set; }
         internal GogArchiveCleanupRow? Cleanup { get; set; }
         internal GogArchiveManualCleanupRow? Manual { get; set; }
         internal IReadOnlyList<GogOriginalCleanupStatus> History { get; set; } = [];
+        internal bool HasCompletedRemoval => Receipt?.IsFullyRemoved == true || History.Any(row => row.State == "Cleaned");
         internal bool IsCleanupCandidate => Manual != null || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
             History.Any(row => row.State == "Pending" && row.RetryRevision.HasValue);
-        internal bool CleanupNeedsAttention => CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
+        internal bool CleanupNeedsAttention => HasCompletedRemoval || CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
             Cleanup?.Previous.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
             Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged;
@@ -632,12 +660,14 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             get
             {
+                if (HasCompletedRemoval) return GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup");
+                if (Manual != null && History.All(row => row.State == "Waiting"))
+                    return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (History.Count > 0) return string.Join(Environment.NewLine, History.Select(row =>
                     GogArchiveStrings.Get("Original.Cleanup." + row.State, row.State) +
                     (row.Reason == null ? string.Empty : " · " + GogArchiveStrings.Get(row.Reason, row.Reason))).Distinct());
                 if (Manual != null) return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (Cleanup is not { } row) return string.Empty;
-                if (row.Previous.IsFullyRemoved) return GogArchiveStrings.Get("Original.Cleanup.Cleaned", "Removed");
                 if (row.Previous.Cleanup is { Block: not GogArchiveCleanupBlock.None } progress)
                     return GogArchiveStrings.Get("Cleanup.Block." + progress.Block, progress.Block.ToString());
                 var message = GogArchiveStrings.Get("Cleanup.Status." + row.Status, row.Status.ToString());

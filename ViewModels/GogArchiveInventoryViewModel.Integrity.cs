@@ -66,7 +66,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RegisteredArchiveProducts > 0 && ConfirmedSelectionFor(Root) != null;
 
     private bool CanCheckInstallerIntegrity() => CanCheckIntegrity() &&
-        SelectedOverviewGeneration?.Receipt is { Files.IsDefaultOrEmpty: false } receipt &&
+        SelectedOverviewGeneration?.Receipt is { Files.IsDefaultOrEmpty: false, IsFullyRemoved: false } receipt &&
         receipt.ArchiveId == _overview?.Manifest.ArchiveId;
 
     private async Task RunIntegrityAsync(OverviewGenerationRow? generation, CancellationToken ct)

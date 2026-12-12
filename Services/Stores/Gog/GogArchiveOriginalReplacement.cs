@@ -25,7 +25,7 @@ internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOrigin
 
 internal sealed record GogOriginalReplacement(Guid Revision, GogArchiveInstallerReference Installer, string? Generation, int FileCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveCleanupProgress? Progress = null);
-internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, ArchiveOrder, QueuedDownload, PreparedInstallation, ReappliedDlc }
+internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, ArchiveOrder, QueuedDownload, PreparedInstallation, ReappliedDlc, ReviewedRemoval }
 internal sealed record GogOriginalPublication(Guid Operation, GogOriginalCompletion Completion,
     ImmutableArray<GogOriginalReplacement> Originals, bool QueueCompleted = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PreparedConsent = null,

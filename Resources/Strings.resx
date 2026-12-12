@@ -3499,6 +3499,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Cleanup.ManualNoProof" xml:space="preserve">
     <value>There is no sufficient GOG evidence for the old installer.</value>
   </data>
+  <data name="GogArchive.Cleanup.RemovedFilesPresent" xml:space="preserve">
+    <value>Review file path after cleanup</value>
+  </data>
   <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
     <value>Review for manual removal</value>
   </data>

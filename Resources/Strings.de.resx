@@ -3501,6 +3501,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Cleanup.ManualNoProof" xml:space="preserve">
     <value>Für den alten Installer liegt kein ausreichender GOG-Nachweis vor.</value>
   </data>
+  <data name="GogArchive.Cleanup.RemovedFilesPresent" xml:space="preserve">
+    <value>Dateipfad nach Bereinigung erneut prüfen</value>
+  </data>
   <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
     <value>Manuelle Freigabe möglich</value>
   </data>
