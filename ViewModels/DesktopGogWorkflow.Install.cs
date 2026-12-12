@@ -29,7 +29,7 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
-        GogPreparedOriginalInstall? Originals = null);
+        GogPreparedOriginalInstall? Originals = null, GogPreparedDlcApprovals? Dlcs = null);
 
     internal enum GogInstallationPhase
     {
@@ -98,11 +98,7 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
 
         using var foregroundOperation = TrackForegroundOperation();
-        var installedDlcsToReapply = operation != GogInstallOperation.Install
-            ? item.GogDlcInstallations?
-                .Where(static state => !string.IsNullOrWhiteSpace(state.ProductId))
-                .ToArray() ?? []
-            : [];
+        var installedDlcsToReapply = operation != GogInstallOperation.Install ? ReadInstalledDlcs(item) : [];
 
         var storeGameId = GogMediaItemStateHelper.TryGetGameId(item);
         if (string.IsNullOrWhiteSpace(storeGameId))
@@ -597,7 +593,8 @@ internal sealed partial class DesktopGogWorkflow
                         downloadSettings,
                         windowsPrefix,
                         destination.IsReferenced,
-                        archiveAuthorization);
+                        archiveAuthorization,
+                        queuedPayload?.Dlcs);
                 }
             }
             finally

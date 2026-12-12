@@ -240,6 +240,15 @@ internal sealed partial class DesktopDownloadWorkflow(
         }
     }
 
+    internal IReadOnlyCollection<string> GetPreparedDlcProducts(DownloadJob job)
+    {
+        if (job is not { Store: DownloadStore.Gog, Kind: DownloadKind.Update, StoreGameId: { } product,
+            State: DownloadState.InstallationPending, PayloadReady: true }) return [];
+        var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
+        return item != null && workspace.FindParentNode(item) != null && GogMediaItemStateHelper.TryGetGameId(item) == product
+            ? DesktopGogWorkflow.ReadInstalledDlcs(item).Select(dlc => dlc.ProductId.Trim()).Distinct(StringComparer.Ordinal).ToArray() : [];
+    }
+
     private Task<DownloadOutcome> ExecuteAsync(DownloadExecution execution, CancellationToken ct) =>
         UiThreadHelper.InvokeAsync(async () =>
         {

@@ -283,7 +283,7 @@ public sealed partial class GogArchiveCleanupTests
         var installJob = Installed(f, receipt, plan, "11") with { PayloadReady = true, PayloadRevision = receipt.PayloadRevision };
         later = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key == later.Key);
         await f.Store.SaveOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Approved, OriginalVariant)]);
-        var prepared = GogArchiveManifestStore.CapturePreparedOriginals(f.Settings, installJob with { State = DownloadState.InstallationPending })!;
+        var prepared = GogArchiveManifestStore.CapturePreparedInstallation(f.Settings, installJob with { State = DownloadState.InstallationPending }, []).Base!;
         Assert.Equal(2, prepared.Scope.Claims.Length);
         installJob = installJob with { PreparedOriginals = prepared.Confirm(new(installJob.ItemId, installJob.Store, "11",
             receipt.PackageRevision, "windows", Receipt: new(Guid.NewGuid().ToString("N"), receipt.PackageRevision, new string('A', 64)),

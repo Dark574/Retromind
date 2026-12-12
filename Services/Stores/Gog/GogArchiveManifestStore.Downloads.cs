@@ -363,6 +363,9 @@ internal sealed partial class GogArchiveManifestStore
                 (order != null ? order.CleanupConsent != consent : installAuthorization?.Matches(destination.Settings, archive.Id) != true))
                 return published;
             var applicable = scope.For(assignment.ProductId, new(published.Platform, published.Language!, group));
+            if (installAuthorization?.Completion == GogOriginalCompletion.ReappliedDlc &&
+                (assignment.BaseProductId == null || assignment.BaseProductId != destination.Product.BaseProductId))
+                return published;
             if (applicable == null || receipts.Any(r => r.Origin == GogArchiveReceiptOrigin.Downloaded &&
                 r.Assignment.ProductId == assignment.ProductId && r.Platform == published.Platform &&
                 r.Language == published.Language && r.GroupId == group && ByteEvidence(r).SequenceEqual(ByteEvidence(published))))

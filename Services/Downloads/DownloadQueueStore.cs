@@ -112,6 +112,12 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.Paused or DownloadState.Cancelled) &&
         (job.CombinedInstallation == null || job.CombinedInstallation != Guid.Empty && job.CombinedInstallation != job.Id &&
             job.AwaitingFirstStart && job.ArchiveDownload is { CleanupInstallation: null }) &&
+        (job.PreparedDlcs is not { } dlcs || job is
+            { Store: DownloadStore.Gog, Kind: DownloadKind.Update, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
+                PayloadReady: true, PayloadRevision: not null, Revision.Length: 64, StoreGameId: not null,
+                InstallRequested: true, Automatic: false, RepairRequested: false } &&
+            dlcs.Consent != Guid.Empty && dlcs.Scope?.IsValid == true && dlcs.Scope.Operation != job.Id &&
+            dlcs.Scope.Claims.All(c => c.ProductId != job.StoreGameId)) &&
         (job.PreparedOriginals is not { } prepared || job is
             { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
                 PayloadReady: true, PayloadRevision: not null, Revision.Length: 64 } &&

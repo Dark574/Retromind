@@ -46,7 +46,9 @@ internal sealed partial class GogArchiveManifestStore
                 if ((publication.PreparedConsent ?? receipt.CleanupConsent) != consent) continue;
                 if (publication.Completion is not (GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation) &&
                     receipt.InstallCleanup is { Completed: false }) continue;
-                if (publication.Completion != GogOriginalCompletion.DirectInstallation && !publication.QueueCompleted)
+                if (publication.Completion == GogOriginalCompletion.ReappliedDlc && receipt.InstallCleanup?.Completed != true) continue;
+                if (publication.Completion is not (GogOriginalCompletion.DirectInstallation or GogOriginalCompletion.ReappliedDlc) &&
+                    !publication.QueueCompleted)
                 {
                     if (!jobs.Any(job => ProvesOriginalCompletion(job, receipt, target, consent))) continue;
                     publication = publication with { QueueCompleted = true };

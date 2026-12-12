@@ -35,7 +35,7 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            () => ShowGogArchive(dialog), () => ShowUpdates(dialog));
+            () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts);
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>

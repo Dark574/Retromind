@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
@@ -27,7 +28,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
-        Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null)
+        Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null,
+        Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null)
     {
         _manager = manager;
         _title = title;
@@ -55,8 +57,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Retry = new AsyncRelayCommand(() => RetryAsync(confirm), CanRetry);
         Install = new AsyncRelayCommand(async () =>
         {
-            if (Selected is { } selected)
-                await Task.Run(() => _manager.Change(selected.Job.Id, DownloadAction.Install));
+            if (Selected is { Job: var job })
+            {
+                var products = reapplyProducts?.Invoke(job);
+                await Task.Run(() => _manager.RequestInstallation(job.Id, products));
+            }
         }, () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Install) &&
             DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused));
         Repair = Create(DownloadAction.Repair, DownloadState.RepairRequired);
@@ -122,7 +127,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IAsyncRelayCommand Retry { get; }
     public IRelayCommand Earlier { get; }
     public IRelayCommand Later { get; }
-    public IRelayCommand Install { get; }
+    public IAsyncRelayCommand Install { get; }
     public IRelayCommand Repair { get; }
     public IAsyncRelayCommand Remove { get; }
 

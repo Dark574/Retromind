@@ -37,7 +37,8 @@ internal sealed record DownloadJob(
     string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false, GogOriginalScope? OriginalScope = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AwaitingFirstStart = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedOriginalInstall? PreparedOriginals = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedDlcApprovals? PreparedDlcs = null)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target

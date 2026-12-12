@@ -95,12 +95,25 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
     }
 
-    internal static GogPreparedOriginalInstall? CapturePreparedOriginals(DownloadSettings settings, DownloadJob job)
+    internal static (GogPreparedOriginalInstall? Base, GogPreparedDlcApprovals? Dlcs) CapturePreparedInstallation(
+        DownloadSettings settings, DownloadJob job, IReadOnlyCollection<string> reapplyProducts)
     {
         if (job is not { State: DownloadState.InstallationPending, StoreGameId: { } product, Revision.Length: 64, PayloadRevision: not null, PayloadReady: true } ||
             job.ArchiveTarget != GogArchiveTarget.Capture(settings) ||
             GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid()) is not { } authorization ||
-            CaptureOriginalScope(settings, authorization.Operation, [product]) is not { } scope) return null;
+            CaptureOriginalScope(settings, authorization.Operation, [product]) is not { } scope) return default;
+
+        var dlcs = job.Kind == DownloadKind.Update ? scope.Claims.Where(c => c.ProductId != product &&
+            reapplyProducts.Contains(c.ProductId) &&
+            (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform))).ToImmutableArray() : [];
+        return (scope.Claims.Any(c => c.ProductId == product)
+                ? CapturePreparedOriginals(settings, job, product, authorization.Consent, scope) : null,
+            dlcs.IsEmpty ? null : new(authorization.Consent, scope with { Claims = dlcs }));
+    }
+
+    private static GogPreparedOriginalInstall? CapturePreparedOriginals(DownloadSettings settings, DownloadJob job,
+        string product, Guid consent, GogOriginalScope scope)
+    {
         try
         {
             using var archive = Open(settings);
@@ -121,7 +134,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var possible = scope.Claims.Where(c => c.ProductId == product &&
                     (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform))).ToImmutableArray();
-                return possible.IsEmpty ? null : new(authorization.Consent, null, null, scope with { Claims = possible });
+                return possible.IsEmpty ? null : new(consent, null, null, scope with { Claims = possible });
             }
             if (matches.Length != 1 || matches[0] is not { GroupId: { } group } receipt ||
                 receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId)) ||
@@ -133,7 +146,7 @@ internal sealed partial class GogArchiveManifestStore
             if (source == null || receipt.SourceIdentity is not { } expected || !SameCleanupEntry(expected, source.Identity, canRebind) ||
                 !MatchFiles(source, receipt, canRebind) || archive.FindDirectory(receipt.SourceDirectory) != source.Identity) return null;
             archive.Verify();
-            return new(authorization.Consent, receipt.GenerationId, receipt.VerifiedUtc, applicable);
+            return new(consent, receipt.GenerationId, receipt.VerifiedUtc, applicable);
         }
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
     }

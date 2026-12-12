@@ -60,7 +60,8 @@ internal sealed partial class GogArchiveManifestStore
             for (var index = 0; index < receipts.Length; index++)
             {
                 var receipt = receipts[index];
-                if (receipt.InstallCleanup is not { Completed: false } installation || receipt.CleanupConsent != consent ||
+                if (receipt.OriginalPublication?.Completion == GogOriginalCompletion.ReappliedDlc ||
+                    receipt.InstallCleanup is not { Completed: false } installation || receipt.CleanupConsent != consent ||
                     !installed[installation.Operation].Any(job => job.ArchiveInstallConsent == consent &&
                         job.ArchiveTarget == GogArchiveTarget.Capture(selection) && job.StoreGameId == receipt.Assignment.ProductId &&
                         job.Platform == GogInstallerArchive.GetPlatformName(receipt.Platform) && job.Revision == receipt.PackageRevision))

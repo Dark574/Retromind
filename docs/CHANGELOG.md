@@ -49,6 +49,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Starting a prepared GOG update also picks up original installer approvals for DLCs that will be reinstalled. Each DLC must finish installing before its original can be removed.
 - Review original installers with unusual GOG version suffixes, see why protected sets cannot be approved, and filter approval decisions with readable installer variant labels.
 - In the Download Manager, actions for the selected game and for all downloads occupy separate rows that wrap independently. The GOG archive overview and import assistant keep their actions on one row when they fit.
 - Review older GOG alpha and beta installers for manual removal when the verified replacement confirms the version series. An open cleanup preview refreshes after archiving.

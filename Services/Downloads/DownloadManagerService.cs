@@ -220,6 +220,7 @@ public sealed class DownloadManagerService
             Platform = installed.Receipt != null ? installed.Platform : job.Platform,
             AwaitingFirstStart = false,
             PreparedOriginals = sameRevision ? job.PreparedOriginals?.Confirm(installed) : null,
+            PreparedDlcs = null,
             ArchiveInstallApplied = job.ArchiveInstallConsent != null && sameRevision && installed.Receipt != null,
             PendingInstallation = librarySaved ? null : installed.Receipt,
             State = updateRemains ? DownloadState.Paused : DownloadState.Completed,
@@ -544,7 +545,7 @@ public sealed class DownloadManagerService
                 {
                     if (job.ArchiveDownload != null || !target.IsValid || archiveApproval != (job, target))
                         return false;
-                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null, OriginalScope = null, PreparedOriginals = null };
+                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null, OriginalScope = null, PreparedOriginals = null, PreparedDlcs = null };
                 }
                 else if (archiveApproval != null)
                     return false;
@@ -599,7 +600,7 @@ public sealed class DownloadManagerService
         }
     }
 
-    private bool RequestInstallation(Guid id)
+    internal bool RequestInstallation(Guid id, IReadOnlyCollection<string>? reapplyProducts = null)
     {
         DownloadJob job;
         DownloadSettings settings;
@@ -613,14 +614,14 @@ public sealed class DownloadManagerService
         }
 
         var prepared = job.State == DownloadState.InstallationPending && HasPreparedGogInstaller(job)
-            ? GogArchiveManifestStore.CapturePreparedOriginals(settings, job) : null;
+            ? GogArchiveManifestStore.CapturePreparedInstallation(settings, job, reapplyProducts ?? []) : default;
         lock (_gate)
         {
             if (_stopping || _persistenceFailed || _active?.Id == id || _settings != settings ||
                 !_jobs.Contains(job) || !CanRequestInstallation(job, _queuePaused))
                 return false;
             if (!Update(job with { State = DownloadState.Queued, Reason = DownloadReason.None,
-                PreparedOriginals = prepared, Automatic = false, OverrideWindow = true, InstallRequested = true,
+                PreparedOriginals = prepared.Base, PreparedDlcs = prepared.Dlcs, Automatic = false, OverrideWindow = true, InstallRequested = true,
                 ArchiveInstallApplied = false, PublishedArchiveGeneration = null }))
                 return false;
             _blockedUntil.Remove(id);
@@ -859,6 +860,9 @@ public sealed class DownloadManagerService
                  finished.State != DownloadState.Completed && (!finished.InstallRequested ||
                     finished.State is DownloadState.Failed or DownloadState.Cancelled or DownloadState.RepairRequired)))
                 finished = finished with { PreparedOriginals = null };
+            if (finished.PreparedDlcs != null && (!finished.InstallRequested ||
+                finished.State is DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled or DownloadState.RepairRequired))
+                finished = finished with { PreparedDlcs = null };
             if (finished.State is DownloadState.WaitingForSpace or DownloadState.WaitingForGame)
                 _blockedUntil[job.Id] = _time.GetUtcNow() + BlockedRetryDelay;
             else
@@ -892,6 +896,7 @@ public sealed class DownloadManagerService
                 PayloadReady = false,
                 PayloadRevision = null,
                 PreparedOriginals = null,
+                PreparedDlcs = null,
                 InstallRequested = job.RepairRequested && job.InstallRequested,
                 OverrideWindow = job.RepairRequested && job.OverrideWindow
             };
@@ -900,11 +905,13 @@ public sealed class DownloadManagerService
         if (outcome.PayloadUnavailable)
             _progress.Remove(job.Id);
 
+        var payloadChanged = changed || outcome.PayloadUnavailable ||
+            outcome.PayloadRevision != null && outcome.PayloadRevision != job.PayloadRevision;
         return job with
         {
             Revision = revision,
-            PreparedOriginals = changed || outcome.PayloadUnavailable || outcome.PayloadRevision != null &&
-                outcome.PayloadRevision != job.PayloadRevision ? null : job.PreparedOriginals,
+            PreparedOriginals = payloadChanged ? null : job.PreparedOriginals,
+            PreparedDlcs = payloadChanged ? null : job.PreparedDlcs,
             PayloadRevision = outcome.PayloadRevision ?? (changed ? null : job.PayloadRevision),
             PayloadReady = !outcome.PayloadUnavailable && (outcome.PayloadReady || (!changed && job.PayloadReady))
         };
@@ -1144,14 +1151,14 @@ public sealed class DownloadManagerService
 
     private static DownloadJob RestoreRepair(DownloadJob job) => job with
     {
-        State = DownloadState.RepairRequired, PreparedOriginals = null,
+        State = DownloadState.RepairRequired, PreparedOriginals = null, PreparedDlcs = null,
         Reason = job.Reason == DownloadReason.None ? DownloadReason.InstallInterrupted : job.Reason,
         OverrideWindow = false, InstallRequested = false, RepairRequested = false
     };
 
     private static DownloadJob RestorePendingInstallation(DownloadJob job) => job with
     {
-        State = DownloadState.InstallationPending, PreparedOriginals = null,
+        State = DownloadState.InstallationPending, PreparedOriginals = null, PreparedDlcs = null,
         Reason = job.Store == DownloadStore.Gog ? DownloadReason.ManualGogInstallation : DownloadReason.EpicCombinedUpdate,
         OverrideWindow = false, InstallRequested = false, RepairRequested = false
     };

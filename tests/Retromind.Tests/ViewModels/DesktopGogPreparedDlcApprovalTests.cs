@@ -1,0 +1,231 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Retromind.Models;
+using Retromind.Services;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores.Gog;
+using Retromind.Tests.TestInfrastructure;
+
+namespace Retromind.Tests.ViewModels;
+
+public sealed partial class DesktopGogQueuedInstallationTests
+{
+    private const string RealRtcw = "1598952307";
+    private const string CursedSands = "1170735221";
+    private const string GermanVoicePack = "1611847231";
+    private static readonly (string Id, string Title, string Original)[] RealRtcwProducts =
+    [
+        (RealRtcw, "RealRTCW", "realrtcw_1.0.sh"),
+        (CursedSands, "RealRTCW - Cursed Sands", "realrtcw_cursed_sands_1.0.sh"),
+        (GermanVoicePack, "RealRTCW - German Voice Pack", "realrtcw_german_voice_pack_1.0.sh")
+    ];
+    private static readonly GogOriginalVariant RealRtcwVariant = new(GogInstallPlatform.Linux, "en", "linux-english");
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("failed DLC")]
+    [InlineData("late approval")]
+    [InlineData("revoked")]
+    [InlineData("different variant")]
+    [InlineData("only DLCs approved")]
+    [InlineData("DLC save pending")]
+    public async Task PreparedRealRtcwUpdateCapturesDlcApprovalsAndWaitsForEachInstallation(string scenario)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new RealRtcwResponses(scenario == "failed DLC");
+        using var http = new HttpClient(transport);
+        var installed = RealRtcwProducts.Skip(1).Select(product => new GogDlcInstallationState
+        {
+            ProductId = product.Id, Title = product.Title, Platform = "linux", InstalledVersion = "1.0"
+        }).ToList();
+        var (settings, job, _) = await SeedAsync(root, http, "registered-archive-update", false, false,
+            RealRtcw, "RealRTCW", installed);
+        var store = new GogArchiveManifestStore();
+        var initial = await store.LoadOverviewAsync(settings.Downloads);
+        var prepared = Assert.Single(initial.Receipts);
+        var folder = prepared.Assignment.RelativePath;
+        var volume = GogArchiveVolume.Validate(settings.Downloads);
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, title, filename) in RealRtcwProducts)
+        {
+            files.Add(id, root.CreateFile(Path.Combine("Offline", folder, filename), "old installer for " + id));
+            var original = new GogArchiveInstallerReference(folder, filename);
+            var assignment = new GogArchiveAssignment(id, title, folder, id == RealRtcw ? null : RealRtcw,
+                InstallerSets: id == RealRtcw ? [original, new(prepared.SourceDirectory, prepared.Files[0].RelativePath)] : [original]);
+            Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings.Downloads,
+                await store.LoadAsync(settings.Downloads), assignment)).Status);
+        }
+        Assert.Empty((await store.LoadOverviewAsync(settings.Downloads)).Issues);
+        settings.Downloads = settings.Downloads.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+        var sets = await store.ReadOriginalsAsync(settings.Downloads);
+        Assert.Equal(3, sets.Count);
+        Assert.All(sets, set => Assert.False(set.Protected));
+        await store.SaveOriginalsAsync(settings.Downloads, sets.Where(set =>
+            !(scenario == "late approval" && set.Key.ProductId == GermanVoicePack) &&
+            !(scenario == "only DLCs approved" && set.Key.ProductId == RealRtcw))
+            .Select(set => new GogOriginalSelection(set, GogOriginalDecisionKind.Approved,
+                scenario == "different variant" && set.Key.ProductId == GermanVoicePack
+                    ? RealRtcwVariant with { Group = "another-group" } : RealRtcwVariant)).ToArray());
+
+        transport.BeforeDlcCatalog = async () =>
+        {
+            var pending = ReadStoredJob(root);
+            Assert.Equal(DownloadState.Installing, pending.State);
+            Assert.All(files.Values, path => Assert.True(File.Exists(path)));
+            var live = (await store.ReadOriginalsAsync(settings.Downloads)).Single(set => set.Key.ProductId == GermanVoicePack);
+            if (scenario == "late approval")
+                await store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Approved, RealRtcwVariant)]);
+            else if (scenario == "revoked")
+                await store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Revoked)]);
+        };
+
+        if (scenario == "DLC save pending")
+            transport.BeforeSecondDlcPayload = () => root.CreateDirectory("retromind_tree.tmp");
+
+        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true);
+        var completed = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
+        Assert.Equal(DownloadState.Completed, completed.State);
+        Assert.Equal(DownloadReason.None, completed.Reason);
+        Assert.NotNull(desktop.JobAtDialog);
+        var savedRequest = desktop.JobAtDialog!;
+        Assert.True(DownloadQueueStore.IsValid(savedRequest));
+        Assert.Equal(scenario != "only DLCs approved", savedRequest.PreparedOriginals != null);
+        Assert.Equal(scenario == "late approval" ? [CursedSands] : new[] { CursedSands, GermanVoicePack }.Order(StringComparer.Ordinal),
+            savedRequest.PreparedDlcs!.Scope.Claims.Select(c => c.ProductId).Order(StringComparer.Ordinal));
+        var after = await new MediaDataService().LoadAsync();
+        var states = Assert.Single(Assert.Single(after).Items).GogDlcInstallations!;
+        Assert.Equal("2.0", states.Single(dlc => dlc.ProductId == CursedSands).InstalledVersion);
+        Assert.Equal(scenario == "failed DLC", states.Single(dlc => dlc.ProductId == GermanVoicePack).Incomplete);
+        Assert.Equal(new[] { RealRtcw, CursedSands, GermanVoicePack }, transport.Downloads.ToArray());
+        Assert.Empty(transport.UnexpectedRequests);
+        Assert.All(files.Values, path => Assert.True(File.Exists(path)));
+        var highlighted = await store.LoadOverviewAsync(settings.Downloads);
+        Assert.Equal(3, highlighted.Receipts.Count);
+        var successfulDlc = highlighted.Receipts.Single(receipt => receipt.Assignment.ProductId == CursedSands);
+        Assert.True(successfulDlc.InstallCleanup?.Completed);
+        Assert.Equal(GogOriginalCompletion.ReappliedDlc, successfulDlc.OriginalPublication?.Completion);
+        var otherDlc = highlighted.Receipts.Single(receipt => receipt.Assignment.ProductId == GermanVoicePack);
+        if (scenario is "failed DLC" or "DLC save pending")
+            Assert.False(otherDlc.InstallCleanup?.Completed);
+        if (scenario == "DLC save pending")
+            Assert.Equal("1.0", states.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
+
+        desktop.ResumeQueue();
+        using var timeout = new CancellationTokenSource(Timeout);
+        var removeOtherDlc = scenario is "success" or "only DLCs approved";
+        var removeBase = scenario != "only DLCs approved";
+        while (true)
+        {
+            var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
+            if (overview.Receipts.Count == 3 && overview.Receipts.Count(receipt => receipt.OriginalPublications().Any(publication =>
+                    publication.Originals.Any(link => link.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed) == true)))
+                == 1 + (removeOtherDlc ? 1 : 0) + (removeBase ? 1 : 0))
+                break;
+            await Task.Delay(20, timeout.Token);
+        }
+        Assert.Equal(!removeBase, File.Exists(files[RealRtcw]));
+        Assert.False(File.Exists(files[CursedSands]));
+        Assert.Equal(!removeOtherDlc, File.Exists(files[GermanVoicePack]));
+        Assert.All(highlighted.Receipts, receipt => Assert.True(File.Exists(
+            Path.Combine(volume.Root, receipt.SourceDirectory, receipt.Files[0].RelativePath))));
+    }
+
+    private sealed class RealRtcwResponses(bool failDlc) : HttpMessageHandler
+    {
+        internal ConcurrentQueue<string> Downloads { get; } = new();
+        internal ConcurrentQueue<Uri> UnexpectedRequests { get; } = new();
+        internal Func<Task>? BeforeDlcCatalog { get; set; }
+        internal Action? BeforeSecondDlcPayload { get; set; }
+        private int _catalogCalls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            var segments = uri.AbsolutePath.Trim('/').Split('/');
+            if (uri.Host == "auth.gog.com" && uri.AbsolutePath == "/token")
+                return Json("""{"access_token":"fixture","refresh_token":"fixture","user_id":"fixture","expires_in":3600}""");
+            if (uri.Host == "embed.gog.com")
+            {
+                if (uri.AbsolutePath == "/user/data/games")
+                    return Json(JsonSerializer.Serialize(new { owned = RealRtcwProducts.Select(product => long.Parse(product.Id)) }));
+                if (uri.AbsolutePath.StartsWith("/account/gameDetails/", StringComparison.Ordinal))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            if (uri.Host == "api.gog.com" && segments is ["products", var productId] &&
+                RealRtcwProducts.Any(p => p.Id == productId))
+            {
+                var node = Product(productId);
+                if (productId == RealRtcw && uri.Query.Contains("expanded_dlcs", StringComparison.Ordinal))
+                {
+                    if (Interlocked.Increment(ref _catalogCalls) == 1 && BeforeDlcCatalog != null)
+                        await BeforeDlcCatalog();
+                    node["expanded_dlcs"] = new System.Text.Json.Nodes.JsonArray(Product(CursedSands), Product(GermanVoicePack));
+                }
+                return Json(node.ToJsonString());
+            }
+            if (uri.Host == "api.gog.com" && segments is ["installer", var id])
+                return Json($$"""{"downlink":"https://cdn.invalid/{{id}}/setup.sh","checksum":"https://cdn.invalid/{{id}}/checksum.xml"}""");
+            if (uri.Host == "cdn.invalid" && segments is [var contentId, var name])
+            {
+                var content = Payload(contentId);
+                if (name == "checksum.xml")
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                        $"""<file total_size="{content.Length}" md5="{Convert.ToHexString(MD5.HashData(content))}" />""",
+                        Encoding.UTF8, "application/xml") };
+                if (name == "setup.sh")
+                {
+                    if (contentId == GermanVoicePack)
+                        BeforeSecondDlcPayload?.Invoke();
+                    Downloads.Enqueue(contentId);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            UnexpectedRequests.Enqueue(uri);
+            throw new InvalidOperationException($"Unexpected GOG fixture request: {uri}.");
+        }
+
+        private System.Text.Json.Nodes.JsonObject Product(string id)
+        {
+            var product = RealRtcwProducts.Single(product => product.Id == id);
+            var data = new
+            {
+                id, title = product.Title,
+                base_product = id == RealRtcw ? null : new { id = RealRtcw },
+                downloads = new { installers = new[] { new
+                {
+                    id = RealRtcwVariant.Group, os = "linux", language = "en", version = "2.0",
+                    files = new[] { new { size = Payload(id).Length, downlink = "https://api.gog.com/installer/" + id } }
+                } } }
+            };
+            return JsonSerializer.SerializeToNode(data)!.AsObject();
+        }
+
+        private byte[] Payload(string id) => Encoding.UTF8.GetBytes($$"""
+            #!/bin/sh
+            {{(failDlc && id == GermanVoicePack ? "exit 17" : "")}}
+            destination=
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = "--destination" ]; then
+                    shift
+                    destination="$1"
+                fi
+                shift
+            done
+            [ -d "$destination" ] || exit 9
+            {{(id == RealRtcw ? """
+            printf '#!/bin/sh\nexit 0\n' > "$destination/start.sh"
+            chmod +x "$destination/start.sh"
+            """ : $"printf 'new DLC payload' > \"$destination/dlc-{id}.bin\"")}}
+            """);
+
+        private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+    }
+}

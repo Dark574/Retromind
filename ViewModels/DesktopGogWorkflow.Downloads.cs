@@ -87,7 +87,7 @@ internal sealed partial class DesktopGogWorkflow
             };
             var queuedPayload = job.RepairRequested
                 ? null
-                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, job.PreparedOriginals);
+                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, job.PreparedOriginals, job.PreparedDlcs);
             var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
                 queuedPayload: queuedPayload, queuedSettings: execution.Settings,
                 queuedArchiveAuthorization: job.ArchiveInstallAuthorization);

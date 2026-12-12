@@ -18,7 +18,7 @@ using Retromind.ViewModels;
 
 namespace Retromind.Tests.ViewModels;
 
-public sealed class DesktopGogQueuedInstallationTests
+public sealed partial class DesktopGogQueuedInstallationTests
 {
     private const string GameId = "123";
     private const string GameTitle = "GOG queue fixture";
@@ -222,7 +222,8 @@ public sealed class DesktopGogQueuedInstallationTests
         temp.GetPath("Library", "Games", "GOG", GameTitle, ".retromind-gog-installers", GameId, "linux", revision);
 
     private static async Task<(AppSettings Settings, DownloadJob Job, string InstalledRevision)> SeedAsync(
-        TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive)
+        TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive,
+        string gameId = GameId, string gameTitle = GameTitle, List<GogDlcInstallationState>? dlcs = null)
     {
         var settings = new AppSettings
         {
@@ -231,18 +232,19 @@ public sealed class DesktopGogQueuedInstallationTests
         var registered = scenario is "registered-archive-update" or "staged-archive-update";
         if (registered)
             settings.Downloads = GogArchiveVolume.Confirm(settings.Downloads with { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
-        var item = new MediaItem(GameTitle)
+        var item = new MediaItem(gameTitle)
         {
             Id = "fixture",
+            GogDlcInstallations = dlcs,
             CustomFields =
             {
                 [CustomFieldKeyHelper.StoreProviderId] = "gog",
-                [CustomFieldKeyHelper.StoreGameId] = GameId
+                [CustomFieldKeyHelper.StoreGameId] = gameId
             }
         };
         if (!archive)
         {
-            var path = temp.CreateDirectory("Library", "Games", "GOG", GameTitle);
+            var path = temp.CreateDirectory("Library", "Games", "GOG", gameTitle);
             item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = path;
             item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "linux";
             item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "1.0";
@@ -255,7 +257,7 @@ public sealed class DesktopGogQueuedInstallationTests
 
         using var provider = await CreateServicesAsync(temp, settings, http, new RecordingErrorService());
         var installer = provider.GetRequiredService<GogInstallService>();
-        var package = await installer.ResolveInstallerPackageAsync(GameId, GogInstallPlatform.Linux);
+        var package = await installer.ResolveInstallerPackageAsync(gameId, GogInstallPlatform.Linux);
         Assert.NotNull(package);
         Assert.Equal(!archive, GogInstallerFingerprint.HasProviderIdentity(package));
         var revision = GogInstallerArchive.GetRevision(package);
@@ -264,14 +266,14 @@ public sealed class DesktopGogQueuedInstallationTests
             archive ? DownloadKind.OfflineInstaller : DownloadKind.Update, target, false, false, false,
             repair ? DownloadState.RepairRequired : archive ? DownloadState.Completed : DownloadState.InstallationPending,
             repair ? DownloadReason.InstallInterrupted : archive ? DownloadReason.None : DownloadReason.ManualGogInstallation,
-            PayloadReady: !repair, Platform: "linux", StoreGameId: GameId,
+            PayloadReady: !repair, Platform: "linux", StoreGameId: gameId,
             ArchiveTarget: registered ? GogArchiveTarget.Capture(settings.Downloads) : null);
         if (!repair && (archive || registered && scenario != "staged-archive-update"))
         {
             var service = provider.GetRequiredService<GogQueuedDownloadService>();
             var execution = new DownloadExecution(job, settings.Downloads, false, _ => { }, () => false);
-            var outcome = await service.DownloadAsync(execution, GameId, GogInstallPlatform.Linux, null, null,
-                CancellationToken.None, GameTitle);
+            var outcome = await service.DownloadAsync(execution, gameId, GogInstallPlatform.Linux, null, null,
+                CancellationToken.None, gameTitle);
             Assert.Equal(archive ? DownloadState.Completed : DownloadState.InstallationPending, outcome.State);
             Assert.NotNull(outcome.PayloadRevision);
             Assert.Equal(registered, revision == outcome.PayloadRevision);
@@ -325,6 +327,7 @@ public sealed class DesktopGogQueuedInstallationTests
         internal List<string> PersistenceEvents { get; } = [];
         internal bool PostSaveFaultReached { get; private set; }
         internal List<DownloadState> StatesAtDialog { get; } = [];
+        internal DownloadJob? JobAtDialog { get; private set; }
         internal List<(bool Archived, bool OffersOneTimeArchiving)> ArchivingAtDialog { get; } = [];
         internal List<bool> CancelAvailability { get; } = [];
         internal List<string> UnexpectedWindows { get; } = [];
@@ -352,7 +355,8 @@ public sealed class DesktopGogQueuedInstallationTests
                 switch (window.DataContext)
                 {
                     case GogInstallDialogViewModel install:
-                        StatesAtDialog.Add(ReadStoredJob(temp).State);
+                        JobAtDialog = ReadStoredJob(temp);
+                        StatesAtDialog.Add(JobAtDialog.State);
                         var archiveOption = Assert.Single(window.GetVisualDescendants().OfType<CheckBox>(),
                             box => Equals(box.Content, Retromind.Resources.DownloadStrings.KeepInstallers));
                         var archiveHint = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
@@ -414,7 +418,7 @@ public sealed class DesktopGogQueuedInstallationTests
             _downloads.Start();
         }
 
-        internal async Task<DownloadJob> RequestAsync(DownloadJob job, bool repair)
+        internal async Task<DownloadJob> RequestAsync(DownloadJob job, bool repair, bool viaDownloadManager = false)
         {
             var settled = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reserved = false;
@@ -432,9 +436,18 @@ public sealed class DesktopGogQueuedInstallationTests
             _manager.Changed += Observe;
             try
             {
-                await UiThreadHelper.InvokeAsync(() =>
+                await UiThreadHelper.InvokeAsync(async () =>
                 {
-                    Assert.True(_manager.Change(job.Id, repair ? DownloadAction.Repair : DownloadAction.Install));
+                    if (viaDownloadManager)
+                    {
+                        using var viewModel = new DownloadManagerViewModel(_manager, _ => item.Title, item,
+                            () => DownloadStore.Gog, _ => false, (_, _) => { }, _ => Task.FromResult(true),
+                            reapplyProducts: _downloads.GetPreparedDlcProducts);
+                        Assert.True(viewModel.Install.CanExecute(null));
+                        await viewModel.Install.ExecuteAsync(null);
+                    }
+                    else
+                        Assert.True(_manager.Change(job.Id, repair ? DownloadAction.Repair : DownloadAction.Install));
                 });
                 return await settled.Task.WaitAsync(Timeout);
             }

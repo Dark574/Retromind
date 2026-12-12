@@ -18,6 +18,9 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopGogWorkflow
 {
+    internal static GogDlcInstallationState[] ReadInstalledDlcs(MediaItem item) =>
+        item.GogDlcInstallations?.Where(state => !string.IsNullOrWhiteSpace(state.ProductId)).ToArray() ?? [];
+
     internal bool CanManageGogDlcs(MediaItem? item) =>
         !IsLaunchInProgress && GogMediaItemStateHelper.IsInstalled(item);
 
@@ -80,7 +83,7 @@ internal sealed partial class DesktopGogWorkflow
         bool reapplyInstalled = false,
         Func<string, Task<bool>>? isInstallDirectoryReferenced = null,
         IReadOnlyList<GogDlcInstallationState>? previousInstallations = null,
-        GogArchiveInstallAuthorization? reapplyAuthorization = null)
+        GogArchiveInstallAuthorization? reapplyAuthorization = null, GogPreparedDlcApprovals? preparedDlcs = null)
     {
         if (entries.Count == 0)
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
@@ -265,6 +268,8 @@ internal sealed partial class DesktopGogWorkflow
                     continue;
                 }
 
+                var dlcAuthorization = preparedDlcs?.Authorize(installerPackage, baseGameId, downloadSettings, archiveAuthorization)
+                    ?? archiveAuthorization;
                 var workflowResult = await _gogInstallerWorkflowService.RunAsync(
                     new GogInstallerWorkflowRequest(
                         item,
@@ -284,7 +289,7 @@ internal sealed partial class DesktopGogWorkflow
                         IsInstallDirectoryReferenced: isInstallDirectoryReferenced,
                         ConfirmedDirectory: target,
                         InstalledArchiveRevision: previousArchiveRevision,
-                        ArchiveInstallAuthorization: archiveAuthorization),
+                        ArchiveInstallAuthorization: dlcAuthorization),
                     line => AppendProcessLog(progressLogVm, line),
                     ct);
                 if (!workflowResult.Success && workflowResult.PayloadMayBeIncomplete)
@@ -335,7 +340,7 @@ internal sealed partial class DesktopGogWorkflow
                     : null;
                 Task? archiveCompletion = null;
                 if (!workflowResult.ArchivePending)
-                    release = ReleaseAfterGogInstallation(release, archiveAuthorization, downloadSettings,
+                    release = ReleaseAfterGogInstallation(release, dlcAuthorization, downloadSettings,
                         installerPackage, previousArchiveRevision, progressLogVm,
                         completion => archiveCompletion = completion);
                 if (!await SaveDlcStateAsync(item, applied, target, release))
@@ -442,7 +447,8 @@ internal sealed partial class DesktopGogWorkflow
         DownloadSettings downloadSettings,
         PrefixResolution? windowsPrefix,
         Func<string, Task<bool>> isInstallDirectoryReferenced,
-        GogArchiveInstallAuthorization? archiveAuthorization)
+        GogArchiveInstallAuthorization? archiveAuthorization,
+        GogPreparedDlcApprovals? preparedDlcs)
     {
         var gameId = GogMediaItemStateHelper.TryGetGameId(item);
         var platform = GetPreferredInstalledGogPlatform(item);
@@ -542,7 +548,8 @@ internal sealed partial class DesktopGogWorkflow
                 reapplyInstalled: true,
                 isInstallDirectoryReferenced: isInstallDirectoryReferenced,
                 previousInstallations: previouslyInstalledDlcs,
-                reapplyAuthorization: archiveAuthorization)
+                reapplyAuthorization: archiveAuthorization,
+                preparedDlcs: preparedDlcs)
             : new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
         var updatedCount = plan.Targets.Count(target =>

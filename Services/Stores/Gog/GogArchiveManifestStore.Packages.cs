@@ -506,6 +506,8 @@ internal sealed partial class GogArchiveManifestStore
             {
                 GogOriginalCompletion.PreparedInstallation => true,
                 GogOriginalCompletion.ArchiveOrder => receipt.CleanupConsent != null,
+                GogOriginalCompletion.ReappliedDlc => receipt.Assignment.BaseProductId != null &&
+                    !publication.QueueCompleted && receipt.InstallCleanup?.Operation == publication.Operation,
                 GogOriginalCompletion.QueuedDownload => receipt.CleanupConsent != null &&
                     (receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation),
                 _ => receipt.InstallCleanup?.Operation == publication.Operation
