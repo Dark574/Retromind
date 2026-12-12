@@ -436,8 +436,8 @@ internal sealed partial class GogArchiveManifestStore
             receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null ||
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
             receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) ||
-            !ValidOriginalPublication(receipt) ||
-            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null) && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+            !ValidOriginalPublication(receipt) || receipt.PreparedByInstallation == Guid.Empty ||
+            (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null || !receipt.PreparedPublications.IsDefaultOrEmpty || receipt.PreparedByInstallation != null) && (receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) ||
                 receipt.SourceIdentity == null))
             return false;
@@ -491,12 +491,23 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool ValidOriginalPublication(GogArchivePackageReceipt receipt)
     {
-        if (receipt.OriginalPublication is not { } publication) return true;
-        return publication.Operation != Guid.Empty && Enum.IsDefined(publication.Completion) && receipt.CleanupConsent != null &&
+        if (receipt.OriginalPublication is { } regular && (regular.PreparedConsent != null ||
+            regular.Completion == GogOriginalCompletion.PreparedInstallation || !Valid(regular))) return false;
+        if (receipt.PreparedPublications.IsDefaultOrEmpty) return true;
+        var operations = new HashSet<Guid>();
+        var revisions = new HashSet<Guid>();
+        return receipt.PreparedPublications.All(p => p is { Completion: GogOriginalCompletion.PreparedInstallation, QueueCompleted: true,
+                PreparedConsent: { } consent } && consent != Guid.Empty && Valid(p)) &&
+            receipt.OriginalPublications().All(p => operations.Add(p.Operation) && p.Originals.All(l => revisions.Add(l.Revision)));
+
+        bool Valid(GogOriginalPublication publication) =>
+            publication.Operation != Guid.Empty && Enum.IsDefined(publication.Completion) &&
             (publication.Completion switch
             {
-                GogOriginalCompletion.ArchiveOrder => true,
-                GogOriginalCompletion.QueuedDownload => receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation,
+                GogOriginalCompletion.PreparedInstallation => true,
+                GogOriginalCompletion.ArchiveOrder => receipt.CleanupConsent != null,
+                GogOriginalCompletion.QueuedDownload => receipt.CleanupConsent != null &&
+                    (receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation),
                 _ => receipt.InstallCleanup?.Operation == publication.Operation
             }) &&
             !publication.Originals.IsDefaultOrEmpty &&
@@ -505,7 +516,7 @@ internal sealed partial class GogArchiveManifestStore
                 ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&
                 (link.Generation == null || IsHex(link.Generation, 64) && link.Generation != receipt.GenerationId) &&
                 (link.Progress == null || link.Generation == null && link.Progress.OriginalRevision == link.Revision &&
-                    link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == receipt.CleanupConsent &&
+                    link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == (publication.PreparedConsent ?? receipt.CleanupConsent) &&
                     link.Progress.JobId == publication.Operation && !link.Progress.OriginalApproved && !link.Progress.Steps.IsDefault &&
                     Enum.IsDefined(link.Progress.Block) && link.Progress.Steps.All(s => s != null &&
                         s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) &&

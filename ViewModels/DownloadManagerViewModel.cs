@@ -53,7 +53,12 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             DownloadState.WaitingForSpace, DownloadState.WaitingForGame, DownloadState.Downloading,
             DownloadState.Paused, DownloadState.InstallationPending, DownloadState.Failed);
         Retry = new AsyncRelayCommand(() => RetryAsync(confirm), CanRetry);
-        Install = Create(DownloadAction.Install);
+        Install = new AsyncRelayCommand(async () =>
+        {
+            if (Selected is { } selected)
+                await Task.Run(() => _manager.Change(selected.Job.Id, DownloadAction.Install));
+        }, () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Install) &&
+            DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused));
         Repair = Create(DownloadAction.Repair, DownloadState.RepairRequired);
         Earlier = Create(DownloadAction.Earlier, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
@@ -174,9 +179,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
                   MayChange(selected.Job, action) &&
                   (action != DownloadAction.Repair || !_manager.IsQueuePaused) &&
-                  (action == DownloadAction.Install
-                      ? DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused)
-                      : allowed.Contains(selected.Job.State)));
+                  allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
         _manager.GetFinishingInterruption(job.Id) is not { } interruption ||

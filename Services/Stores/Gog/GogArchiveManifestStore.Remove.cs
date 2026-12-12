@@ -88,7 +88,7 @@ internal sealed partial class GogArchiveManifestStore
             var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
             try
             {
-                if (chosen == null && receipts.Any(r => r.OriginalPublication != null))
+                if (chosen == null && (completedJobs.Any(j => j.HasPreparedOriginalCompletion) || receipts.Any(r => r.OriginalPublications().Any())))
                 {
                     ActiveOriginalCleanup[archive.Id] = interruptOriginals;
                     await RunOriginalReplacementsAsync(archive, selection, overview, receipts, completedJobs, consent, retry,

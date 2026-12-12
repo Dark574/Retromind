@@ -28,7 +28,8 @@ internal sealed partial class DesktopGogWorkflow
         Update
     }
 
-    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision);
+    internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
+        GogPreparedOriginalInstall? Originals = null);
 
     internal enum GogInstallationPhase
     {
@@ -302,6 +303,7 @@ internal sealed partial class DesktopGogWorkflow
             return new(GogInstallationPhase.PayloadRequiresDownload);
 
         var selectedInstallerPackage = installerPackage;
+        var preparedOperation = queuedPayload?.Originals?.Match(selectedInstallerPackage);
         var platformFolder = installRequest.Platform == GogInstallPlatform.Windows ? "windows" : "linux";
         var stagingRoot = Path.Combine(
             installRequest.InstallPath,
@@ -369,7 +371,8 @@ internal sealed partial class DesktopGogWorkflow
                         ConfirmedDirectory: destination.Directory,
                         PreparedPayloadRevision: queuedPayload?.PayloadRevision,
                         InstalledArchiveRevision: previousArchiveRevision,
-                        ArchiveInstallAuthorization: archiveAuthorization),
+                        ArchiveInstallAuthorization: archiveAuthorization,
+                        PreparedOriginalOperation: queuedPayload?.Originals?.Generation == null ? preparedOperation : null),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
                     () => failurePhase = GogInstallationPhase.MayBeIncomplete);
@@ -554,9 +557,12 @@ internal sealed partial class DesktopGogWorkflow
                     release = ReleaseAfterGogInstallation(release, archiveAuthorization, downloadSettings,
                         selectedInstallerPackage, previousArchiveRevision, progressLogVm,
                         completion => archiveCompletion = completion);
+                if (workflowResult.ArchivePending)
+                    preparedOperation = null;
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
-                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release);
+                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation);
                 var installation = StoreInstallationReceipt.Read(item);
+                if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation };
                 if (!saved)
                 {
                     AppendProcessLog(progressLogVm, OperationSavePendingMessage());

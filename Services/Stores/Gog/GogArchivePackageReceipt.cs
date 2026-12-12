@@ -42,12 +42,28 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveInstallCleanup? InstallCleanup = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogOriginalPublication? OriginalPublication = null)
+    GogOriginalPublication? OriginalPublication = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<GogOriginalPublication> PreparedPublications = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? PreparedByInstallation = null)
 {
     internal const int CurrentSchema = 2;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
+    internal IEnumerable<GogOriginalPublication> OriginalPublications()
+    {
+        if (OriginalPublication != null) yield return OriginalPublication;
+        if (!PreparedPublications.IsDefault)
+            foreach (var publication in PreparedPublications) yield return publication;
+    }
+
+    internal GogArchivePackageReceipt WithOriginalPublication(GogOriginalPublication publication) =>
+        publication.Completion == GogOriginalCompletion.PreparedInstallation
+            ? this with { PreparedPublications = [.. PreparedPublications.Select(p => p.Operation == publication.Operation ? publication : p)] }
+            : this with { OriginalPublication = publication };
+
     internal bool IsFullyRemoved => Cleanup is { } cleanup && cleanup.Steps.Length == Files.Length &&
         cleanup.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed);
 

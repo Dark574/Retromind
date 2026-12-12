@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services.Downloads;
 
@@ -49,7 +50,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
-            if (jobs.Any(job => job.PublishedArchiveGeneration != null || job.HasArchiveInstallCompletion))
+            if (jobs.Any(job => job.HasCleanupCompletion))
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
                 parent.Flush();
@@ -106,6 +107,22 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&
         (job.OriginalScope == null || job.ArchiveInstallConsent != null && job.OriginalScope.IsValid && job.OriginalScope.Operation == job.Id) &&
+        (!job.AwaitingFirstStart || job.Store == DownloadStore.Gog && !job.PayloadReady && job.PayloadRevision == null &&
+            !job.InstallRequested && job.PendingInstallation == null && job.State is
+                DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.Paused or DownloadState.Cancelled) &&
+        (job.CombinedInstallation == null || job.CombinedInstallation != Guid.Empty && job.CombinedInstallation != job.Id &&
+            job.AwaitingFirstStart && job.ArchiveDownload is { CleanupInstallation: null }) &&
+        (job.PreparedOriginals is not { } prepared || job is
+            { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
+                PayloadReady: true, PayloadRevision: not null, Revision.Length: 64 } &&
+            prepared.Consent != Guid.Empty && (prepared.Generation == null ? prepared.VerifiedUtc == null :
+                prepared.Generation.Length == 64 && prepared.Generation.All(Uri.IsHexDigit) && prepared.VerifiedUtc is { } verified && verified != default) &&
+            (prepared.Applied == null || prepared.Applied.IsValid && prepared.Applied.Revision == job.Revision &&
+                (job.State == DownloadState.Installing && job.PendingInstallation == prepared.Applied ||
+                 job.State == DownloadState.Completed && (job.PendingInstallation == null || job.PendingInstallation == prepared.Applied))) &&
+            prepared.Scope?.IsValid == true && prepared.Scope.Claims.All(c => c.ProductId == job.StoreGameId &&
+                (prepared.Generation == null || c.Variant == prepared.Scope.Claims[0].Variant) &&
+                (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform)))) &&
         (!job.ArchiveInstallApplied || job is
             { State: DownloadState.Completed, ArchiveInstallConsent: not null, Revision.Length: 64,
                 StoreGameId: not null, Platform: "windows" or "linux" }) &&

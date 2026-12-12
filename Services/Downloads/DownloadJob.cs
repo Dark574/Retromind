@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Retromind.Models;
 using Retromind.Services.Stores.Gog;
@@ -33,12 +34,20 @@ internal sealed record DownloadJob(
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
     StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
     GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null,
-    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false, GogOriginalScope? OriginalScope = null)
+    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false, GogOriginalScope? OriginalScope = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AwaitingFirstStart = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedOriginalInstall? PreparedOriginals = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
             ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?
                 GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation) : null;
+
+    internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
+        State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;
+
+    internal bool HasCleanupCompletion => PublishedArchiveGeneration != null || HasArchiveInstallCompletion || HasPreparedOriginalCompletion;
 
     internal bool HasArchiveInstallCompletion => this is
     {
@@ -58,7 +67,7 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.
 internal sealed record InstalledGameVersion(string ItemId, DownloadStore Store, string StoreGameId,
     string Revision, string Platform, string? PreviousPlatform = null, bool CompletesUnversionedUpdates = true,
-    bool ConfirmsRepair = false, bool CanMatchUpdateRevision = true, StoreInstallationReceipt? Receipt = null);
+    bool ConfirmsRepair = false, bool CanMatchUpdateRevision = true, StoreInstallationReceipt? Receipt = null, Guid? PreparedOriginalOperation = null);
 internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove, DiscardRepair }
 
 internal sealed record DownloadExecution(

@@ -2,12 +2,14 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Serialization;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
 // Queue snapshots contain identities and variants only. File evidence stays in the archive.
 internal sealed record GogOriginalClaim(Guid Revision, string ProductId, GogOriginalVariant Variant);
-internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOriginalClaim> Claims)
+internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOriginalClaim> Claims,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalsOnly = false)
 {
     internal bool IsValid => Operation != Guid.Empty && !Claims.IsDefaultOrEmpty &&
         Claims.All(c => c != null && c.Revision != Guid.Empty && GogInstallService.IsArchiveProductId(c.ProductId) &&
@@ -22,6 +24,24 @@ internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOrigin
 
 internal sealed record GogOriginalReplacement(Guid Revision, GogArchiveInstallerReference Installer, string? Generation, int FileCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveCleanupProgress? Progress = null);
-internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, ArchiveOrder, QueuedDownload }
+internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, ArchiveOrder, QueuedDownload, PreparedInstallation }
 internal sealed record GogOriginalPublication(Guid Operation, GogOriginalCompletion Completion,
-    ImmutableArray<GogOriginalReplacement> Originals, bool QueueCompleted = false);
+    ImmutableArray<GogOriginalReplacement> Originals, bool QueueCompleted = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PreparedConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalsOnly = false);
+
+// A manual installation owns its own approval snapshot, independent of the earlier download.
+internal sealed record GogPreparedOriginalInstall(Guid Consent, string? Generation, DateTimeOffset? VerifiedUtc, GogOriginalScope Scope,
+    StoreInstallationReceipt? Applied = null)
+{
+    internal GogPreparedOriginalInstall? Confirm(InstalledGameVersion installed) =>
+        installed.PreparedOriginalOperation == Scope.Operation && installed.CanMatchUpdateRevision &&
+        installed.Receipt is { IsValid: true } proof && proof.Revision == installed.Revision
+            ? this with { Applied = proof } : null;
+
+    internal Guid? Match(GogInstallerPackage package) =>
+        GogInstallerFingerprint.HasProviderIdentity(package) && Scope.Claims.Any(claim =>
+            claim.ProductId == package.GameId && claim.Variant == new GogOriginalVariant(package.Platform,
+                GogInstallerFingerprint.NormalizeLanguage(package.Language), package.GroupId ?? string.Empty))
+            ? Scope.Operation : null;
+}

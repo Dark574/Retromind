@@ -31,6 +31,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- GOG downloads pick up original installer approvals on their first start. Starting a prepared update can use later approvals and its verified archived installer without downloading it again.
 - GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.
 - Review open GOG import suggestions together and assign folders directly from the archive overview's Manage menu.
 - Open the GOG installer picker with the selected archive game or DLC and its available installers ready to browse.

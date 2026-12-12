@@ -87,7 +87,7 @@ internal sealed partial class DesktopGogWorkflow
             };
             var queuedPayload = job.RepairRequested
                 ? null
-                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!);
+                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, job.PreparedOriginals);
             var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
                 queuedPayload: queuedPayload, queuedSettings: execution.Settings,
                 queuedArchiveAuthorization: job.ArchiveInstallAuthorization);
@@ -146,14 +146,14 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
-        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null)
+        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         if (providerVerified || confirmsRepair)
             return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Gog,
                 package.GameId, GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
-                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified), release);
+                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation), release);
 
         StampInstallation(item);
         var proof = StoreInstallationReceipt.Read(item);

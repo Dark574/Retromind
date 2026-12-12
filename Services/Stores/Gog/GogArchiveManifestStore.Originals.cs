@@ -95,6 +95,49 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
     }
 
+    internal static GogPreparedOriginalInstall? CapturePreparedOriginals(DownloadSettings settings, DownloadJob job)
+    {
+        if (job is not { State: DownloadState.InstallationPending, StoreGameId: { } product, Revision.Length: 64, PayloadRevision: not null, PayloadReady: true } ||
+            job.ArchiveTarget != GogArchiveTarget.Capture(settings) ||
+            GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid()) is not { } authorization ||
+            CaptureOriginalScope(settings, authorization.Operation, [product]) is not { } scope) return null;
+        try
+        {
+            using var archive = Open(settings);
+            var manifest = Read(archive);
+            if (manifest.Status != GogArchiveManifestStatus.Ready ||
+                manifest.Assignments.FirstOrDefault(a => a.ProductId == product) is not { } assignment) return null;
+            var receipts = new List<GogArchivePackageReceipt>();
+            var issues = new List<GogArchiveReceiptIssue>();
+            ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, CancellationToken.None);
+            // Provider-backed queued payloads may be pinned by the provider revision or the local payload digest.
+            var matches = receipts.Where(r => r.Assignment.ProductId == product && r.PackageRevision == job.Revision &&
+                (job.PayloadRevision == r.PackageRevision || job.PayloadRevision == r.PayloadRevision) &&
+                (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(r.Platform)) &&
+                r.Evidence == GogArchiveReceiptEvidence.Provider && IsManagedPublishedGeneration(r) &&
+                r.Cleanup == null && IsCurrentReceiptAssignment(archive, manifest, r)).ToArray();
+            if (issues.Count != 0) return null;
+            if (matches.Length == 0 && !receipts.Any(r => r.Assignment.ProductId == product && r.PackageRevision == job.Revision))
+            {
+                var possible = scope.Claims.Where(c => c.ProductId == product &&
+                    (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform))).ToImmutableArray();
+                return possible.IsEmpty ? null : new(authorization.Consent, null, null, scope with { Claims = possible });
+            }
+            if (matches.Length != 1 || matches[0] is not { GroupId: { } group } receipt ||
+                receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId)) ||
+                scope.For(product, new(receipt.Platform, receipt.Language!, group)) is not { } applicable) return null;
+            var canRebind = settings.GogCleanupFileSystem != null &&
+                settings.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
+            if (settings.GogCleanupFileSystem != null && !canRebind) return null;
+            using var source = archive.OpenDirectory(receipt.SourceDirectory);
+            if (source == null || receipt.SourceIdentity is not { } expected || !SameCleanupEntry(expected, source.Identity, canRebind) ||
+                !MatchFiles(source, receipt, canRebind) || archive.FindDirectory(receipt.SourceDirectory) != source.Identity) return null;
+            archive.Verify();
+            return new(authorization.Consent, receipt.GenerationId, receipt.VerifiedUtc, applicable);
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
+    }
+
     private static ImmutableArray<GogOriginalClaim> PlannedClaims(Archive archive, IReadOnlyCollection<string> products,
         Dictionary<GogOriginalKey, GogOriginalDecision> decisions)
     {
