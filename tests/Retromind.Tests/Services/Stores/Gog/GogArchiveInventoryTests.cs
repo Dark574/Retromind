@@ -17,56 +17,37 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
 {
     [Fact]
-    public async Task DesktopSaveDuringAnActiveScanSurvivesCancellationAndReopening()
+    public async Task ExistingFolderOnlyAssignmentSurvivesArchiveNavigationAndReopening()
     {
         using var root = new TemporaryDirectory();
-        using var fixture = new Fixture(["123"], ["123"]);
+        using var fixture = new Fixture([], [], signedIn: false);
         root.CreateFile("archive/Hand picked/MOD.exe", "user data");
         var settings = GogArchiveManifestTests.Confirm(root);
-        fixture.AddProduct("123", "Catalog title", []);
-        await fixture.SignInAsync();
-        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.BeforeRequest = async (path, ct) =>
-        {
-            if (path == "/products/123")
-            {
-                waiting.SetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-            }
-        };
-        var model = new GogArchiveInventoryViewModel(fixture.Inventory, () => settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
-        Task? scan = null;
-        try
-        {
-            await Execute(model.LoadAssignments);
-            Assert.Equal(0, fixture.MetadataRequests);
-            await AvaloniaTestDispatcher.InvokeAsync(_ => scan = model.Scan.ExecuteAsync(null));
-            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await AvaloniaTestDispatcher.InvokeAsync(_ =>
-            {
-                Assert.True(model.IsScanning);
-                model.AssignmentPath = "Hand picked";
-                model.ManualId = "123";
-                Assert.True(model.Assign.CanExecute(null));
-            });
-            await Execute(model.Assign);
-            await AvaloniaTestDispatcher.InvokeAsync(_ => model.Cancel.Execute(null));
-            await scan!.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        finally { await AvaloniaTestDispatcher.InvokeAsync(_ => model.Dispose()); }
+        var store = new GogArchiveManifestStore();
+        var existing = new GogArchiveAssignment("123", null, "Hand picked");
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), existing);
+        var manifestPath = GogArchiveManifestTests.Primary(root);
+        var before = File.ReadAllBytes(manifestPath);
 
-        var loaded = await new GogArchiveManifestStore().LoadAsync(settings);
-        Assert.Equal(GogArchiveManifestStatus.Ready, loaded.Status);
-        Assert.Equal(new GogArchiveAssignment("123", null, "Hand picked"), Assert.Single(loaded.Assignments));
+        using (var model = new GogArchiveInventoryViewModel(fixture.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store))
+        {
+            await model.LoadAssignments.ExecuteAsync(null);
+            Assert.Equal(existing.RelativePath, Assert.Single(model.ArchiveRows).Product.Folder);
+            model.OpenLocalImport.Execute(null);
+            Assert.True(model.IsImportPage);
+            await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)model.BackToArchive).ExecuteAsync(null);
+            Assert.True(model.IsArchiveHome);
+        }
+
+        using var reopened = new GogArchiveInventoryViewModel(fixture.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store);
+        await reopened.LoadAssignments.ExecuteAsync(null);
+        Assert.Equal(existing.RelativePath, Assert.Single(reopened.ArchiveRows).Product.Folder);
+        Assert.Equal(existing, Assert.Single((await store.LoadAsync(settings)).Assignments));
+        Assert.Equal(before, File.ReadAllBytes(manifestPath));
+        Assert.Empty(fixture.RequestPaths);
         Assert.Equal("user data", await File.ReadAllTextAsync(root.GetPath("archive", "Hand picked", "MOD.exe")));
-
-        static async Task Execute(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)
-        {
-            Task? task = null;
-            await AvaloniaTestDispatcher.InvokeAsync(_ => task = command.ExecuteAsync(null));
-            await task!.WaitAsync(TimeSpan.FromSeconds(5));
-        }
     }
 
     [Fact]

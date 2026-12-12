@@ -185,7 +185,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static OverviewFilter AllFilter(string key, string fallback) => new(null, GogArchiveStrings.Get(key, fallback));
 
-    private bool CanCheckArchive() => !_disposed && !IsWorking && !IsManifestBusy && _overview?.CanCompare == true;
+    private bool CanCheckArchive() => !_disposed && !IsTargetLocked && _overview?.CanCompare == true;
 
     private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct)
     {

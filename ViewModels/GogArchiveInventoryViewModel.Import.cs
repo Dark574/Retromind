@@ -122,7 +122,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ConfigureImportIgnores();
         SaveAndVerifyImport = new AsyncRelayCommand(ct => SaveImportAssignmentsAsync(verify: true, ct), CanSaveChosenImport);
         SaveImportAssignments = new AsyncRelayCommand(ct => SaveImportAssignmentsAsync(verify: false, ct), CanSaveChosenImport);
-        ResumeImport = new AsyncRelayCommand(ct => ResumeImportAsync(ct), CanAdopt);
+        ResumeImport = new AsyncRelayCommand(ct => ResumeImportAsync(ct), CanResumeVerification);
         SaveImportAssignments.CanExecuteChanged += (_, _) => OnPropertyChanged(nameof(CanOpenImportActions));
         ResumeImport.CanExecuteChanged += (_, _) => OnPropertyChanged(nameof(CanOpenImportActions));
         ImportFilter = ImportFilters[0];
@@ -198,7 +198,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ResetImportPreview()
     {
         _importPreview = null;
-        RefreshProductOptions();
         _incompleteDlcLookups.Clear();
         ResolveImportDlcs.Cancel();
         _allImportRows = [];
@@ -274,7 +273,6 @@ public sealed partial class GogArchiveInventoryViewModel
             }).ToArray();
             FilterImportRows();
             RefreshImportProductOptions();
-            RefreshProductOptions();
             var counts = preview.Rows.ToLookup(row => row.Status);
             ImportStatus = Format("Import.PreviewSummary", "{0} suggested · {1} ambiguous · {2} unknown · {3} conflicts · {4} confirmed · {5} not assessed",
                 counts[GogArchiveImportStatus.Suggested].Count(), counts[GogArchiveImportStatus.Ambiguous].Count(),
@@ -418,9 +416,12 @@ public sealed partial class GogArchiveInventoryViewModel
         finally { IsPackageBusy = false; }
     }
 
+    private bool CanResumeVerification() => !IsTargetLocked &&
+        _manifest is { Status: GogArchiveManifestStatus.Ready, Assignments.Length: > 0 };
+
     private async Task ResumeImportAsync(CancellationToken ct, string? scopedProduct = null)
     {
-        if (!CanAdopt() || _manifest is not { } manifest || ConfirmedSelectionFor(Root) is not { } settings)
+        if (!CanResumeVerification() || _manifest is not { } manifest || ConfirmedSelectionFor(Root) is not { } settings)
             return;
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;

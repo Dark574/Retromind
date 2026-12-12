@@ -82,10 +82,7 @@
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
-                                              IsEnabled="{Binding CanWriteAssignments}" Click="OnAssignFolderDirectly" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding RequestArchiveIntegrity}" />
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ProviderVerification}" Command="{Binding OpenProviderVerification}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
                                 </MenuFlyout>
                             </Button.Flyout>
@@ -146,19 +143,6 @@
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                         Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}"
                                         IsVisible="{Binding CanReloadUnavailableArchive}" />
-                                <StackPanel Spacing="6" IsVisible="{Binding ShowDirectFolderAssignment}">
-                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                            Content="{x:Static p:GogArchiveStrings.Manage}">
-                                        <Button.Flyout>
-                                            <MenuFlyout>
-                                                <MenuItem Header="{x:Static p:GogArchiveStrings.AssignFolderDirectly}"
-                                                          IsEnabled="{Binding CanWriteAssignments}" Click="OnAssignFolderDirectly" />
-                                            </MenuFlyout>
-                                        </Button.Flyout>
-                                    </Button>
-                                    <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" TextAlignment="Center"
-                                               IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                </StackPanel>
                             </StackPanel>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -574,51 +558,6 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-        </Grid>
-        <Grid Grid.Row="2" IsVisible="{Binding IsProviderVerificationPage}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-            <WrapPanel ItemSpacing="8">
-                <Button Content="{x:Static p:GogArchiveStrings.Scan}" Command="{Binding Scan}" />
-                <Button Content="{x:Static p:GogArchiveStrings.AdoptSelected}" Command="{Binding AdoptSelected}" />
-                <Button Content="{x:Static p:GogArchiveStrings.AdoptBulk}" Command="{Binding AdoptBulk}" />
-            </WrapPanel>
-            <StackPanel Grid.Row="1" Spacing="4">
-                <TextBlock Text="{x:Static p:GogArchiveStrings.IntegrityScope}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding PackageStatus}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Grid Grid.Row="2">
-            <Grid RowDefinitions="*,Auto,*,Auto,*" RowSpacing="8">
-                <ListBox ItemsSource="{Binding Folders}" SelectedItem="{Binding Selected}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+FolderRow">
-                            <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Path}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding Mapping}" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Products}" TextWrapping="Wrap" Opacity="0.75" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Grid.Row="1" Text="{x:Static p:GogArchiveStrings.Installers}"
-                           FontWeight="SemiBold" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                <ListBox Grid.Row="2" ItemsSource="{Binding Selected.Packages}" SelectedItem="{Binding SelectedPackage}"
-                         IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+PackageRow">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Evidence}" TextWrapping="Wrap" />
-                                <SelectableTextBlock Text="{Binding Parts}" TextWrapping="Wrap" Opacity="0.75" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Grid.Row="3" Text="{x:Static p:GogArchiveStrings.Protected}"
-                           FontWeight="SemiBold" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                <ListBox Grid.Row="4" ItemsSource="{Binding Selected.ProtectedFiles}"
-                         IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            </Grid>
-            </Grid>
         </Grid>
     </Grid>
 </Window>

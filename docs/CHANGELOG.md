@@ -11,7 +11,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Added
 - Approve or revoke automatic removal for individual GOG installer sets in their archive details. A future download or successful installation can replace an approved original with a verified installer of the chosen variant.
-- Manage folder assignments and run product-specific GOG installer actions directly from each game or DLC in the archive overview. Assign folders without installers in the import assistant and restore the previous manifest from archive recovery.
+- Change or remove existing folder assignments from the archive overview. Create assignments through the import assistant and restore the previous manifest from archive recovery.
 - Review detected executables in the GOG import assistant and ignore individual files or installer sets. Show and restore ignored entries for each archive.
 - Check selected products or the entire GOG installer archive offline against the recorded SHA-256 values, including historical generations. Review missing, damaged, changed, and unreadable files without modifying the archive.
 - Automatically remove eligible superseded GOG installers after a verified archive replacement or a successful game or DLC installation. Review confirmed removals, skipped files and interrupted cleanup in the archive overview.
@@ -20,7 +20,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Keep preparing GOG game installations while importing an existing archive. Unassigned folders require an explicit archive target, and unrelated downloads can finish while installer verification continues.
 - Preview the space that could be reclaimed from superseded GOG installers and check a selected predecessor and replacement without changing archive files.
 - Queue new GOG offline installers and updates from the archive overview, including products outside the local library. Save new installer generations and their receipts in the confirmed archive.
-- Review and confirm GOG archive folder suggestions in bulk, then verify existing installers in place and resume using saved package receipts.
+- Review and confirm GOG archive folder suggestions in bulk, then verify existing installers in the import assistant and resume using saved package receipts. Compare a single game or DLC with GOG from its context menu.
 - Scan a GOG offline installer collection from the download manager, including games absent from the Retromind library. Review verified, incomplete, and unidentified installer files.
 - Save, correct, and remove GOG product-to-folder assignments in the confirmed installer archive.
 - Verify and take over existing GOG installer sets in place, with individual archive receipts and a confirmed recovery option for folder assignments.
@@ -35,7 +35,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Review cleanup candidates, installer history and automatic removal approvals directly in the GOG archive overview.
 - GOG downloads pick up original installer approvals on their first start. Starting a prepared update can use later approvals and its verified archived installer without downloading it again.
 - GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.
-- Review open GOG import suggestions together and assign folders directly from the archive overview's Manage menu.
+- Review open GOG import suggestions together in the import assistant.
 - Open the GOG installer picker with the selected archive game or DLC and its available installers ready to browse.
 - Review GOG installer verification findings in a separate filterable table and copy the full report. The import assistant keeps a compact summary of the last run.
 - Save selected GOG installer assignments and verify the affected sets in one action. The menu also lets you save assignments only or resume pending verifications.

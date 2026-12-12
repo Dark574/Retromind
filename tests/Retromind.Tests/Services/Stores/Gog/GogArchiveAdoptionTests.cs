@@ -493,7 +493,7 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task DesktopBulkTakeoverRequiresConsentAndShowsPublishedReceipt()
+    public async Task ResumingPendingVerificationRequiresConsentAndPublishesAReceiptForRecovery()
     {
         using var root = new TemporaryDirectory();
         using var api = SingleProduct("game");
@@ -504,13 +504,17 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
             _ => { confirmations++; return Task.FromResult(accept); });
         await Execute(model.LoadAssignments);
-        await Execute(model.AdoptBulk);
+        model.OpenLocalImport.Execute(null);
+        await Execute(model.ResumeImport);
         Assert.Equal(1, confirmations);
         Assert.Empty(ReceiptPaths(root));
         accept = true;
-        await Execute(model.AdoptBulk);
+        await Execute(model.ResumeImport);
         Assert.Equal(2, confirmations);
         Assert.Single(ReceiptPaths(root));
+        Assert.NotNull(model.LastImportVerification);
+        model.OpenRecovery.Execute(null);
+        await Execute(model.LoadReceipts);
         Assert.Single(model.ReceiptRows);
 
         static async Task Execute(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)

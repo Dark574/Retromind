@@ -30,21 +30,11 @@ public static class GogArchiveStrings
     public static string OriginalInterrupted => Get("Original.Interrupted", "Operation cancelled.");
     public static string OriginalError => Get("Original.Error", "Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.");
 
-    public static string Scan => Get("Scan", "Scan archive");
-    public static string ManualId => Get("ManualId", "GOG title or product ID");
-    public static string Assign => Get("Assign", "Save assignment");
-    public static string AssignFolderDirectly => Get("AssignFolderDirectly", "Assign a folder directly");
-    public static string ChooseAssignmentFolder => Get("ChooseAssignmentFolder", "Choose folder");
     public static string OpenArchiveFolder => Get("OpenArchiveFolder", "Open archive folder");
     public static string ChangeArchiveFolder => Get("ChangeArchiveFolder", "Change folder assignment");
     public static string RemoveArchiveAssignment => Get("RemoveArchiveAssignment", "Remove assignment");
-    public static string Installers => Get("Installers", "Installer sets");
-    public static string Protected => Get("Protected", "Unverified or protected files");
-    public static string AssignmentPath => Get("AssignmentPath", "Relative folder path");
     public static string RestoreManifest => Get("RestoreManifest", "Restore previous manifest");
     public static string Packages => Get("Packages", "Package receipts");
-    public static string AdoptSelected => Get("AdoptSelected", "Verify and take over selected set");
-    public static string AdoptBulk => Get("AdoptBulk", "Verify and take over confirmed scope");
     public static string LoadReceipts => Get("LoadReceipts", "Load package receipts");
     public static string FindRecovery => Get("FindRecovery", "Find recovery proposals");
     public static string RecoverSelected => Get("RecoverSelected", "Restore selected assignments");
@@ -73,7 +63,6 @@ public static class GogArchiveStrings
     public static string OfferStatus => Get("Manager.Offer", "GOG availability");
     public static string TechnicalDetails => Get("Manager.Technical", "Technical details");
     public static string OverviewProductId => Get("OverviewProductId", "GOG product ID");
-    public static string IntegrityScope => Get("Manager.IntegrityScope", "Verify installers against available provider checksums or documented historical packages.");
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");
     public static string InstalledUpdates => Get("Updates.Installed", "Installed games");

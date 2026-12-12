@@ -25,7 +25,6 @@ public partial class GogArchiveInventoryView : Window
     private GogArchiveInventoryViewModel? _model;
     private GogArchiveImportProductView? _importPicker;
     private GogArchiveImportResultsView? _importResults;
-    private GogArchiveFolderAssignmentView? _folderAssignment;
 
     public GogArchiveInventoryView()
     {
@@ -42,7 +41,6 @@ public partial class GogArchiveInventoryView : Window
             _model.PropertyChanged -= OnArchiveModelChanged;
         _importPicker?.Close();
         _importResults?.Close();
-        _folderAssignment?.Close();
         _model = model;
         if (_model != null)
             _model.PropertyChanged += OnArchiveModelChanged;
@@ -122,21 +120,6 @@ public partial class GogArchiveInventoryView : Window
     internal Task<bool> LaunchArchiveFolderAsync(string path, CancellationToken ct) =>
         OperatingSystem.IsLinux() ? SystemFileManagerLauncher.OpenLinuxDirectoryAsync(path, ct) :
             Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
-
-    private async void OnAssignFolderDirectly(object? sender, RoutedEventArgs e)
-    {
-        if (_model is not { IsArchiveHome: true, CanWriteAssignments: true } model || _folderAssignment != null)
-            return;
-
-        var dialog = new GogArchiveFolderAssignmentView { DataContext = model };
-        _folderAssignment = dialog;
-        try
-        {
-            if (await dialog.ShowDialog<bool>(this) && ReferenceEquals(model, _model) && model.Assign.CanExecute(null))
-                await model.Assign.ExecuteAsync(null);
-        }
-        finally { _folderAssignment = null; }
-    }
 
     private void OnShowImportVerificationResults(object? sender, RoutedEventArgs e)
     {

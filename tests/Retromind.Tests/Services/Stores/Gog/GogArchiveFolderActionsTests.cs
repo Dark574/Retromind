@@ -67,8 +67,9 @@ public sealed class GogArchiveFolderActionsTests
         var requests = api.RequestPaths.Count;
         var prompts = new List<string>();
         var confirmed = false;
+        var destination = root.CreateDirectory("outside the archive");
         using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
-            () => Task.FromResult<string?>(root.GetPath("archive", "Game", "Expansion")),
+            () => Task.FromResult<string?>(destination),
             message =>
             {
                 prompts.Add(message);
@@ -77,6 +78,12 @@ public sealed class GogArchiveFolderActionsTests
         await vm.LoadAssignments.ExecuteAsync(null);
         vm.ToggleDlcGroup.Execute(vm.ArchiveRows.Single(row => row.Product.Id == "11"));
         var dlc = vm.ArchiveRows.Single(row => row.Product.Id == "22");
+        await vm.ChangeProductFolder.ExecuteAsync(dlc);
+        Assert.Empty(prompts);
+        Assert.Equal(Retromind.Resources.GogArchiveStrings.Get("AssignmentOutsideArchive", ""), vm.OverviewStatus);
+        Assert.Equal(original, File.ReadAllBytes(primary));
+
+        destination = root.GetPath("archive", "Game", "Expansion");
         await vm.ChangeProductFolder.ExecuteAsync(dlc);
         Assert.Contains("Expansion", Assert.Single(prompts));
         Assert.Contains("1", prompts[0]);

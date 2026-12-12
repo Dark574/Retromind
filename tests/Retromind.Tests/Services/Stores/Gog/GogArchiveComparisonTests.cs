@@ -507,13 +507,13 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         var comparison = vm.CheckUpdates.ExecuteAsync(null);
         await Task.WhenAll(pendingRequest.Task, progress.Task).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.True(vm.IsWorking);
+        Assert.True(vm.IsTargetLocked);
         Assert.False(vm.CheckUpdates.CanExecute(null));
         Assert.True(vm.Cancel.CanExecute(null));
         vm.Cancel.Execute(null);
         await comparison.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.False(vm.IsWorking);
+        Assert.False(vm.IsTargetLocked);
         Assert.False(vm.Cancel.CanExecute(null));
         Assert.Equal("/checksum/1", api.RequestPaths[^1]);
         Assert.DoesNotContain(vm.OverviewProducts.SelectMany(row => row.Variants),

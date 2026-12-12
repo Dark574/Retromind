@@ -2274,27 +2274,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <data name="Launch.Prefix.WrapperUnclear" xml:space="preserve"><value>Retromind konnte nicht prüfen, welchen Prefix der Wrapper an UMU oder Proton übergibt. Überprüfe die Wrapper-Optionen und Prefix-Pfade.</value></data>
     <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Bibliothek erneut speichern</value></data>
     <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>Der DLC-Status wurde in der Bibliothek gespeichert.</value></data>
-  <data name="GogArchive.Scan" xml:space="preserve">
-    <value>Archiv einlesen</value>
-  </data>
-  <data name="GogArchive.ManualId" xml:space="preserve">
-    <value>GOG-Titel oder Produkt-ID</value>
-  </data>
-  <data name="GogArchive.Assign" xml:space="preserve">
-    <value>Zuordnung speichern</value>
-  </data>
-  <data name="GogArchive.Installers" xml:space="preserve">
-    <value>Installer-Sätze</value>
-  </data>
-  <data name="GogArchive.Protected" xml:space="preserve">
-    <value>Ungeprüfte oder geschützte Dateien</value>
-  </data>
-  <data name="GogArchive.Starting" xml:space="preserve">
-    <value>Archiv wird eingelesen…</value>
-  </data>
-  <data name="GogArchive.Progress" xml:space="preserve">
-    <value>{0} Ordner · {1} Einträge · {2} GOG-Abfragen · {3:N1} MiB gelesen</value>
-  </data>
   <data name="GogArchive.Phase.Enumerating" xml:space="preserve">
     <value>Ordner einlesen</value>
   </data>
@@ -2340,21 +2319,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Catalog.AccountChanged" xml:space="preserve">
     <value>Das GOG-Konto wurde während der Prüfung gewechselt</value>
   </data>
-  <data name="GogArchive.Mapping.Unknown" xml:space="preserve">
-    <value>Kein Produkt identifiziert</value>
-  </data>
-  <data name="GogArchive.Mapping.Suggested" xml:space="preserve">
-    <value>Vermutetes Produkt</value>
-  </data>
-  <data name="GogArchive.Mapping.Manual" xml:space="preserve">
-    <value>Für diese Sitzung zugeordnet</value>
-  </data>
-  <data name="GogArchive.Mapping.Verified" xml:space="preserve">
-    <value>Produkt verifiziert</value>
-  </data>
-  <data name="GogArchive.Mapping.Ambiguous" xml:space="preserve">
-    <value>Produktzuordnung mehrdeutig</value>
-  </data>
   <data name="GogArchive.Evidence.Current" xml:space="preserve">
     <value>Entspricht dem aktuellen GOG-Installer</value>
   </data>
@@ -2382,23 +2346,11 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Part.NoProviderDigest" xml:space="preserve">
     <value>Keine nutzbare Prüfsumme</value>
   </data>
-  <data name="GogArchive.MultipleFolders" xml:space="preserve">
-    <value>Produkt in mehreren Ordnern</value>
-  </data>
-  <data name="GogArchive.VariantAmbiguous" xml:space="preserve">
-    <value>Variante mehrdeutig</value>
-  </data>
   <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
     <value>GOG hat die Metadatenabfragen vorübergehend begrenzt</value>
   </data>
-  <data name="GogArchive.Mapping.Historical" xml:space="preserve">
-    <value>Produkt aus einem historischen Retromind-Beleg</value>
-  </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
     <value>Vorheriges Manifest wiederherstellen</value>
-  </data>
-  <data name="GogArchive.AssignmentPath" xml:space="preserve">
-    <value>Relativer Verzeichnispfad</value>
   </data>
   <data name="GogArchive.Local.Title" xml:space="preserve">
     <value>Lokale Archivprüfung</value>
@@ -2498,9 +2450,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Manager.Technical" xml:space="preserve">
     <value>Technische Details</value>
-  </data>
-  <data name="GogArchive.Manager.IntegrityScope" xml:space="preserve">
-    <value>Prüft Installer anhand verfügbarer GOG-Prüfsummen oder nachgewiesener historischer Pakete.</value>
   </data>
   <data name="GogArchive.Import.IgnoreSelected" xml:space="preserve">
     <value>Ausgewählte ignorieren</value>
@@ -2652,12 +2601,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Write.Uncertain" xml:space="preserve">
     <value>Das Manifest wurde publiziert, die Synchronisation konnte nicht bestätigt werden. Lade das Manifest erneut.</value>
   </data>
-  <data name="GogArchive.AssignFolderDirectly" xml:space="preserve">
-    <value>Ordner direkt zuordnen</value>
-  </data>
-  <data name="GogArchive.ChooseAssignmentFolder" xml:space="preserve">
-    <value>Ordner wählen</value>
-  </data>
   <data name="GogArchive.OpenArchiveFolder" xml:space="preserve">
     <value>Archivordner öffnen</value>
   </data>
@@ -2697,12 +2640,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Packages" xml:space="preserve">
     <value>Paketbelege</value>
   </data>
-  <data name="GogArchive.AdoptSelected" xml:space="preserve">
-    <value>Auswahl prüfen und übernehmen</value>
-  </data>
-  <data name="GogArchive.AdoptBulk" xml:space="preserve">
-    <value>Bestätigte Zuordnungen prüfen und übernehmen</value>
-  </data>
   <data name="GogArchive.LoadReceipts" xml:space="preserve">
     <value>Paketbelege laden</value>
   </data>
@@ -2711,21 +2648,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.RecoverSelected" xml:space="preserve">
     <value>Ausgewählte Zuordnungen wiederherstellen</value>
-  </data>
-  <data name="GogArchive.ConfirmBulkAdoption" xml:space="preserve">
-    <value>Eindeutige aktuelle Installer in {0} bestätigten Zuordnungen prüfen und übernehmen? Retromind schreibt dafür Paketbelege.</value>
-  </data>
-  <data name="GogArchive.ConfirmHistoricalAdoption" xml:space="preserve">
-    <value>Historischen Installer in {0} prüfen und dokumentieren? Die unbekannte Variante bleibt eingeschränkt.</value>
-  </data>
-  <data name="GogArchive.ConfirmAdoption" xml:space="preserve">
-    <value>Den ausgewählten Installer in {0} erneut prüfen und übernehmen? Retromind schreibt dafür einen Paketbeleg.</value>
-  </data>
-  <data name="GogArchive.AdoptionSummary" xml:space="preserve">
-    <value>{0} übernommen · {1} bereits erfasst · {2} übersprungen oder fehlgeschlagen.</value>
-  </data>
-  <data name="GogArchive.AdoptionProgress" xml:space="preserve">
-    <value>{0} Installer-Sätze bearbeitet · {1:N1} MiB gelesen</value>
   </data>
   <data name="GogArchive.ReceiptCount" xml:space="preserve">
     <value>{0} erfasste Installer-Sätze · {1} Metadatenprobleme</value>

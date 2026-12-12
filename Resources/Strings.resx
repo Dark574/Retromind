@@ -2272,27 +2272,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
     <data name="Launch.Prefix.WrapperUnclear" xml:space="preserve"><value>Retromind could not verify which prefix the wrapper will pass to UMU or Proton. Check the wrapper options and prefix paths.</value></data>
     <data name="Gog.Dlc.RetrySave" xml:space="preserve"><value>Retry library save</value></data>
     <data name="Gog.Dlc.SaveCompleted" xml:space="preserve"><value>DLC status saved to the library.</value></data>
-  <data name="GogArchive.Scan" xml:space="preserve">
-    <value>Scan archive</value>
-  </data>
-  <data name="GogArchive.ManualId" xml:space="preserve">
-    <value>GOG title or product ID</value>
-  </data>
-  <data name="GogArchive.Assign" xml:space="preserve">
-    <value>Save assignment</value>
-  </data>
-  <data name="GogArchive.Installers" xml:space="preserve">
-    <value>Installer sets</value>
-  </data>
-  <data name="GogArchive.Protected" xml:space="preserve">
-    <value>Unverified or protected files</value>
-  </data>
-  <data name="GogArchive.Starting" xml:space="preserve">
-    <value>Reading the archive…</value>
-  </data>
-  <data name="GogArchive.Progress" xml:space="preserve">
-    <value>{0} folders · {1} entries · {2} GOG requests · {3:N1} MiB read</value>
-  </data>
   <data name="GogArchive.Phase.Enumerating" xml:space="preserve">
     <value>Reading folders</value>
   </data>
@@ -2338,21 +2317,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Catalog.AccountChanged" xml:space="preserve">
     <value>The GOG account changed during the scan</value>
   </data>
-  <data name="GogArchive.Mapping.Unknown" xml:space="preserve">
-    <value>No product identified</value>
-  </data>
-  <data name="GogArchive.Mapping.Suggested" xml:space="preserve">
-    <value>Suggested product</value>
-  </data>
-  <data name="GogArchive.Mapping.Manual" xml:space="preserve">
-    <value>Assigned for this session</value>
-  </data>
-  <data name="GogArchive.Mapping.Verified" xml:space="preserve">
-    <value>Product verified</value>
-  </data>
-  <data name="GogArchive.Mapping.Ambiguous" xml:space="preserve">
-    <value>Product mapping ambiguous</value>
-  </data>
   <data name="GogArchive.Evidence.Current" xml:space="preserve">
     <value>Matches the current GOG installer</value>
   </data>
@@ -2380,23 +2344,11 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Part.NoProviderDigest" xml:space="preserve">
     <value>No usable checksum</value>
   </data>
-  <data name="GogArchive.MultipleFolders" xml:space="preserve">
-    <value>Product appears in several folders</value>
-  </data>
-  <data name="GogArchive.VariantAmbiguous" xml:space="preserve">
-    <value>Variant ambiguous</value>
-  </data>
   <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
     <value>GOG temporarily limited metadata requests</value>
   </data>
-  <data name="GogArchive.Mapping.Historical" xml:space="preserve">
-    <value>Product from a historical Retromind receipt</value>
-  </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
     <value>Restore previous manifest</value>
-  </data>
-  <data name="GogArchive.AssignmentPath" xml:space="preserve">
-    <value>Relative folder path</value>
   </data>
   <data name="GogArchive.Local.Title" xml:space="preserve">
     <value>Local archive check</value>
@@ -2496,9 +2448,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Manager.Technical" xml:space="preserve">
     <value>Technical details</value>
-  </data>
-  <data name="GogArchive.Manager.IntegrityScope" xml:space="preserve">
-    <value>Verify installers against available provider checksums or documented historical packages.</value>
   </data>
   <data name="GogArchive.Import.IgnoreSelected" xml:space="preserve">
     <value>Ignore selected</value>
@@ -2650,12 +2599,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Write.Uncertain" xml:space="preserve">
     <value>The manifest was published, but synchronization could not be confirmed. Reload the manifest.</value>
   </data>
-  <data name="GogArchive.AssignFolderDirectly" xml:space="preserve">
-    <value>Assign a folder directly</value>
-  </data>
-  <data name="GogArchive.ChooseAssignmentFolder" xml:space="preserve">
-    <value>Choose folder</value>
-  </data>
   <data name="GogArchive.OpenArchiveFolder" xml:space="preserve">
     <value>Open archive folder</value>
   </data>
@@ -2695,12 +2638,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Packages" xml:space="preserve">
     <value>Package receipts</value>
   </data>
-  <data name="GogArchive.AdoptSelected" xml:space="preserve">
-    <value>Verify and take over selected set</value>
-  </data>
-  <data name="GogArchive.AdoptBulk" xml:space="preserve">
-    <value>Verify and take over confirmed scope</value>
-  </data>
   <data name="GogArchive.LoadReceipts" xml:space="preserve">
     <value>Load package receipts</value>
   </data>
@@ -2709,21 +2646,6 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.RecoverSelected" xml:space="preserve">
     <value>Restore selected assignments</value>
-  </data>
-  <data name="GogArchive.ConfirmBulkAdoption" xml:space="preserve">
-    <value>Verify and take over unambiguous current sets for {0} confirmed assignments? Only archive receipts will be written.</value>
-  </data>
-  <data name="GogArchive.ConfirmHistoricalAdoption" xml:space="preserve">
-    <value>Verify and record the historical set in {0}? Its unknown variant will remain restricted.</value>
-  </data>
-  <data name="GogArchive.ConfirmAdoption" xml:space="preserve">
-    <value>Verify and take over the selected installer set in {0}? Only archive receipts will be written.</value>
-  </data>
-  <data name="GogArchive.AdoptionSummary" xml:space="preserve">
-    <value>{0} recorded · {1} already recorded · {2} skipped or failed.</value>
-  </data>
-  <data name="GogArchive.AdoptionProgress" xml:space="preserve">
-    <value>{0} sets processed · {1:N1} MiB read</value>
   </data>
   <data name="GogArchive.ReceiptCount" xml:space="preserve">
     <value>{0} recorded sets · {1} metadata problems</value>

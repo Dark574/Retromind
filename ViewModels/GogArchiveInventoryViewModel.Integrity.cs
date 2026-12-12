@@ -18,7 +18,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool _confirmArchiveIntegrity;
     private bool _isIntegrityRunning;
 
-    public IRelayCommand OpenProviderVerification { get; private set; } = null!;
     public IRelayCommand RequestArchiveIntegrity { get; private set; } = null!;
     public IRelayCommand DismissArchiveIntegrity { get; private set; } = null!;
     public IAsyncRelayCommand CheckIntegrity { get; private set; } = null!;
@@ -59,7 +58,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 RefreshIntegrityPresentation();
             }
         });
-        OpenProviderVerification = new RelayCommand(() => SelectedArchiveTab = 6, () => !IsTargetLocked);
     }
 
     private bool CanCheckIntegrity() => !_disposed && IsArchiveHome && !IsTargetLocked &&

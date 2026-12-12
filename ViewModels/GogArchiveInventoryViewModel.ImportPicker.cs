@@ -410,6 +410,8 @@ public sealed partial class GogArchiveInventoryViewModel
             ? GogArchiveStrings.Get("Import.Kind.Base", "Base game")
             : GogArchiveStrings.Get("Import.Kind.Unknown", "Unclassified");
 
+    private static string ProductLabel(GogArchiveProduct product) => $"{product.Title} ({product.Id})";
+
     public sealed class ImportProductOption
     {
         internal ImportProductOption(GogArchiveProduct product, GogArchiveProduct? baseProduct, bool isCandidate, bool owned)

@@ -35,7 +35,6 @@ public sealed partial class GogArchiveInventoryViewModel
     }
     public bool IsImportPage => SelectedArchiveTab == 2;
     public bool IsRecoveryPage => SelectedArchiveTab == 5;
-    public bool IsProviderVerificationPage => SelectedArchiveTab == 6;
     public bool ShowInitialArchiveLoading => IsArchiveHome && !_archiveOverviewLoaded;
     public bool ShowArchiveStatus => _archiveOverviewLoaded && !ShowArchiveTable;
     public bool ShowArchiveTable => _overview?.Manifest.Status == GogArchiveManifestStatus.Ready;
@@ -149,7 +148,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }, CanDownloadProduct);
         CompareProductInstallers = new AsyncRelayCommand<ArchiveTableRow>((row, ct) =>
             row != null && CanManageProductFolder(row) ? ResumeImportAsync(ct, row.Product.Id) : Task.CompletedTask,
-            row => CanManageProductFolder(row) && CanAdopt());
+            row => CanManageProductFolder(row) && CanResumeVerification());
         ToggleDlcGroup = new RelayCommand<ArchiveTableRow>(row =>
         {
             if (row?.HasChildren != true)
@@ -175,7 +174,6 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
-        OnPropertyChanged(nameof(IsProviderVerificationPage));
         if (!IsArchiveHome)
             ConfirmArchiveIntegrity = false;
         RefreshCleanupCommands();
