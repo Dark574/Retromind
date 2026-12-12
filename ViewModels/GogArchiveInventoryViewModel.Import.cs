@@ -385,6 +385,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     _importPreview = null;
                 return;
             }
+            RememberOriginalAssignments(result.Snapshot.ArchiveId, choices);
             await ReadOverviewAsync(settings, root, CancellationToken.None);
             if (_disposed || root != Root)
                 return;

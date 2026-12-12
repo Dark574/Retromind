@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="using:Retromind.Resources" xmlns:vm="using:Retromind.ViewModels"
+        x:Class="Retromind.Views.GogOriginalApprovalsView" x:DataType="vm:GogOriginalApprovalsViewModel"
+        Title="{x:Static p:GogArchiveStrings.OriginalTitle}" Width="1020" Height="700" MinWidth="680" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="16" RowSpacing="10">
+        <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalExplanation}" TextWrapping="Wrap" />
+        <ListBox Grid.Row="1" Name="InstallerList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" IsEnabled="{Binding !Busy}">
+            <ListBox.Styles>
+                <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:GogOriginalApprovalsViewModel+Row">
+                    <Grid ColumnDefinitions="Auto,3*,2*,Auto,2*" ColumnSpacing="10">
+                        <CheckBox IsChecked="{Binding Marked}" AutomationProperties.Name="{Binding Source}"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{Binding PlatformLanguage}"/><TextBlock Text="{Binding Version}"/></StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding Size}"/>
+                        <TextBlock Grid.Column="4" Text="{Binding Status}" TextWrapping="Wrap"/>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="1" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Text="{x:Static p:GogArchiveStrings.OriginalEmpty}"/>
+        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="16" IsEnabled="{Binding !Busy}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.OriginalVariant}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Selected.VariantEvidence}" TextWrapping="Wrap" Opacity="0.8"/>
+                <ComboBox Name="VariantPicker" ItemsSource="{Binding Selected.Options}" SelectedItem="{Binding Selected.Variant}"
+                          IsEnabled="{Binding Selected.CanChoose}" HorizontalAlignment="Stretch" PlaceholderText="{x:Static p:GogArchiveStrings.OriginalChoose}"/>
+                <Button Content="{x:Static p:GogArchiveStrings.OriginalLoad}" Command="{Binding LoadVariants}" IsVisible="{Binding Selected.CanChoose}"/>
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" MaxHeight="116">
+                <SelectableTextBlock Text="{Binding Selected.Files}" TextWrapping="Wrap"/>
+            </ScrollViewer>
+        </Grid>
+        <StackPanel Grid.Row="3" Spacing="4">
+            <TextBlock Text="{Binding SelectionSummary}"/>
+            <ProgressBar IsVisible="{Binding Busy}" Value="{Binding Progress}"/>
+            <TextBlock Name="Feedback" Text="{Binding Message}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <WrapPanel Grid.Row="4" ItemSpacing="8" LineSpacing="6">
+            <Button Content="{x:Static p:GogArchiveStrings.SelectAll}" Command="{Binding SelectAll}" IsEnabled="{Binding !Busy}"/>
+            <Button Content="{x:Static p:GogArchiveStrings.OriginalSelectWithVariant}" Command="{Binding SelectWithVariant}" IsEnabled="{Binding !Busy}"/>
+            <Button Name="Approve" Content="{x:Static p:GogArchiveStrings.OriginalApprove}" Command="{Binding Approve}"/>
+            <Button Content="{x:Static p:GogArchiveStrings.OriginalExclude}" Command="{Binding Exclude}"/>
+            <Button Name="Revoke" Content="{x:Static p:GogArchiveStrings.OriginalRevoke}" Command="{Binding Revoke}"/>
+            <Button Content="{x:Static p:GogArchiveStrings.OriginalCancel}" IsVisible="{Binding Busy}" Command="{Binding Cancel}"/>
+            <Button Name="CloseAction" IsEnabled="{Binding !Busy}" Click="CloseClicked"/>
+        </WrapPanel>
+    </Grid>
+</Window>

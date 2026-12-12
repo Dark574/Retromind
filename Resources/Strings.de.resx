@@ -3814,4 +3814,32 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
+  <data name="GogArchive.Original.Title" xml:space="preserve"><value>Originalinstaller freigeben …</value></data>
+  <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Wähle die Originaldateien aus, die später durch die angegebene GOG-Variante ersetzt werden dürfen. Die Freigabe speichert deine Entscheidung. Dateien ohne Paketbeleg werden zur Identifikation einmal gelesen.</value></data>
+  <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Zulässige Ersatzvariante</value></data>
+  <data name="GogArchive.Original.Choose" xml:space="preserve"><value>Variante auswählen</value></data>
+  <data name="GogArchive.Original.Load" xml:space="preserve"><value>Varianten für dieses Produkt laden</value></data>
+  <data name="GogArchive.Original.Approve" xml:space="preserve"><value>Ausgewählte Sätze freigeben</value></data>
+  <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Ausgewählte ausnehmen</value></data>
+  <data name="GogArchive.Original.Revoke" xml:space="preserve"><value>Freigabe widerrufen</value></data>
+  <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Vorgang abbrechen</value></data>
+  <data name="GogArchive.Original.LaterAction" xml:space="preserve"><value>Übrige auf später verschieben</value></data>
+  <data name="GogArchive.Original.Close" xml:space="preserve"><value>Schließen</value></data>
+  <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Freigegeben</value></data>
+  <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Ausgenommen</value></data>
+  <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Widerrufen</value></data>
+  <data name="GogArchive.Original.Later" xml:space="preserve"><value>Zurückgestellt</value></data>
+  <data name="GogArchive.Original.Open" xml:space="preserve"><value>Entscheidung offen</value></data>
+  <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Geschützt</value></data>
+  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Geändert – Freigabe ungültig</value></data>
+  <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Entscheidung gespeichert.</value></data>
+  <data name="GogArchive.Original.NoVariants" xml:space="preserve"><value>Es konnte keine passende Variante geladen werden. Prüfe die GOG-Anmeldung und die verfügbaren Angebote.</value></data>
+  <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Unterbrochen. Entscheidungen für abgeschlossene Sätze sind gespeichert.</value></data>
+  <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigaben konnten nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und öffne die Liste erneut.</value></data>
+  <data name="GogArchive.Original.Selection" xml:space="preserve"><value>{0} markiert · {1} ohne Ersatzvariante</value></data>
+  <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Sätze mit Ersatzvariante markieren</value></data>
+  <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>Durch Paketbelege nachgewiesen</value></data>
+  <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Lege fest, welche Ersatzvariante für diese Dateien zulässig ist.</value></data>
+  <data name="GogArchive.Original.Empty" xml:space="preserve"><value>Keine Originalinstaller zur Prüfung vorhanden.</value></data>
+  <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} von {1} Sätzen gespeichert · {2} gelesen</value></data>
 </root>

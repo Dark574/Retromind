@@ -8,6 +8,31 @@ public static class GogArchiveStrings
     public static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
+    public static string OriginalSelection => Get("Original.Selection", "{0} selected · {1} without a replacement variant");
+    public static string OriginalSelectWithVariant => Get("Original.SelectWithVariant", "Select sets with a variant");
+    public static string OriginalProvenVariant => Get("Original.ProvenVariant", "Documented by package receipts");
+    public static string OriginalManualVariant => Get("Original.ManualVariant", "Choose the replacement allowed for these files.");
+    public static string OriginalEmpty => Get("Original.Empty", "No original installer sets to review.");
+    public static string OriginalProgress => Get("Original.Progress", "{0} of {1} sets saved · {2} read");
+    public static string OriginalTitle => Get("Original.Title", "Approve original installers…");
+    public static string OriginalExplanation => Get("Original.Explanation", "Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.");
+    public static string OriginalVariant => Get("Original.Variant", "Allowed replacement variant");
+    public static string OriginalChoose => Get("Original.Choose", "Choose a variant");
+    public static string OriginalLoad => Get("Original.Load", "Load variants for this product");
+    public static string OriginalApprove => Get("Original.Approve", "Approve selected sets");
+    public static string OriginalExclude => Get("Original.Exclude", "Exclude selected sets");
+    public static string OriginalRevoke => Get("Original.Revoke", "Revoke approval");
+    public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
+    public static string OriginalLater => Get("Original.LaterAction", "Defer remaining sets");
+    public static string OriginalClose => Get("Original.Close", "Close");
+    public static string OriginalOpen => Get("Original.Open", "Awaiting decision");
+    public static string OriginalProtected => Get("Original.Protected", "Protected");
+    public static string OriginalChanged => Get("Original.Changed", "Changed – approval invalid");
+    public static string OriginalSaved => Get("Original.Saved", "Decision saved.");
+    public static string OriginalNoVariants => Get("Original.NoVariants", "No suitable variant could be loaded. Check your GOG sign-in and the available offers.");
+    public static string OriginalInterrupted => Get("Original.Interrupted", "Interrupted. Decisions for completed sets have been saved.");
+    public static string OriginalError => Get("Original.Error", "Could not read or save the approvals. Check the archive medium, file changes and access, then reopen the list.");
+
     public static string Scan => Get("Scan", "Scan archive");
     public static string ManualId => Get("ManualId", "GOG title or product ID");
     public static string Assign => Get("Assign", "Save assignment");

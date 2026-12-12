@@ -228,6 +228,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                     JsonSerializer.SerializeToUtf8Bytes(current.Document, JsonOptions), () => { });
             }
 
+            RevokeOriginals(archive, restore ? null : decision => BindingChanged(archive, decision, current, next));
             Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => primaryPublished = true, () =>
             {
                 ct.ThrowIfCancellationRequested();

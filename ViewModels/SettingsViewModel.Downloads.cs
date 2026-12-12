@@ -17,6 +17,8 @@ namespace Retromind.ViewModels;
 
 public partial class SettingsViewModel
 {
+    internal Guid? NewlyConfirmedCleanupConsent { get; private set; }
+
     public sealed record UpdateModeOption(AutomaticUpdateMode Mode, string Label);
     public UpdateModeOption[] DownloadUpdateModes =>
     [
@@ -150,30 +152,35 @@ public partial class SettingsViewModel
             (desktop.Windows.LastOrDefault(window => window.IsActive) ?? desktop.MainWindow) is not { } owner)
             return;
 
-        var settings = DownloadOptions;
         try
         {
-            var volume = GogArchiveVolume.Validate(settings);
-            if (volume.ArchiveId is not { } id)
-                throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-            if (settings.CleanupConsentFor(id) != null && settings.GogCleanupFileSystem != null)
-                return;
-            if (!await DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
+            await ConfirmAutomaticCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
                     "Do you want to automatically remove old installers once a replacement has been fully verified and saved in the archive?\n\n" +
                     "This applies to future updates. Enabling this option does not delete any files.\n\n" +
                     "Imported original installers still require separate approval before deletion."),
-                    GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Automatically delete old installers?")) ||
-                DownloadOptions != settings)
-                return;
-            volume.VerifyPath(volume.Root);
-            DownloadOptions = settings.AllowFutureCleanup(id, volume.ReadCleanupBinding());
-            OnPropertyChanged(nameof(GogRetentionStatus));
+                    GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Automatically delete old installers?")));
         }
         catch (IOException ex)
         {
             await DesktopDialogs.ShowInfoAsync(owner, ex is GogArchiveVolumeException ? ex.Message :
                 GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
         }
+    }
+
+    internal async Task ConfirmAutomaticCleanupAsync(Func<Task<bool>> confirm)
+    {
+        var settings = DownloadOptions;
+        var volume = GogArchiveVolume.Validate(settings);
+        if (volume.ArchiveId is not { } id)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        if (settings.CleanupConsentFor(id) != null && settings.GogCleanupFileSystem != null)
+            return;
+        if (!await confirm() || DownloadOptions != settings)
+            return;
+        volume.VerifyPath(volume.Root);
+        DownloadOptions = settings.AllowFutureCleanup(id, volume.ReadCleanupBinding());
+        NewlyConfirmedCleanupConsent = DownloadOptions.GogCleanupConsent;
+        OnPropertyChanged(nameof(GogRetentionStatus));
     }
 
     [RelayCommand]

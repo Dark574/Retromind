@@ -3812,4 +3812,32 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG offers a newer installer ({0}).</value>
   </data>
+  <data name="GogArchive.Original.Title" xml:space="preserve"><value>Approve original installers…</value></data>
+  <data name="GogArchive.Original.Explanation" xml:space="preserve"><value>Select the original files that may later be replaced by the specified GOG variant. Approval records your choice. Files without a package receipt are read once to identify them.</value></data>
+  <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Allowed replacement variant</value></data>
+  <data name="GogArchive.Original.Choose" xml:space="preserve"><value>Choose a variant</value></data>
+  <data name="GogArchive.Original.Load" xml:space="preserve"><value>Load variants for this product</value></data>
+  <data name="GogArchive.Original.Approve" xml:space="preserve"><value>Approve selected sets</value></data>
+  <data name="GogArchive.Original.Exclude" xml:space="preserve"><value>Exclude selected sets</value></data>
+  <data name="GogArchive.Original.Revoke" xml:space="preserve"><value>Revoke approval</value></data>
+  <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Cancel operation</value></data>
+  <data name="GogArchive.Original.LaterAction" xml:space="preserve"><value>Defer remaining sets</value></data>
+  <data name="GogArchive.Original.Close" xml:space="preserve"><value>Close</value></data>
+  <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Approved</value></data>
+  <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Excluded</value></data>
+  <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Revoked</value></data>
+  <data name="GogArchive.Original.Later" xml:space="preserve"><value>Deferred</value></data>
+  <data name="GogArchive.Original.Open" xml:space="preserve"><value>Awaiting decision</value></data>
+  <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Protected</value></data>
+  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Changed – approval invalid</value></data>
+  <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Decision saved.</value></data>
+  <data name="GogArchive.Original.NoVariants" xml:space="preserve"><value>No suitable variant could be loaded. Check your GOG sign-in and the available offers.</value></data>
+  <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Interrupted. Decisions for completed sets have been saved.</value></data>
+  <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approvals. Check the archive medium, file changes and access, then reopen the list.</value></data>
+  <data name="GogArchive.Original.Selection" xml:space="preserve"><value>{0} selected · {1} without a replacement variant</value></data>
+  <data name="GogArchive.Original.SelectWithVariant" xml:space="preserve"><value>Select sets with a variant</value></data>
+  <data name="GogArchive.Original.ProvenVariant" xml:space="preserve"><value>Documented by package receipts</value></data>
+  <data name="GogArchive.Original.ManualVariant" xml:space="preserve"><value>Choose the replacement allowed for these files.</value></data>
+  <data name="GogArchive.Original.Empty" xml:space="preserve"><value>No original installer sets to review.</value></data>
+  <data name="GogArchive.Original.Progress" xml:space="preserve"><value>{0} of {1} sets saved · {2} read</value></data>
 </root>

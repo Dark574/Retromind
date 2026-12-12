@@ -243,6 +243,10 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         var original = await fixture.AdoptInPlace();
+        var originalSet = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
+        await fixture.Store.SaveOriginalsAsync(fixture.Settings,
+            [new(originalSet, GogOriginalDecisionKind.Approved, originalSet.ProvenVariant)]);
+        Assert.True(Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings)).Approved);
         var replacement = await fixture.Publish("11", "1", "new", [original], platform: GogInstallPlatform.Linux);
         var user = fixture.Root.CreateFile("Archive/My custom game/notes.txt", "external notes");
         var completion = Completion(fixture.Settings, replacement, original);

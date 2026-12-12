@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Views;
@@ -59,9 +60,10 @@ internal sealed partial class DesktopDownloadWorkflow
         var dialog = new GogArchiveInventoryView();
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
+            manifestStore: _cleanupArchive, enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync);
+        model.ShowOriginals = (settings, scope, offer) => ShowOriginalApprovalsAsync(dialog, settings, scope, offer);
         model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -94,15 +96,19 @@ internal sealed partial class DesktopDownloadWorkflow
                 return;
             }
             var pending = model.CancelImportWorkForClose();
-            if (pending.Length == 0)
+            if (pending.Length == 0 && !model.HasOriginalOffer)
                 return;
             closing.Cancel = true;
             waitingForImport = true;
-            try { await Task.WhenAll(pending); }
+            try
+            {
+                await Task.WhenAll(pending);
+                await model.FinishOriginalImportAsync();
+            }
             finally
             {
                 waitingForImport = false;
-                dialog.Close();
+                Dispatcher.UIThread.Post(dialog.Close);
             }
         };
         _gogArchiveWindow = dialog;
@@ -116,6 +122,27 @@ internal sealed partial class DesktopDownloadWorkflow
             _gogArchiveWindow = null;
         };
         dialog.Show(owner);
+    }
+
+    internal async Task ShowOriginalApprovalsAsync(Window owner, DownloadSettings settings,
+        IReadOnlySet<GogOriginalKey>? scope = null, bool offer = true)
+    {
+        if (gogArchive == null || workspace.Settings.Downloads != settings) return;
+        var model = new GogOriginalApprovalsViewModel(_cleanupArchive, settings, scope, offer, async (id, ct) =>
+        {
+            var variants = await gogArchive.ReadOriginalVariantsAsync(id, ct);
+            return workspace.Settings.Downloads == settings ? variants : [];
+        });
+        try
+        {
+            await model.ReloadAsync();
+            if ((!offer || model.Rows.Count > 0) && owner.IsVisible && workspace.Settings.Downloads == settings)
+                await new GogOriginalApprovalsView { DataContext = model }.ShowDialog(owner);
+        }
+        catch (Exception ex) when (GogOriginalApprovalsViewModel.IsReadError(ex))
+        {
+            if (owner.IsVisible) await DesktopDialogs.ShowInfoAsync(owner, GogArchiveStrings.OriginalError);
+        }
     }
 
     private static DownloadStore? StoreFor(MediaItem? item)

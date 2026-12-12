@@ -26,6 +26,7 @@ public sealed class DesktopSettingsWorkflowTests
         var settings = new AppSettings
         {
             UsePortableHomeInAppImage = false,
+            Downloads = Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests.Confirm(temp),
             RetroAchievements = new RetroAchievementsSettings { Enabled = true, Username = "OldUser" },
             Scrapers = [new ScraperConfig { Id = "profile-1", Type = ScraperType.IGDB, ApiKey = "old-scraper-key" }]
         };
@@ -50,6 +51,7 @@ public sealed class DesktopSettingsWorkflowTests
         viewModel.RetroAchievementsApiKey = "new-achievement-key";
         Assert.Single(viewModel.Scrapers).ApiKey = "new-scraper-key";
         viewModel.UsePortableHomeInAppImage = true;
+        await viewModel.ConfirmAutomaticCleanupAsync(() => Task.FromResult(true));
         await viewModel.SaveCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsSaved);
 
@@ -65,6 +67,11 @@ public sealed class DesktopSettingsWorkflowTests
                 return (AllSaved: false, SettingsSaved: settingsSaved);
             },
             settingsAccepted: () => operations.Add("accepted"),
+            offerOriginals: async selected =>
+            {
+                Assert.Equal(selected.GogCleanupConsent, (await settingsService.LoadAsync()).Downloads!.GogCleanupConsent);
+                operations.Add("originals");
+            },
             refreshAchievements: forceRefresh =>
             {
                 Assert.True(forceRefresh);
@@ -88,7 +95,7 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(!settingsSaved, File.Exists(storeCacheFile));
         Assert.True(File.Exists(Path.Combine(retroCachePaths.GetCacheDirectory(), "catalog.json")));
         Assert.True(File.Exists(Path.Combine(storeCachePaths.GetSteamProgressCacheDirectory(), "progress.json")));
-        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "refresh"] : ["accepted", "save"],
+        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "refresh", "originals"] : ["accepted", "save"],
             operations);
     }
 

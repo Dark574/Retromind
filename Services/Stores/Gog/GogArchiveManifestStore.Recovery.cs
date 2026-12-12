@@ -70,6 +70,7 @@ internal sealed partial class GogArchiveManifestStore
                 return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             var evidence = chosen.Select(item => verified.Receipts.First(receipt => receipt.Assignment == item)).ToArray();
             archive.Directory.Flush();
+            RevokeOriginals(archive);
             Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => published = true, () =>
             {
                 ct.ThrowIfCancellationRequested();

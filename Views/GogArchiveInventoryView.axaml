@@ -341,6 +341,7 @@
                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupPreview}" FontWeight="SemiBold" />
                 <WrapPanel ItemSpacing="8" LineSpacing="6">
                     <Button Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadCleanupPreview}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.OriginalTitle}" Command="{Binding ManageOriginals}"/>
                     <Button Content="{x:Static p:GogArchiveStrings.CleanupCheck}" Command="{Binding CheckCleanup}" />
                     <Button Content="{x:Static p:GogArchiveStrings.CleanupApprove}" Command="{Binding ApproveCleanup}" />
                     <Button Content="{x:Static p:GogArchiveStrings.CleanupRetry}" Command="{Binding RetryCleanup}" />

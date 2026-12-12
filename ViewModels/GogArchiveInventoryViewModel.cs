@@ -124,6 +124,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             Folders = [];
             Selected = null;
             ProductOptions = [];
+            _newOriginals.Clear();
             _preferredImportPath = null;
             LastImportVerification = null;
             ResetImportPreview();

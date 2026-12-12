@@ -89,6 +89,7 @@ internal sealed partial class GogArchiveManifestStore
                 .AsSpan().SequenceEqual(original))
                 throw new IOException("The damaged manifest quarantine could not be verified.");
 
+            RevokeOriginals(archive);
             Write(archive, GogArchiveManifest.FileName, damaged.Identity, replacement, () => published = true, () =>
             {
                 VerifyTarget();

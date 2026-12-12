@@ -1,0 +1,390 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal sealed partial class GogArchiveManifestStore
+{
+    internal const string OriginalsFile = ".retromind-gog-original-decisions-v1.json";
+    private const int MaxOriginalBytes = 16 * 1024 * 1024;
+
+    private static string DecisionHash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions)));
+
+    private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisions(Archive archive,
+        out LinuxFileSystemHelper.FileStamp? stamp)
+    {
+        stamp = archive.Directory.ObserveFile(OriginalsFile);
+        if (stamp == null)
+            return [];
+        var bytes = ReadStableMetadata(archive.Directory, OriginalsFile, MaxOriginalBytes, stamp.Value);
+        GogOriginalDocument? doc;
+        try { doc = JsonSerializer.Deserialize<GogOriginalDocument>(bytes, JsonOptions); }
+        catch (JsonException ex) { throw new InvalidDataException("Invalid original installer decisions.", ex); }
+        if (doc == null || doc.Schema != 1 || doc.ArchiveId != archive.Id || doc.Entries.IsDefault ||
+            DecisionHash(new { doc.ArchiveId, doc.Entries }) != doc.Checksum)
+            throw new InvalidDataException("Invalid original installer decisions.");
+        var result = new Dictionary<GogOriginalKey, GogOriginalDecision>();
+        foreach (var item in doc.Entries)
+        {
+            if (item?.Key?.Installer == null || !GogInstallService.IsArchiveProductId(item.Key.ProductId) ||
+                !IsRelativeDirectory(item.Key.Installer.Directory) || !IsReceiptPart(item.Key.Installer.FileName) ||
+                item.Revision == Guid.Empty || !Enum.IsDefined(item.Kind) || !IsHex(item.Fingerprint, 64) ||
+                item.LocalParts.IsDefault || item.Generation != null && !IsHex(item.Generation, 64) ||
+                item.LocalParts.Any(p => p == null || !IsReceiptPart(p.Name) || p.Stamp.Size <= 0 ||
+                    !p.Stamp.Identity.IsRegularFile || p.Sha256 == null || !IsHex(p.Sha256, 64)) ||
+                item.Kind == GogOriginalDecisionKind.Approved && (item.Variant?.IsValid != true ||
+                    item.Generation == null && !item.LocalParts.Any(p => p.Name == item.Key.Installer.FileName)) ||
+                !result.TryAdd(item.Key, item))
+                throw new InvalidDataException("Invalid original installer entry.");
+        }
+        return result;
+    }
+
+    private void WriteDecisions(Archive archive, Dictionary<GogOriginalKey, GogOriginalDecision> decisions,
+        LinuxFileSystemHelper.FileStamp? expected, Action check)
+    {
+        var entries = decisions.Values.OrderBy(x => x.Key.ProductId, StringComparer.Ordinal)
+            .ThenBy(x => x.Key.Installer.Directory, StringComparer.Ordinal)
+            .ThenBy(x => x.Key.Installer.FileName, StringComparer.Ordinal).ToImmutableArray();
+        var doc = new GogOriginalDocument(1, archive.Id, entries, DecisionHash(new { ArchiveId = archive.Id, Entries = entries }));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, JsonOptions);
+        if (bytes.Length > MaxOriginalBytes)
+            throw new InvalidDataException("Original installer decisions exceed the archive limit.");
+        Write(archive, OriginalsFile, expected?.Identity, bytes, () => { }, () =>
+        {
+            check();
+            if (archive.Directory.ObserveFile(OriginalsFile) != expected)
+                throw new IOException("Original installer decisions changed.");
+        }, archive.Directory);
+    }
+
+    // Restores never read rights from backup. Revoke before publishing a restored binding,
+    // so an interruption between the two atomic publications can only leave less authority.
+    private void RevokeOriginals(Archive archive, Func<GogOriginalDecision, bool>? affected = null)
+    {
+        Dictionary<GogOriginalKey, GogOriginalDecision> entries;
+        LinuxFileSystemHelper.FileStamp? stamp;
+        try { entries = ReadDecisions(archive, out stamp); }
+        catch (InvalidDataException) { return; } // Already fails closed.
+        var changed = false;
+        foreach (var item in entries.Values.ToArray())
+        {
+            if (item.Kind != GogOriginalDecisionKind.Approved || affected?.Invoke(item) == false)
+                continue;
+            entries[item.Key] = item with { Revision = Guid.NewGuid(), Kind = GogOriginalDecisionKind.Revoked, Variant = null };
+            changed = true;
+        }
+        if (changed)
+            WriteDecisions(archive, entries, stamp, archive.VerifyLease);
+    }
+
+    private static bool BindingChanged(Archive archive, GogOriginalDecision decision, GogArchiveManifestSnapshot previous,
+        GogArchiveManifest next)
+    {
+        var key = decision.Key;
+        var before = previous.Assignments.FirstOrDefault(a => a.ProductId == key.ProductId);
+        var after = next.Assignments.FirstOrDefault(a => a.ProductId == key.ProductId);
+        if (before == null || after == null || !SameBinding(before, after) ||
+            before.BoundInstallers.Contains(key.Installer) != after.BoundInstallers.Contains(key.Installer) ||
+            !after.BoundInstallers.Contains(key.Installer) && !after.HasDirectoryScope)
+            return true;
+
+        var claimed = next.Assignments.Where(a => a.ProductId != key.ProductId).SelectMany(a => a.BoundInstallers)
+            .Where(r => StringComparer.OrdinalIgnoreCase.Equals(r.Directory, key.Installer.Directory)).Select(r => r.FileName);
+        if (!next.IgnoredImports.IsDefaultOrEmpty)
+            claimed = claimed.Concat(next.IgnoredImports.Where(i => StringComparer.OrdinalIgnoreCase.Equals(i.Directory, key.Installer.Directory))
+                .SelectMany(i => i.Files));
+        var names = claimed.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (names.Count == 0) return false;
+        if (names.Contains(key.Installer.FileName)) return true;
+        if (decision.Generation is not { } generation)
+            return decision.LocalParts.Any(p => names.Contains(p.Name));
+        var receipt = FindReceipt(archive, after.RelativePath, GogArchivePackageReceipt.Prefix + generation + ".json");
+        return receipt == null || receipt.Files.Any(p => names.Contains(p.RelativePath));
+    }
+
+    internal Task<IReadOnlyList<GogOriginalSet>> ReadOriginalsAsync(DownloadSettings selection,
+        CancellationToken ct = default) => Task.Run<IReadOnlyList<GogOriginalSet>>(() =>
+    {
+        using var archive = Open(selection);
+        var manifest = Read(archive);
+        if (manifest.Status == GogArchiveManifestStatus.Missing)
+            return [];
+        using var lease = archive.TryExistingLease(false, out _) ?? throw new IOException("Archive unavailable.");
+        var decisions = ReadDecisions(archive, out _);
+        var overview = ReadOverview(archive, ct);
+        if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
+            throw new IOException("Archive unavailable.");
+        var sets = OriginalSets(archive, selection, overview, decisions, ct);
+        archive.VerifyLease();
+        return sets;
+    }, ct);
+
+    private static List<GogOriginalSet> OriginalSets(Archive archive, DownloadSettings selection, GogArchiveOverview overview,
+        Dictionary<GogOriginalKey, GogOriginalDecision> decisions, CancellationToken ct)
+    {
+        var result = new List<GogOriginalSet>();
+        var manifest = overview.Manifest;
+        var marker = archive.Directory.ObserveFile(GogArchiveVolume.MarkerName) ?? throw new IOException("Missing volume marker.");
+        var fileSystem = archive.Directory.ReadExtFileSystemBinding();
+        if (selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem != fileSystem)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
+        var rebindReceipt = fileSystem != null && fileSystem == selection.GogCleanupFileSystem;
+        // A confirmed ext filesystem and root inode survive remounts. Within this operation
+        // actual handles, mount IDs and stamps are always checked in full.
+        LinuxFileSystemHelper.EntryIdentity StableId(LinuxFileSystemHelper.EntryIdentity id) => fileSystem == null
+            ? id : id with { MountId = 0, DeviceMajor = 0, DeviceMinor = 0 };
+        LinuxFileSystemHelper.FileStamp StableStamp(LinuxFileSystemHelper.FileStamp stamp) =>
+            stamp with { Identity = StableId(stamp.Identity) };
+        var paths = new CleanupPathComparer();
+        var receipts = overview.Receipts.SelectMany(r => r.Files.Select(f => (File: (r.SourceDirectory, f.RelativePath), Receipt: r)))
+            .ToLookup(x => x.File, x => x.Receipt, paths);
+        var bound = manifest.Assignments.SelectMany(a => a.BoundInstallers.Select(r => (File: (r.Directory, r.FileName), Assignment: a)))
+            .ToLookup(x => x.File, x => x.Assignment.ProductId, paths);
+        var ignored = manifest.IgnoredImports.SelectMany(i => i.Files.Select(f => (i.Directory, f))).ToHashSet(paths);
+        foreach (var assignment in manifest.Assignments)
+        {
+            var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
+            var variants = owned.Where(r => r.Evidence == GogArchiveReceiptEvidence.Provider && !string.IsNullOrWhiteSpace(r.GroupId))
+                .Select(r => new GogOriginalVariant(r.Platform, r.Language!, r.GroupId!)).Distinct().ToArray();
+            var references = assignment.BoundInstallers.Concat(owned.Where(r => r.Origin == GogArchiveReceiptOrigin.Adopted)
+                .SelectMany(r => r.Files.Where(f => IsInstallerEntry(f.RelativePath)).Select(f => new GogArchiveInstallerReference(r.SourceDirectory, f.RelativePath))));
+            foreach (var reference in references.Distinct())
+            {
+                ct.ThrowIfCancellationRequested();
+                var records = receipts[(reference.Directory, reference.FileName)].ToArray();
+                if (records.Length > 0 && records.All(r => r.Origin == GogArchiveReceiptOrigin.Downloaded))
+                    continue;
+                var receipt = records.Length == 1 ? records[0] : null;
+                var key = new GogOriginalKey(assignment.ProductId, reference);
+                var platform = receipt?.Platform ?? (reference.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    ? GogInstallPlatform.Windows : GogInstallPlatform.Linux);
+                var parts = ImmutableArray.CreateBuilder<GogOriginalPart>();
+                LinuxFileSystemHelper.EntryIdentity? directoryId = null;
+                var blocked = records.Length > 1 || !IsInstallerEntry(reference.FileName) ||
+                    HasRelevantCleanupIssue(overview, reference.Directory, assignment.RelativePath) ||
+                    receipt != null && (receipt.Origin != GogArchiveReceiptOrigin.Adopted ||
+                        receipt.Assignment.ProductId != assignment.ProductId || receipt.Cleanup?.HasRemoval == true);
+                try
+                {
+                    using var dir = archive.OpenDirectory(reference.Directory);
+                    if (dir != null)
+                    {
+                        directoryId = dir.Identity;
+                        var names = ReadExplicitInstallerFiles(dir, reference);
+                        if (receipt != null)
+                        {
+                            var documented = receipt.Files.Select(f => f.RelativePath).ToHashSet(StringComparer.Ordinal);
+                            blocked |= names.Count == 0 || names.Any(n => !documented.Contains(n)) || !documented.Contains(reference.FileName) ||
+                                documented.Count(IsInstallerEntry) != 1 || receipt.SourceIdentity is not { } identity ||
+                                !SameCleanupEntry(identity, dir.Identity, rebindReceipt);
+                            names = documented.Order(StringComparer.Ordinal).ToArray();
+                        }
+                        else
+                        {
+                            blocked |= !IsBoundOriginal(manifest, assignment, reference, names);
+                        }
+                        foreach (var name in names.Order(StringComparer.Ordinal))
+                        {
+                            var file = (reference.Directory, name);
+                            var recorded = receipt?.Files.FirstOrDefault(f => f.RelativePath == name);
+                            var stamp = dir.ObserveFile(name);
+                            blocked |= stamp is not { Size: > 0 } || ignored.Contains(file) ||
+                                receipts[file].Any(other => other != receipt) ||
+                                bound[file].Any(id => id != key.ProductId || name != reference.FileName) ||
+                                recorded != null && (stamp == null || !SameCleanupStamp(recorded.FileIdentity, stamp.Value, rebindReceipt));
+                            if (stamp is { } value)
+                                parts.Add(new(name, value, recorded?.Sha256));
+                        }
+                    }
+                }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { blocked = true; }
+                var files = parts.ToImmutable();
+                blocked |= files.IsEmpty || !files.Any(f => f.Name == reference.FileName);
+                var proven = ProvenOriginalVariant(receipt, owned);
+                var fingerprint = DecisionHash(new
+                {
+                    archive.Id, fileSystem, Marker = StableStamp(marker),
+                    Directory = directoryId is { } id ? StableId(id) : (LinuxFileSystemHelper.EntryIdentity?)null,
+                    key, assignment.RelativePath, assignment.BaseProductId, Generation = receipt?.GenerationId,
+                    Proven = proven, Files = files.Select(p => p with { Stamp = StableStamp(p.Stamp) })
+                });
+                result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
+                    GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
+                    receipt?.GenerationId, fingerprint, files, blocked, proven, variants.Where(v => v.Platform == platform).ToArray(),
+                    decisions.GetValueOrDefault(key), assignment.BaseProductId, fileSystem));
+            }
+        }
+        // A missing binding cannot support approval. Keep outstanding decisions accessible for revocation.
+        var represented = result.Select(s => s.Key).ToHashSet();
+        foreach (var old in decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && !represented.Contains(d.Key)))
+        {
+            var assignment = manifest.Assignments.FirstOrDefault(a => a.ProductId == old.Key.ProductId);
+            result.Add(new(old.Key, assignment?.ProductTitle ?? $"GOG {old.Key.ProductId}", null, old.Variant!.Platform,
+                old.Generation, old.Fingerprint, old.LocalParts, true, null, [], old));
+        }
+        return result;
+    }
+
+    private static bool IsBoundOriginal(GogArchiveManifestSnapshot manifest, GogArchiveAssignment assignment,
+        GogArchiveInstallerReference reference, IReadOnlyList<string> names)
+    {
+        if (names.Count == 0 || !IncludesInstaller(manifest.Assignments, assignment, reference.Directory, names) ||
+            ContainsDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), reference.Directory))
+            return false;
+
+        var description = reference.Directory + "/" + Path.GetFileNameWithoutExtension(reference.FileName);
+        if (GogArchiveImportNames.Title(description).Split(' ').Any(t =>
+            t is "mod" or "mods" or "modpack" or "trainer" or "uninstaller" or "patch"))
+            return false;
+        var parsed = GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle);
+        if (!parsed.CanSupportAssignment || string.IsNullOrWhiteSpace(assignment.ProductTitle) ||
+            !parsed.Stems.Contains(GogArchiveImportNames.Title(assignment.ProductTitle), StringComparer.Ordinal))
+            return false;
+
+        var prefix = Path.GetFileNameWithoutExtension(reference.FileName) + "-";
+        var numbered = names.Where(n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) &&
+                n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(n => int.TryParse(Path.GetFileNameWithoutExtension(n).AsSpan(prefix.Length), out var number) ? number : -1)
+            .Order().ToArray();
+        return numbered.SequenceEqual(Enumerable.Range(1, numbered.Length));
+    }
+
+    private static GogOriginalVariant? ProvenOriginalVariant(GogArchivePackageReceipt? receipt, GogArchivePackageReceipt[] history)
+    {
+        if (receipt == null) return null;
+        if (receipt.Evidence == GogArchiveReceiptEvidence.Provider && !string.IsNullOrWhiteSpace(receipt.GroupId))
+            return new(receipt.Platform, receipt.Language!, receipt.GroupId);
+        // A historical receipt can corroborate an entire provider payload, even after a rename.
+        // Equal payloads offered under more than one variant leave the choice open.
+        static IEnumerable<(long Size, string Digest)> Payload(GogArchivePackageReceipt package) =>
+            package.Files.Select(f => (f.Size, Digest: f.Sha256.ToUpperInvariant())).OrderBy(f => f.Size)
+                .ThenBy(f => f.Digest, StringComparer.Ordinal);
+        return history.Where(r => r.Platform == receipt.Platform && r.Evidence == GogArchiveReceiptEvidence.Provider &&
+                !string.IsNullOrWhiteSpace(r.GroupId) && r.Files.Length == receipt.Files.Length && Payload(r).SequenceEqual(Payload(receipt)))
+            .Select(r => new GogOriginalVariant(r.Platform, r.Language!, r.GroupId!)).Distinct().Take(2).ToArray()
+            is [var match] ? match : null;
+    }
+
+    internal Task SaveOriginalsAsync(DownloadSettings selection, IReadOnlyList<GogOriginalSelection> choices,
+        IProgress<long>? bytesRead = null, CancellationToken ct = default, IProgress<int>? setsSaved = null) => Task.Run(async () =>
+    {
+        using var archive = Open(selection);
+        using var lease = archive.TryExistingLease(true, out _) ?? throw new IOException("Archive busy.");
+        var overview = ReadOverview(archive, ct);
+        if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
+            throw new IOException("Archive unavailable.");
+        var decisions = ReadDecisions(archive, out var stamp);
+        var current = OriginalSets(archive, selection, overview, decisions, ct).ToDictionary(s => s.Key);
+        var deferWrite = choices.All(c => c.Kind != GogOriginalDecisionKind.Approved);
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        long total = 0;
+        var saved = 0;
+        var lastCheck = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            foreach (var choice in choices)
+            {
+                ct.ThrowIfCancellationRequested();
+                var selected = choice.Set;
+                if (!current.TryGetValue(selected.Key, out var set) || set.Fingerprint != selected.Fingerprint ||
+                    decisions.GetValueOrDefault(set.Key)?.Revision != selected.Decision?.Revision ||
+                    !Enum.IsDefined(choice.Kind))
+                    throw new IOException("The reviewed installer set changed.");
+                var approve = choice.Kind == GogOriginalDecisionKind.Approved;
+                if (approve && (set.Protected || choice.Variant?.IsValid != true || choice.Variant.Platform != set.Platform ||
+                    set.ProvenVariant != null && set.ProvenVariant != choice.Variant))
+                    throw new IOException("The installer or variant cannot be approved.");
+                using var dir = approve ? archive.OpenDirectory(set.Key.Installer.Directory) : null;
+                var local = set.Current && set.Decision != null ? set.Decision.LocalParts : [];
+                if (approve && set.Generation == null && local.IsEmpty)
+                {
+                    var hashed = ImmutableArray.CreateBuilder<GogOriginalPart>();
+                    foreach (var part in set.Parts)
+                    {
+                        using var stream = dir!.OpenRegularFile(part.Name, FileMode.Open, FileAccess.Read, part.Stamp.Identity, out _);
+                        var digest = await ReadFileDigestsAsync(stream, part.Stamp.Size, buffer, count =>
+                        {
+                            total += count;
+                            ct.ThrowIfCancellationRequested();
+                            if (lastCheck.ElapsedMilliseconds >= 150)
+                            {
+                                bytesRead?.Report(total);
+                                archive.VerifyLease();
+                                lastCheck.Restart();
+                            }
+                        }, ct, includeMd5: false).ConfigureAwait(false);
+                        bytesRead?.Report(total);
+                        ct.ThrowIfCancellationRequested();
+                        if (digest == null || dir.ObserveOpenedFile(stream) != part.Stamp)
+                            throw new IOException("The selected file changed.");
+                        hashed.Add(part with { Sha256 = digest.Value.Sha256 });
+                    }
+                    local = hashed.ToImmutable();
+                }
+                var next = new GogOriginalDecision(set.Key, Guid.NewGuid(), choice.Kind, set.Fingerprint,
+                    set.Generation, approve ? choice.Variant : null, local);
+                decisions[set.Key] = next;
+                if (deferWrite) continue;
+                WriteDecisions(archive, decisions, stamp, () =>
+                {
+                    VerifyManifest();
+                    if (approve && (dir == null || archive.FindDirectory(set.Key.Installer.Directory) != dir.Identity ||
+                        set.Parts.Any(p => dir.ObserveFile(p.Name) != p.Stamp) ||
+                        !SameOriginalParts(dir, set) ||
+                        !MatchesOriginalReceiptIndex(archive, overview)))
+                        throw new IOException("The approved files changed.");
+                });
+                stamp = archive.Directory.ObserveFile(OriginalsFile);
+                setsSaved?.Report(++saved);
+            }
+            if (deferWrite && choices.Count != 0)
+            {
+                WriteDecisions(archive, decisions, stamp, VerifyManifest);
+                setsSaved?.Report(choices.Count);
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+
+        void VerifyManifest()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsSameArchive(archive, overview.Manifest) || archive.Directory.ObserveFile(GogArchiveManifest.FileName) != overview.ManifestStamp)
+                throw new IOException("The archive binding changed.");
+        }
+    }, ct);
+
+    private static bool SameOriginalParts(LinuxFileSystemHelper.DirectoryHandle dir, GogOriginalSet set)
+    {
+        var names = ReadExplicitInstallerFiles(dir, set.Key.Installer);
+        return names.Count > 0 && (set.Generation != null || names.Count == set.Parts.Length) &&
+            names.All(name => set.Parts.Any(part => part.Name == name));
+    }
+
+    private static bool MatchesOriginalReceiptIndex(Archive archive, GogArchiveOverview overview)
+    {
+        foreach (var (path, observed) in overview.Directories)
+        {
+            using var dir = archive.OpenDirectory(path);
+            if (dir == null && observed.Stamp == null)
+                continue;
+            if (dir == null || dir.Identity != observed.Stamp?.Identity ||
+                dir.ObserveDirectory() != observed.Stamp &&
+                !dir.EnumerateNames().Where(IsReceiptName).ToHashSet(StringComparer.Ordinal).SetEquals(observed.Metadata.Select(m => m.Name)) ||
+                observed.Metadata.Any(m => dir.ObserveFile(m.Name) != m.Stamp))
+                return false;
+        }
+        return true;
+    }
+}

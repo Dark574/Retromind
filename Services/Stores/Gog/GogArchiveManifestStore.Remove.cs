@@ -400,7 +400,7 @@ internal sealed partial class GogArchiveManifestStore
     private static bool SameCleanupEntry(LinuxFileSystemHelper.EntryIdentity expected, LinuxFileSystemHelper.EntryIdentity current,
         bool canRebind) => expected == current || canRebind && expected.Inode == current.Inode && expected.FileType == current.FileType;
 
-    private static bool SameCleanupStamp(LinuxFileSystemHelper.FileStamp expected, LinuxFileSystemHelper.FileStamp current,
+    internal static bool SameCleanupStamp(LinuxFileSystemHelper.FileStamp expected, LinuxFileSystemHelper.FileStamp current,
         bool canRebind) => SameCleanupEntry(expected.Identity, current.Identity, canRebind) &&
         expected with { Identity = current.Identity } == current;
 

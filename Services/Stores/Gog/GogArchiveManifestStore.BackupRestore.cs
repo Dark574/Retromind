@@ -224,6 +224,8 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (bytes.Length > MaxManifestBytes || Validate(archive, next) != GogArchiveManifestStatus.Ready)
                         throw new IOException("The selected archive assignments conflict.");
+                    RevokeOriginals(archive, decision => missingAssignments.Any(row => row.Assignment?.ProductId == decision.Key.ProductId) ||
+                        missingIgnores.Any(row => row.IgnoredImport?.Directory == decision.Key.Installer.Directory));
                     Write(archive, GogArchiveManifest.FileName, manifestStamp?.Identity, bytes, () => visible = true, () =>
                     {
                         VerifyManifest();
@@ -271,6 +273,7 @@ internal sealed partial class GogArchiveManifestStore
                     using var directory = archive.OpenDirectory(binding.Directory);
                     if (directory == null || directory.Identity != latest.Directories.GetValueOrDefault(binding.Directory))
                         throw new IOException("The archive restore directory changed.");
+                    RevokeOriginals(archive, decision => decision.Key.ProductId == binding.Receipt?.Assignment.ProductId);
                     Write(archive, binding.Name, null, RestoredMetadata(files[row.Key], binding), () => visible = true, () =>
                     {
                         VerifyManifest();

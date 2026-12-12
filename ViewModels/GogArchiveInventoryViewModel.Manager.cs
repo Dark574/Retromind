@@ -18,6 +18,37 @@ public sealed partial class GogArchiveInventoryViewModel
     private ArchiveTableRow? _selectedArchiveRow;
     private GogArchiveOfferSnapshot? _knownUpdates;
 
+    private readonly HashSet<GogOriginalKey> _newOriginals = [];
+    private string? _originalArchiveId;
+    internal Func<DownloadSettings, IReadOnlySet<GogOriginalKey>?, bool, Task>? ShowOriginals { get; set; }
+    public IAsyncRelayCommand ManageOriginals { get; private set; } = null!;
+
+    internal void RememberOriginalAssignments(string? archiveId, IEnumerable<GogArchiveImportChoice> choices)
+    {
+        if (_originalArchiveId != archiveId) _newOriginals.Clear();
+        _originalArchiveId = archiveId;
+        foreach (var choice in choices)
+        {
+            if (choice.Installer == null) continue;
+            if (choice.PreviousProductId is { } previous && (choice.Remove || previous != choice.Assignment.ProductId))
+                _newOriginals.Remove(new(previous, choice.Installer.Reference));
+            if (!choice.Remove && choice.PreviousProductId != choice.Assignment.ProductId)
+                _newOriginals.Add(new(choice.Assignment.ProductId, choice.Installer.Reference));
+        }
+    }
+
+    internal bool HasOriginalOffer => _newOriginals.Count > 0 && ShowOriginals != null &&
+        _originalArchiveId is { } id && ConfirmedSelectionFor(Root) is { } settings &&
+        GogArchiveVolume.TryReadConfirmedIdentity(settings, out var token, out _) && token == id && settings.CleanupConsentFor(id) != null;
+
+    internal Task FinishOriginalImportAsync()
+    {
+        var scope = _newOriginals.ToHashSet();
+        var offer = HasOriginalOffer;
+        _newOriginals.Clear();
+        return offer ? ShowOriginals!(_settings(), scope, true) : Task.CompletedTask;
+    }
+
     public IRelayCommand BackToArchive { get; private set; } = null!;
     public IRelayCommand OpenRecovery { get; private set; } = null!;
     public IRelayCommand DownloadInstaller { get; private set; } = null!;
@@ -120,12 +151,18 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
-        BackToArchive = new RelayCommand(() =>
+        ManageOriginals = new AsyncRelayCommand(() => ConfirmedSelectionFor(Root) is { } settings && ShowOriginals != null
+            ? ShowOriginals(settings, null, false) : Task.CompletedTask);
+        BackToArchive = new AsyncRelayCommand(async () =>
         {
+            if (IsImportPage) await FinishOriginalImportAsync();
             SelectedArchiveTab = 0;
             if (LoadAssignments.CanExecute(null))
                 LoadAssignments.Execute(null);
-        });
+        }, () => !IsImportPage || ShowOriginals == null ||
+            !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
+        SaveAndVerifyImport.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
+        SaveImportAssignments.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
         void Download(string? productId)
         {

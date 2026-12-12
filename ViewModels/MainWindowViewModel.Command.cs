@@ -1334,7 +1334,8 @@ public partial class MainWindowViewModel
                     NotifyNodeCommandsCanExecuteChanged();
                 },
                 refreshAchievements: forceRefresh =>
-                    RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh));
+                    RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh),
+                offerOriginals: settings => _downloads.ShowOriginalApprovalsAsync(owner, settings));
         }
         finally
         {
