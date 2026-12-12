@@ -29,6 +29,9 @@ public sealed partial class MetadataBackupViewModel
     public string SelectMissingText => T("MetadataBackup.Archive.SelectMissing", "Select missing metadata");
     public string CancelArchiveText => T("Button.Cancel", "Cancel");
     public bool HasArchiveReview => ArchiveReviewText.Length > 0;
+    public bool HasArchiveRows => ArchiveRows.Count > 0;
+    public bool HasSelectableArchiveEntries => ArchiveRows.Any(row => row.CanSelect);
+    public bool HasOrdinaryArchiveEntries => ArchiveRows.Any(CanSelectMissing);
     public bool CanRestoreArchiveInSession => _currentArchiveSelection != null;
     public string SelectedArchiveStatus => SelectedBackup is { IsValid: true } selected
         ? DescribeArchive(selected.Backup.Archive) : string.Empty;
@@ -53,6 +56,12 @@ public sealed partial class MetadataBackupViewModel
     public IRelayCommand CancelArchiveCommand { get; }
 
     partial void OnSelectedBackupChanged(MetadataBackupRow? value) => ClearArchiveReview();
+    partial void OnArchiveRowsChanged(IReadOnlyList<ArchiveRestoreRow> value)
+    {
+        OnPropertyChanged(nameof(HasArchiveRows));
+        OnPropertyChanged(nameof(HasSelectableArchiveEntries));
+        OnPropertyChanged(nameof(HasOrdinaryArchiveEntries));
+    }
 
     private bool CanPreviewArchive() => !IsBusy && CanRestoreArchiveInSession && SelectedBackup is { IsValid: true } selected &&
         selected.Backup.Archive is { ArchiveId: not null, CapturedUtc: not null };
@@ -144,6 +153,12 @@ public sealed partial class MetadataBackupViewModel
                 : choices.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey, StringComparer.Ordinal)
                 ? F("VolumeMarker.Confirm", "Restore the missing GOG archive volume marker at {0}?", reviewed.Plan.Root)
                 : F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length);
+            prompt += Environment.NewLine + Environment.NewLine + (emergency
+                ? T("GogArchive.Recovery.RevokeAll", "Existing automatic removal approvals will be invalidated.")
+                : choices.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey, StringComparer.Ordinal)
+                ? T("GogArchive.Recovery.KeepVersions", "The archive keeps all installer versions after restoring the marker.")
+                : T("GogArchive.Recovery.RevokeAffected", "Automatic removal approvals for affected installers will be invalidated."));
+            prompt += Environment.NewLine + T("GogArchive.Recovery.KeepFiles", "Installer files stay in place.");
             if (!await ConfirmAsync(prompt) ||
                 ct.IsCancellationRequested || !ReferenceEquals(_archiveReview, reviewed))
                 return;

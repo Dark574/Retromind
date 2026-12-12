@@ -34,8 +34,9 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
 {
     private readonly MetadataBackupService _backupService;
     private readonly Func<MetadataBackupReason, Task<MetadataBackupInfo>>? _createCurrentBackup;
-    private readonly Func<MetadataBackupInfo, MetadataRestoreMode, Task> _restoreBackup;
+    private readonly Func<MetadataBackupInfo, MetadataRestoreMode, Task>? _restoreBackup;
     private readonly bool _createsSafetyBackupBeforeRestore;
+    private readonly string? _archiveOnlyId;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RestoreBackupCommand))]
@@ -65,15 +66,19 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     public ObservableCollection<MetadataBackupRow> Backups { get; } = new();
     public IReadOnlyList<MetadataRestoreModeOption> RestoreModes { get; }
 
-    public string Title => T("MetadataBackup.Title", "Metadata backups");
-    public string Description => T(
+    public bool IsArchiveOnly => _archiveOnlyId != null;
+    public string Title => IsArchiveOnly ? T("GogArchive.Recovery.FromBackup", "Restore from metadata backup") :
+        T("MetadataBackup.Title", "Metadata backups");
+    public string Description => IsArchiveOnly ? T("GogArchive.Recovery.BackupHint",
+        "Choose a backup for this archive and review the missing metadata before restoring it.") : T(
         "MetadataBackup.Description",
         "Backups contain the library and settings, but no games, artwork, videos, music, manuals, themes or portable HOME data.");
     public string CreatedHeader => T("MetadataBackup.Created", "Created");
     public string ReasonHeader => T("MetadataBackup.Reason", "Reason");
     public string VersionHeader => T("MetadataBackup.Version", "Version");
     public string SizeHeader => T("MetadataBackup.Size", "Size");
-    public string EmptyText => T("MetadataBackup.Empty", "No metadata backups exist yet.");
+    public string EmptyText => IsArchiveOnly ? T("GogArchive.Recovery.NoMatchingBackup", "No backup for this archive is available.") :
+        T("MetadataBackup.Empty", "No metadata backups exist yet.");
     public string CreateText => T("MetadataBackup.Create", "Create backup now");
     public string RestoreText => T("MetadataBackup.Restore", "Restore");
     public string RestoreModeLabel => T("MetadataBackup.RestoreMode", "Restore");
@@ -94,15 +99,17 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     public MetadataBackupViewModel(
         MetadataBackupService backupService,
         Func<MetadataBackupReason, Task<MetadataBackupInfo>>? createCurrentBackup,
-        Func<MetadataBackupInfo, MetadataRestoreMode, Task> restoreBackup,
+        Func<MetadataBackupInfo, MetadataRestoreMode, Task>? restoreBackup,
         bool createsSafetyBackupBeforeRestore,
-        Func<DownloadSettings?>? currentArchiveSelection = null)
+        Func<DownloadSettings?>? currentArchiveSelection = null,
+        string? archiveOnlyId = null)
     {
         _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
         _createCurrentBackup = createCurrentBackup;
-        _restoreBackup = restoreBackup ?? throw new ArgumentNullException(nameof(restoreBackup));
+        _restoreBackup = archiveOnlyId == null ? restoreBackup ?? throw new ArgumentNullException(nameof(restoreBackup)) : null;
         _createsSafetyBackupBeforeRestore = createsSafetyBackupBeforeRestore;
         _currentArchiveSelection = currentArchiveSelection;
+        _archiveOnlyId = archiveOnlyId;
 
         RestoreModes =
         [
@@ -115,13 +122,13 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         ];
         _selectedRestoreMode = RestoreModes[0];
 
-        CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync, () => !IsBusy && _createCurrentBackup != null);
+        CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync, () => !IsArchiveOnly && !IsBusy && _createCurrentBackup != null);
         RestoreBackupCommand = new AsyncRelayCommand(
             RestoreSelectedBackupAsync,
-            () => !IsBusy && SelectedBackup?.IsValid == true);
+            () => !IsBusy && _restoreBackup != null && SelectedBackup?.IsValid == true);
         DeleteBackupCommand = new AsyncRelayCommand(
             DeleteSelectedBackupAsync,
-            () => !IsBusy && SelectedBackup != null && _createCurrentBackup != null);
+            () => !IsArchiveOnly && !IsBusy && SelectedBackup != null && _createCurrentBackup != null);
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke(false), () => !IsBusy);
         PreviewArchiveCommand = new AsyncRelayCommand(PreviewArchiveAsync, CanPreviewArchive);
         ApplyArchiveCommand = new AsyncRelayCommand(ApplyArchiveAsync, CanApplyArchive);
@@ -132,8 +139,12 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
-    public Task LoadAsync()
-        => RunBusyAsync(() => ReloadCoreAsync(SelectedBackup?.Backup.FilePath), clearStatus: false);
+    public async Task LoadAsync()
+    {
+        await RunBusyAsync(() => ReloadCoreAsync(SelectedBackup?.Backup.FilePath), clearStatus: false);
+        if (IsArchiveOnly && PreviewArchiveCommand.CanExecute(null))
+            await PreviewArchiveCommand.ExecuteAsync(null);
+    }
 
     private async Task CreateBackupAsync()
     {
@@ -151,7 +162,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     private async Task RestoreSelectedBackupAsync()
     {
         var selected = SelectedBackup;
-        if (selected?.IsValid != true)
+        if (selected?.IsValid != true || _restoreBackup == null)
             return;
 
         var format = SelectedRestoreMode.Value == MetadataRestoreMode.LibraryOnly
@@ -206,8 +217,9 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     private async Task ReloadCoreAsync(string? selectedPath)
     {
         var backups = await _backupService.GetBackupsAsync();
+        var visible = _archiveOnlyId is { } id ? MetadataBackupService.ForArchive(backups, id) : backups;
         Backups.Clear();
-        foreach (var backup in backups)
+        foreach (var backup in visible)
             Backups.Add(CreateRow(backup));
 
         SelectedBackup = Backups.FirstOrDefault(row =>
@@ -215,6 +227,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
                                      row.Backup.FilePath,
                                      selectedPath,
                                      StringComparison.Ordinal))
+                             ?? (IsArchiveOnly ? Backups.FirstOrDefault(row => row.Backup.Archive.Status == MetadataArchiveBackupStatus.Complete) : null)
                              ?? Backups.FirstOrDefault();
         OnPropertyChanged(nameof(LastArchiveBackup));
     }

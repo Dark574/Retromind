@@ -32,6 +32,11 @@ public sealed partial class MetadataBackupService
         int Skipped, ArchiveIndexFile[] Files, GogArchiveBackupVolume? Volume);
     private sealed record ArchiveIndexFile(string Path, string Sha256);
 
+    internal static IEnumerable<MetadataBackupInfo> ForArchive(IEnumerable<MetadataBackupInfo> backups, string archiveId) =>
+        backups.Where(backup => backup.IsValid && backup.Archive.ArchiveId == archiveId && backup.Archive.CapturedUtc != null &&
+            backup.Archive.Status is MetadataArchiveBackupStatus.Complete or MetadataArchiveBackupStatus.Partial)
+            .OrderByDescending(backup => backup.Archive.CapturedUtc).ThenByDescending(backup => backup.CreatedUtc);
+
     private async Task<GogArchiveBackupCapture> CaptureArchiveAsync(string settings, CancellationToken ct)
     {
         DownloadSettings selection;

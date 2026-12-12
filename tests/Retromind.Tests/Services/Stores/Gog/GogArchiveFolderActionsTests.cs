@@ -99,7 +99,7 @@ public sealed class GogArchiveFolderActionsTests
         Assert.Equal("11", Assert.Single(changed.Receipts).Assignment.ProductId);
         Assert.Equal(requests, api.RequestPaths.Count);
 
-        vm.OpenRecovery.Execute(null);
+        await vm.OpenRecovery.ExecuteAsync(null);
         Assert.True(vm.RestoreManifest.CanExecute(null));
         await vm.RestoreManifest.ExecuteAsync(null);
         var restored = await setup.Store.LoadOverviewAsync(setup.Settings);

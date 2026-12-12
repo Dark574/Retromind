@@ -20,7 +20,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveOfferSnapshot? _knownUpdates;
 
     public IRelayCommand BackToArchive { get; private set; } = null!;
-    public IRelayCommand OpenRecovery { get; private set; } = null!;
     public IRelayCommand DownloadInstaller { get; private set; } = null!;
     public IRelayCommand<ArchiveTableRow> DownloadProductInstaller { get; private set; } = null!;
     public IAsyncRelayCommand<ArchiveTableRow> CompareProductInstallers { get; private set; } = null!;
@@ -133,7 +132,6 @@ public sealed partial class GogArchiveInventoryViewModel
         }, () => !IsImportPage || !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
         SaveAndVerifyImport.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         SaveImportAssignments.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
-        OpenRecovery = new RelayCommand(() => SelectedArchiveTab = 5);
         void Download(string? productId)
         {
             var known = _lastComparison is { } comparison && _overview is { } overview &&

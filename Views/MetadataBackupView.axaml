@@ -78,7 +78,7 @@
             <TextBlock Text="{Binding LastArchiveBackup}" TextWrapping="Wrap" Opacity="0.75" />
             <StackPanel IsVisible="{Binding HasArchiveReview}" Spacing="6">
                 <TextBlock Text="{Binding ArchiveReviewText}" TextWrapping="Wrap" />
-                <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="175">
+                <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="175" IsVisible="{Binding HasArchiveRows}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:MetadataBackupViewModel+ArchiveRestoreRow">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,0">
@@ -98,7 +98,7 @@
               RowDefinitions="Auto,Auto,Auto"
               RowSpacing="8"
               Margin="0,14,0,0">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding !IsArchiveOnly}">
                 <Button Grid.Column="0"
                         Content="{Binding CreateText}"
                         Command="{Binding CreateBackupCommand}"
@@ -113,9 +113,11 @@
                   ColumnSpacing="8">
                 <TextBlock Grid.Column="0"
                            Text="{Binding RestoreModeLabel}"
+                          IsVisible="{Binding !IsArchiveOnly}"
                            VerticalAlignment="Center" />
                 <ComboBox Grid.Column="1"
                           ItemsSource="{Binding RestoreModes}"
+                          IsVisible="{Binding !IsArchiveOnly}"
                           SelectedItem="{Binding SelectedRestoreMode}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:MetadataRestoreModeOption">
@@ -125,6 +127,7 @@
                 </ComboBox>
                 <Button Grid.Column="2"
                         Content="{Binding RestoreText}"
+                        IsVisible="{Binding !IsArchiveOnly}"
                         Command="{Binding RestoreBackupCommand}" />
                 <Button Grid.Column="4"
                         Content="{Binding CloseText}"
@@ -134,9 +137,9 @@
             <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="5" IsVisible="{Binding CanRestoreArchiveInSession}">
                 <Button Content="{Binding ArchivePreviewText}" Command="{Binding PreviewArchiveCommand}" />
                 <Button Content="{Binding SelectMissingText}" Command="{Binding SelectMissingArchiveEntriesCommand}"
-                        IsVisible="{Binding HasArchiveReview}" />
+                        IsVisible="{Binding HasOrdinaryArchiveEntries}" />
                 <Button Content="{Binding ApplyArchiveText}" Command="{Binding ApplyArchiveCommand}"
-                        IsVisible="{Binding HasArchiveReview}" />
+                        IsVisible="{Binding HasSelectableArchiveEntries}" />
                 <Button Content="{Binding CancelArchiveText}" Command="{Binding CancelArchiveCommand}"
                         IsVisible="{Binding IsBusy}" />
             </WrapPanel>

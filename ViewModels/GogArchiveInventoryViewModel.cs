@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
+using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
@@ -21,7 +22,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
             Task<GogArchiveCleanupRun>>? runCleanup = null,
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
-        Func<string, CancellationToken, Task<bool>>? openFolder = null)
+        Func<string, CancellationToken, Task<bool>>? openFolder = null,
+        MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -45,13 +47,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         RemoveProductAssignment = new AsyncRelayCommand<ArchiveTableRow>(RemoveAssignmentAsync, CanManageProductFolder);
         OpenProductFolder = new AsyncRelayCommand<ArchiveTableRow>(OpenProductFolderAsync,
             row => _openFolder != null && CanManageProductFolder(row));
-        RestoreManifest = new AsyncRelayCommand(RestoreManifestAsync, () =>
-            !_disposed && !IsTargetLocked && _manifest?.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Recoverable);
-        LoadReceipts = new AsyncRelayCommand(LoadReceiptsAsync, () => !IsPackageBusy && !IsManifestBusy &&
-            _manifest?.Status == GogArchiveManifestStatus.Ready);
-        FindRecovery = new AsyncRelayCommand(FindRecoveryAsync, CanFindRecovery);
-        RecoverSelected = new AsyncRelayCommand(RecoverSelectedAsync, () =>
-            CanFindRecovery() && _recoveryPlan?.Proposals.Count > 0);
+        ConfigureRecovery(backupService, openBackupRestore);
         CheckUpdates = new AsyncRelayCommand(ct => CheckArchiveAsync(null, ct), CanCheckArchive);
         CheckProductOffer = new AsyncRelayCommand(ct => CheckArchiveAsync(SelectedOverviewProduct?.Id, ct),
             () => CanCheckArchive() && SelectedOverviewProduct != null);
@@ -62,7 +58,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
-            () => FindRecovery.CanBeCanceled || LoadReceipts.CanBeCanceled ||
+            () => OpenRecovery.CanBeCanceled ||
             LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
@@ -70,7 +66,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
-        foreach (var command in new[] { FindRecovery, LoadReceipts, LoadAssignments, CheckUpdates,
+        foreach (var command in new[] { OpenRecovery, LoadAssignments, CheckUpdates,
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,

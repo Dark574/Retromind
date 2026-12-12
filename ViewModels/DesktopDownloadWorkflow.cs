@@ -20,7 +20,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     GogQueuedDownloadService gogDownloads,
     IErrorService errors,
     GogArchiveInventory? gogArchive = null,
-    LibraryHealthService? libraryHealth = null)
+    LibraryHealthService? libraryHealth = null,
+    MetadataBackupService? metadataBackups = null)
 {
     private CancellationTokenSource? _checkCancellation;
     private Task _enqueueKnown = Task.CompletedTask;

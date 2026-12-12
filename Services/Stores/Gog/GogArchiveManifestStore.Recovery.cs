@@ -6,12 +6,40 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Helpers;
 using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
+internal sealed record GogArchiveRecoveryOverview(GogArchiveManifestSnapshot Snapshot,
+    LinuxFileSystemHelper.FileStamp? Previous, int? RecordedSets, IReadOnlyList<GogArchiveReceiptIssue> Issues,
+    GogArchiveRecoveryPlan? Reconstruction = null);
+
 internal sealed partial class GogArchiveManifestStore
 {
+    internal Task<GogArchiveRecoveryOverview> ReadRecoveryOverviewAsync(DownloadSettings selection, CancellationToken ct) =>
+        Task.Run(() =>
+        {
+            try
+            {
+                using var archive = Open(selection);
+                var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
+                var snapshot = overview.Manifest;
+                var previous = snapshot.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Recoverable
+                    ? ReadPreviousManifest(archive) : null;
+                var evidence = CanRebuild(snapshot) ? DiscoverPackages(archive, ct) : null;
+                if (!SameSnapshot(Read(archive), snapshot))
+                    return new GogArchiveRecoveryOverview(new(GogArchiveManifestStatus.Unavailable), null, null, []);
+                return evidence == null ? new GogArchiveRecoveryOverview(snapshot, previous,
+                    snapshot.Status == GogArchiveManifestStatus.Ready ? overview.Receipts.Count : null, overview.Issues)
+                    : new GogArchiveRecoveryOverview(snapshot, previous, evidence.Receipts.Count, evidence.Issues, BuildPlan(snapshot, evidence));
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                return new GogArchiveRecoveryOverview(new(StatusFor(ex)), null, null, []);
+            }
+        }, ct);
+
     internal Task<GogArchiveRecoveryPlan> PlanRecoveryAsync(DownloadSettings selection, CancellationToken ct = default) =>
         Task.Run(() =>
         {

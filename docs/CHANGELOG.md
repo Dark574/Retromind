@@ -31,6 +31,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- See which GOG archive recovery options are available, with dates for the previous archive state and the latest complete backup.
 - Approve explicitly assigned GOG originals even when their version, language or installer group is unknown. A verified replacement must match the product, platform and any documented variant details.
 - Review cleanup candidates, installer history and automatic removal approvals directly in the GOG archive overview.
 - GOG downloads pick up original installer approvals on their first start. Starting a prepared update can use later approvals and its verified archived installer without downloading it again.

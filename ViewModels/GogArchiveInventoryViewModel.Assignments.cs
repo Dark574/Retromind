@@ -26,7 +26,6 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand<ArchiveTableRow> ChangeProductFolder { get; }
     public IAsyncRelayCommand<ArchiveTableRow> RemoveProductAssignment { get; }
     public IAsyncRelayCommand<ArchiveTableRow> OpenProductFolder { get; }
-    public IAsyncRelayCommand RestoreManifest { get; }
 
     public bool IsManifestBusy
     {
@@ -78,6 +77,8 @@ public sealed partial class GogArchiveInventoryViewModel
         try
         {
             await ReadOverviewAsync(settings, root, ct);
+            if (IsRecoveryPage)
+                await ReadRecoveryPageAsync(settings, root, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally { IsManifestBusy = false; }
@@ -148,26 +149,6 @@ public sealed partial class GogArchiveInventoryViewModel
             : Format("OpenArchiveFolderFailed", "The file manager could not open this archive folder: {0}", folder);
     }
 
-    private async Task RestoreManifestAsync()
-    {
-        if (_manifest is not { } expected || ConfirmedSelectionFor(Root) is not { } settings)
-            return;
-        LinuxFileSystemHelper.FileStamp? previous = null;
-        if (expected.Status == GogArchiveManifestStatus.Ready)
-        {
-            previous = await _manifestStore.ReadPreviousManifestAsync(settings, expected);
-            if (_disposed || !ReferenceEquals(_manifest, expected))
-                return;
-            if (previous == null)
-            {
-                ManifestStatus = GogArchiveStrings.Get("PreviousManifestUnavailable", "There is no valid previous archive manifest.");
-                return;
-            }
-        }
-        await WriteAsync((selection, snapshot) => _manifestStore.RestoreAsync(selection, snapshot, previous),
-            GogArchiveStrings.Get("ConfirmRestore", "Restore the validated previous manifest?"));
-    }
-
     private async Task WriteAsync(
         Func<DownloadSettings, GogArchiveManifestSnapshot, Task<GogArchiveManifestWriteResult>> change,
         string? confirmation, Action<string>? report = null)
@@ -215,10 +196,7 @@ public sealed partial class GogArchiveInventoryViewModel
             FilterImportRows();
         }
         if (resetOverview) ResetOverview();
-        _recoveryPlan = null;
-        RecoveryRows = [];
-        ReceiptRows = [];
-        PackageStatus = string.Empty;
+        ResetRecoveryOverview();
         ManifestStatus = snapshot == null ? string.Empty : Describe(snapshot);
         RefreshAssignmentCommands();
     }
@@ -236,7 +214,6 @@ public sealed partial class GogArchiveInventoryViewModel
         ChangeProductFolder.NotifyCanExecuteChanged();
         RemoveProductAssignment.NotifyCanExecuteChanged();
         OpenProductFolder.NotifyCanExecuteChanged();
-        RestoreManifest.NotifyCanExecuteChanged();
         RefreshPackageCommands();
     }
 

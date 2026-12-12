@@ -2347,8 +2347,74 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
     <value>GOG temporarily limited metadata requests</value>
   </data>
+  <data name="GogArchive.Recovery.Manifest" xml:space="preserve">
+    <value>Archive manifest</value>
+  </data>
+  <data name="GogArchive.Recovery.ManifestReady" xml:space="preserve">
+    <value>Valid</value>
+  </data>
+  <data name="GogArchive.Recovery.Recorded" xml:space="preserve">
+    <value>Documented installer sets</value>
+  </data>
+  <data name="GogArchive.Recovery.Issues" xml:space="preserve">
+    <value>Metadata problems</value>
+  </data>
+  <data name="GogArchive.Recovery.Previous" xml:space="preserve">
+    <value>Previous archive state</value>
+  </data>
+  <data name="GogArchive.Recovery.LastComplete" xml:space="preserve">
+    <value>Latest complete archive backup</value>
+  </data>
+  <data name="GogArchive.Recovery.AvailableDate" xml:space="preserve">
+    <value>Available from {0:g}</value>
+  </data>
+  <data name="GogArchive.Recovery.Unknown" xml:space="preserve">
+    <value>Could not determine</value>
+  </data>
+  <data name="GogArchive.Recovery.NotAvailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="GogArchive.Recovery.PartialOnly" xml:space="preserve">
+    <value>Partial backups available</value>
+  </data>
+  <data name="GogArchive.Recovery.NoMatchingBackup" xml:space="preserve">
+    <value>No backup for this archive is available.</value>
+  </data>
+  <data name="GogArchive.Recovery.NoSource" xml:space="preserve">
+    <value>There is currently no validated recovery source for this archive.</value>
+  </data>
+  <data name="GogArchive.Recovery.FromBackup" xml:space="preserve">
+    <value>Restore from metadata backup</value>
+  </data>
+  <data name="GogArchive.Recovery.Reconstruct" xml:space="preserve">
+    <value>Reconstruct archive from package receipts</value>
+  </data>
+  <data name="GogArchive.Recovery.PreviousHint" xml:space="preserve">
+    <value>Replaces the current archive manifest with the previous valid version.</value>
+  </data>
+  <data name="GogArchive.Recovery.BackupHint" xml:space="preserve">
+    <value>Choose a backup for this archive and review the missing metadata before restoring it.</value>
+  </data>
+  <data name="GogArchive.Recovery.ReconstructHint" xml:space="preserve">
+    <value>Use existing package receipts to recover folder assignments. Assignments without receipts may be lost.</value>
+  </data>
+  <data name="GogArchive.Recovery.ConfirmPrevious" xml:space="preserve">
+    <value>Restore the previous archive state from {0:g}? Later changes to assignments and ignored files may be lost.</value>
+  </data>
+  <data name="GogArchive.Recovery.RevokeAll" xml:space="preserve">
+    <value>Existing automatic removal approvals will be invalidated.</value>
+  </data>
+  <data name="GogArchive.Recovery.RevokeAffected" xml:space="preserve">
+    <value>Automatic removal approvals for affected installers will be invalidated.</value>
+  </data>
+  <data name="GogArchive.Recovery.KeepVersions" xml:space="preserve">
+    <value>The archive keeps all installer versions after restoring the marker.</value>
+  </data>
+  <data name="GogArchive.Recovery.KeepFiles" xml:space="preserve">
+    <value>Installer files stay in place.</value>
+  </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
-    <value>Restore previous manifest</value>
+    <value>Restore previous archive state</value>
   </data>
   <data name="GogArchive.Local.Title" xml:space="preserve">
     <value>Local archive check</value>
@@ -2626,38 +2692,14 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.OpenArchiveFolderUnavailable" xml:space="preserve">
     <value>The assigned folder is unavailable. Check that the archive medium is connected.</value>
   </data>
-  <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
-    <value>There is no valid previous archive manifest.</value>
-  </data>
-  <data name="GogArchive.ConfirmRestore" xml:space="preserve">
-    <value>Restore the validated previous manifest? This replaces the current manifest. Installer files and package receipts stay in place.</value>
-  </data>
-  <data name="GogArchive.Packages" xml:space="preserve">
-    <value>Package receipts</value>
-  </data>
-  <data name="GogArchive.LoadReceipts" xml:space="preserve">
-    <value>Load package receipts</value>
-  </data>
-  <data name="GogArchive.FindRecovery" xml:space="preserve">
-    <value>Find recovery proposals</value>
-  </data>
   <data name="GogArchive.RecoverSelected" xml:space="preserve">
     <value>Restore selected assignments</value>
-  </data>
-  <data name="GogArchive.ReceiptCount" xml:space="preserve">
-    <value>{0} recorded sets · {1} metadata problems</value>
-  </data>
-  <data name="GogArchive.FindingRecovery" xml:space="preserve">
-    <value>Searching for package receipts…</value>
-  </data>
-  <data name="GogArchive.RecoveryCount" xml:space="preserve">
-    <value>{0} proposals · {1} metadata problems. Choose the folders to restore. Previously changed assignments may appear.</value>
   </data>
   <data name="GogArchive.RecoveryChoose" xml:space="preserve">
     <value>Choose the assignments to restore.</value>
   </data>
   <data name="GogArchive.ConfirmReceiptRecovery" xml:space="preserve">
-    <value>Restore the {0} explicitly selected assignments? Manual assignments without receipts may be missing.</value>
+    <value>Create an archive manifest with the {0} selected assignments? Assignments without package receipts may be lost.</value>
   </data>
   <data name="GogArchive.RecoveryConflict" xml:space="preserve">
     <value>Conflicting proposal</value>

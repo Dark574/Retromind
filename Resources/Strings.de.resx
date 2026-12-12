@@ -2349,8 +2349,74 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Catalog.RateLimited" xml:space="preserve">
     <value>GOG hat die Metadatenabfragen vorübergehend begrenzt</value>
   </data>
+  <data name="GogArchive.Recovery.Manifest" xml:space="preserve">
+    <value>Archivmanifest</value>
+  </data>
+  <data name="GogArchive.Recovery.ManifestReady" xml:space="preserve">
+    <value>Gültig</value>
+  </data>
+  <data name="GogArchive.Recovery.Recorded" xml:space="preserve">
+    <value>Dokumentierte Installer-Sätze</value>
+  </data>
+  <data name="GogArchive.Recovery.Issues" xml:space="preserve">
+    <value>Metadatenprobleme</value>
+  </data>
+  <data name="GogArchive.Recovery.Previous" xml:space="preserve">
+    <value>Vorheriger Archivstand</value>
+  </data>
+  <data name="GogArchive.Recovery.LastComplete" xml:space="preserve">
+    <value>Letzte vollständige Archivsicherung</value>
+  </data>
+  <data name="GogArchive.Recovery.AvailableDate" xml:space="preserve">
+    <value>Verfügbar vom {0:g}</value>
+  </data>
+  <data name="GogArchive.Recovery.Unknown" xml:space="preserve">
+    <value>Nicht ermittelbar</value>
+  </data>
+  <data name="GogArchive.Recovery.NotAvailable" xml:space="preserve">
+    <value>Nicht verfügbar</value>
+  </data>
+  <data name="GogArchive.Recovery.PartialOnly" xml:space="preserve">
+    <value>Teilsicherungen verfügbar</value>
+  </data>
+  <data name="GogArchive.Recovery.NoMatchingBackup" xml:space="preserve">
+    <value>Für dieses Archiv ist keine Sicherung verfügbar.</value>
+  </data>
+  <data name="GogArchive.Recovery.NoSource" xml:space="preserve">
+    <value>Für dieses Archiv ist derzeit keine geprüfte Wiederherstellungsquelle verfügbar.</value>
+  </data>
+  <data name="GogArchive.Recovery.FromBackup" xml:space="preserve">
+    <value>Aus Metadatensicherung wiederherstellen</value>
+  </data>
+  <data name="GogArchive.Recovery.Reconstruct" xml:space="preserve">
+    <value>Archiv aus Paketbelegen rekonstruieren</value>
+  </data>
+  <data name="GogArchive.Recovery.PreviousHint" xml:space="preserve">
+    <value>Ersetzt das aktuelle Archivmanifest durch den vorherigen gültigen Stand.</value>
+  </data>
+  <data name="GogArchive.Recovery.BackupHint" xml:space="preserve">
+    <value>Wähle eine Sicherung für dieses Archiv und prüfe, welche fehlenden Metadaten du ergänzen möchtest.</value>
+  </data>
+  <data name="GogArchive.Recovery.ReconstructHint" xml:space="preserve">
+    <value>Ermittelt Ordnerzuordnungen aus vorhandenen Paketbelegen. Zuordnungen ohne Paketbelege können verloren gehen.</value>
+  </data>
+  <data name="GogArchive.Recovery.ConfirmPrevious" xml:space="preserve">
+    <value>Vorherigen Archivstand vom {0:g} wiederherstellen? Spätere Änderungen an Ordnerzuordnungen und der Ignorierliste können dabei verloren gehen.</value>
+  </data>
+  <data name="GogArchive.Recovery.RevokeAll" xml:space="preserve">
+    <value>Bestehende Freigaben zur automatischen Löschung werden ungültig.</value>
+  </data>
+  <data name="GogArchive.Recovery.RevokeAffected" xml:space="preserve">
+    <value>Löschfreigaben für betroffene Installer werden ungültig.</value>
+  </data>
+  <data name="GogArchive.Recovery.KeepVersions" xml:space="preserve">
+    <value>Nach der Wiederherstellung der Archivkennung bleiben alle Installer-Versionen erhalten.</value>
+  </data>
+  <data name="GogArchive.Recovery.KeepFiles" xml:space="preserve">
+    <value>Installer-Dateien bleiben an ihrem bisherigen Ort.</value>
+  </data>
   <data name="GogArchive.RestoreManifest" xml:space="preserve">
-    <value>Vorheriges Manifest wiederherstellen</value>
+    <value>Vorherigen Archivstand wiederherstellen</value>
   </data>
   <data name="GogArchive.Local.Title" xml:space="preserve">
     <value>Lokale Archivprüfung</value>
@@ -2628,38 +2694,14 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.OpenArchiveFolderUnavailable" xml:space="preserve">
     <value>Der zugeordnete Ordner ist nicht erreichbar. Prüfe, ob das Archivmedium angeschlossen ist.</value>
   </data>
-  <data name="GogArchive.PreviousManifestUnavailable" xml:space="preserve">
-    <value>Es ist kein gültiger vorheriger Manifeststand vorhanden.</value>
-  </data>
-  <data name="GogArchive.ConfirmRestore" xml:space="preserve">
-    <value>Den gültigen vorherigen Manifeststand wiederherstellen? Dabei wird das aktuelle Manifest ersetzt. Installer-Dateien und Paketbelege bleiben am bisherigen Ort.</value>
-  </data>
-  <data name="GogArchive.Packages" xml:space="preserve">
-    <value>Paketbelege</value>
-  </data>
-  <data name="GogArchive.LoadReceipts" xml:space="preserve">
-    <value>Paketbelege laden</value>
-  </data>
-  <data name="GogArchive.FindRecovery" xml:space="preserve">
-    <value>Wiederherstellungsvorschläge suchen</value>
-  </data>
   <data name="GogArchive.RecoverSelected" xml:space="preserve">
     <value>Ausgewählte Zuordnungen wiederherstellen</value>
-  </data>
-  <data name="GogArchive.ReceiptCount" xml:space="preserve">
-    <value>{0} erfasste Installer-Sätze · {1} Metadatenprobleme</value>
-  </data>
-  <data name="GogArchive.FindingRecovery" xml:space="preserve">
-    <value>Paketbelege werden gesucht…</value>
-  </data>
-  <data name="GogArchive.RecoveryCount" xml:space="preserve">
-    <value>{0} Vorschläge · {1} Metadatenprobleme. Wähle die gewünschten Zuordnungen. Frühere Änderungen können als alte Vorschläge erscheinen.</value>
   </data>
   <data name="GogArchive.RecoveryChoose" xml:space="preserve">
     <value>Wähle die Zuordnungen zur Wiederherstellung.</value>
   </data>
   <data name="GogArchive.ConfirmReceiptRecovery" xml:space="preserve">
-    <value>Die {0} ausgewählten Zuordnungen wiederherstellen? Manuelle Zuordnungen ohne Paketbelege können fehlen.</value>
+    <value>Ein Archivmanifest mit den {0} ausgewählten Zuordnungen erstellen? Zuordnungen ohne Paketbelege können verloren gehen.</value>
   </data>
   <data name="GogArchive.RecoveryConflict" xml:space="preserve">
     <value>Widersprüchlicher Vorschlag</value>

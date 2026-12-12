@@ -67,14 +67,22 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         try
         {
             using var archive = Open(selection);
-            if (!IsSameArchive(archive, expected) || !SameSnapshot(Read(archive), expected) ||
-                archive.Directory.ObserveFile(GogArchiveManifest.BackupName) is not { } stamp)
-                return null;
-            return ReadDocument(archive, GogArchiveManifest.BackupName).Status == GogArchiveManifestStatus.Ready &&
-                archive.Directory.ObserveFile(GogArchiveManifest.BackupName) == stamp ? stamp : null;
+            return IsSameArchive(archive, expected) && SameSnapshot(Read(archive), expected)
+                ? ReadPreviousManifest(archive) : null;
         }
         catch (Exception ex) when (IsFileError(ex)) { return null; }
     });
+
+    private static LinuxFileSystemHelper.FileStamp? ReadPreviousManifest(Archive archive)
+    {
+        try
+        {
+            return archive.Directory.ObserveFile(GogArchiveManifest.BackupName) is { } stamp &&
+                ReadDocument(archive, GogArchiveManifest.BackupName).Status == GogArchiveManifestStatus.Ready &&
+                archive.Directory.ObserveFile(GogArchiveManifest.BackupName) == stamp ? stamp : null;
+        }
+        catch (Exception ex) when (IsFileError(ex)) { return null; }
+    }
 
     internal Task<string?> ResolveAssignmentFolderAsync(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, string productId, CancellationToken ct) => Task.Run(() =>

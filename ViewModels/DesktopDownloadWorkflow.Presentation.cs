@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
+using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Views;
@@ -62,7 +63,8 @@ internal sealed partial class DesktopDownloadWorkflow
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
             manifestStore: _cleanupArchive, enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
-            openFolder: dialog.LaunchArchiveFolderAsync);
+            openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
+            openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null);
         model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -119,6 +121,13 @@ internal sealed partial class DesktopDownloadWorkflow
             _gogArchiveWindow = null;
         };
         dialog.Show(owner);
+    }
+
+    private Task ShowArchiveBackupDialogAsync(Window owner, MetadataBackupService backupService, string archiveId)
+    {
+        var viewModel = new MetadataBackupViewModel(backupService, null, null, false,
+            () => workspace.Settings.Downloads, archiveOnlyId: archiveId);
+        return new MetadataBackupView { DataContext = viewModel }.ShowDialog(owner);
     }
 
     private static DownloadStore? StoreFor(MediaItem? item)

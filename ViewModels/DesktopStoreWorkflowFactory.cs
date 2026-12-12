@@ -19,7 +19,8 @@ public sealed class DesktopStoreWorkflowFactory(
     GogQueuedDownloadService gogDownloads,
     GogArchiveInventory gogArchive,
     IErrorService errors,
-    LibraryHealthService? libraryHealth = null)
+    LibraryHealthService? libraryHealth = null,
+    MetadataBackupService? metadataBackups = null)
 {
     internal (DesktopGogWorkflow Gog, DesktopEpicWorkflow Epic, DesktopDownloadWorkflow Downloads)
         Create(DesktopStoreWorkspace workspace)
@@ -37,6 +38,7 @@ public sealed class DesktopStoreWorkflowFactory(
             providers.GetRequiredCapability<IStoreLibraryProvider>(StoreProviderIds.Epic),
             epicInstallService,
             epicLaunchService);
-        return (gog, epic, new DesktopDownloadWorkflow(workspace, gog, epic, downloadManager, gogDownloads, errors, gogArchive, libraryHealth));
+        return (gog, epic, new DesktopDownloadWorkflow(workspace, gog, epic, downloadManager, gogDownloads, errors, gogArchive,
+            libraryHealth, metadataBackups));
     }
 }

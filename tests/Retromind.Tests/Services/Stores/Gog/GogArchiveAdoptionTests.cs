@@ -513,9 +513,9 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         Assert.Equal(2, confirmations);
         Assert.Single(ReceiptPaths(root));
         Assert.NotNull(model.LastImportVerification);
-        model.OpenRecovery.Execute(null);
-        await Execute(model.LoadReceipts);
-        Assert.Single(model.ReceiptRows);
+        await Execute(model.OpenRecovery);
+        Assert.Equal("1", model.RecoveryRecordedSets);
+        Assert.Empty(model.RecoveryRows);
 
         static async Task Execute(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)
         {
