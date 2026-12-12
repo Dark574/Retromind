@@ -32,30 +32,6 @@ internal static partial class GogArchiveImportNames
     private static readonly Regex ImportRepeatTitleLabel = new(
         @"_(?<label>[0-9]{5,}_(?<title>.+)_\(win_release\))$", Options);
 
-    private static readonly Regex OriginalOpaqueVersion = new(
-        @"^v?[0-9]+(?:\.[0-9]+[a-z0-9]*)+(?:[-_][0-9]+(?:\.[0-9]+[a-z0-9]*)+)*$", Options);
-
-    internal static bool MatchesBoundOriginalTitle(string filename, string? productTitle)
-    {
-        if (string.IsNullOrWhiteSpace(productTitle)) return false;
-        var title = Title(productTitle);
-        var parsed = ReadImportName(filename, productTitle);
-        if (!parsed.CanSupportAssignment) return false;
-        if (parsed.Stems.Contains(title, StringComparer.Ordinal)) return true;
-
-        // A confirmed GOG-named file can have an opaque composite version. Use the title
-        // boundary and the GOG build marker as evidence without inventing a version label.
-        var stem = Path.GetFileNameWithoutExtension(filename);
-        var prefix = Prefix.Match(stem);
-        if (!prefix.Success || !ParenthesizedBuild.IsMatch(stem)) return false;
-        stem = StripSuffixes(stem[prefix.Length..], Parenthesized);
-        for (var split = 1; split < stem.Length - 1; split++)
-            if (stem[split] is '_' or ' ' or '-' && OriginalOpaqueVersion.IsMatch(stem[(split + 1)..]) &&
-                Title(stem[..split]) == title)
-                return true;
-        return false;
-    }
-
     // Filename labels feed the import and archive overview. Existing verification
     // hints and cleanup keep their version and name rules in ReadInstallerTitles.
     internal static InstallerTitles ReadImportName(string filename, string? productTitle = null)

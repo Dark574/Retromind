@@ -67,10 +67,10 @@ public sealed class GogOriginalApprovalsTests
     [Theory]
     [InlineData("setup_realrtcw_5.44c-1.5ee_(64bit)_(95148)", false, null)]
     [InlineData("setup_realrtcw_5.44c-1.5ee_(64bit)_(95148)", true, nameof(GogOriginalProtection.IncompleteSet))]
-    [InlineData("setup_realrtcw_-_cursed_sands_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
+    [InlineData("setup_realrtcw_-_cursed_sands_5.44c-1.5ee_(64bit)_(95148)", false, null)]
     [InlineData("setup_realrtcw_mod_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.AuxiliaryInstaller))]
-    [InlineData("setup_another_game_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
-    [InlineData("setup_realrtcw_5.44c-1.5ee", false, nameof(GogOriginalProtection.UnrecognizedTitle))]
+    [InlineData("setup_another_game_5.44c-1.5ee_(64bit)_(95148)", false, null)]
+    [InlineData("setup_realrtcw_5.44c-1.5ee", false, null)]
     public async Task ConfirmedMultipartOriginalCanBeApprovedWithoutInterpretingItsVersion(
         string stem, bool numberingGap, string? protection)
     {
@@ -97,7 +97,7 @@ public sealed class GogOriginalApprovalsTests
 
         if (protection != null)
         {
-            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original, [], [], null, () => { }).Status);
+            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original, []).Status);
             await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
                 [new(original, GogOriginalDecisionKind.Approved, English)]));
         }
@@ -116,7 +116,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task InstallerDetailsPreserveSavedDecisionsAndDistinctVariantIdentities()
+    public async Task InstallerDetailsApproveWithoutLookingUpVariantsAndPreserveOtherDecisions()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -156,23 +156,15 @@ public sealed class GogOriginalApprovalsTests
         Assert.Equal(filenames[0], model.SelectedOriginalApproval!.Set.Key.Installer.FileName);
         Assert.Empty(api.RequestPaths);
 
-        await model.LoadOriginalVariants.ExecuteAsync(null);
-        Assert.Single(api.RequestPaths);
         var original = model.SelectedOriginalApproval!;
-        var choices = original.Choices;
-        Assert.Equal(2, choices.Count);
-        Assert.Equal(2, choices.Select(choice => choice.Label).Distinct().Count());
-        Assert.All(choices, choice => Assert.DoesNotContain("installer_windows_en", choice.Label));
-        Assert.False(model.ApproveOriginal.CanExecute(null));
-        var selected = choices.Single(choice => choice.Variant.Group == "installer_windows_en_alt");
-        original.Choice = selected;
-        original.Choice = null; // Rebinding the ComboBox must leave the explicit choice intact.
-        Assert.Same(selected, original.Choice);
+        Assert.True(model.ApproveOriginal.CanExecute(null));
+        Assert.Null(original.Restriction.Language);
+        Assert.Null(original.Restriction.Group);
         await model.ApproveOriginal.ExecuteAsync(null);
-        Assert.Equal(selected.Variant, model.SelectedOriginalApproval!.Set.Decision!.Variant);
+        Assert.Equal(original.Restriction, model.SelectedOriginalApproval!.Set.Decision!.Variant);
         foreach (var other in (await setup.Store.ReadOriginalsAsync(setup.Settings)).Where(set => set.Key != original.Set.Key))
             Assert.Equal(saved[other.Key]?.Revision, other.Decision?.Revision);
-        Assert.Single(api.RequestPaths);
+        Assert.Empty(api.RequestPaths);
     }
 
     [Fact]
@@ -201,7 +193,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task HistoricalReceiptReusesEveryDigestButRequiresAnExplicitVariant()
+    public async Task HistoricalReceiptReusesEveryDigestWithoutRequestingVariants()
     {
         using var root = new TemporaryDirectory();
         using var api = GogArchiveAdoptionTests.SingleProduct("current");
@@ -223,15 +215,13 @@ public sealed class GogOriginalApprovalsTests
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
             _ => Task.FromResult(true), setup.Store);
         await model.LoadAssignments.ExecuteAsync(null);
-        Assert.Null(model.SelectedOriginalApproval!.Choice);
+        var before = model.SelectedOriginalApproval!;
+        Assert.Null(before.Restriction.Language);
+        Assert.Null(before.Restriction.Group);
         Assert.Equal(requests, api.RequestPaths);
-        await model.LoadOriginalVariants.ExecuteAsync(null);
-        var offered = Assert.Single(model.SelectedOriginalApproval!.Choices);
-        Assert.Same(offered, model.SelectedOriginalApproval.Choice);
-        Assert.False(model.SelectedOriginalApproval.HasVerifiedReplacement);
-        Assert.False(model.SelectedOriginalApproval.ChooseVariant);
-        Assert.Single(api.RequestPaths.Skip(requests.Length));
+        Assert.False(before.HasVerifiedReplacement);
         await model.ApproveOriginal.ExecuteAsync(null);
+        Assert.Equal(requests, api.RequestPaths);
         var adopted = model.SelectedOriginalApproval!.Set;
         Assert.True(adopted.Approved);
         Assert.Equal(receipt.GenerationId, adopted.Decision?.Generation);
@@ -413,8 +403,9 @@ public sealed class GogOriginalApprovalsTests
         {
             await model.LoadAssignments.ExecuteAsync(null);
             Assert.Equal(GogOriginalDecisionKind.Excluded, model.SelectedOriginalApproval!.Set.Decision?.Kind);
-            await model.LoadOriginalVariants.ExecuteAsync(null);
-            Assert.NotNull(model.SelectedOriginalApproval!.Choice);
+            Assert.True(model.CanApproveOriginal);
+            Assert.Null(model.SelectedOriginalApproval.Restriction.Language);
+            Assert.Null(model.SelectedOriginalApproval.Restriction.Group);
             Assert.Equal(excluded.Revision, Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings)).Decision?.Revision);
             Assert.False(watch.HasActivity());
         }

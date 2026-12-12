@@ -15,23 +15,11 @@ public sealed partial class GogArchiveInventoryViewModel
     private readonly Dictionary<string, IntegrityPanel> _installerChecks = new(StringComparer.Ordinal);
     private IntegrityPanel? _archiveCheck;
     private IntegrityPanel? _runningInstallerCheck;
-    private bool _confirmArchiveIntegrity;
     private bool _isIntegrityRunning;
 
-    public IRelayCommand RequestArchiveIntegrity { get; private set; } = null!;
     public IRelayCommand DismissArchiveIntegrity { get; private set; } = null!;
     public IAsyncRelayCommand CheckIntegrity { get; private set; } = null!;
     public IAsyncRelayCommand CheckInstallerIntegrity { get; private set; } = null!;
-    public bool ConfirmArchiveIntegrity
-    {
-        get => _confirmArchiveIntegrity;
-        private set
-        {
-            if (SetProperty(ref _confirmArchiveIntegrity, value))
-                CheckIntegrity.NotifyCanExecuteChanged();
-        }
-    }
-
     public bool IsIntegrityRunning { get => _isIntegrityRunning; private set => SetProperty(ref _isIntegrityRunning, value); }
 
     public IntegrityPanel? InstallerIntegrity => SelectedOverviewGeneration?.Receipt?.GenerationId is { } generation &&
@@ -44,19 +32,14 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ConfigureIntegrity()
     {
-        CheckIntegrity = new AsyncRelayCommand(ct => RunIntegrityAsync(null, ct), () => CanCheckIntegrity() && ConfirmArchiveIntegrity);
+        CheckIntegrity = new AsyncRelayCommand(ct => RunIntegrityAsync(null, ct), CanCheckIntegrity);
         CheckInstallerIntegrity = new AsyncRelayCommand(ct => SelectedOverviewGeneration is { } generation
             ? RunIntegrityAsync(generation, ct) : Task.CompletedTask, CanCheckInstallerIntegrity);
-        RequestArchiveIntegrity = new RelayCommand(() => ConfirmArchiveIntegrity = true, CanCheckIntegrity);
         DismissArchiveIntegrity = new RelayCommand(() =>
         {
-            if (ConfirmArchiveIntegrity)
-                ConfirmArchiveIntegrity = false;
-            else if (CanDismissArchiveIntegrity)
-            {
-                _archiveCheck = null;
-                RefreshIntegrityPresentation();
-            }
+            if (!CanDismissArchiveIntegrity) return;
+            _archiveCheck = null;
+            RefreshIntegrityPresentation();
         });
     }
 
@@ -70,7 +53,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private async Task RunIntegrityAsync(OverviewGenerationRow? generation, CancellationToken ct)
     {
         if (ConfirmedSelectionFor(Root) is not { } settings ||
-            (generation == null ? !CanCheckIntegrity() || !ConfirmArchiveIntegrity : !CanCheckInstallerIntegrity()))
+            (generation == null ? !CanCheckIntegrity() : !CanCheckInstallerIntegrity()))
             return;
 
         var receipt = generation?.Receipt;
@@ -81,10 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     ?? receipt.Files[0].RelativePath),
             receipt == null ? CheckIntegrity.Cancel : CheckInstallerIntegrity.Cancel, showFindingsByDefault: receipt != null);
         if (receipt == null)
-        {
-            ConfirmArchiveIntegrity = false;
             _archiveCheck = panel;
-        }
         else
         {
             _installerChecks[receipt.GenerationId] = panel;
@@ -125,7 +105,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ResetIntegrityPresentation()
     {
-        ConfirmArchiveIntegrity = false;
         _archiveCheck = null;
         _installerChecks.Clear();
         RefreshIntegrityPresentation();

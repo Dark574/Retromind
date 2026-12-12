@@ -199,7 +199,6 @@ public sealed partial class GogArchiveInventoryViewModel
             _cleanupFeedback = null;
             _lastAutomaticCleanupFailure = null;
             _originalApprovals.Clear();
-            _loadedOriginalVariants.Clear();
         }
         SetManifest(manifest, resetOverview: false);
         _cleanupPreview = preview;
@@ -278,7 +277,6 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_disposed)
             return;
         InvalidateImportPreview();
-        _loadedOriginalVariants.Clear();
         if (_knownUpdates is { } known &&
             !ReferenceEquals(known.Comparison.AccountGeneration, _inventory.ComparisonAccountGeneration))
             _knownUpdates = null;
@@ -296,7 +294,6 @@ public sealed partial class GogArchiveInventoryViewModel
         _cleanupPreview = null;
         _cleanupFeedback = null;
         _originalApprovals.Clear();
-        _loadedOriginalVariants.Clear();
         _lastAutomaticCleanupFailure = null;
         OnPropertyChanged(nameof(CleanupNotice));
         _lastComparison = null;

@@ -32,6 +32,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("different variant")]
     [InlineData("only DLCs approved")]
     [InlineData("DLC save pending")]
+    [InlineData("unproven variants")]
     public async Task PreparedRealRtcwUpdateCapturesDlcApprovalsAndWaitsForEachInstallation(string scenario)
     {
         using var root = new TemporaryDirectory();
@@ -64,12 +65,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var sets = await store.ReadOriginalsAsync(settings.Downloads);
         Assert.Equal(3, sets.Count);
         Assert.All(sets, set => Assert.False(set.Protected));
+        var variant = scenario == "unproven variants" ? new(GogInstallPlatform.Linux, null, null) : RealRtcwVariant;
         await store.SaveOriginalsAsync(settings.Downloads, sets.Where(set =>
             !(scenario == "late approval" && set.Key.ProductId == GermanVoicePack) &&
             !(scenario == "only DLCs approved" && set.Key.ProductId == RealRtcw))
             .Select(set => new GogOriginalSelection(set, GogOriginalDecisionKind.Approved,
                 scenario == "different variant" && set.Key.ProductId == GermanVoicePack
-                    ? RealRtcwVariant with { Group = "another-group" } : RealRtcwVariant)).ToArray());
+                    ? variant with { Group = "another-group" } : variant)).ToArray());
 
         transport.BeforeDlcCatalog = async () =>
         {
@@ -116,7 +118,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
         desktop.ResumeQueue();
         using var timeout = new CancellationTokenSource(Timeout);
-        var removeOtherDlc = scenario is "success" or "only DLCs approved";
+        var removeOtherDlc = scenario is "success" or "only DLCs approved" or "unproven variants";
         var removeBase = scenario != "only DLCs approved";
         while (true)
         {

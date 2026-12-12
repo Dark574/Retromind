@@ -90,7 +90,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (retry != null && retry != original.Generation && retry != original.Revision.ToString("N")) continue;
                 var key = new GogOriginalKey(receipt.Assignment.ProductId, original.Installer);
                 if (!decisions.TryGetValue(key, out var decision) || decision.Kind != GogOriginalDecisionKind.Approved ||
-                    decision.Revision != original.Revision || decision.Generation != original.Generation || decision.Variant != variant)
+                    decision.Revision != original.Revision || decision.Generation != original.Generation || decision.Variant?.Allows(variant) != true)
                     continue;
                 var previous = receipts.FirstOrDefault(r => r.GenerationId == original.Generation);
                 if (original.Generation != null && (previous?.Origin != GogArchiveReceiptOrigin.Adopted ||
@@ -211,6 +211,7 @@ internal sealed partial class GogArchiveManifestStore
                         receipts.Any(r => r.GenerationId != previous?.GenerationId && SameDirectory(r.SourceDirectory) &&
                             r.Files.Any(f => names.Contains(f.RelativePath)))) return false;
                     var proven = ProvenOriginalVariant(previous, receipts.Where(r => r.Assignment.ProductId == key.ProductId && !r.IsFullyRemoved).ToArray());
+                    if (proven != null && decision.Variant?.Respects(proven) != true) return false;
                     var fingerprintParts = previous == null ? parts.Select(p => p with { Sha256 = null }) : parts;
                     return OriginalFingerprint(archive.Id, fileSystem, marker.Value, dir.Identity, key, assignment,
                         original.Generation, proven, fingerprintParts) == decision.Fingerprint;
@@ -336,7 +337,7 @@ internal sealed partial class GogArchiveManifestStore
                 SameBinding(assignment, r.Assignment) && !superseded.Contains(r.GenerationId) &&
                 r is { Evidence: GogArchiveReceiptEvidence.Provider, Management: GogArchiveManagement.Confirmed,
                     Origin: GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted } &&
-                r.Platform == variant.Platform && r.Language == variant.Language && r.GroupId == variant.Group &&
+                variant.Allows(new(r.Platform, r.Language, r.GroupId)) &&
                 r.Cleanup?.HasRemoval != true && !SameOriginalPayload(parts, r) &&
                 !HasRelevantCleanupIssue(overview, r.SourceDirectory, r.Assignment.RelativePath))
                 .Where(Ready).Take(2).ToArray();
@@ -415,7 +416,8 @@ internal sealed partial class GogArchiveManifestStore
             scope = job.OriginalScope;
         }
         return scope?.Operation == publication.Operation && publication.Originals.All(l =>
-            scope.Claims.Contains(new(l.Revision, receipt.Assignment.ProductId, variant)));
+            scope.Claims.Any(claim => claim.Revision == l.Revision && claim.ProductId == receipt.Assignment.ProductId &&
+                claim.Variant.Allows(variant)));
     }
 
     private static GogArchiveCleanupPreview ReadOriginalCleanupStatus(DownloadSettings settings,

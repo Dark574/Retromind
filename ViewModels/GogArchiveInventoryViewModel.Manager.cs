@@ -174,10 +174,8 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
-        if (!IsArchiveHome)
-            ConfirmArchiveIntegrity = false;
         RefreshCleanupCommands();
-        RequestArchiveIntegrity.NotifyCanExecuteChanged();
+        CheckIntegrity.NotifyCanExecuteChanged();
         CheckInstallerIntegrity.NotifyCanExecuteChanged();
     }
 

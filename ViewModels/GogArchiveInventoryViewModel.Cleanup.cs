@@ -78,6 +78,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckCleanup = new AsyncRelayCommand(CheckCleanupAsync, () => CanEditCleanup() && CanCheckCleanup);
         ApproveOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Approved, ct),
             () => CanEditCleanup() && CanApproveOriginal);
+        ApproveOriginalFamily = new AsyncRelayCommand(ApproveFamilyAsync, () => CanEditCleanup() && CanApproveOriginalFamily);
         RevokeOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Revoked, ct),
             () => CanEditCleanup() && CanRevokeOriginal);
         RetryCleanup = new AsyncRelayCommand(ct => ChangeCleanupAsync(remove: false, ct), () => CanEditCleanup() && CanRetryCleanup);

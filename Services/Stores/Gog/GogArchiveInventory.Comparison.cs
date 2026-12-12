@@ -71,28 +71,6 @@ public sealed partial class GogArchiveInventory
         }
     }
 
-    // Choosing an allowed variant needs only the selected product's group metadata.
-    // No offer or cleanup plan is created, and no part URLs or checksums are resolved.
-    internal async Task<IReadOnlyList<GogOriginalVariant>> ReadOriginalVariantsAsync(string productId, CancellationToken ct)
-    {
-        if (!GogInstallService.IsArchiveProductId(productId)) return [];
-        await _comparisonGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_archiveRetryAt > DateTimeOffset.UtcNow || await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false) is not { } session)
-                return [];
-            var product = await installer.ReadArchiveProductAsync(productId, session.AccessToken, ct, metadataOnly: true).ConfigureAwait(false);
-            if (!auth.IsCurrentCatalogSession(session) || !product.HasCompleteVariantList || product.HasUnknownPlatform)
-                return [];
-            return product.Groups.Where(g => g.HasConsistentFileList && !string.IsNullOrWhiteSpace(g.Id))
-                .Select(g => new GogOriginalVariant(g.Platform, g.Language, g.Id!))
-                .GroupBy(v => v).Where(g => g.Count() == 1 && g.Key.IsValid).Select(g => g.Key).ToArray();
-        }
-        catch (GogArchiveRateLimit limited) { _archiveRetryAt = limited.RetryAt; return []; }
-        catch (Exception ex) when (IsComparisonMetadataError(ex, ct)) { return []; }
-        finally { _comparisonGate.Release(); }
-    }
-
     private static bool IsAccessDenied(Exception error) => error is HttpRequestException
         { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
 

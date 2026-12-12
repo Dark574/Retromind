@@ -101,8 +101,8 @@ public sealed partial class GogArchiveCleanupTests
         }
         var revision = new string('B', 64);
         var plan = new GogArchiveDownload(GogArchiveTarget.Capture(f.Settings), new string('A', 64),
-            new("11", "Game 11", null), null, "Game", OriginalVariant.Platform, OriginalVariant.Language,
-            OriginalVariant.Group, revision, [], GogArchiveDownloadReason.ArchiveOffer);
+            new("11", "Game 11", null), null, "Game", OriginalVariant.Platform, OriginalVariant.Language!,
+            OriginalVariant.Group!, revision, [], GogArchiveDownloadReason.ArchiveOffer);
         var started = new TaskCompletionSource<GogArchiveDownload>(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         manager.Start(f.Settings, (work, _) =>
@@ -313,7 +313,7 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
-    public async Task ArchiveDetailsOfferVerifiedRealRtcwReplacementWithExplicitVariantConfirmation()
+    public async Task ArchiveDetailsSuggestVerifiedRealRtcwReplacementWithoutAssumingItsOriginalVariant()
     {
         const string product = "1598952307";
         const string primary = "setup_realrtcw_5.44c-1.5ee_(64bit)_(95148).exe";
@@ -336,15 +336,14 @@ public sealed partial class GogArchiveCleanupTests
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == primary);
             var selected = Assert.IsType<Retromind.ViewModels.GogArchiveInventoryViewModel.OriginalApprovalRow>(model.SelectedOriginalApproval);
             Assert.Null(selected.Set.ProvenVariant);
-            Assert.False(selected.ChooseVariant);
             Assert.True(selected.HasVerifiedReplacement);
-            Assert.Equal(current.GenerationId, selected.Choice!.Replacement!.GenerationId);
+            Assert.Equal(current.GenerationId, selected.Replacement!.GenerationId);
             Assert.Contains("5.44c+december_ee_updates", selected.ReplacementLabel);
             Assert.True(model.CanApproveOriginal);
             await model.ApproveOriginal.ExecuteAsync(null);
             Assert.Contains(primary, confirmation);
             Assert.Contains(part, confirmation);
-            Assert.Contains(selected.Choice.Label, confirmation);
+            Assert.Contains(selected.RestrictionLabel, confirmation);
             Assert.Null(Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)).Decision);
             Assert.False(monitor.HasActivity());
         }
@@ -353,8 +352,9 @@ public sealed partial class GogArchiveCleanupTests
         await model.ApproveOriginal.ExecuteAsync(null);
         var approved = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
         Assert.True(approved.Approved);
-        Assert.Equal(current.Language, approved.Decision!.Variant!.Language);
-        Assert.Equal(current.GroupId, approved.Decision.Variant.Group);
+        Assert.Equal(current.Platform, approved.Decision!.Variant!.Platform);
+        Assert.Null(approved.Decision.Variant.Language);
+        Assert.Null(approved.Decision.Variant.Group);
         Assert.True(File.Exists(old));
         Assert.True(File.Exists(bin));
         Assert.True(File.Exists(f.PartPath(current)));

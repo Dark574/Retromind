@@ -119,7 +119,6 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckProductOffer.NotifyCanExecuteChanged();
         CheckIntegrity?.NotifyCanExecuteChanged();
         CheckInstallerIntegrity?.NotifyCanExecuteChanged();
-        RequestArchiveIntegrity?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
         DownloadProductInstaller?.NotifyCanExecuteChanged();
         CompareProductInstallers?.NotifyCanExecuteChanged();
@@ -154,7 +153,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckCleanup.Cancel();
         ApproveOriginal.Cancel();
         RevokeOriginal.Cancel();
-        LoadOriginalVariants.Cancel();
+        ApproveOriginalFamily.Cancel();
         RetryCleanup.Cancel();
         RemoveReviewedInstaller.Cancel();
         CheckIntegrity.Cancel();

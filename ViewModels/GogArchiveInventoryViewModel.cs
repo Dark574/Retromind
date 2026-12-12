@@ -58,7 +58,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
-        ConfigureOriginalApprovals();
         OpenLocalImport = new RelayCommand(OpenImportFromOverview);
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
@@ -75,7 +74,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
                      CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
-                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, LoadOriginalVariants,
+                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily,
                      CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
             command.PropertyChanged += (_, _) =>
             {

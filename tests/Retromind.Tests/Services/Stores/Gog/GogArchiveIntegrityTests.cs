@@ -51,16 +51,13 @@ public sealed class GogArchiveIntegrityTests
         var evidence = ReceiptPaths(root).Append(root.GetPath("archive", GogArchiveManifest.FileName))
             .ToDictionary(path => path, File.ReadAllBytes);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
-        await model.LoadAssignments.ExecuteAsync(null);
+            () => Task.FromResult<string?>(null), _ => throw new InvalidOperationException("The check must not open a dialog."));
+        Assert.False(model.CheckIntegrity.CanExecute(null));
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([game, dlc]))
         {
-            Assert.False(model.CheckIntegrity.CanExecute(null));
-            model.RequestArchiveIntegrity.Execute(null);
-            Assert.True(model.ConfirmArchiveIntegrity);
+            await model.LoadAssignments.ExecuteAsync(null);
             Assert.True(model.CheckIntegrity.CanExecute(null));
-            model.DismissArchiveIntegrity.Execute(null);
-            Assert.False(model.CheckIntegrity.CanExecute(null));
+            Assert.Null(model.HeaderIntegrity);
             Assert.False(monitor.HasActivity());
         }
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([dlc, outside]))
@@ -81,9 +78,7 @@ public sealed class GogArchiveIntegrityTests
         Assert.Equal(GogArchiveIntegrityFinding.Match, Finding(historical));
         Assert.Contains(result.Files, file => file.Generation == receipt.GenerationId);
 
-        model.RequestArchiveIntegrity.Execute(null);
         await model.CheckIntegrity.ExecuteAsync(null);
-        Assert.False(model.ConfirmArchiveIntegrity);
         var archiveReport = Assert.IsType<GogArchiveInventoryViewModel.IntegrityPanel>(model.HeaderIntegrity);
         Assert.Equal(4, archiveReport.Issues.Count);
         Assert.True(model.CanDismissArchiveIntegrity);
@@ -97,6 +92,52 @@ public sealed class GogArchiveIntegrityTests
 
         GogArchiveIntegrityFinding Finding(string path) => Assert.Single(result.Files,
             file => file.RelativePath == Path.GetRelativePath(root.GetPath("archive"), path)).Finding;
+    }
+
+    [Fact]
+    public async Task StartingTheArchiveCheckDisablesBothStartCommandsAndAllowsCancellationFromItsPanel()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = SingleProduct("original");
+        var payload = root.CreateFile("archive/Game/setup.sh", "original");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        Saved(await Adopt(api, setup));
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => throw new InvalidOperationException("The check must not open a dialog."));
+        await model.LoadAssignments.ExecuteAsync(null);
+        Assert.True(model.CheckIntegrity.CanExecute(null));
+        Assert.True(model.CheckInstallerIntegrity.CanExecute(null));
+        GogArchiveInventoryViewModel.IntegrityPanel? started = null;
+        model.PropertyChanged += CancelFromPanel;
+        using (var monitor = new GogArchiveManifestTests.OpenMonitor([payload]))
+        {
+            await model.CheckIntegrity.ExecuteAsync(null);
+            Assert.False(monitor.HasActivity());
+        }
+        model.PropertyChanged -= CancelFromPanel;
+        Assert.NotNull(started);
+        Assert.Same(started, model.HeaderIntegrity);
+        Assert.False(started.IsRunning);
+        Assert.Equal(GogArchiveStrings.Get("Integrity.Status.Cancelled", "Cancelled"), started.Result);
+        Assert.True(model.CheckIntegrity.CanExecute(null));
+        Assert.True(model.CheckInstallerIntegrity.CanExecute(null));
+
+        await model.CheckIntegrity.ExecuteAsync(null);
+        Assert.NotSame(started, model.HeaderIntegrity);
+        Assert.Equal(GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed"), model.HeaderIntegrity!.Result);
+        Assert.Equal("original", File.ReadAllText(payload));
+
+        void CancelFromPanel(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName != nameof(model.HeaderIntegrity) || model.HeaderIntegrity is not { IsRunning: true } panel)
+                return;
+            started = panel;
+            Assert.False(model.CheckIntegrity.CanExecute(null));
+            Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
+            Assert.False(model.CanDismissArchiveIntegrity);
+            Assert.NotEmpty(panel.Progress);
+            panel.Cancel.Execute(null);
+        }
     }
 
     [Fact]

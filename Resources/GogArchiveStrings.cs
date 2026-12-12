@@ -12,21 +12,22 @@ public static class GogArchiveStrings
     public static string ApproveAutomaticRemoval => Get("Original.AutomaticRemoval", "Approve automatic removal");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
     public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
-    public static string OriginalProposedReplacement => Get("Original.ProposedReplacement", "Proposed replacement");
-    public static string OriginalVariantUnproven => Get("Original.VariantUnproven", "The original installer’s language and group are unconfirmed.");
-    public static string ConfirmOriginalApproval => Get("Original.ConfirmApproval", "Allow automatic removal of the listed original files once a verified replacement has been archived and any required installation has succeeded?");
+    public static string ApproveOriginalFamily => Get("Original.ApproveFamily", "Approve including DLCs");
+    public static string OriginalProposedReplacement => Get("Original.ProposedReplacement", "Verified replacement in the archive");
+    public static string ConfirmOriginalApproval => Get("Original.ConfirmApproval", "Allow automatic removal of the listed files once a verified replacement for the same GOG product, platform and specified variant has been archived and any required installation has succeeded?");
     public static string ConfirmOriginalRevocation => Get("Original.ConfirmRevocation", "Revoke automatic removal approval for this installer set?");
-    public static string OriginalProvenVariant => Get("Original.ProvenVariant", "The original variant is documented by a package receipt.");
     public static string OriginalCleanupHistory => Get("Original.CleanupHistory", "Cleanup history");
     public static string OriginalVariant => Get("Original.Variant", "Allowed replacement variant");
-    public static string OriginalChoose => Get("Original.Choose", "Choose a variant");
-    public static string OriginalLoad => Get("Original.Load", "Load variants for this product");
+    public static string OriginalAnyLanguage => Get("Original.AnyLanguage", "Any language");
+    public static string OriginalAnyGroup => Get("Original.AnyGroup", "Any installer group");
+    public static string OriginalFixedGroup => Get("Original.FixedGroup", "Specified installer group");
+    public static string OriginalDifferentVariant => Get("Original.DifferentVariant", "Different platform, language or installer group");
     public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
     public static string OriginalProtected => Get("Original.Protected", "Protected");
     public static string OriginalChanged => Get("Original.Changed", "Changed – approval invalid");
     public static string OriginalSaving => Get("Original.Saving", "Saving decision…");
     public static string OriginalSaved => Get("Original.Saved", "Decision saved.");
-    public static string OriginalNoVariants => Get("Original.NoVariants", "No suitable variant could be loaded. Check your GOG sign-in and the available offers.");
+    public static string OriginalFamilySaving => Get("Original.FamilySaving", "Saving approvals…");
     public static string OriginalInterrupted => Get("Original.Interrupted", "Operation cancelled.");
     public static string OriginalError => Get("Original.Error", "Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.");
 
@@ -47,7 +48,6 @@ public static class GogArchiveStrings
     public static string ArchiveAttention => Get("Manager.ArchiveAttention", "Archive-wide findings");
     public static string ProductFindings => Get("Manager.ProductFindings", "Package receipt findings");
     public static string VerificationFindings => Get("Manager.VerificationFindings", "Findings from the last verification");
-    public static string OfflineIntegrityScope => Get("Integrity.Scope", "Checks documented generations against stored SHA-256 values.");
     public static string CheckInstallerIntegrity => Get("Integrity.CheckInstaller", "Check installer");
     public static string CheckAllIntegrity => Get("Integrity.CheckAll", "Check entire archive");
     public static string IntegrityFindings => Get("Integrity.Findings", "Show findings");

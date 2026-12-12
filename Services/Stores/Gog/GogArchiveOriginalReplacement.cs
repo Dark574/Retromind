@@ -16,9 +16,13 @@ internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOrigin
         Claims.All(c => c != null && c.Revision != Guid.Empty && GogInstallService.IsArchiveProductId(c.ProductId) &&
             c.Variant?.IsValid == true) && Claims.DistinctBy(c => c.Revision).Count() == Claims.Length;
 
+    internal bool CanShareVariant => Claims.Select(claim => claim.Variant.Platform).Distinct().Take(2).Count() == 1 &&
+        Claims.Select(claim => claim.Variant.Language).OfType<string>().Distinct(StringComparer.Ordinal).Take(2).Count() <= 1 &&
+        Claims.Select(claim => claim.Variant.Group).OfType<string>().Distinct(StringComparer.Ordinal).Take(2).Count() <= 1;
+
     internal GogOriginalScope? For(string product, GogOriginalVariant variant)
     {
-        var matches = Claims.Where(c => c.ProductId == product && c.Variant == variant).ToImmutableArray();
+        var matches = Claims.Where(c => c.ProductId == product && c.Variant.Allows(variant)).ToImmutableArray();
         return matches.IsEmpty ? null : this with { Claims = matches };
     }
 }
@@ -42,8 +46,8 @@ internal sealed record GogPreparedOriginalInstall(Guid Consent, string? Generati
 
     internal Guid? Match(GogInstallerPackage package) =>
         GogInstallerFingerprint.HasProviderIdentity(package) && Scope.Claims.Any(claim =>
-            claim.ProductId == package.GameId && claim.Variant == new GogOriginalVariant(package.Platform,
-                GogInstallerFingerprint.NormalizeLanguage(package.Language), package.GroupId ?? string.Empty))
+            claim.ProductId == package.GameId && claim.Variant.Allows(new(package.Platform,
+                GogInstallerFingerprint.NormalizeLanguage(package.Language), package.GroupId)))
             ? Scope.Operation : null;
 }
 

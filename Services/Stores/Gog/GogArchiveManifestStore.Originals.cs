@@ -314,8 +314,6 @@ internal sealed partial class GogArchiveManifestStore
         foreach (var assignment in manifest.Assignments)
         {
             var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
-            var variants = owned.Where(r => r.Evidence == GogArchiveReceiptEvidence.Provider && !string.IsNullOrWhiteSpace(r.GroupId))
-                .Select(r => new GogOriginalVariant(r.Platform, r.Language!, r.GroupId!)).Distinct().ToArray();
             var references = assignment.BoundInstallers.Concat(owned.Where(r => r.Origin == GogArchiveReceiptOrigin.Adopted)
                 .SelectMany(r => r.Files.Where(f => IsInstallerEntry(f.RelativePath)).Select(f => new GogArchiveInstallerReference(r.SourceDirectory, f.RelativePath))));
             foreach (var reference in references.Distinct())
@@ -397,7 +395,7 @@ internal sealed partial class GogArchiveManifestStore
                     receipt?.GenerationId, proven, files);
                 result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
                     GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
-                    receipt?.GenerationId, fingerprint, files, protection, proven, variants.Where(v => v.Platform == platform).ToArray(),
+                    receipt?.GenerationId, fingerprint, files, protection, proven,
                     decisions.GetValueOrDefault(key), assignment.BaseProductId, fileSystem));
             }
         }
@@ -407,7 +405,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             var assignment = manifest.Assignments.FirstOrDefault(a => a.ProductId == old.Key.ProductId);
             result.Add(new(old.Key, assignment?.ProductTitle ?? $"GOG {old.Key.ProductId}", null, old.Variant!.Platform,
-                old.Generation, old.Fingerprint, old.LocalParts, new(GogOriginalProtection.MissingBinding), null, [], old));
+                old.Generation, old.Fingerprint, old.LocalParts, new(GogOriginalProtection.MissingBinding), null, old));
         }
         return result;
     }
@@ -426,7 +424,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             Id = archiveId, fileSystem, Marker = StableStamp(marker),
             Directory = directoryId is { } id ? StableId(id) : (LinuxFileSystemHelper.EntryIdentity?)null,
-            key, assignment.RelativePath, assignment.BaseProductId, Generation = generation, Proven = proven,
+            key, assignment.RelativePath, assignment.BaseProductId, Generation = generation, Proven = proven?.IsConcrete == true ? proven : null,
             Files = files.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => p with { Stamp = StableStamp(p.Stamp) })
         });
     }
@@ -446,9 +444,6 @@ internal sealed partial class GogArchiveManifestStore
         if (GogArchiveImportNames.Title(description).Split(' ').Any(t =>
             t is "mod" or "mods" or "modpack" or "trainer" or "uninstaller" or "patch"))
             return GogOriginalProtection.AuxiliaryInstaller;
-        if (!GogArchiveImportNames.MatchesBoundOriginalTitle(reference.FileName, assignment.ProductTitle))
-            return GogOriginalProtection.UnrecognizedTitle;
-
         var prefix = Path.GetFileNameWithoutExtension(reference.FileName) + "-";
         var numbered = names.Where(n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) &&
                 n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -460,17 +455,20 @@ internal sealed partial class GogArchiveManifestStore
     private static GogOriginalVariant? ProvenOriginalVariant(GogArchivePackageReceipt? receipt, GogArchivePackageReceipt[] history)
     {
         if (receipt == null) return null;
-        if (receipt.Evidence == GogArchiveReceiptEvidence.Provider && !string.IsNullOrWhiteSpace(receipt.GroupId))
-            return new(receipt.Platform, receipt.Language!, receipt.GroupId);
+        if (receipt.Evidence == GogArchiveReceiptEvidence.Provider)
+            return new(receipt.Platform, receipt.Language, string.IsNullOrWhiteSpace(receipt.GroupId) ? null : receipt.GroupId);
         // A historical receipt can corroborate an entire provider payload, even after a rename.
-        // Equal payloads offered under more than one variant leave the choice open.
+        // Only attributes shared by every matching provider receipt are established.
         static IEnumerable<(long Size, string Digest)> Payload(GogArchivePackageReceipt package) =>
             package.Files.Select(f => (f.Size, Digest: f.Sha256.ToUpperInvariant())).OrderBy(f => f.Size)
                 .ThenBy(f => f.Digest, StringComparer.Ordinal);
-        return history.Where(r => r.Platform == receipt.Platform && r.Evidence == GogArchiveReceiptEvidence.Provider &&
-                !string.IsNullOrWhiteSpace(r.GroupId) && r.Files.Length == receipt.Files.Length && Payload(r).SequenceEqual(Payload(receipt)))
-            .Select(r => new GogOriginalVariant(r.Platform, r.Language!, r.GroupId!)).Distinct().Take(2).ToArray()
-            is [var match] ? match : null;
+        var payload = Payload(receipt).ToArray();
+        var matches = history.Where(r => r.Platform == receipt.Platform && r.Evidence == GogArchiveReceiptEvidence.Provider &&
+            r.Files.Length == receipt.Files.Length && Payload(r).SequenceEqual(payload)).ToArray();
+        if (matches.Length == 0) return null;
+        var language = matches.Select(r => r.Language).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        var group = matches.Select(r => string.IsNullOrWhiteSpace(r.GroupId) ? null : r.GroupId).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        return new(receipt.Platform, language is [var knownLanguage] ? knownLanguage : null, group is [var knownGroup] ? knownGroup : null);
     }
 
     internal Task SaveOriginalsAsync(DownloadSettings selection, IReadOnlyList<GogOriginalSelection> choices,
@@ -501,8 +499,7 @@ internal sealed partial class GogArchiveManifestStore
                     !Enum.IsDefined(choice.Kind))
                     throw new IOException("The reviewed installer set changed.");
                 var approve = choice.Kind == GogOriginalDecisionKind.Approved;
-                if (approve && (set.Protected || choice.Variant?.IsValid != true || choice.Variant.Platform != set.Platform ||
-                    set.ProvenVariant != null && set.ProvenVariant != choice.Variant))
+                if (approve && (set.Protected || choice.Variant?.IsValid != true || !choice.Variant.Respects(set.ApprovalVariant)))
                     throw new IOException("The installer or variant cannot be approved.");
                 using var dir = approve ? archive.OpenDirectory(set.Key.Installer.Directory) : null;
                 var local = set.Current && set.Decision != null ? set.Decision.LocalParts : [];

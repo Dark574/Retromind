@@ -37,7 +37,7 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         CleanupConsent != Guid.Empty && (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0) &&
         (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant || OriginalScope != null) &&
         (OriginalScope == null || OriginalScope.IsValid && CleanupConsent != null && OriginalScope.Claims.All(c =>
-            c.ProductId == Product.Id && c.Variant == new GogOriginalVariant(Platform, Language, GroupId))) &&
+            c.ProductId == Product.Id && c.Variant.Allows(new(Platform, Language, GroupId)))) &&
         (CleanupInstallation == null || CleanupInstallation != Guid.Empty && CleanupConsent != null);
 
     internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
