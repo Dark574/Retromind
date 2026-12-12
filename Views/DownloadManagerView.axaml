@@ -28,16 +28,16 @@
         </Grid>
 
         <StackPanel Grid.Row="1" Spacing="6">
-            <TextBlock Text="{Binding SelectedGameTitle}" FontWeight="SemiBold" IsVisible="{Binding HasSelectedGame}" />
+            <StackPanel Spacing="6" IsVisible="{Binding HasSelectedGame}">
+                <TextBlock Text="{Binding SelectedGameTitle}" FontWeight="SemiBold" />
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}" />
+                    <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}" />
+                    <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}" />
+                    <CheckBox Content="{x:Static p:DownloadStrings.Exclude}" IsChecked="{Binding Excluded}" />
+                </WrapPanel>
+            </StackPanel>
             <WrapPanel ItemSpacing="8" LineSpacing="6">
-                <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}"
-                        IsVisible="{Binding HasSelectedGame}" />
-                <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}"
-                        IsVisible="{Binding HasSelectedGame}" />
-                <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}"
-                        IsVisible="{Binding HasSelectedGame}" />
-                <CheckBox Content="{x:Static p:DownloadStrings.Exclude}" IsChecked="{Binding Excluded}"
-                          IsVisible="{Binding HasSelectedGame}" />
                 <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding ShowUpdates}" />
                 <Button Content="{x:Static p:DownloadStrings.Archive}" Command="{Binding ShowGogArchive}" />
                 <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
