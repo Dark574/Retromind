@@ -242,8 +242,13 @@ public sealed partial class GogArchiveInventory
                 {
                     if (!LooksLikeInstaller(file.Name))
                         continue;
-                    var parsed = GogArchiveImportNames.ReadInstallerTitles(file.Name);
+                    var parsed = GogArchiveImportNames.ReadImportName(file.Name);
                     var exactProducts = parsed.Stems.SelectMany(stem => installerTitles.GetValueOrDefault(stem) ?? []).ToHashSet(StringComparer.Ordinal);
+                    // Legacy GOG shell installers can omit Classic from the title of a separately owned release.
+                    if (file.Name.StartsWith("gog_", StringComparison.OrdinalIgnoreCase) &&
+                        file.Name.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
+                        foreach (var stem in parsed.Stems.Where(titles.ContainsKey))
+                            exactProducts.UnionWith(titles.GetValueOrDefault(stem + " classic") ?? []);
                     var exactNames = exactProducts;
                     if (parsed.PossibleNumberedTitle is { } numbered && prefixes.TryGetValue(numbered, out var numberedProducts))
                         exactNames = exactProducts.Concat(numberedProducts).ToHashSet(StringComparer.Ordinal);
@@ -342,7 +347,7 @@ public sealed partial class GogArchiveInventory
 
                 var ancestors = Ancestors(directory).ToArray();
                 var registeredBase = hasCatalog && installer?.PrimaryIdentity != null ? RegisteredImportBase(ancestors, registeredScopes) : null;
-                var installerTitle = registeredBase == null ? null : GogArchiveImportNames.ReadInstallerTitles(installer!.Reference.FileName);
+                var installerTitle = registeredBase == null ? null : GogArchiveImportNames.ReadImportName(installer!.Reference.FileName);
                 var containing = ancestors.Select(parent => byPath[parent.RelativePath]).FirstOrDefault(entries => entries.Any())
                     ?.ToArray() ?? [];
                 var nameMatch = hasCatalog ? ancestors.FirstOrDefault(parent => parent.ImportDirectoryHintExact) ??

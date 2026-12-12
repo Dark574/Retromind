@@ -63,7 +63,10 @@ public sealed class GogArchiveManagerTests
     [InlineData("Capsized", "setup_capsized_v3_(12345).exe", "", "v3")]
     [InlineData("Capsized", "setup_capsized_(12345).exe", "", null)]
     [InlineData("Capsized", "setup_capsized_1.2_2.0_(12345).exe", "", null)]
-    [InlineData("Capsized", "gog_capsized_2_0_0_2_12345.sh", "", null)]
+    [InlineData("Capsized", "gog_capsized_2_0_0_2_12345.sh", "", "2.0.0.2")]
+    [InlineData("Capsized", "gog_capsized_2_0_0_2.sh", "", null)]
+    [InlineData("Foundation", "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe", "Official Alpha", null)]
+    [InlineData("Foundation", "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe", "", "alpha 1.12.0.19")]
     [InlineData("Game 2.0", "gog_game_2.0.sh", "", null)]
     public async Task OverviewUsesAFileNameVersionOnlyWhenTheReceiptHasNoVersionAndTheNameIsClear(
         string title, string installer, string providerVersion, string? inferredVersion)

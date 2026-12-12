@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal static class GogArchiveImportNames
+internal static partial class GogArchiveImportNames
 {
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
     private const string Language = "en|de|fr|es|it|pl|ru|pt|ja|ko|zh|cs|nl|hu|tr|uk|sv|da|fi|no|sk|ro|bg|th|id|ar|he|english|german|french|spanish|italian|polish|portuguese|russian|japanese|chinese|korean|czech|dutch|hungarian|turkish";
@@ -34,7 +34,8 @@ internal static class GogArchiveImportNames
         StringComparer.Ordinal);
 
     internal sealed record InstallerTitles(string[] Stems, bool CanSupportAssignment, bool HasVersion = false,
-        string? PossibleNumberedTitle = null, string? DisplayVersion = null, string? SearchTitle = null);
+        string? PossibleNumberedTitle = null, string? DisplayVersion = null, string? SearchTitle = null,
+        string? PackageBuild = null);
 
     internal static InstallerTitles ReadInstallerTitles(string filename, string? productTitle = null)
     {

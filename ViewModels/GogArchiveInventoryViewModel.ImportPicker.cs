@@ -136,7 +136,11 @@ public sealed partial class GogArchiveInventoryViewModel
         var folder = GogArchiveImportNames.Title(Path.GetFileName(row.OriginalPath));
         if (folder.Length == 0)
             folder = GogArchiveImportNames.Title(Path.GetFileName(row.SourceFolder));
-        var installer = GogArchiveImportNames.ReadInstallerTitles(row.LocalFileName);
+        if (row.PreviousProductId is { } savedId && row.Candidates.FirstOrDefault(product =>
+            product.Id == savedId && product.HasKnownTitle) is { } saved)
+            return GogArchiveImportNames.Title(saved.Title);
+
+        var installer = GogArchiveImportNames.ReadImportName(row.LocalFileName);
         if (installer.SearchTitle is not { Length: > 0 } title)
             return folder;
 
@@ -147,10 +151,9 @@ public sealed partial class GogArchiveInventoryViewModel
             (installer.Stems.Contains(product.Name) || titles.TryGetValue(baseId, out var parent) &&
                 (installer.Stems.Contains(parent.Name + " " + product.Name) ||
                  installer.Stems.Contains(parent.Name + " dlc " + product.Name))))
-            .Select(product => product.Name).OrderByDescending(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)
-            .FirstOrDefault();
-        if (dlc != null)
-            return dlc;
+            .Select(product => product.Name).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        if (dlc is [var match])
+            return match;
         if (folder.Length > 0 && installer.Stems.Contains(folder))
             return folder;
         var known = titles.Values.Select(product => product.Name).ToHashSet(StringComparer.Ordinal);
@@ -210,11 +213,12 @@ public sealed partial class GogArchiveInventoryViewModel
         var words = ImportProductInput.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var library = preview.Products.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var candidates = row.Candidates.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var keepCandidates = candidates.Count > 1 && row.Status is GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.Conflict;
         var matches = row.Candidates.Select(item => library.GetValueOrDefault(item.Id, item))
             .Concat(preview.Products).DistinctBy(item => item.Id)
             .Select(item => new ImportProductOption(item, library.GetValueOrDefault(item.BaseProductId ?? string.Empty),
                 candidates.Contains(item.Id), library.ContainsKey(item.Id)))
-            .Where(option => _importProductSearchPrefilled ? option.MatchesTitle(words) :
+            .Where(option => _importProductSearchPrefilled ? keepCandidates && option.IsCandidate || option.MatchesTitle(words) :
                 words.All(word => option.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
         _refreshingImportProductOptions = true;
         try

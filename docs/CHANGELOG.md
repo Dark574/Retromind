@@ -30,6 +30,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.
 - Review open GOG import suggestions together and assign folders directly from the archive overview's Manage menu.
 - Open the GOG installer picker with the selected archive game or DLC and its available installers ready to browse.
 - Review GOG installer verification findings in a separate filterable table and copy the full report. The import assistant keeps a compact summary of the last run.

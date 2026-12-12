@@ -1280,8 +1280,42 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData("gog_master_of_orion_2.0.0.2.sh", "Master of Orion Classic", "Master of Orion")]
+    [InlineData("beholder_2_1_1_13306_25983.sh", "Beholder 2", "Beholder")]
+    [InlineData("steamworld_heist_2_1_26995.sh", "SteamWorld Heist", "SteamWorld Heist II")]
+    [InlineData("train_valley_2_1_9_5_94068.sh", "Train Valley 2", "Train Valley")]
+    [InlineData("hand_of_fate_2_1_9_10_86498.sh", "Hand of Fate 2", "Hand of Fate")]
+    public async Task CompetingFilenameTitlesRequireIndependentEvidence(string installer, string actual, string competitor)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12"], ["11", "12"]);
+        api.AddProduct("11", actual, []);
+        api.AddProduct("12", competitor, []);
+        const string folder = "Unsorted";
+        var path = root.CreateFile($"archive/{folder}/{installer}", "local fixture");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([path]);
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var unresolved = Assert.Single(preview.Rows, row => row.Installer?.Reference.FileName == installer);
+        Assert.Equal(GogArchiveImportStatus.Ambiguous, unresolved.Status);
+        Assert.Equal(new[] { "11", "12" }, unresolved.Products.Select(product => product.Id).Order());
+
+        var saved = new GogArchiveAssignment("11", actual, folder, InstallerSets: [new(folder, installer)]);
+        await GogArchiveManifestTests.Save(setup.Store, setup.Settings, preview.Manifest, saved);
+        var assigned = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var confirmed = Assert.Single(assigned.Rows, row => row.Installer?.Reference.FileName == installer);
+        Assert.Equal(GogArchiveImportStatus.Confirmed, confirmed.Status);
+        Assert.Equal("11", Assert.Single(confirmed.Products).Id);
+        Assert.Equal(saved, Assert.Single(assigned.Manifest.Assignments));
+        Assert.Equal(0, preview.Metrics.InstallerOpens + assigned.Metrics.InstallerOpens);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/products/") || path.StartsWith("/downlink/"));
+        Assert.False(monitor.HasActivity());
+    }
+
+    [Theory]
     [InlineData("Unsorted", "setup_fallout_2_linux_1.2.3_(64bit)_(85664).exe", "fallout 2", "122")]
-    [InlineData("Unsorted", "fallout_2_1_342_84153.sh", "fallout 2", "122")]
+    [InlineData("Unsorted", "fallout_2_1_342_84153.sh", "fallout 2", "121,122")]
     [InlineData("Fallout II", "Launcher.exe", "fallout 2", "122")]
     [InlineData("Unsorted", "setup_mystery_game_1.2_(85664).exe", "mystery game", null)]
     [InlineData("Unsorted", "setup_anno_1800_(85664).exe", "anno 1800", null)]
@@ -1325,7 +1359,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             if (expectedProduct == null)
                 Assert.Empty(vm.ImportProductOptions);
             else
-                Assert.Equal(expectedProduct, Assert.Single(vm.ImportProductOptions).Product.Id);
+                Assert.Equal(expectedProduct.Split(','), vm.ImportProductOptions.Select(option => option.Product.Id).Order());
             Assert.Null(vm.SelectedImportProduct);
             Assert.False(vm.UseImportChoice.CanExecute(null));
             Assert.False(vm.SelectedImportRow.IsManual);

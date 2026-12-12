@@ -453,7 +453,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
             var versions = receipt.Files.Select(file => file.RelativePath)
                 .Where(name => GogArchiveInventory.LooksLikeInstaller(name) && !name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
-                .Select(name => GogArchiveImportNames.ReadInstallerTitles(name, receipt.Assignment.ProductTitle).DisplayVersion)
+                .Select(name => GogArchiveImportNames.ReadImportName(name, receipt.Assignment.ProductTitle).DisplayVersion)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             return versions is [{ } version]
                 ? Format("OverviewInstallerVersion", "{0} (Installer)", version) : UnspecifiedVersion;

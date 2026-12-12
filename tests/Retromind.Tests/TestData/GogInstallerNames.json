@@ -1,0 +1,394 @@
+[
+  {
+    "Case": "alpha-praefix",
+    "FileName": "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe",
+    "ProductTitle": "Foundation",
+    "SearchTitle": "foundation",
+    "InstallerLabel": "alpha 1.12.0.19",
+    "PackageBuild": "95897"
+  },
+  {
+    "Case": "beta-suffix",
+    "FileName": "setup_original_war_3.0.1_beta_(40141).exe",
+    "ProductTitle": "Original War",
+    "SearchTitle": "original war",
+    "InstallerLabel": "3.0.1 beta",
+    "PackageBuild": "40141"
+  },
+  {
+    "Case": "rc-allein",
+    "FileName": "setup_crysis_remastered_rc2_(82938).exe",
+    "ProductTitle": "Crysis Remastered",
+    "SearchTitle": "crysis remastered",
+    "InstallerLabel": "rc2",
+    "PackageBuild": "82938"
+  },
+  {
+    "Case": "rc-mit-dlc-marker",
+    "FileName": "setup_door_kickers_action_squad_1.2.13_dlc1_rc2_(51229).exe",
+    "ProductTitle": "Door Kickers: Action Squad",
+    "SearchTitle": "door kickers action squad",
+    "InstallerLabel": "1.2.13 dlc1 rc2",
+    "PackageBuild": "51229"
+  },
+  {
+    "Case": "rc-mit-gog-revision",
+    "FileName": "setup_openmw_0.51_gog_v1_rc2_(93058).exe",
+    "ProductTitle": "OpenMW",
+    "SearchTitle": "openmw",
+    "InstallerLabel": "0.51 gog v1 rc2",
+    "PackageBuild": "93058"
+  },
+  {
+    "Case": "hotfix-einfach",
+    "FileName": "setup_far_cry_1.40_hotfix_(29940).exe",
+    "ProductTitle": "Far Cry®",
+    "SearchTitle": "far cry",
+    "InstallerLabel": "1.40 hotfix",
+    "PackageBuild": "29940"
+  },
+  {
+    "Case": "hotfix-komplex",
+    "FileName": "setup_surviving_the_aftermath_1.25.0.2775_gog_unity_hotfix_(64bit)_(87036).exe",
+    "ProductTitle": "Surviving the Aftermath",
+    "SearchTitle": "surviving the aftermath",
+    "InstallerLabel": "1.25.0.2775 gog unity hotfix",
+    "PackageBuild": "87036"
+  },
+  {
+    "Case": "hotfix-ohne-punktversion",
+    "FileName": "setup_robocop_rogue_city_-_unfinished_business_hotfix_3_(84298).exe",
+    "ProductTitle": "RoboCop: Rogue City - Unfinished Business",
+    "SearchTitle": "robocop rogue city unfinished business",
+    "InstallerLabel": "hotfix 3",
+    "PackageBuild": "84298"
+  },
+  {
+    "Case": "hotfix-anbieter-schreibweise",
+    "FileName": "setup_rebel_galaxy_1.08(hotifx2)_(23097).exe",
+    "ProductTitle": "Rebel Galaxy",
+    "SearchTitle": "rebel galaxy",
+    "InstallerLabel": "1.08(hotifx2)",
+    "PackageBuild": "23097"
+  },
+  {
+    "Case": "datum-und-spielnummer",
+    "FileName": "setup_wizardry_8_2001_12_23_(22306).exe",
+    "ProductTitle": "Wizardry 8",
+    "SearchTitle": "wizardry 8",
+    "InstallerLabel": "2001-12-23",
+    "PackageBuild": "22306"
+  },
+  {
+    "Case": "datum-uhrzeit-und-titeljahr",
+    "FileName": "setup_doom_(2016)_20240321-110145-gentle-wolf_(80244).exe",
+    "ProductTitle": "DOOM (2016)",
+    "SearchTitle": "doom 2016",
+    "InstallerLabel": "20240321-110145-gentle-wolf",
+    "PackageBuild": "80244"
+  },
+  {
+    "Case": "datum-und-hash",
+    "FileName": "slay_the_spire_2020_12_15_8735c9fe3cc2280b76aa3ec47c953352a7df1f65_43444.sh",
+    "ProductTitle": "Slay the Spire",
+    "SearchTitle": "slay the spire",
+    "InstallerLabel": "2020-12-15-8735c9fe3cc2280b76aa3ec47c953352a7df1f65",
+    "PackageBuild": "43444"
+  },
+  {
+    "Case": "datumsaehnliche-punktversion",
+    "FileName": "setup_close_combat_modern_tactics_2024.01.01.01_(70883).exe",
+    "ProductTitle": "Close Combat: Modern Tactics",
+    "SearchTitle": "close combat modern tactics",
+    "InstallerLabel": "2024.01.01.01",
+    "PackageBuild": "70883"
+  },
+  {
+    "Case": "numerischer-build",
+    "FileName": "setup_prey_12742273_(64bit)_(65935).exe",
+    "ProductTitle": "Prey",
+    "SearchTitle": "prey 12742273",
+    "InstallerLabel": null,
+    "PackageBuild": "65935"
+  },
+  {
+    "Case": "nummer-serial",
+    "FileName": "setup_synergy_2510031634_(64bit)_(85527).exe",
+    "ProductTitle": "Synergy",
+    "SearchTitle": "synergy 2510031634",
+    "InstallerLabel": null,
+    "PackageBuild": "85527"
+  },
+  {
+    "Case": "linux-rev-marker",
+    "FileName": "rimworld_1_7_5028_rev1140_95775.sh",
+    "ProductTitle": "RimWorld",
+    "SearchTitle": "rimworld",
+    "InstallerLabel": "1.7.5028 rev1140",
+    "PackageBuild": "95775"
+  },
+  {
+    "Case": "linux-dlc",
+    "FileName": "chained_echoes_ashes_of_elrant_1_342_84153.sh",
+    "ProductTitle": "Chained Echoes: Ashes of Elrant",
+    "SearchTitle": "chained echoes ashes of elrant",
+    "InstallerLabel": "1.342",
+    "PackageBuild": "84153"
+  },
+  {
+    "Case": "linux-build-platform",
+    "FileName": "darkest_dungeon_the_shieldbreaker_28385_linux_95057.sh",
+    "ProductTitle": "Darkest Dungeon®: The Shieldbreaker",
+    "SearchTitle": "darkest dungeon the shieldbreaker",
+    "InstallerLabel": "28385 linux",
+    "PackageBuild": "95057"
+  },
+  {
+    "Case": "gog-verschachtelte-labels",
+    "FileName": "setup_heroes_of_might_and_magic_3_complete_4.0_(3.2)_gog_0.1_(77075).exe",
+    "ProductTitle": "Heroes of Might and Magic® 3: Complete",
+    "SearchTitle": "heroes of might and magic 3 complete",
+    "InstallerLabel": null,
+    "PackageBuild": "77075"
+  },
+  {
+    "Case": "gog-abschnitt-als-version",
+    "FileName": "setup_heroes_of_might_and_magic_4_complete_3.0_win11_gog_0.2_(76223).exe",
+    "ProductTitle": "Heroes of Might and Magic® 4: Complete",
+    "SearchTitle": "heroes of might and magic 4 complete",
+    "InstallerLabel": "3.0 win11 gog 0.2",
+    "PackageBuild": "76223"
+  },
+  {
+    "Case": "gogp-kompakt",
+    "FileName": "setup_marz_tactical_base_defense_1.0.gogp270420_(64bit)_(37887).exe",
+    "ProductTitle": "MarZ: Tactical Base Defense",
+    "SearchTitle": "marz tactical base defense",
+    "InstallerLabel": "1.0.gogp270420",
+    "PackageBuild": "37887"
+  },
+  {
+    "Case": "gog-revision-ohne-version",
+    "FileName": "setup_alien_shooter_2_gog-1_(18256).exe",
+    "ProductTitle": "Alien Shooter 2: Reloaded",
+    "SearchTitle": "alien shooter 2",
+    "InstallerLabel": null,
+    "PackageBuild": "18256"
+  },
+  {
+    "Case": "linux-spielnummer-falsch-positiv",
+    "FileName": "steamworld_heist_2_1_26995.sh",
+    "ProductTitle": "SteamWorld Heist",
+    "SearchTitle": "steamworld heist",
+    "InstallerLabel": "2.1",
+    "PackageBuild": "26995"
+  },
+  {
+    "Case": "steamworld-fortsetzung",
+    "FileName": "setup_steamworld_heist_2_96734_steamworld_heist_2_(win_release)_(76853).exe",
+    "ProductTitle": "SteamWorld Heist II",
+    "SearchTitle": "steamworld heist 2",
+    "InstallerLabel": "96734 steamworld heist 2 (win release)",
+    "PackageBuild": "76853"
+  },
+  {
+    "Case": "linux-spielnummer-beholder",
+    "FileName": "beholder_2_1_1_13306_25983.sh",
+    "ProductTitle": "Beholder 2",
+    "SearchTitle": "beholder 2",
+    "InstallerLabel": "1.1.13306",
+    "PackageBuild": "25983"
+  },
+  {
+    "Case": "linux-spielnummer-train",
+    "FileName": "train_valley_2_1_9_5_94068.sh",
+    "ProductTitle": "Train Valley 2",
+    "SearchTitle": "train valley 2",
+    "InstallerLabel": "1.9.5",
+    "PackageBuild": "94068"
+  },
+  {
+    "Case": "linux-spielnummer-hand",
+    "FileName": "hand_of_fate_2_1_9_10_86498.sh",
+    "ProductTitle": "Hand of Fate 2",
+    "SearchTitle": "hand of fate 2",
+    "InstallerLabel": "1.9.10",
+    "PackageBuild": "86498"
+  },
+  {
+    "Case": "klassik-alias-kollision",
+    "FileName": "gog_master_of_orion_2.0.0.2.sh",
+    "ProductTitle": "Master of Orion Classic",
+    "SearchTitle": "master of orion",
+    "InstallerLabel": "2.0.0.2",
+    "PackageBuild": null
+  },
+  {
+    "Case": "build-im-titel",
+    "FileName": "setup_steamworld_build_1.0.12_(64bit)_(75944).exe",
+    "ProductTitle": "SteamWorld Build",
+    "SearchTitle": "steamworld build",
+    "InstallerLabel": "1.0.12",
+    "PackageBuild": "75944"
+  },
+  {
+    "Case": "jahr-im-titel",
+    "FileName": "beneath_a_steel_sky_en_gog_2_20150.sh",
+    "ProductTitle": "Beneath a Steel Sky (1994)",
+    "SearchTitle": "beneath a steel sky",
+    "InstallerLabel": null,
+    "PackageBuild": null
+  },
+  {
+    "Case": "wrapper-versus-spielversion",
+    "FileName": "setup_fallout_2.1.0.18.exe",
+    "ProductTitle": "Fallout Classic",
+    "SearchTitle": "fallout",
+    "InstallerLabel": "2.1.0.18",
+    "PackageBuild": null
+  },
+  {
+    "Case": "sprache-ohne-sequelverlust",
+    "FileName": "setup_cultures2_german_2.1.0.11.exe",
+    "ProductTitle": "Cultures 2",
+    "SearchTitle": "cultures 2",
+    "InstallerLabel": "2.1.0.11",
+    "PackageBuild": null
+  },
+  {
+    "Case": "klassik-fallback",
+    "FileName": "gog_airline_tycoon_deluxe_2.0.0.9.sh",
+    "ProductTitle": "Airline Tycoon Deluxe",
+    "SearchTitle": "airline tycoon deluxe",
+    "InstallerLabel": "2.0.0.9",
+    "PackageBuild": null
+  },
+  {
+    "Case": "build-und-hash",
+    "FileName": "setup_songs_of_conquest_1.10.4_a515e789d6_4733_(91670).exe",
+    "ProductTitle": "Songs of Conquest",
+    "SearchTitle": null,
+    "InstallerLabel": null,
+    "PackageBuild": "91670"
+  },
+  {
+    "Case": "format-mit-internem-buchstaben",
+    "FileName": "setup_cook_serve_delicious_2_2.6.000m1.1_(27724).exe",
+    "ProductTitle": "Cook, Serve, Delicious! 2!!",
+    "SearchTitle": "cook serve delicious 2",
+    "InstallerLabel": "2.6.000m1.1",
+    "PackageBuild": "27724"
+  },
+  {
+    "Case": "core-keeper-revision",
+    "FileName": "setup_core_keeper_1.3.1.2-9977_(64bit)_(95768).exe",
+    "ProductTitle": "Core Keeper",
+    "SearchTitle": "core keeper",
+    "InstallerLabel": "1.3.1.2-9977",
+    "PackageBuild": "95768"
+  },
+  {
+    "Case": "provider-platzhalter",
+    "FileName": "invisible_inc_contingency_plan_dlc_en_n_a_15873.sh",
+    "ProductTitle": "Invisible Inc: Contingency Plan",
+    "SearchTitle": null,
+    "InstallerLabel": null,
+    "PackageBuild": null
+  },
+  {
+    "Case": "mod-schutz",
+    "FileName": "setup_deus_ex_goty_1.112fm(revision_1.6.3.0)_(51757).exe",
+    "ProductTitle": "Deus Ex Revision Mod",
+    "SearchTitle": null,
+    "InstallerLabel": null,
+    "PackageBuild": "51757"
+  },
+  {
+    "Case": "dlc-part-eins",
+    "FileName": "pillars_of_eternity_the_white_march_part_1_3_10_0_90434_95371.sh",
+    "ProductTitle": "Pillars of Eternity: The White March - Part I",
+    "SearchTitle": "pillars of eternity the white march part 1",
+    "InstallerLabel": "3.10.0.90434",
+    "PackageBuild": "95371"
+  },
+  {
+    "Case": "dlc-part-zwei",
+    "FileName": "pillars_of_eternity_the_white_march_part_2_3_10_0_90434_95371.sh",
+    "ProductTitle": "Pillars of Eternity: The White March - Part II",
+    "SearchTitle": "pillars of eternity the white march part 2",
+    "InstallerLabel": "3.10.0.90434",
+    "PackageBuild": "95371"
+  },
+  {
+    "Case": "linux-no-offline-fallback",
+    "FileName": "northgard_4_3_29_43348_93561.sh",
+    "ProductTitle": "Northgard",
+    "SearchTitle": "northgard",
+    "InstallerLabel": "4.3.29.43348",
+    "PackageBuild": "93561"
+  },
+  {
+    "Case": "linux-v-praefix",
+    "FileName": "terraria_v1_4_6_2_95705.sh",
+    "ProductTitle": "Terraria",
+    "SearchTitle": "terraria",
+    "InstallerLabel": "v1.4.6.2",
+    "PackageBuild": "95705"
+  },
+  {
+    "Case": "neunundachtzig-ist-spieltitel",
+    "FileName": "setup_battlezone_98_redux_2.2.301_t3_(11061).exe",
+    "ProductTitle": "BattleZone 98 Redux",
+    "SearchTitle": "battlezone 98 redux",
+    "InstallerLabel": "2.2.301 t3",
+    "PackageBuild": "11061"
+  },
+  {
+    "Case": "numerischer-titel-und-dlc",
+    "FileName": "setup_warhammer_40000_rogue_trader_-_the_infinite_museion_windows_1.7.0.2260_release_(95859).exe",
+    "ProductTitle": "Warhammer 40,000: Rogue Trader - The Infinite Museion",
+    "SearchTitle": "warhammer 40000 rogue trader the infinite museion",
+    "InstallerLabel": "1.7.0.2260 release",
+    "PackageBuild": "95859"
+  },
+  {
+    "Case": "foundation-vorgaenger",
+    "FileName": "setup_foundation_alpha_1.12.0.18_(64bit)_(95105).exe",
+    "ProductTitle": "Foundation",
+    "SearchTitle": "foundation",
+    "InstallerLabel": "alpha 1.12.0.18",
+    "PackageBuild": "95105"
+  },
+  {
+    "Case": "foundation-binaerteil",
+    "FileName": "setup_foundation_alpha_1.12.0.18_(64bit)_(95105)-1.bin",
+    "ProductTitle": "Foundation",
+    "SearchTitle": "foundation",
+    "InstallerLabel": "alpha 1.12.0.18",
+    "PackageBuild": "95105"
+  },
+  {
+    "Case": "early-access-vorher",
+    "FileName": "setup_example_game_early_access_0.9.4_(12345).exe",
+    "ProductTitle": "Example Game",
+    "SearchTitle": "example game",
+    "InstallerLabel": "early access 0.9.4",
+    "PackageBuild": "12345"
+  },
+  {
+    "Case": "early-access-nachher",
+    "FileName": "setup_example_game_0.9.4_early_access_(12345).exe",
+    "ProductTitle": "Example Game",
+    "SearchTitle": "example game",
+    "InstallerLabel": "0.9.4 early access",
+    "PackageBuild": "12345"
+  },
+  {
+    "Case": "nur-spielnummer",
+    "FileName": "setup_wizardry_8_(22306).exe",
+    "ProductTitle": "Wizardry 8",
+    "SearchTitle": "wizardry 8",
+    "InstallerLabel": null,
+    "PackageBuild": "22306"
+  }
+]
