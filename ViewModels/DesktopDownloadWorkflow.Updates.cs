@@ -174,10 +174,13 @@ internal sealed partial class DesktopDownloadWorkflow
         var dialog = new GogInstallerPickerView();
         var model = new GogInstallerPickerViewModel(
             (catalog, id, ct) => ReadInstallerPickerAsync(gogArchive, _cleanupArchive, () => workspace.Settings.Downloads, catalog, id, ct),
-            QueueAsync);
+            QueueAsync,
+            (snapshot, ct) => workspace.Settings.Downloads is { } settings
+                ? GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, snapshot, settings, ct)
+                : Task.FromResult(false));
         dialog.DataContext = model;
         dialog.Opened += (_, _) => model.OpenForProduct(productId, known);
-        dialog.Closed += (_, _) => { model.Cancel.Execute(null); _installerPicker = null; };
+        dialog.Closed += (_, _) => { model.Dispose(); _installerPicker = null; };
         _installerPicker = dialog;
         dialog.Show(owner);
 

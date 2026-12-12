@@ -266,11 +266,12 @@ public sealed class GogArchiveManagerTests
         Assert.NotNull(known);
         var queues = 0;
         GogArchiveOfferSnapshot? loaded = null;
-        var picker = new GogInstallerPickerViewModel(async (catalog, id, ct) =>
+        using var picker = new GogInstallerPickerViewModel(async (catalog, id, ct) =>
         {
             loaded = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings, catalog, id, ct);
             return loaded;
-        }, (_, _, _) => Task.FromResult(++queues));
+        }, (_, _, _) => Task.FromResult(++queues),
+            (snapshot, ct) => GogArchiveDownloadPlanning.IsCurrentAsync(api.Inventory, context.Store, snapshot, context.Settings, ct));
         using var archive = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true), context.Store,
             downloadInstaller: picker.OpenForProduct);
@@ -281,7 +282,7 @@ public sealed class GogArchiveManagerTests
 
         Assert.True(archive.DownloadInstaller.CanExecute(null));
         archive.DownloadInstaller.Execute(null);
-        await picker.Load.ExecutionTask!;
+        await picker.LoadingTask;
 
         Assert.NotNull(loaded);
         Assert.Equal(productId, picker.SelectedProduct?.Product.Id);
@@ -307,8 +308,7 @@ public sealed class GogArchiveManagerTests
 
         picker.Search = "Separate";
         picker.SelectedProduct = Assert.Single(picker.Products);
-        Assert.True(picker.Resolve.CanExecute(null));
-        await picker.Resolve.ExecuteAsync(null);
+        await picker.LoadingTask;
         Assert.Equal("33", picker.SelectedProduct?.Product.Id);
         Assert.Single(picker.Variants);
         Assert.Null(picker.SelectedVariant);

@@ -2532,9 +2532,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Updates.QueueConfirm" xml:space="preserve">
     <value>{0} Spielupdates und {1} Installer-Updates einreihen?</value>
   </data>
-  <data name="GogArchive.Picker.Resolve" xml:space="preserve">
-    <value>Installer und DLCs anzeigen</value>
-  </data>
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>GOG-Bibliothek neu laden</value>
   </data>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,12 +10,18 @@ using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
-public sealed class GogInstallerPickerViewModel : ViewModelBase
+public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 {
+    private static readonly TimeSpan SelectionDelay = TimeSpan.FromMilliseconds(160);
     private readonly Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> _load;
     private readonly Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> _queue;
+    private readonly Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> _isCurrent;
+    private readonly Dictionary<string, GogArchiveOfferSnapshot> _loadedOffers = new(StringComparer.Ordinal);
     private GogArchiveOfferSnapshot? _catalog;
     private GogArchiveOfferSnapshot? _offers;
+    private CancellationTokenSource? _loadCts;
+    private string? _requestedProductId;
+    private bool _refreshingProducts, _disposed;
     private string _search = string.Empty, _status = string.Empty;
     private IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> _products = [];
     private IReadOnlyList<Variant> _variants = [];
@@ -23,28 +30,50 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase
 
     internal GogInstallerPickerViewModel(
         Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> load,
-        Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> queue)
+        Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> queue,
+        Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> isCurrent)
     {
         _load = load;
         _queue = queue;
-        Load = new AsyncRelayCommand<string>((id, ct) => LoadAsync(id, ct), _ => !Busy);
-        Resolve = new AsyncRelayCommand(ct => LoadAsync(SelectedProduct?.Product.Id, ct), () => !Busy && SelectedProduct != null);
-        Queue = new AsyncRelayCommand(QueueAsync, () => !Busy && _offers != null && SelectedVariant?.Plan != null);
-        Cancel = new RelayCommand(() => { Load.Cancel(); Resolve.Cancel(); Queue.Cancel(); }, () => Busy);
-        foreach (var command in Commands)
-            command.PropertyChanged += (_, change) => { if (change.PropertyName == nameof(IAsyncRelayCommand.IsRunning)) Refresh(); };
+        _isCurrent = isCurrent;
+        ReloadCatalog = new RelayCommand(() =>
+        {
+            _loadedOffers.Clear();
+            LoadProduct(SelectedProduct?.Product.Id, null);
+        }, () => !_disposed && !Busy);
+        Queue = new AsyncRelayCommand(QueueAsync, () => !_disposed && !Busy && _offers != null && SelectedVariant?.Plan != null);
+        Cancel = new RelayCommand(() =>
+        {
+            if (CancelLoad())
+            {
+                Status = GogArchiveStrings.Get("Cancelled", "Check cancelled.");
+                Refresh();
+            }
+            Queue.Cancel();
+        }, () => Busy);
+        Queue.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(IAsyncRelayCommand.IsRunning)) Refresh();
+        };
     }
 
-    private IAsyncRelayCommand[] Commands => [Load, Resolve, Queue];
-    public IAsyncRelayCommand Load { get; }
-    public IAsyncRelayCommand Resolve { get; }
+    public IRelayCommand ReloadCatalog { get; }
     public IAsyncRelayCommand Queue { get; }
     public IRelayCommand Cancel { get; }
-    public bool Busy => Commands.Any(command => command.IsRunning);
+    public bool Busy => _loadCts != null || IsQueueing;
+    public bool IsQueueing => Queue.IsRunning;
+    internal Task LoadingTask { get; private set; } = Task.CompletedTask;
     public string Search
     {
         get => _search;
-        set { if (SetProperty(ref _search, value ?? string.Empty)) FilterProducts(); }
+        set
+        {
+            if (!SetProperty(ref _search, value ?? string.Empty)) return;
+            var selected = SelectedProduct?.Product.Id;
+            FilterProducts(selected);
+            if (selected != null && SelectedProduct == null)
+                ClearSelection();
+        }
     }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
@@ -54,87 +83,177 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase
         get => _selectedProduct;
         set
         {
-            if (_selectedProduct?.Product.Id == value?.Product.Id)
-            {
-                SetProperty(ref _selectedProduct, value);
+            if (_refreshingProducts || _disposed || IsQueueing) return;
+            var previous = _selectedProduct?.Product.Id;
+            if (!SetProperty(ref _selectedProduct, value) || previous == value?.Product.Id)
                 return;
-            }
-            if (!SetProperty(ref _selectedProduct, value))
-                return;
-            _offers = null;
-            Variants = [];
-            SelectedVariant = null;
-            Refresh();
+            if (value != null)
+                LoadProduct(value.Product.Id, _catalog, debounce: true);
+            else
+                ClearSelection();
         }
     }
 
-    public Variant? SelectedVariant { get => _selectedVariant; set { if (SetProperty(ref _selectedVariant, value)) Refresh(); } }
+    public Variant? SelectedVariant
+    {
+        get => _selectedVariant;
+        set
+        {
+            if (SetProperty(ref _selectedVariant, value != null && Variants.Contains(value) ? value : null))
+                Refresh();
+        }
+    }
 
     internal void OpenForProduct(string? id, GogArchiveOfferSnapshot? known)
     {
-        if (!Load.CanExecute(id) || id != null && SelectedProduct?.Product.Id == id && _offers != null)
+        if (_disposed || IsQueueing || _loadCts != null && _requestedProductId == id ||
+            id != null && SelectedProduct?.Product.Id == id && _offers != null)
             return;
         if (id != null)
         {
-            _catalog ??= known;
-            Search = string.Empty;
+            SetProperty(ref _search, string.Empty, nameof(Search));
+            if (_catalog != null)
+                FilterProducts(id);
         }
-        Load.Execute(id);
+        LoadProduct(id, _catalog ?? known);
     }
 
-    private async Task LoadAsync(string? id, CancellationToken ct)
+    private void LoadProduct(string? id, GogArchiveOfferSnapshot? catalog, bool debounce = false)
     {
+        CancelLoad();
+        var request = new CancellationTokenSource();
+        _loadCts = request;
+        _requestedProductId = id;
+        ClearOffers();
         Status = GogArchiveStrings.Get("Picker.Loading", "Loading GOG products and installer offers…");
-        _offers = null;
-        Variants = [];
-        SelectedVariant = null;
+        Refresh();
+        LoadingTask = ReadOffersAsync(id, catalog, request, debounce);
+    }
+
+    private async Task ReadOffersAsync(string? id, GogArchiveOfferSnapshot? catalog, CancellationTokenSource request, bool debounce)
+    {
+        var ct = request.Token;
         try
         {
-            var next = await _load(id == null ? null : _catalog, id, ct);
-            ct.ThrowIfCancellationRequested();
-            _catalog = next?.Comparison.Status is GogArchiveComparisonStatus.Partial or GogArchiveComparisonStatus.Complete ? next : null;
-            FilterProducts(id);
-            if (next != null && _catalog != null && id != null && SelectedProduct?.Product.Id == id)
+            GogArchiveOfferSnapshot? next = null;
+            if (id != null && _loadedOffers.TryGetValue(id, out var cached))
+            {
+                var current = await _isCurrent(cached, ct);
+                ct.ThrowIfCancellationRequested();
+                if (current)
+                    next = cached;
+                else
+                    _loadedOffers.Remove(id);
+            }
+
+            if (next == null)
+            {
+                if (debounce)
+                    await Task.Delay(SelectionDelay, ct);
+                next = await _load(id == null ? null : catalog, id, ct);
+                ct.ThrowIfCancellationRequested();
+                if (next?.Comparison.Status is GogArchiveComparisonStatus.Partial or GogArchiveComparisonStatus.Complete)
+                {
+                    if (!ReferenceEquals(_catalog?.Comparison.AccountGeneration, next.Comparison.AccountGeneration) ||
+                        _catalog?.Settings != next.Settings)
+                        _loadedOffers.Clear();
+                    _catalog = next;
+                    if (id != null && next.Comparison.Status == GogArchiveComparisonStatus.Complete &&
+                        next.Comparison.AccountProducts.Any(product => product.Id == id))
+                        _loadedOffers[id] = next;
+                    FilterProducts(id);
+                }
+                else if (next == null || next.Comparison.Status is GogArchiveComparisonStatus.AccountChanged or
+                         GogArchiveComparisonStatus.SignInRequired or GogArchiveComparisonStatus.ArchiveChanged)
+                {
+                    _catalog = null;
+                    _loadedOffers.Clear();
+                    FilterProducts(null);
+                }
+            }
+
+            if (next?.Comparison.Status is GogArchiveComparisonStatus.Partial or GogArchiveComparisonStatus.Complete &&
+                id != null && SelectedProduct?.Product.Id == id)
             {
                 _offers = next;
                 Variants = next.Comparison.Variants.Where(variant => variant.ProductId == id)
                     .OrderBy(variant => variant.Platform).ThenBy(variant => variant.Language, StringComparer.Ordinal)
                     .Select(variant => new Variant(variant)).ToArray();
             }
-
             Status = next == null ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination needs review.")
                 : GogArchiveStrings.Get("Comparison." + next.Comparison.Status, next.Comparison.Status.ToString());
             if (next?.Comparison.RetryAt is { } retry)
                 Status += " · " + string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", "Retry after {0:g}"), retry.ToLocalTime());
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Status = GogArchiveStrings.Get("Cancelled", "Check cancelled.");
+            if (!ct.IsCancellationRequested)
+                Status = GogArchiveStrings.Get("Comparison.Unavailable", "GOG metadata unavailable.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCts, request))
+            {
+                _loadCts = null;
+                Refresh();
+            }
+            request.Dispose();
         }
     }
 
-    private void FilterProducts(string? preferred = null)
+    private bool CancelLoad()
     {
-        var selected = preferred ?? SelectedProduct?.Product.Id;
+        var previous = _loadCts;
+        _loadCts = null;
+        previous?.Cancel();
+        return previous != null;
+    }
+
+    private void ClearSelection()
+    {
+        CancelLoad();
+        ClearOffers();
+        Status = string.Empty;
+        Refresh();
+    }
+
+    private void ClearOffers()
+    {
+        _offers = null;
+        Variants = [];
+        SelectedVariant = null;
+    }
+
+    private void FilterProducts(string? selected)
+    {
         var source = _catalog?.Comparison.AccountProducts ?? [];
         var byId = source.ToDictionary(product => product.Id, StringComparer.Ordinal);
         var words = Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        Products = source.Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
+        var products = source.Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
             byId.GetValueOrDefault(product.BaseProductId ?? string.Empty), false, true))
             .Where(item => words.All(word => item.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
             .OrderBy(item => item.FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.IsDlc).ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        SelectedProduct = Products.FirstOrDefault(item => item.Product.Id == selected);
+        _refreshingProducts = true;
+        try
+        {
+            Products = products;
+            SetProperty(ref _selectedProduct, products.FirstOrDefault(item => item.Product.Id == selected), nameof(SelectedProduct));
+        }
+        finally { _refreshingProducts = false; }
     }
 
     private async Task QueueAsync(CancellationToken ct)
     {
-        if (_offers is not { } offers || SelectedVariant?.Plan is not { } plan)
+        if (_disposed || Busy || _offers is not { } offers || SelectedVariant?.Plan is not { } plan ||
+            plan.ProductId != SelectedProduct?.Product.Id)
             return;
         try
         {
             // The picker requests a specific current package. Supersession belongs to the central update action.
             var count = await _queue(offers, plan with { Kind = GogArchivePlanKind.ArchiveCurrentOffer }, ct);
+            ct.ThrowIfCancellationRequested();
             Status = count == 0 ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination or installer offer needs review.")
                 : string.Format(GogArchiveStrings.Get("Queue.Added", "{0} installer sets queued · {1} skipped"), count, 0);
         }
@@ -144,9 +263,19 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase
     private void Refresh()
     {
         OnPropertyChanged(nameof(Busy));
-        foreach (var command in Commands)
-            command.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsQueueing));
+        ReloadCatalog.NotifyCanExecuteChanged();
+        Queue.NotifyCanExecuteChanged();
         Cancel.NotifyCanExecuteChanged();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        CancelLoad();
+        Queue.Cancel();
+        _loadedOffers.Clear();
     }
 
     public sealed class Variant

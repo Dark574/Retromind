@@ -68,7 +68,6 @@ public static class GogArchiveStrings
     public static string InstalledUpdates => Get("Updates.Installed", "Installed games");
     public static string ArchiveUpdates => Get("Updates.Archive", "GOG offline installers");
     public static string QueueMarkedSelection => Get("Updates.QueueMarked", "Queue selected updates");
-    public static string ResolveVariants => Get("Picker.Resolve", "Show variants and owned DLCs");
     public static string ReloadCatalog => Get("Picker.Reload", "Reload GOG library");
     public static string InventoryActions => Get("InventoryActions", "Inventory and management");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
