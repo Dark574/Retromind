@@ -382,7 +382,10 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_cleanupPreview is not { } preview) return;
         string? replacement = null;
         if (previous.Receipt is { } receipt && preview.RemovedGenerations.Contains(receipt.GenerationId))
-            replacement = preview.Overview.Receipts.FirstOrDefault(row => row.GenerationId == receipt.GenerationId)?.Cleanup?.Replacement;
+        {
+            var retired = preview.Overview.Receipts.FirstOrDefault(row => row.GenerationId == receipt.GenerationId);
+            replacement = retired?.Cleanup?.Replacement ?? retired?.RemovalHistory?.Replacement;
+        }
         else if (previous.Reference is { } reference && preview.RemovedOriginals.Contains(new(productId, reference)))
             replacement = preview.Originals.FirstOrDefault(row =>
                 row.State == "Cleaned" && row.Key == new GogOriginalKey(productId, reference))?.Progress?.Replacement;
@@ -631,7 +634,8 @@ public sealed partial class GogArchiveInventoryViewModel
         internal bool HasCompletedRemoval => Receipt?.IsFullyRemoved == true || History.Any(row => row.State == "Cleaned");
         internal bool IsCleanupCandidate => Manual != null || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
             History.Any(row => row.State == "Pending" && row.RetryRevision.HasValue);
-        internal bool CleanupNeedsAttention => HasCompletedRemoval || CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
+        internal bool CleanupNeedsAttention => HasCompletedRemoval || Receipt?.RemovalHistory is { RemovedParts.IsEmpty: false } ||
+            CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
             Cleanup?.Previous.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
             Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged;
@@ -666,10 +670,14 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 var journal = Cleanup?.Previous.Cleanup;
                 var steps = journal != null ? journal.Steps.AsEnumerable() : History.SelectMany(row => row.Progress?.Steps ?? []);
+                var removedFiles = (Receipt?.RemovalHistory?.RemovedParts ?? []).Select(index => Files[index].Name)
+                    .Concat(History.SelectMany(row => row.RecordedRemovedFiles ?? []));
                 return steps.Select(step => (step.OriginalFile ?? Files[step.Index].Name) + " · " +
                     GogArchiveStrings.Get("Cleanup.Step." + step.State, step.State.ToString()) +
                     (step.Failure == GogArchiveCleanupFailure.None ? string.Empty : " · " +
-                        GogArchiveStrings.Get("Cleanup.Failure." + step.Failure, step.Failure.ToString()))).Distinct().ToArray();
+                        GogArchiveStrings.Get("Cleanup.Failure." + step.Failure, step.Failure.ToString())))
+                    .Concat(removedFiles.Select(name => name + " · " + GogArchiveStrings.Get("Cleanup.Step.Removed", "Removed")))
+                    .Distinct().ToArray();
             }
         }
         public bool HasCleanupSteps => CleanupSteps.Count != 0;

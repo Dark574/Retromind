@@ -43,7 +43,8 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
 
 internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null,
     GogOriginalKey? Key = null, string? Generation = null, Guid? RetryRevision = null,
-    IReadOnlyList<string>? Files = null, GogArchiveCleanupProgress? Progress = null);
+    IReadOnlyList<string>? Files = null, GogArchiveCleanupProgress? Progress = null,
+    IReadOnlyList<string>? RecordedRemovedFiles = null);
 
 internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
     string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,

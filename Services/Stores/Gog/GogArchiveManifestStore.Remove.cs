@@ -382,6 +382,7 @@ internal sealed partial class GogArchiveManifestStore
     private GogArchivePackageReceipt WriteCleanupReceipt(Archive archive, GogArchiveOverview overview,
         Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated)
     {
+        updated = updated with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema };
         if (!MatchesOverview(archive, overview, CancellationToken.None))
             throw new CleanupStateException();
         using var folder = archive.OpenDirectory(updated.Assignment.RelativePath) ?? throw new CleanupStateException();
@@ -455,7 +456,7 @@ internal sealed partial class GogArchiveManifestStore
             if (_verified.HasValue)
                 return _verified.Value && IsCurrent();
             _verified = false;
-            if (receipt.Cleanup?.HasRemoval == true || (_directory = OpenCleanupSource(archive, receipt, canRebind)) == null)
+            if (receipt.HasRemoval || (_directory = OpenCleanupSource(archive, receipt, canRebind)) == null)
                 return false;
             try
             {

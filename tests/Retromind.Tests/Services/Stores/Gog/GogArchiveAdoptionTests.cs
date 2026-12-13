@@ -51,7 +51,7 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         Assert.Contains(saved, receipt => receipt is { Platform: GogInstallPlatform.Linux });
         Assert.Equal("123", Assert.Single(saved, receipt => receipt.Assignment.ProductId == "124").Assignment.BaseProductId);
         using var json = JsonDocument.Parse(File.ReadAllText(ReceiptPaths(root)[0]));
-        Assert.Equal(2, json.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(3, json.RootElement.GetProperty("schemaVersion").GetInt32());
         Assert.False(json.RootElement.TryGetProperty("deletionAuthorized", out _));
     }
 

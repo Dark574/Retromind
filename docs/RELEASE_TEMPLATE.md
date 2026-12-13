@@ -55,6 +55,8 @@ Replace this list for each release:
 
 ## 4. Known issues / limitations
 
+<!-- Include the GOG archive compatibility note from CHANGELOG.md in the 0.2.6 release notes. -->
+
 - **Linux only**  
   Windows is not supported at the moment.
 

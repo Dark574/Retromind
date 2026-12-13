@@ -65,8 +65,8 @@ public sealed partial class GogArchiveInventory
                 var current = unchanged.ToLookup(receipt => (receipt.Assignment.ProductId, receipt.SourceDirectory));
                 var coveredGenerations = unchanged.Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal);
                 var recorded = receipts.ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
-                var removedFiles = retired.SelectMany(receipt => receipt.Cleanup!.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed)
-                    .Select(step => (receipt.Assignment.ProductId, receipt.SourceDirectory, receipt.Files[step.Index].RelativePath))).ToHashSet();
+                var removedFiles = retired.SelectMany(receipt => receipt.RemovedPartIndices
+                    .Select(index => (receipt.Assignment.ProductId, receipt.SourceDirectory, receipt.Files[index].RelativePath))).ToHashSet();
                 var bindings = manifest.Assignments.SelectMany(assignment => assignment.BoundInstallers)
                     .ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer);
                 var folderScopes = assignments.Where(assignment => assignment.HasDirectoryScope)
@@ -86,9 +86,9 @@ public sealed partial class GogArchiveInventory
                     return Result(GogArchiveLocalStatus.Changed);
                 foreach (var receipt in receipts)
                     if (_folders.TryGetValue(receipt.SourceDirectory, out var folder))
-                        foreach (var file in receipt.Files)
+                        foreach (var file in receipt.ActiveParts())
                             folder.ImportReceiptFiles.TryAdd(file.RelativePath, []);
-                var receiptOwners = receipts.SelectMany(receipt => receipt.Files.Select(file =>
+                var receiptOwners = receipts.SelectMany(receipt => receipt.ActiveParts().Select(file =>
                     (receipt.SourceDirectory, Name: file.RelativePath, receipt.Assignment.ProductId)))
                     .ToLookup(item => (item.SourceDirectory, item.Name), item => item.ProductId);
                 ApplyIgnoredImports(manifest, receipts);

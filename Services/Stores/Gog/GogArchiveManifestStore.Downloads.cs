@@ -29,9 +29,15 @@ internal sealed partial class GogArchiveManifestStore
         $"({product}-{GogInstallerArchive.GetPlatformName(platform)}-{payloadRevision})";
 
     private static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
-        receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity != null &&
+        receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity != null && IsPublishedGenerationPath(receipt);
+
+    private static bool IsPublishedGenerationPath(GogArchivePackageReceipt receipt) =>
         receipt.SourceDirectory == FromDirectory(FromDirectory(receipt.Assignment.RelativePath, VersionsDirectoryName),
             PublishedGenerationName(receipt.Assignment.ProductId, receipt.Platform, receipt.VersionLabel, receipt.PayloadRevision));
+
+    private static bool CanHaveRemovedGenerationDirectory(GogArchivePackageReceipt receipt) =>
+        receipt.IsFullyRemoved && (IsManagedPublishedGeneration(receipt) ||
+            receipt.RemovalHistory?.ManagedGeneration == true);
 
     internal async Task<GogArchiveDestination> ResolveDestinationAsync(DownloadSettings settings, GogArchiveVolume volume,
         GogArchiveProduct product, GogArchiveProduct? baseProduct, CancellationToken ct)
@@ -97,7 +103,7 @@ internal sealed partial class GogArchiveManifestStore
                     ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, [], CancellationToken.None);
                     foreach (var receipt in receipts.Where(item => item.Assignment.ProductId == productId &&
                         item.Platform == platform && item.PackageRevision == revision &&
-                        item.Cleanup?.HasRemoval != true &&
+                        !item.HasRemoval &&
                         (item.Evidence == GogArchiveReceiptEvidence.Provider ? revision : item.PayloadRevision) == payloadRevision))
                     {
                         using var source = archive.OpenDirectory(receipt.SourceDirectory);
@@ -156,7 +162,7 @@ internal sealed partial class GogArchiveManifestStore
         ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, [], ct);
         var revision = GogInstallerArchive.GetRevision(package);
         var names = GogInstallerArchive.GetSafeFileNames(package);
-        return receipts.Where(receipt => receipt.Cleanup?.HasRemoval != true && SameBinding(receipt.Assignment, assignment) &&
+        return receipts.Where(receipt => !receipt.HasRemoval && SameBinding(receipt.Assignment, assignment) &&
             receipt.PackageRevision == revision && receipt.Platform == package.Platform &&
             IncludesInstaller(snapshot.Assignments, assignment, receipt.SourceDirectory, names))
             .Select(receipt => Path.GetFullPath(Path.Combine(archive.Root, receipt.SourceDirectory)))
@@ -448,6 +454,7 @@ internal sealed partial class GogArchiveManifestStore
 
         void SaveReceipt(GogArchivePackageReceipt value, LinuxFileSystemHelper.FileStamp? expected)
         {
+            value = value with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
             if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(value, archive.Id, assignment.RelativePath, value.FileName))
                 throw new IOException("The GOG installer package receipt is invalid or exceeds the archive limit.");

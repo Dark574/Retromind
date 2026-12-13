@@ -478,6 +478,11 @@ internal sealed partial class GogArchiveManifestStore
                 RemovedFilesStillAbsent(archive, removed.Key.Installer.Directory, removed.Files))
                 .Select(removed => removed.Key).ToHashSet();
             preview = preview with { RemovedGenerations = removedGenerations, RemovedOriginals = removedOriginals };
+            foreach (var receipt in overview.Receipts)
+                foreach (var original in receipt.RemovalHistory?.Originals ?? [])
+                    rows.Add(new(receipt.Assignment.ProductTitle ?? receipt.Assignment.ProductId, original.Installer.FileName,
+                        original.IsComplete ? "Cleaned" : "Protected", original.IsComplete ? null : "Cleanup.Reason.RestoredReceipt",
+                        new(receipt.Assignment.ProductId, original.Installer), Files: original.Files, RecordedRemovedFiles: original.Files));
             var decisions = ReadDecisions(archive, out _);
             var active = decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved).ToDictionary(d => d.Revision);
             var sets = OriginalSets(archive, settings, overview, decisions, ct);
@@ -607,7 +612,10 @@ internal sealed partial class GogArchiveManifestStore
         overview.Receipts.SelectMany(receipt => receipt.OriginalPublications().SelectMany(publication => publication.Originals)
             .Where(link => link.Generation == null && IsCompletedOriginalRemoval(link.Progress, link))
             .Select(link => (new GogOriginalKey(receipt.Assignment.ProductId, link.Installer),
-                (IReadOnlyList<string>)link.Progress!.Steps.Select(step => step.OriginalFile!).ToArray())));
+                (IReadOnlyList<string>)link.Progress!.Steps.Select(step => step.OriginalFile!).ToArray()))
+            .Concat((receipt.RemovalHistory?.Originals ?? []).Where(original => original.IsComplete)
+                .Select(original => (new GogOriginalKey(receipt.Assignment.ProductId, original.Installer),
+                    (IReadOnlyList<string>)original.Files))));
 
     private static bool RemovedFilesStillAbsent(Archive archive, string directory, IEnumerable<string> names)
     {

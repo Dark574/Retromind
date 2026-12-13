@@ -163,7 +163,7 @@ internal sealed partial class GogArchiveManifestStore
                                 issues.Add(new(receiptPath, problem));
                             else if (archive.FindDirectory(receipt.SourceDirectory) == null)
                             {
-                                if (!receipt.IsFullyRemoved || !IsManagedPublishedGeneration(receipt))
+                                if (!CanHaveRemovedGenerationDirectory(receipt))
                                     issues.Add(new(receiptPath, GogArchiveReceiptProblem.Unsafe));
                             }
                             else

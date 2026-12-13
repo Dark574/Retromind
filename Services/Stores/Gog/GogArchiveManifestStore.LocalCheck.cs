@@ -65,7 +65,7 @@ internal sealed partial class GogArchiveManifestStore
                     var recorded = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var receipt in receipts[path])
                     {
-                        foreach (var part in ActiveParts(receipt))
+                        foreach (var part in receipt.ActiveParts())
                         {
                             ct.ThrowIfCancellationRequested();
                             recorded.Add(part.RelativePath);
@@ -147,7 +147,7 @@ internal sealed partial class GogArchiveManifestStore
                         return Result(GogArchiveLocalStatus.Changed);
                     }
                     foreach (var receipt in receipts[path])
-                        foreach (var part in ActiveParts(receipt))
+                        foreach (var part in receipt.ActiveParts())
                         {
                             ct.ThrowIfCancellationRequested();
                             findings.Add(new(GogArchiveLocalFindingKind.MissingInstaller,
@@ -256,13 +256,4 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool SameLocalIdentity(LinuxFileSystemHelper.EntryIdentity recorded, LinuxFileSystemHelper.EntryIdentity current)
         => recorded with { MountId = current.MountId } == current;
-
-    private static IEnumerable<GogArchiveReceiptPart> ActiveParts(GogArchivePackageReceipt receipt)
-    {
-        var removed = receipt.Cleanup?.Steps
-            .Where(step => step.State == GogArchiveCleanupStepState.Removed).Select(step => step.Index).ToHashSet();
-        for (var index = 0; index < receipt.Files.Length; index++)
-            if (removed?.Contains(index) != true)
-                yield return receipt.Files[index];
-    }
 }

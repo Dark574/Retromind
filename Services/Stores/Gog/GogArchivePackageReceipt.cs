@@ -25,6 +25,16 @@ internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, str
 internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed = false);
 internal sealed record GogArchiveDownloadCompletion(Guid Operation, ImmutableArray<string> Predecessors);
 
+// Restored observations carry neither consent nor executable cleanup steps.
+internal sealed record GogArchiveRemovedOriginal(GogArchiveInstallerReference Installer, int FileCount, ImmutableArray<string> Files)
+{
+    internal bool IsComplete => Files.Length == FileCount;
+}
+
+internal sealed record GogArchiveRemovalHistory(ImmutableArray<int> RemovedParts, string? Replacement,
+    ImmutableArray<GogArchiveRemovedOriginal> Originals,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ManagedGeneration = false);
+
 internal sealed record GogArchivePackageReceipt(int SchemaVersion, string ArchiveId, string GenerationId,
     GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
     string? GroupId, string? VersionLabel, string PackageRevision, string PayloadRevision,
@@ -49,9 +59,12 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Guid? PreparedByInstallation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveDownloadCompletion? DownloadCompletion = null)
+    GogArchiveDownloadCompletion? DownloadCompletion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchiveRemovalHistory? RemovalHistory = null)
 {
-    internal const int CurrentSchema = 2;
+    internal const int PreviousSchema = 2;
+    internal const int CurrentSchema = 3;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
@@ -67,8 +80,16 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
             ? this with { PreparedPublications = [.. PreparedPublications.Select(p => p.Operation == publication.Operation ? publication : p)] }
             : this with { OriginalPublication = publication };
 
-    internal bool IsFullyRemoved => Cleanup is { } cleanup && cleanup.Steps.Length == Files.Length &&
-        cleanup.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed);
+    internal IEnumerable<int> RemovedPartIndices => RemovalHistory is { } history ? history.RemovedParts :
+        Cleanup?.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed).Select(step => step.Index) ?? [];
+    internal IEnumerable<GogArchiveReceiptPart> ActiveParts()
+    {
+        var removed = RemovedPartIndices.ToHashSet();
+        return Files.Where((_, index) => !removed.Contains(index));
+    }
+
+    internal bool HasRemoval => Cleanup?.HasRemoval == true || RemovalHistory is { RemovedParts.IsEmpty: false };
+    internal bool IsFullyRemoved => !Files.IsDefaultOrEmpty && RemovedPartIndices.Count() == Files.Length;
 
     internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>
         Evidence == GogArchiveReceiptEvidence.Provider && previous.Evidence == GogArchiveReceiptEvidence.Provider &&

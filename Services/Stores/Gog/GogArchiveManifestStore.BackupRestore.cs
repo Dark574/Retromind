@@ -15,20 +15,43 @@ internal sealed partial class GogArchiveManifestStore
 {
     private static byte[] RestoredMetadata(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
     {
-        if (binding.Receipt is not { } receipt ||
-            receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null } &&
-            receipt.Replaces.IsEmpty)
+        if (binding.Receipt is not { } receipt)
             return file.Bytes;
-        var restored = JsonSerializer.SerializeToUtf8Bytes(receipt with
+        var plain = receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null,
+            InstallCleanup: null, OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null,
+            DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true };
+        if (plain && receipt.SchemaVersion == GogArchivePackageReceipt.CurrentSchema)
+            return file.Bytes;
+        var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } : receipt with
         {
-            Origin = GogArchiveReceiptOrigin.Restored, Predecessors = default, CleanupConsent = null, SourceIdentity = null,
+            SchemaVersion = GogArchivePackageReceipt.CurrentSchema, Origin = GogArchiveReceiptOrigin.Restored,
+            Predecessors = default, CleanupConsent = null, SourceIdentity = null,
             Cleanup = null, InstallCleanup = null, OriginalPublication = null, PreparedPublications = default,
-            PreparedByInstallation = null, DownloadCompletion = null
-        }, JsonOptions);
-        if (restored.Length > MaxReceiptBytes)
-            throw new InvalidDataException("The restored GOG package receipt exceeds the archive limit.");
+            PreparedByInstallation = null, DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
+        };
+        var restored = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
+        if (restored.Length > MaxReceiptBytes || !ValidateReceipt(updated, receipt.ArchiveId, binding.Directory, binding.Name))
+            throw new InvalidDataException("The restored GOG package receipt is invalid or exceeds the archive limit.");
         return restored;
     }
+
+    private static GogArchiveRemovalHistory? RestoredRemovalHistory(GogArchivePackageReceipt receipt)
+    {
+        if (receipt.RemovalHistory is { } history)
+            return history;
+        var parts = receipt.RemovedPartIndices.Order().ToImmutableArray();
+        var originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
+            .Where(link => link.Generation == null && link.Progress != null)
+            .Select(link => new GogArchiveRemovedOriginal(link.Installer, link.FileCount, link.Progress!.Steps
+                .Where(step => step.State == GogArchiveCleanupStepState.Removed)
+                .Select(step => step.OriginalFile!).ToImmutableArray()))
+            .Where(original => !original.Files.IsEmpty).ToImmutableArray();
+        return parts.IsEmpty && originals.IsEmpty ? null : new(parts, parts.IsEmpty ? null : receipt.Cleanup!.Replacement,
+            originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt));
+    }
+
+    private static bool CanRestoreWithoutSource(GogArchiveBackupBinding binding) =>
+        binding.Receipt is { } receipt && CanHaveRemovedGenerationDirectory(receipt);
 
     internal Task<GogArchiveRestorePlan> PreviewBackupRestoreAsync(DownloadSettings selection, GogArchiveBackupData backup,
         CancellationToken ct) => Task.Run(() =>
@@ -134,7 +157,7 @@ internal sealed partial class GogArchiveManifestStore
             // Inspect the named metadata only. In particular, never open files listed inside a receipt.
             var sourceMissing = FindDirectory(binding.SourceDirectory) == null;
             if (FindDirectory(binding.Directory) is not { } expected ||
-                sourceMissing && (binding.Receipt is not { IsFullyRemoved: true } retired || !IsManagedPublishedGeneration(retired)))
+                sourceMissing && !CanRestoreWithoutSource(binding))
                 return GogArchiveRestoreState.MissingDirectory;
             using var directory = archive.OpenDirectory(binding.Directory);
             if (directory == null || directory.Identity != expected)
@@ -142,15 +165,13 @@ internal sealed partial class GogArchiveManifestStore
             if (directory.ObserveFile(binding.Name) is { } existing)
             {
                 // Compare exact bytes. A damaged or unrecognized file is still protected as existing content.
-                var restored = sourceMissing ? file.Bytes : RestoredMetadata(file, binding);
+                var restored = RestoredMetadata(file, binding);
                 if (existing.Size != file.Bytes.Length && existing.Size != restored.Length)
                     return GogArchiveRestoreState.Conflict;
                 var current = ReadStableMetadata(directory, binding.Name, Math.Max(file.Bytes.Length, restored.Length), existing);
                 return current.AsSpan().SequenceEqual(file.Bytes) || current.AsSpan().SequenceEqual(restored)
                     ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
             }
-            if (sourceMissing)
-                return GogArchiveRestoreState.Protected;
             return assignmentRows[binding.Assignments[0].ProductId].State switch
             {
                 GogArchiveRestoreState.Identical => GogArchiveRestoreState.Missing,
@@ -260,7 +281,9 @@ internal sealed partial class GogArchiveManifestStore
             {
                 ct.ThrowIfCancellationRequested();
                 var binding = plan.Backup.Bindings[row.Key];
-                if (!now[row.Key].CanSelect || !DirectoryStillReviewed(binding.Directory) || !DirectoryStillReviewed(binding.SourceDirectory) ||
+                var mayBeMissing = CanRestoreWithoutSource(binding);
+                if (!now[row.Key].CanSelect || !DirectoryStillReviewed(binding.Directory) ||
+                    !DirectoryStillReviewed(binding.SourceDirectory, mayBeMissing) ||
                     binding.Assignments.Any(assignment =>
                     !committed.TryGetValue(assignment.ProductId, out var entry) || !SameBinding(assignment, entry)))
                 {
@@ -280,12 +303,12 @@ internal sealed partial class GogArchiveManifestStore
                         VerifyManifest();
                         VerifyDirectory(binding.Directory);
                         if (binding.SourceDirectory != binding.Directory)
-                            VerifyDirectory(binding.SourceDirectory);
+                            VerifyDirectory(binding.SourceDirectory, mayBeMissing);
                     }, directory);
                     VerifyManifest(observeCancellation: false);
                     VerifyDirectory(binding.Directory);
                     if (binding.SourceDirectory != binding.Directory)
-                        VerifyDirectory(binding.SourceDirectory);
+                        VerifyDirectory(binding.SourceDirectory, mayBeMissing);
                     results.Add(new(row.Key, GogArchiveRestoreOutcome.Restored));
                 }
                 catch (GogArchiveVolumeException)
@@ -293,15 +316,17 @@ internal sealed partial class GogArchiveManifestStore
                     results.Add(new(row.Key, visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed));
                     return Finish(GogArchiveRestoreStatus.Failed);
                 }
-                catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
+                catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException or InvalidDataException)
                 {
                     results.Add(new(row.Key, visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed));
                 }
             }
             return Finish(GogArchiveRestoreStatus.Finished);
 
-            bool DirectoryStillReviewed(string path) => plan.Directories.GetValueOrDefault(path) is { } reviewedDirectory &&
-                latest.Directories.GetValueOrDefault(path) == reviewedDirectory;
+            bool DirectoryStillReviewed(string path, bool mayBeMissing = false) =>
+                plan.Directories.TryGetValue(path, out var reviewedDirectory) &&
+                latest.Directories.TryGetValue(path, out var currentDirectory) &&
+                (mayBeMissing || reviewedDirectory != null) && currentDirectory == reviewedDirectory;
 
             void VerifyManifest(bool observeCancellation = true)
             {
@@ -312,9 +337,10 @@ internal sealed partial class GogArchiveManifestStore
                     throw new IOException("The archive manifest changed during restore.");
             }
 
-            void VerifyDirectory(string path)
+            void VerifyDirectory(string path, bool mayBeMissing = false)
             {
-                if (latest.Directories.GetValueOrDefault(path) is not { } expected || archive.FindDirectory(path) != expected)
+                if (!latest.Directories.TryGetValue(path, out var expected) || !mayBeMissing && expected == null ||
+                    archive.FindDirectory(path) != expected)
                     throw new IOException("The archive restore directory changed.");
             }
         }

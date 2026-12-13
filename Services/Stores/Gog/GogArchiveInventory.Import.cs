@@ -120,10 +120,12 @@ public sealed partial class GogArchiveInventory
                         receiptDirectories.Select(folder => folder.RelativePath), ct);
                     foreach (var receipt in index.Receipts)
                     {
+                        if (receipt.IsFullyRemoved)
+                            continue;
                         if (_folders.TryGetValue(receipt.SourceDirectory, out var source))
                         {
                             source.ImportReceipts.Add(receipt.Assignment.ProductId);
-                            foreach (var file in receipt.Files)
+                            foreach (var file in receipt.ActiveParts())
                             {
                                 if (!source.ImportReceiptFiles.TryGetValue(file.RelativePath, out var products))
                                     source.ImportReceiptFiles.Add(file.RelativePath, products = new(StringComparer.Ordinal));

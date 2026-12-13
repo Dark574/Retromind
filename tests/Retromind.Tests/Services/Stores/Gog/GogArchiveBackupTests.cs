@@ -239,6 +239,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
     [InlineData("duplicate")]
     [InlineData("archive-id")]
     [InlineData("manipulated-package")]
+    [InlineData("unknown-package-version")]
     [InlineData("volume-marker")]
     [InlineData("unknown-version")]
     public async Task RecomputedZipHashesDoNotAuthorizeUntrustedNamesOrManifests(string damage)
@@ -252,11 +253,14 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
             var index = ReadNode(zip, MetadataBackupService.ArchiveIndexEntryName);
             var files = index["files"]!.AsArray();
             var entry = files.First(item => item!["path"]!.GetValue<string>().Contains(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))!;
-            if (damage == "manipulated-package")
+            if (damage is "manipulated-package" or "unknown-package-version")
             {
                 var name = MetadataBackupService.ArchiveFilePrefix + entry["path"]!.GetValue<string>();
                 var data = ReadNode(zip, name);
-                data["sourceDirectory"] = "../outside";
+                if (damage == "manipulated-package")
+                    data["sourceDirectory"] = "../outside";
+                else
+                    data["schemaVersion"] = 923;
                 entry["sha256"] = Replace(zip, name, data);
             }
             else if (damage == "archive-id")

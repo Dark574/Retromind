@@ -162,8 +162,8 @@ internal sealed partial class GogArchiveManifestStore
                                     !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
                                         receipt.Files.Select(part => part.RelativePath)))
                                     return false; // An earlier, no longer registered assignment.
-                                if (receipt.SourceDirectory != path && !(receipt.IsFullyRemoved &&
-                                    IsManagedPublishedGeneration(receipt) && archive.FindDirectory(receipt.SourceDirectory) == null))
+                                if (receipt.SourceDirectory != path && !(CanHaveRemovedGenerationDirectory(receipt) &&
+                                    archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
                                 return true;
                             });

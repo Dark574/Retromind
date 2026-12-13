@@ -54,6 +54,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Preserve confirmed GOG installer removals when restoring archive metadata, even if the empty version folder was removed. Files added later at the same path remain visible and protected.
 - Resume GOG archive cleanup after a restart or temporary archive interruption, even if the successful download was removed from the queue history. Each DLC keeps its own installation result.
 - Keep ignored GOG installer sets out of resumed verification and prevent a new package receipt if the set is ignored before it is saved.
 - Manually remove explicitly assigned GOG originals with a fully verified replacement, including separate byte-identical copies. Interrupted removals keep their recorded progress and leave uncertain files protected.
@@ -81,6 +82,12 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - release Comet when Retromind closes so GOG integration is available after restarting, even while a game is still running
 - recheck the Windows prefix before a prepared GOG game starts after a cancelled close
 
+### GOG archive compatibility
+
+Retromind 0.2.6 reads existing version 2 package receipts and writes version 3 receipts when saving installer
+or cleanup metadata. Use a separate installer folder if you go back to 0.2.5. That release uses the older
+archive layout and can still write installer files into a shared folder. Keep a metadata backup created with
+0.2.5 for rollback. Its restore supports the version 1 backup format.
 
 ---
 

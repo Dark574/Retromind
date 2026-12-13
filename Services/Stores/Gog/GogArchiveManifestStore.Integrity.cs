@@ -86,9 +86,8 @@ internal sealed partial class GogArchiveManifestStore
             // then compare that observation with every generation that documents it.
             var files = receipts.SelectMany(receipt =>
             {
-                var removed = receipt.Cleanup?.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed)
-                    .Select(step => step.Index).ToHashSet();
-                return receipt.Files.Select((part, index) => (Receipt: receipt, Part: part, Removed: removed?.Contains(index) == true));
+                var removed = receipt.RemovedPartIndices.ToHashSet();
+                return receipt.Files.Select((part, index) => (Receipt: receipt, Part: part, Removed: removed.Contains(index)));
             }).GroupBy(item => (item.Receipt.SourceDirectory, item.Part.RelativePath)).ToArray();
             total = files.Length;
             progress?.Report(new(completed, total, bytes));

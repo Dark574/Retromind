@@ -348,6 +348,11 @@ keyring writers are coordinated across multiple Retromind processes.
   remount. Otherwise the recorded unique Linux mount, boot and directory identities must still match.
   Marker recovery requires the keep-all retention setting in the running and persisted profile before
   publishing the marker without replacing any existing directory entry.
+  Package receipt schema 3 separates confirmed removal history from executable cleanup and completion
+  state. The store still reads schema 2. A restored receipt can retain confirmed file steps without carrying
+  forward approvals or pending work. A receipt for an entirely removed managed generation can be restored
+  into the confirmed product directory when its generation directory is gone. Files that appear again at
+  recorded paths are treated as new local findings.
 - the manifest is limited to 64 KiB and each library/settings JSON entry retains a 512 MiB compatibility
   ceiling. Entry streams must end at their declared size and are rejected on the first trailing byte instead
   of being copied without a bound. Listing, retention, and post-write validation hash and parse entries without
