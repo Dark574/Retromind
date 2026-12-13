@@ -26,14 +26,23 @@
                       IsChecked="{Binding OnlyNewInNode}"
                       Content="{Binding OnlyNewInNodeText}"/>
 
-            <TextBox Grid.Row="1"
-                     Grid.Column="0"
-                     Grid.ColumnSpan="2"
-                     Margin="0,8,0,0"
-                     Height="30"
-                     VerticalContentAlignment="Center"
-                     Text="{Binding SearchText}"
-                     PlaceholderText="{Binding SearchPlaceholderText}"/>
+            <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+                <TextBox Height="30"
+                         VerticalContentAlignment="Center"
+                         Text="{Binding SearchText}"
+                         PlaceholderText="{Binding SearchPlaceholderText}"/>
+                <ComboBox Grid.Column="1" Margin="10,0,0,0" MaxWidth="340"
+                          IsVisible="{Binding ShowCollectionFilter}"
+                          ItemsSource="{Binding CollectionFilters}"
+                          SelectedItem="{Binding SelectedCollectionFilter, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding CollectionFilterLabel}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:StoreCollectionFilterOption">
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </Grid>
             <TextBlock Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasCatalogNotice}"
                        Text="{Binding CatalogNotice}" TextWrapping="Wrap" Margin="0,8,0,0"/>
         </Grid>

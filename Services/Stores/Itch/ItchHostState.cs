@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using Retromind.Helpers;
 
@@ -103,37 +102,6 @@ internal sealed class ItchHostState(string? stateHome, string portableRoot)
         }
 
         internal bool HasSession() => LinuxFileSystemHelper.ReadEntryIdentity(PathToSession) != null;
-
-        internal ItchCollectionPreference ReadCollectionPreference(long accountId)
-        {
-            var path = CollectionPreferencePath(accountId);
-            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(anchor, path, singleLink: true);
-            if (entry == null)
-                return ItchCollectionPreference.Disabled;
-            RequirePrivate(path, FileModePrivate);
-            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
-            try
-            {
-                return JsonSerializer.Deserialize<ItchCollectionPreference>(stream)?.Normalize() ?? ItchCollectionPreference.Disabled;
-            }
-            catch (JsonException)
-            {
-                throw new ItchException(ItchFailure.Storage);
-            }
-        }
-
-        internal void SaveCollectionPreference(long accountId, ItchCollectionPreference preference)
-        {
-            StoreDirectoryDeletionHelper.WriteRegularChildAtomically(anchor, CollectionPreferencePath(accountId), stream =>
-            {
-                JsonSerializer.Serialize(stream, preference.Normalize());
-                ((FileStream)stream).Flush(flushToDisk: true);
-            }, singleLink: true);
-            LinuxFileSystemHelper.FlushDirectory(anchor.Path);
-        }
-
-        private string CollectionPreferencePath(long accountId) => Path.Combine(anchor.Path,
-            $"collections-{accountId.ToString(System.Globalization.CultureInfo.InvariantCulture)}.json");
 
         internal void ClearSession()
         {

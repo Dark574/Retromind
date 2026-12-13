@@ -28,7 +28,13 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _onlyNewInNode = true;
 
+    [ObservableProperty]
+    private StoreCollectionFilterOption? _selectedCollectionFilter;
+
     public RangeObservableCollection<GogPickerGameEntry> FilteredGames { get; } = new();
+    public IReadOnlyList<StoreCollectionFilterOption> CollectionFilters { get; }
+    public bool ShowCollectionFilter => CollectionFilters.Count > 1;
+    public string CollectionFilterLabel => T("Itch.Picker.CollectionFilter", "Filter by collection");
 
     public string DialogTitleText => _singleSelection
         ? string.Format(
@@ -53,7 +59,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         CultureInfo.CurrentCulture,
         T("Store.Picker.SearchPlaceholderFormat", "Search by title, {0} ID, or platform..."),
         _providerDisplayName);
-    public string SelectAllFilteredText => T("Gog.Picker.SelectAllFiltered", "Select all filtered");
+    public string SelectAllFilteredText => _isItch ? T("Itch.Picker.SelectAllShown", "Select all shown") : T("Gog.Picker.SelectAllFiltered", "Select all filtered");
     public string ClearFilteredSelectionText => T("Gog.Picker.ClearSelection", "Clear selection");
     public string EmptyStateText => T("Gog.Picker.EmptyState", "No matches for the current filter.");
     public string AddSelectionText => _singleSelection
@@ -101,7 +107,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         _isItch = providerId == StoreProviderIds.Itch;
         CatalogNotice = catalogNotice ?? "";
         _providerDisplayName = providerDisplayName.Trim();
-        _onlyNewInNode = !singleSelection;
+        _onlyNewInNode = !singleSelection && !_isItch;
         _searchText = initialSearchText?.Trim() ?? string.Empty;
 
         var existingIds = existingInTargetNode ?? new HashSet<string>(StringComparer.Ordinal);
@@ -136,6 +142,17 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
             .ThenBy(e => e.StoreGameId, StringComparer.Ordinal)
             .ToArray();
 
+        CollectionFilters = _isItch
+            ? [new StoreCollectionFilterOption(null, T("Itch.Picker.AllGames", "All games")),
+                .. _allEntries.SelectMany(entry => entry.Game.Collections)
+                    .DistinctBy(collection => collection.Id)
+                    .OrderBy(collection => collection.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(collection => collection.Id)
+                    .Select(collection => new StoreCollectionFilterOption(collection.Id, collection.IsPrivate
+                        ? string.Format(T("Itch.Collections.Private", "{0} (private)"), collection.Title) : collection.Title))]
+            : [];
+        _selectedCollectionFilter = CollectionFilters.FirstOrDefault();
+
         foreach (var entry in _allEntries)
             entry.SelectionChanged += OnEntrySelectionChanged;
 
@@ -150,6 +167,8 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
     partial void OnSearchTextChanged(string value) => ScheduleFilter();
 
     partial void OnOnlyNewInNodeChanged(bool value) => ScheduleFilter();
+
+    partial void OnSelectedCollectionFilterChanged(StoreCollectionFilterOption? value) => ApplyFilterCore();
 
     public IReadOnlyList<StoreGameRecord> GetSelectedGames()
         => _allEntries.Where(e => e.IsSelected).Select(e => e.Game).ToList();
@@ -236,6 +255,9 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         if (OnlyNewInNode)
             query = query.Where(entry => !entry.ExistsInTargetNode);
 
+        if (SelectedCollectionFilter?.CollectionId is { } collectionId)
+            query = query.Where(entry => entry.Game.Collections.Any(collection => collection.Id == collectionId));
+
         var filter = SearchText?.Trim();
         if (!string.IsNullOrWhiteSpace(filter))
         {
@@ -268,6 +290,8 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
     }
 
 }
+
+public sealed record StoreCollectionFilterOption(long? CollectionId, string Label);
 
 public partial class GogPickerGameEntry : ObservableObject
 {

@@ -2191,14 +2191,17 @@ settings. The portable library stores the itch.io Game-ID. Cached catalog eviden
 bundle membership, free listings and collections. Import and linking share the desktop picker and check identity
 across the library.
 
-Collection import is opt-in. The host profile stores the import mode and selected collection IDs per account
-independently of the disposable login session. The list uses `profile:collections` and the read-only
-`collection:view` scope covers collection contents. Butler fetches upstream pages and Retromind follows the local
-RPC cursor. Butler 15.32.0 caps refreshes at 2,000 games per collection, so the picker reports possible truncation
-when it reaches that limit. The picker merges all retrieved memberships by Game-ID. Imported or explicitly linked
-items keep collection IDs and access evidence from that import. Private collection titles stay in the host cache
-and in the picker. Membership changes on itch.io never delete a local library item. Later installation must verify
-the available uploads and access for the current account.
+The itch.io picker loads owned keys, bundles and all readable collections into one catalog. The list uses
+`profile:collections` and the read-only `collection:view` scope covers collection contents. Butler fetches upstream
+pages and Retromind follows the local RPC cursor. Butler 15.32.0 caps refreshes at 2,000 games per collection, so the
+picker reports possible truncation when it reaches that limit. The catalog merges all retrieved memberships by
+Game-ID. The picker starts on **All games** and filters the displayed rows by collection without changing the
+selection. Bulk selection marks the eligible rows in the current view. Confirming the selection imports the marked
+games, including any marked in other filter views. Old collection preferences are ignored.
+
+Imported or explicitly linked items keep collection IDs and access evidence from that import. Private collection
+titles stay in the host cache and in the picker. Membership changes on itch.io never delete a local library item.
+Later installation must verify the available uploads and access for the current account.
 
 ## Automated tests
 

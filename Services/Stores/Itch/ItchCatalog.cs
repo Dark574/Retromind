@@ -17,7 +17,7 @@ internal static class ItchCatalog
     // Butler 15.32.0 limits its upstream refresh even when the RPC cursor has been exhausted.
     private const int CollectionFetchLimit = 2000;
 
-    internal static async Task<IReadOnlyList<StoreGameCollection>> ReadCollectionsAsync(IItchButler rpc, long profileId,
+    private static async Task<IReadOnlyList<StoreGameCollection>> ReadCollectionsAsync(IItchButler rpc, long profileId,
         bool offline, CancellationToken ct)
     {
         var collections = new Dictionary<long, StoreGameCollection>();
@@ -31,8 +31,8 @@ internal static class ItchCatalog
         return collections.Values.ToArray();
     }
 
-    internal static async Task<ItchCatalogSnapshot> ReadAsync(IItchButler rpc, long profileId, bool offline, ItchCollectionPreference preference,
-        IProgress<int>? progress, CancellationToken ct)
+    internal static async Task<ItchCatalogSnapshot> ReadAsync(IItchButler rpc, long profileId, bool offline,
+        IProgress<int>? progress, CancellationToken ct, bool includeCollections = true)
     {
         var games = new Dictionary<long, StoreGameRecord>();
         var partial = false;
@@ -54,16 +54,13 @@ internal static class ItchCatalog
         }
         catch (ItchException ex) when (ex.Failure == ItchFailure.Forbidden) { partial = true; }
 
-        if (preference.Mode == ItchCollectionMode.All || preference.Mode == ItchCollectionMode.Selected && preference.Ids.Length > 0)
+        if (includeCollections)
         {
             try
             {
                 var collections = await ReadCollectionsAsync(rpc, profileId, offline, ct).ConfigureAwait(false);
-                var selected = preference.Ids.ToHashSet();
                 foreach (var collection in collections)
                 {
-                    if (preference.Mode == ItchCollectionMode.Selected && !selected.Contains(collection.Id))
-                        continue;
                     try
                     {
                         var count = 0;

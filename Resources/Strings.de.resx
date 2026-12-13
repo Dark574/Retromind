@@ -3899,16 +3899,10 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Availability.Free" xml:space="preserve"><value>Als kostenlos gelistet</value></data>
     <data name="Itch.Availability.Bundle" xml:space="preserve"><value>Bundle · noch nicht beansprucht</value></data>
     <data name="Itch.Availability.Collection" xml:space="preserve"><value>In einer Sammlung</value></data>
-    <data name="Itch.Collections.Title" xml:space="preserve"><value>Sammlungen beim Bibliotheksimport</value></data>
-    <data name="Itch.Collections.Load" xml:space="preserve"><value>Sammlungen und Auswahl laden</value></data>
-    <data name="Itch.Collections.Save" xml:space="preserve"><value>Sammlungsauswahl speichern</value></data>
-    <data name="Itch.Collections.None" xml:space="preserve"><value>Ohne Sammlungen</value></data>
-    <data name="Itch.Collections.All" xml:space="preserve"><value>Alle Sammlungen</value></data>
-    <data name="Itch.Collections.Selected" xml:space="preserve"><value>Ausgewählte Sammlungen</value></data>
+    <data name="Itch.Picker.CollectionFilter" xml:space="preserve"><value>Nach Sammlung filtern</value></data>
+    <data name="Itch.Picker.AllGames" xml:space="preserve"><value>Alle Spiele</value></data>
+    <data name="Itch.Picker.SelectAllShown" xml:space="preserve"><value>Alle angezeigten auswählen</value></data>
     <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (privat)</value></data>
-    <data name="Itch.Collections.Offline" xml:space="preserve"><value>Offline · gespeicherte Sammlungen werden angezeigt.</value></data>
-    <data name="Itch.Collections.Empty" xml:space="preserve"><value>Dieses Konto hat keine Sammlungen.</value></data>
-    <data name="Itch.Collections.Saved" xml:space="preserve"><value>Sammlungsauswahl gespeichert.</value></data>
     <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io hat den Zugriff auf einige Sammlungen verweigert. Falls du dich vor Einführung des Sammlungsimports angemeldet hast, melde dich lokal ab und erneut an, um den Lesezugriff zu erlauben.</value></data>
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>Kein Download-Key gefunden</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler kann bis zu 2.000 Titel pro Sammlung lesen. Eine Sammlung ist möglicherweise unvollständig.</value></data>

@@ -3897,16 +3897,10 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Availability.Free" xml:space="preserve"><value>Listed as free</value></data>
     <data name="Itch.Availability.Bundle" xml:space="preserve"><value>Bundle · unclaimed</value></data>
     <data name="Itch.Availability.Collection" xml:space="preserve"><value>In a collection</value></data>
-    <data name="Itch.Collections.Title" xml:space="preserve"><value>Collections in library import</value></data>
-    <data name="Itch.Collections.Load" xml:space="preserve"><value>Load collections and preferences</value></data>
-    <data name="Itch.Collections.Save" xml:space="preserve"><value>Save collection preferences</value></data>
-    <data name="Itch.Collections.None" xml:space="preserve"><value>Exclude collections</value></data>
-    <data name="Itch.Collections.All" xml:space="preserve"><value>All collections</value></data>
-    <data name="Itch.Collections.Selected" xml:space="preserve"><value>Selected collections</value></data>
+    <data name="Itch.Picker.CollectionFilter" xml:space="preserve"><value>Filter by collection</value></data>
+    <data name="Itch.Picker.AllGames" xml:space="preserve"><value>All games</value></data>
+    <data name="Itch.Picker.SelectAllShown" xml:space="preserve"><value>Select all shown</value></data>
     <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (private)</value></data>
-    <data name="Itch.Collections.Offline" xml:space="preserve"><value>Offline · showing saved collections.</value></data>
-    <data name="Itch.Collections.Empty" xml:space="preserve"><value>This account has no collections.</value></data>
-    <data name="Itch.Collections.Saved" xml:space="preserve"><value>Collection preferences saved.</value></data>
     <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied access to some collections. If you signed in before collection import was added, sign out locally and sign in again to grant read access.</value></data>
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>No download key found</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler can read up to 2,000 titles per collection. A collection may be incomplete.</value></data>

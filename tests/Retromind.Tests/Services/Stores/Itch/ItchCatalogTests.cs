@@ -9,8 +9,6 @@ namespace Retromind.Tests.Services.Stores.Itch;
 
 public sealed class ItchCatalogTests
 {
-    private static readonly ItchCollectionPreference AllCollections = new(ItchCollectionMode.All, []);
-
     [Fact]
     public async Task CombinesPagedTitlesAndKeepsCollectionAndBundleEvidenceSeparate()
     {
@@ -35,7 +33,7 @@ public sealed class ItchCatalogTests
             }));
         });
 
-        var catalog = await ItchCatalog.ReadAsync(butler, 42, offline: false, AllCollections, null, default);
+        var catalog = await ItchCatalog.ReadAsync(butler, 42, offline: false, null, default);
         var games = catalog.Games.ToDictionary(game => game.StoreGameId);
         Assert.Equal(5, games.Count);
         Assert.Equal(StoreGameAvailability.Owned | StoreGameAvailability.InCollection, games["101"].Availability);
@@ -65,36 +63,29 @@ public sealed class ItchCatalogTests
         Assert.DoesNotContain("Private backlog", imported.CustomFields.Values);
         using var picker = new GogPickerDialogViewModel(catalog.Games, new HashSet<string> { "105" },
             new Dictionary<string, int>(), providerId: StoreProviderIds.Itch, providerDisplayName: "itch.io");
-        Assert.DoesNotContain(picker.FilteredGames, game => game.StoreGameId == "105");
+        var existing = Assert.Single(picker.FilteredGames, game => game.StoreGameId == "105");
+        Assert.False(existing.IsSelectionEnabled);
         Assert.Equal(StoreLinkChangeBlockReason.AlreadyLinked, StoreLinkChangeService.GetBlockReason(imported, StoreProviderIds.Itch));
     }
 
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 1)]
-    public async Task OnlyChosenCollectionsAreFetched(bool enabled, int expectedReads)
+    [Fact]
+    public async Task CatalogFetchesAllCollectionsByDefaultIncludingUntaggedFreeGames()
     {
-        int listReads = 0;
         var requested = new List<long>();
         await using var butler = new FakeButler((method, parameters, _) =>
         {
-            if (method == ItchRpcMethod.Collections)
-                listReads++;
             if (method == ItchRpcMethod.CollectionGames)
                 requested.Add(parameters.GetProperty("collectionId").GetInt64());
             return Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
             {
                 ItchRpcMethod.Collections => new { items = new[] { new { id = 60 }, new { id = 61 } } },
-                ItchRpcMethod.CollectionGames => new { items = new[] { Row(101, price: 0, untagged: true) } },
+                ItchRpcMethod.CollectionGames => new { items = new[] { Row((int)requested[^1], price: 0, untagged: true) } },
                 _ => new { items = Array.Empty<object>() }
             }));
         });
-        var preference = enabled ? new ItchCollectionPreference(ItchCollectionMode.Selected, [61, 999]) : ItchCollectionPreference.Disabled;
-        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, preference, null, default);
-        Assert.Equal(expectedReads, listReads);
-        Assert.Equal(expectedReads, requested.Count);
-        Assert.All(requested, id => Assert.Equal(61, id));
-        Assert.Equal(expectedReads, catalog.Games.Count);
+        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, null, default);
+        Assert.Equal([60L, 61L], requested);
+        Assert.Equal(2, catalog.Games.Count);
         Assert.All(catalog.Games, title => Assert.Equal(StoreGameAvailability.Free | StoreGameAvailability.InCollection, title.Availability));
     }
 
@@ -117,7 +108,7 @@ public sealed class ItchCatalogTests
                 ? new { items = new[] { new { id = 60 } } } : new { items = Array.Empty<object>() }));
         });
 
-        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, AllCollections, null, default);
+        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, null, default);
         Assert.Equal(20, pages);
         Assert.Equal(2000, catalog.Games.Count);
         Assert.True(catalog.CollectionLimitReached);
@@ -137,7 +128,7 @@ public sealed class ItchCatalogTests
                 _ => new { items = Array.Empty<object>() }
             }));
         });
-        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, AllCollections, null, default);
+        var catalog = await ItchCatalog.ReadAsync(butler, 42, false, null, default);
         Assert.True(catalog.CollectionAccessDenied);
         Assert.True(catalog.IsPartial);
         Assert.Equal(StoreGameAvailability.InCollection, Assert.Single(catalog.Games).Availability);
@@ -154,7 +145,7 @@ public sealed class ItchCatalogTests
             return Task.FromResult(JsonSerializer.SerializeToElement<object>(method == ItchRpcMethod.OwnedKeys
                 ? new { items = new[] { Row(101) } } : new { items = Array.Empty<object>() }));
         });
-        var catalog = await ItchCatalog.ReadAsync(butler, 42, offline: true, AllCollections, null, default);
+        var catalog = await ItchCatalog.ReadAsync(butler, 42, offline: true, null, default);
         Assert.True(catalog.IsOffline);
         Assert.True(catalog.IsPartial);
         Assert.Equal(StoreGameAvailability.Owned, Assert.Single(catalog.Games).Availability);
@@ -215,12 +206,12 @@ public sealed class ItchCatalogTests
             calls++;
             return Task.FromResult(JsonSerializer.SerializeToElement(new { items = new[] { Row(101) }, nextCursor = "same" }));
         });
-        await Assert.ThrowsAsync<ItchException>(() => ItchCatalog.ReadAsync(repeating, 42, false, AllCollections, null, default));
+        await Assert.ThrowsAsync<ItchException>(() => ItchCatalog.ReadAsync(repeating, 42, false, null, default));
         Assert.Equal(2, calls);
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ItchCatalog.ReadAsync(repeating, 42, false, AllCollections, null, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ItchCatalog.ReadAsync(repeating, 42, false, null, cts.Token));
         Assert.Equal(2, calls);
     }
 

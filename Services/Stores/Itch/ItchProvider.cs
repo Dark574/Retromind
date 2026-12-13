@@ -11,8 +11,6 @@ namespace Retromind.Services.Stores.Itch;
 
 internal enum ItchConnection { SignedOut, Online, Offline, InvalidCredentials }
 internal sealed record ItchAccount(ItchConnection Connection, StoreAccountInfo? Profile = null);
-internal sealed record ItchCollectionSettings(ItchCollectionPreference Preference, IReadOnlyList<StoreGameCollection> Collections,
-    bool IsOffline, bool AccessDenied = false);
 
 internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
     Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> startButler) : IStoreAuthProvider, IStoreLibraryProvider
@@ -99,41 +97,10 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
         (await GetCatalogAsync(null, ct, includeCollections: false).ConfigureAwait(false)).Games.Where(game =>
             game.Availability.HasFlag(StoreGameAvailability.Owned)).ToArray();
 
-    internal Task<ItchCatalogSnapshot> GetCatalogAsync(IProgress<int>? progress, CancellationToken ct, bool includeCollections = true) =>
-        WithCatalogSessionAsync(null, (butler, workspace, id, offline, token) => ItchCatalog.ReadAsync(butler, id, offline,
-            includeCollections ? workspace.ReadCollectionPreference(id) : ItchCollectionPreference.Disabled, progress, token), ct);
+    internal Task<ItchCatalogSnapshot> GetCatalogAsync(IProgress<int>? progress, CancellationToken ct) =>
+        GetCatalogAsync(progress, ct, includeCollections: true);
 
-    internal Task<ItchCollectionSettings> GetCollectionSettingsAsync(string accountId, CancellationToken ct) =>
-        WithCatalogSessionAsync(accountId, async (butler, workspace, id, offline, token) =>
-        {
-            var preference = workspace.ReadCollectionPreference(id);
-            try
-            {
-                var collections = await ItchCatalog.ReadCollectionsAsync(butler, id, offline, token).ConfigureAwait(false);
-                return new ItchCollectionSettings(preference, collections, offline);
-            }
-            catch (ItchException ex) when (ex.Failure == ItchFailure.Forbidden)
-            {
-                return new ItchCollectionSettings(preference, [], offline, AccessDenied: true);
-            }
-        }, ct);
-
-    internal Task SaveCollectionPreferenceAsync(string accountId, ItchCollectionPreference preference, CancellationToken ct) =>
-        RunAsync(async (workspace, token) =>
-        {
-            if (!workspace.HasSession())
-                throw new ItchException(ItchFailure.SignedOut);
-            await using var butler = await StartAsync(workspace, token).ConfigureAwait(false);
-            var profile = await ReadSavedProfileAsync(butler, token).ConfigureAwait(false);
-            if (profile == null || MapProfile(profile.Value).AccountId != accountId)
-                throw new ItchException(ItchFailure.SignedOut);
-            token.ThrowIfCancellationRequested();
-            workspace.SaveCollectionPreference(ItchJson.Number(profile.Value, "id"), preference);
-            return true;
-        }, ct);
-
-    private Task<T> WithCatalogSessionAsync<T>(string? accountId,
-        Func<IItchButler, ItchHostState.Workspace, long, bool, CancellationToken, Task<T>> read, CancellationToken ct) =>
+    private Task<ItchCatalogSnapshot> GetCatalogAsync(IProgress<int>? progress, CancellationToken ct, bool includeCollections) =>
         RunAsync(async (workspace, token) =>
         {
             if (!workspace.HasSession())
@@ -145,19 +112,20 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
                 var account = await ReadAccountAsync(butler, token).ConfigureAwait(false);
                 if (account.Connection == ItchConnection.InvalidCredentials)
                     throw new ItchException(ItchFailure.InvalidCredentials);
-                if (account.Profile == null || accountId != null && account.Profile.AccountId != accountId)
+                if (account.Profile == null)
                     throw new ItchException(ItchFailure.SignedOut);
                 var id = long.Parse(account.Profile.AccountId, System.Globalization.CultureInfo.InvariantCulture);
                 if (account.Connection == ItchConnection.Online)
                     fallbackProfileId = id;
-                return await read(butler, workspace, id, account.Connection == ItchConnection.Offline, token)
+                return await ItchCatalog.ReadAsync(butler, id, account.Connection == ItchConnection.Offline, progress, token, includeCollections)
                     .ConfigureAwait(false);
             }
             catch (ItchException ex) when (ex.Failure == ItchFailure.Offline && fallbackProfileId > 0)
             {
                 // A failed refresh can leave an outstanding reply. Reopen the private cache on a fresh pipe.
                 await using var butler = await StartAsync(workspace, token).ConfigureAwait(false);
-                return await read(butler, workspace, fallbackProfileId, true, token).ConfigureAwait(false);
+                return await ItchCatalog.ReadAsync(butler, fallbackProfileId, offline: true, progress, token, includeCollections)
+                    .ConfigureAwait(false);
             }
         }, ct);
 

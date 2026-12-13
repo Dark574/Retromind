@@ -673,25 +673,6 @@
                                     </WrapPanel>
                                     <TextBlock Text="{Binding RevokeHint}" TextWrapping="Wrap" Opacity="0.7" />
                                     <Button Content="{Binding RevokeText}" Command="{Binding OpenRevocationSettingsCommand}" />
-                                    <StackPanel IsVisible="{Binding CanConfigureCollections}" Spacing="8" Margin="0,8,0,0">
-                                        <TextBlock Text="{Binding CollectionsTitle}" FontWeight="Bold" />
-                                        <Button Content="{Binding LoadCollectionsText}" Command="{Binding LoadCollectionsCommand}" />
-                                        <StackPanel IsVisible="{Binding CollectionSettingsLoaded}"
-                                                    IsEnabled="{Binding AreCollectionSettingsEditable}" Spacing="8">
-                                            <ComboBox ItemsSource="{Binding CollectionModes}"
-                                                      SelectedIndex="{Binding CollectionModeIndex, Mode=TwoWay}"
-                                                      AutomationProperties.Name="{Binding CollectionsTitle}" />
-                                            <ItemsControl ItemsSource="{Binding CollectionOptions}" IsVisible="{Binding ShowCollectionOptions}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:ItchCollectionOption">
-                                                        <CheckBox Content="{Binding Title}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <Button Content="{Binding SaveCollectionsText}" Command="{Binding SaveCollectionsCommand}" />
-                                        </StackPanel>
-                                        <TextBlock Text="{Binding CollectionStatus}" TextWrapping="Wrap" />
-                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </ScrollViewer>

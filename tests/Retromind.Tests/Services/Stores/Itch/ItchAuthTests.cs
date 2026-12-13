@@ -140,47 +140,43 @@ public sealed class ItchAuthTests : IDisposable
         Assert.Equal(2, provider.AccountRevision);
     }
 
-    [Fact]
-    public async Task CollectionPreferenceSurvivesSignOutAndIsPrivateToTheAccount()
+    [Theory]
+    [InlineData("{\"Mode\":0,\"Ids\":[]}")]
+    [InlineData("{\"Mode\":2,\"Ids\":[61]}")]
+    public async Task CatalogIgnoresLegacyCollectionPreferences(string legacyPreference)
     {
-        var host = Path.Combine(_root.FullName, "host");
-        var portable = Path.Combine(_root.FullName, "portable");
-        var state = new ItchHostState(host, portable);
-        using (var workspace = state.Open())
-            workspace.PrepareSession();
-        var activeId = 42L;
-        using var http = new HttpClient();
-        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException()),
-            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) => Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
-            {
-                ItchRpcMethod.Profiles => new { profiles = new[] { new { id = activeId, lastConnected = "old" } } },
-                ItchRpcMethod.UseSavedLogin => new { profile = new { id = activeId, lastConnected = "new" } },
-                ItchRpcMethod.Collections => new { items = new[] { new { id = 61, title = "Fixture", @private = true } } },
-                _ => throw new InvalidOperationException()
-            })))));
-        var initial = await provider.GetCollectionSettingsAsync("42", default);
-        Assert.Equal(ItchCollectionMode.None, initial.Preference.Mode);
-        Assert.True(Assert.Single(initial.Collections).IsPrivate);
-        var preference = new ItchCollectionPreference(ItchCollectionMode.Selected, [61, 61, -1]);
-        await provider.SaveCollectionPreferenceAsync("42", preference, default);
-        await Assert.ThrowsAsync<ItchException>(() => provider.SaveCollectionPreferenceAsync("41", preference, default));
-        await provider.SignOutAsync(forgetPersistentToken: true);
-
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
         using (var workspace = state.Open())
         {
-            Assert.False(workspace.HasSession());
             workspace.PrepareSession();
+            var legacyPath = Path.Combine(Path.GetDirectoryName(workspace.PathToSession)!, "collections-42.json");
+            using var file = new FileStream(legacyPath, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            });
+            using var writer = new StreamWriter(file);
+            writer.Write(legacyPreference);
         }
-        activeId = 43;
-        Assert.Equal(ItchCollectionMode.None, (await provider.GetCollectionSettingsAsync("43", default)).Preference.Mode);
-        activeId = 42;
-        var saved = await provider.GetCollectionSettingsAsync("42", default);
-        Assert.Equal(ItchCollectionMode.Selected, saved.Preference.Mode);
-        Assert.Equal([61L], saved.Preference.Ids);
-        Assert.False(Directory.Exists(portable));
-        var preferencesFile = Assert.Single(Directory.GetFiles(host, "collections-*.json", SearchOption.AllDirectories));
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(preferencesFile));
-        Assert.DoesNotContain("Fixture", File.ReadAllText(preferencesFile));
+        using var http = new HttpClient();
+        var requested = new List<long>();
+        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException()),
+            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, parameters, _) =>
+            {
+                if (method == ItchRpcMethod.CollectionGames)
+                    requested.Add(parameters.GetProperty("collectionId").GetInt64());
+                return Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+                {
+                    ItchRpcMethod.Profiles => new { profiles = new[] { new { id = 42L, lastConnected = "old" } } },
+                    ItchRpcMethod.UseSavedLogin => new { profile = new { id = 42L, lastConnected = "new" } },
+                    ItchRpcMethod.Collections => new { items = new[] { new { id = 60 }, new { id = 61 } } },
+                    ItchRpcMethod.OwnedKeys or ItchRpcMethod.Bundles or ItchRpcMethod.CollectionGames => new { items = Array.Empty<object>() },
+                    _ => throw new InvalidOperationException()
+                }));
+            })));
+        await provider.GetCatalogAsync(null, default);
+        Assert.Equal([60L, 61L], requested);
     }
 
     [Fact]
