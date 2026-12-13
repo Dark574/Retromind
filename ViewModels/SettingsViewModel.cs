@@ -12,6 +12,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.RetroAchievements;
 using Retromind.Services.SteamAchievements;
@@ -96,7 +97,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private string _runnerVersionStatusText = string.Empty;
 
     [ObservableProperty]
-    private string? _selectedEmulatorRunnerVersionId;
+    private bool _isEmulatorCompatibilityExpanded;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(DownloadSelectedGeReleaseCommand))]
@@ -154,7 +155,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public ObservableCollection<ScraperConfig> Scrapers { get; } = new();
     public ObservableCollection<string> SteamLibraryPaths { get; } = new();
     public ObservableCollection<RunnerVersionRow> RunnerVersions { get; } = new();
-    public ObservableCollection<RunnerVersionSelectionOption> SelectedEmulatorRunnerVersionOptions { get; } = new();
+    public IReadOnlyList<RunnerVersionSelectionOption> SelectedEmulatorRunnerVersionOptions { get; private set; } = [];
     public ObservableCollection<RunnerVersionSelectionOption> RunnerReplacementOptions { get; } = new();
     public ObservableCollection<GeProtonReleaseOption> GeProtonReleases { get; } = new();
     public ObservableCollection<string> AvailableRootBigModeThemes { get; } = new();
@@ -625,16 +626,17 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         !IsGeReleaseDownloadActive && SelectedGeProtonRelease is { IsInstalled: false };
     public bool ShowGeProtonReinstallButton =>
         !IsGeReleaseDownloadActive && SelectedGeProtonRelease is { IsInstalled: true };
-    public string EmulatorRunnerTypeLabel => T("Settings_EmulatorRunnerTypeLabel", "Runner type");
-    public string EmulatorRunnerVersionLabel => T("Settings_EmulatorRunnerVersionLabel", "Default runner version");
-    public string EmulatorRunnerDisabledHint => T("Settings_EmulatorRunnerDisabledHint", "Enable per-game prefixes to activate emulator-level defaults.");
+    public string EmulatorRunnerTypeLabel => T("Settings_EmulatorRunnerTypeLabel", "Start type");
+    public string EmulatorRunnerVersionLabel => T("Settings_EmulatorRunnerVersionLabel", "Default Wine or Proton version");
+    public string EmulatorRunnerDisabledHint => T("Settings_EmulatorRunnerDisabledHint",
+        "Enable a separate Windows environment per game to use this profile's default version.");
     public string EmulatorExecutableResolutionText
     {
         get
         {
             var resolution = GetSelectedEmulatorExecutableResolution();
             if (string.IsNullOrWhiteSpace(resolution.LaunchValue))
-                return string.Empty;
+                return EmulatorSettingsStrings.ProgramEmpty;
 
             if (!resolution.IsAvailable)
             {
@@ -664,9 +666,6 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                 : string.Empty;
         }
     }
-
-    public bool IsEmulatorExecutableResolutionVisible
-        => !string.IsNullOrWhiteSpace(SelectedEmulator?.Path);
 
     public bool IsEmulatorWineVersionCheckVisible
     {
@@ -803,6 +802,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// This list is re-synchronized when SelectedEmulator changes
     /// </summary>
     public ObservableCollection<LaunchWrapperRow> EmulatorNativeWrappers { get; } = new();
+    private readonly Dictionary<EmulatorConfig, (LaunchWrapperRow[] Wrappers, EnvVarRow[] Environment)> _emulatorEdits = new();
 
     /// <summary>
     /// UI collection for the environment overrides of the selected emulator
@@ -1127,7 +1127,10 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     partial void OnSelectedEmulatorChanged(EmulatorConfig? oldValue, EmulatorConfig? newValue)
     {
         if (oldValue != null)
+        {
             oldValue.PropertyChanged -= OnEmulatorPropertyChanged;
+            RememberEmulatorEdits(oldValue);
+        }
 
         if (newValue != null)
             newValue.PropertyChanged += OnEmulatorPropertyChanged;
@@ -1135,26 +1138,20 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         foreach (var row in EmulatorEnvironmentOverrides)
             row.PropertyChanged -= OnEmulatorEnvironmentRowPropertyChanged;
 
-        // Rebuild wrapper UI collection based on the newly selected emulator
         EmulatorNativeWrappers.Clear();
         EmulatorEnvironmentOverrides.Clear();
 
-        if (newValue?.NativeWrappersOverride != null)
+        if (newValue != null)
         {
-            foreach (var w in newValue.NativeWrappersOverride)
-                EmulatorNativeWrappers.Add(new LaunchWrapperRow(w));
-        }
-
-        // Load environment overrides from the emulator model into the UI list
-        if (newValue?.EnvironmentOverrides is { Count: > 0 })
-        {
-            foreach (var kv in newValue.EnvironmentOverrides)
+            if (!_emulatorEdits.TryGetValue(newValue, out var edits))
             {
-                var row = new EnvVarRow
-                {
-                    Key = kv.Key,
-                    Value = kv.Value
-                };
+                edits = (newValue.NativeWrappersOverride?.Select(wrapper => new LaunchWrapperRow(wrapper)).ToArray() ?? [],
+                    newValue.EnvironmentOverrides.Select(pair => new EnvVarRow { Key = pair.Key, Value = pair.Value }).ToArray());
+            }
+            foreach (var wrapper in edits.Wrappers)
+                EmulatorNativeWrappers.Add(wrapper);
+            foreach (var row in edits.Environment)
+            {
                 row.PropertyChanged += OnEmulatorEnvironmentRowPropertyChanged;
                 EmulatorEnvironmentOverrides.Add(row);
             }
@@ -1164,9 +1161,18 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         MoveEmulatorWrapperDownCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsEmulatorXdgCustomSelected));
         OnPropertyChanged(nameof(IsEmulatorRunnerSelectionEnabled));
+        IsEmulatorCompatibilityExpanded = UsesWindowsCompatibility(newValue);
         RebuildSelectedEmulatorRunnerVersionOptions();
         RefreshEmulatorExecutableResolution();
     }
+
+    private void RememberEmulatorEdits(EmulatorConfig emulator) =>
+        _emulatorEdits[emulator] = (EmulatorNativeWrappers.ToArray(), EmulatorEnvironmentOverrides.ToArray());
+
+    private bool UsesWindowsCompatibility(EmulatorConfig? emulator) =>
+        emulator != null && (emulator.UsesWinePrefix || !string.IsNullOrWhiteSpace(emulator.DefaultRunnerVersionId) ||
+            InferEffectiveRunnerIntent(emulator) is EmulatorConfig.RunnerIntent.Wine or EmulatorConfig.RunnerIntent.UmuProton ||
+            emulator.RunnerType == EmulatorConfig.RunnerIntent.Auto && IsEmulatorWineVersionCheckVisible);
 
     private void OnEmulatorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -1178,6 +1184,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
         if (e.PropertyName == nameof(EmulatorConfig.Path))
             RefreshEmulatorExecutableResolution();
+
+        if (e.PropertyName is nameof(EmulatorConfig.Path) or nameof(EmulatorConfig.RunnerType) or nameof(EmulatorConfig.UsesWinePrefix))
+            IsEmulatorCompatibilityExpanded |= UsesWindowsCompatibility(SelectedEmulator);
     }
 
     private void OnEmulatorEnvironmentRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1197,10 +1206,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             if (!ReferenceEquals(sender, SelectedEmulator))
                 return;
 
-            if (e.PropertyName == nameof(EmulatorConfig.RunnerType))
-                RebuildSelectedEmulatorRunnerVersionOptions();
-            else
-                SyncSelectedEmulatorRunnerVersionSelection();
+            RebuildSelectedEmulatorRunnerVersionOptions();
         }
     }
 
@@ -1234,16 +1240,6 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     partial void OnRunnerVersionPathInputChanged(string value)
     {
         AddRunnerVersionCommand.NotifyCanExecuteChanged();
-    }
-
-    partial void OnSelectedEmulatorRunnerVersionIdChanged(string? value)
-    {
-        if (SelectedEmulator == null)
-            return;
-
-        SelectedEmulator.DefaultRunnerVersionId = string.IsNullOrWhiteSpace(value)
-            ? null
-            : value;
     }
 
     private static AppSettings CreateWorkingCopy(AppSettings source)

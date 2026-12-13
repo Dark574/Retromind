@@ -184,11 +184,12 @@ public partial class SettingsViewModel
 
     private void RemoveEmulator()
     {
-        if (SelectedEmulator != null)
+        if (SelectedEmulator is { } emulator)
         {
-            SelectedEmulator.PropertyChanged -= OnAnyEmulatorPropertyChanged;
-            Emulators.Remove(SelectedEmulator);
+            emulator.PropertyChanged -= OnAnyEmulatorPropertyChanged;
+            Emulators.Remove(emulator);
             SelectedEmulator = null;
+            _emulatorEdits.Remove(emulator);
             RecomputeRunnerUsageCounts();
             RebuildSelectedEmulatorRunnerVersionOptions();
         }
@@ -258,29 +259,10 @@ public partial class SettingsViewModel
 
         EnsureRunnerVersionIds();
 
-        // Persist emulator wrapper & env configuration from UI into the selected emulator model
-        if (SelectedEmulator != null)
-        {
-            var wrappers = EmulatorNativeWrappers
-                .Select(x => x.ToModel())
-                .Where(x => !string.IsNullOrWhiteSpace(x.Path))
-                .ToList();
-
-            if (PreferPortableLaunchPaths)
-                PortablePathHelper.ConvertWrapperPathsToPortable(wrappers);
-
-            SelectedEmulator.NativeWrappersOverride = wrappers;
-            
-            // Sync environment overrides back into the model dictionary
-            SelectedEmulator.EnvironmentOverrides.Clear();
-            foreach (var row in EmulatorEnvironmentOverrides)
-            {
-                if (string.IsNullOrWhiteSpace(row.Key))
-                    continue;
-
-                SelectedEmulator.EnvironmentOverrides[row.Key.Trim()] = row.Value ?? string.Empty;
-            }
-        }
+        if (SelectedEmulator is { } selected)
+            RememberEmulatorEdits(selected);
+        foreach (var (emulator, edits) in _emulatorEdits)
+            ApplyEmulatorEdits(emulator, edits.Wrappers, edits.Environment);
 
         if (PreferPortableLaunchPaths)
         {
@@ -289,7 +271,8 @@ public partial class SettingsViewModel
                 if (emulator == null)
                     continue;
 
-                ConvertEmulatorPathsToPortable(emulator);
+                var previous = _targetSettings.Emulators.FirstOrDefault(profile => profile.Id == emulator.Id);
+                ConvertChangedEmulatorPathsToPortable(emulator, previous);
             }
 
             foreach (var runner in RunnerVersions)
@@ -324,6 +307,34 @@ public partial class SettingsViewModel
         ApplyWorkingCopyToTarget(committed);
         IsSaved = true;
         RequestClose?.Invoke();
+    }
+
+    private void ApplyEmulatorEdits(EmulatorConfig emulator, LaunchWrapperRow[] wrappers, EnvVarRow[] environment)
+    {
+        var existingWrappers = emulator.NativeWrappersOverride ?? [];
+        if (!wrappers.Select(row => (row.Path, row.Args))
+            .SequenceEqual(existingWrappers.Select(wrapper => (wrapper.Path, wrapper.Args ?? string.Empty))))
+        {
+            var edited = wrappers.Select(row => row.ToModel()).Where(wrapper => wrapper.Path.Length != 0).ToList();
+            if (PreferPortableLaunchPaths)
+                PortablePathHelper.ConvertWrapperPathsToPortable(edited);
+            emulator.NativeWrappersOverride = edited;
+        }
+
+        if (!environment.Select(row => (row.Key, row.Value))
+            .SequenceEqual(emulator.EnvironmentOverrides.Select(pair => (pair.Key, pair.Value))))
+        {
+            foreach (var row in environment.Where(row => !string.IsNullOrWhiteSpace(row.Key)))
+                emulator.EnvironmentOverrides[row.Key.Trim()] = row.Value ?? string.Empty;
+
+            var remainingKeys = environment.Select(row => row.Key?.Trim() ?? string.Empty)
+                .ToHashSet(emulator.EnvironmentOverrides.Comparer);
+            foreach (var key in emulator.EnvironmentOverrides.Keys.Where(key => !remainingKeys.Contains(key)).ToArray())
+                emulator.EnvironmentOverrides.Remove(key);
+
+            if (PreferPortableLaunchPaths)
+                EnvironmentPathHelper.ConvertDataRootPathsToPortable(emulator.EnvironmentOverrides);
+        }
     }
 
     private async Task<bool> SaveScraperCredentialsAsync(IReadOnlyList<ScraperConfig> committedProfiles)
@@ -683,28 +694,28 @@ public partial class SettingsViewModel
 
     private async Task BrowsePathAsync()
     {
-        if (SelectedEmulator == null) return;
+        if (SelectedEmulator is not { } emulator) return;
 
         var provider = ResolveStorageProvider();
         if (provider == null) return;
 
         var result = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Select Emulator Executable",
+            Title = EmulatorSettingsStrings.BrowseProgram,
             AllowMultiple = false
         });
 
-        if (result != null && result.Count > 0)
+        if (result != null && result.Count > 0 && ReferenceEquals(emulator, SelectedEmulator))
         {
             var path = result[0].Path.LocalPath;
             if (PreferPortableLaunchPaths &&
                 PortablePathHelper.TryMakeDataRelativeIfInsideDataRoot(path, out var relativePath))
             {
-                SelectedEmulator.Path = relativePath;
+                emulator.Path = relativePath;
             }
             else
             {
-                SelectedEmulator.Path = path;
+                emulator.Path = path;
             }
         }
     }
@@ -727,7 +738,6 @@ public partial class SettingsViewModel
         EmulatorExecutableVersionText = string.Empty;
         OnPropertyChanged(nameof(EmulatorExecutableResolutionText));
         OnPropertyChanged(nameof(EmulatorExecutableResolutionHint));
-        OnPropertyChanged(nameof(IsEmulatorExecutableResolutionVisible));
         OnPropertyChanged(nameof(IsEmulatorWineVersionCheckVisible));
         CheckEmulatorExecutableVersionCommand?.NotifyCanExecuteChanged();
     }
@@ -737,6 +747,7 @@ public partial class SettingsViewModel
 
     private async Task CheckEmulatorExecutableVersionAsync()
     {
+        var emulator = SelectedEmulator;
         var resolution = GetSelectedEmulatorExecutableResolution();
         if (!resolution.IsAvailable ||
             !LaunchExecutablePathHelper.IsWineExecutable(resolution.ResolvedPath))
@@ -813,19 +824,24 @@ public partial class SettingsViewModel
                     "Wine did not report a version."));
             }
 
-            EmulatorExecutableVersionText = version;
+            if (IsCurrentResolution())
+                EmulatorExecutableVersionText = version;
         }
         catch (Exception ex)
         {
-            EmulatorExecutableVersionText = string.Format(
-                T("Settings_EmulatorExecutableVersionFailedFormat", "Version check failed: {0}"),
-                ex.Message);
+            if (IsCurrentResolution())
+                EmulatorExecutableVersionText = string.Format(
+                    T("Settings_EmulatorExecutableVersionFailedFormat", "Version check failed: {0}"),
+                    ex.Message);
         }
         finally
         {
             IsCheckingEmulatorExecutableVersion = false;
             CheckEmulatorExecutableVersionCommand.NotifyCanExecuteChanged();
         }
+
+        bool IsCurrentResolution() =>
+            ReferenceEquals(SelectedEmulator, emulator) && GetSelectedEmulatorExecutableResolution() == resolution;
     }
 
     private static string? FirstNonEmptyLine(string? value)
@@ -833,15 +849,18 @@ public partial class SettingsViewModel
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault();
 
-    private static void ConvertEmulatorPathsToPortable(EmulatorConfig emulator)
+    private static void ConvertChangedEmulatorPathsToPortable(EmulatorConfig emulator, EmulatorConfig? previous)
     {
-        emulator.Path = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.Path) ?? emulator.Path;
-        emulator.XdgConfigPath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgConfigPath);
-        emulator.XdgDataPath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgDataPath);
-        emulator.XdgCachePath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgCachePath);
-        emulator.XdgStatePath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgStatePath);
-        PortablePathHelper.ConvertWrapperPathsToPortable(emulator.NativeWrappersOverride);
-        EnvironmentPathHelper.ConvertDataRootPathsToPortable(emulator.EnvironmentOverrides);
+        if (emulator.Path != previous?.Path)
+            emulator.Path = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.Path) ?? emulator.Path;
+        if (emulator.XdgConfigPath != previous?.XdgConfigPath)
+            emulator.XdgConfigPath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgConfigPath);
+        if (emulator.XdgDataPath != previous?.XdgDataPath)
+            emulator.XdgDataPath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgDataPath);
+        if (emulator.XdgCachePath != previous?.XdgCachePath)
+            emulator.XdgCachePath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgCachePath);
+        if (emulator.XdgStatePath != previous?.XdgStatePath)
+            emulator.XdgStatePath = PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(emulator.XdgStatePath);
     }
 
     private async Task BrowseSteamLibraryPathAsync()

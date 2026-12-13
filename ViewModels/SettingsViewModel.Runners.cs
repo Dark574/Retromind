@@ -565,33 +565,40 @@ public partial class SettingsViewModel
 
     private void RebuildSelectedEmulatorRunnerVersionOptions()
     {
-        SelectedEmulatorRunnerVersionOptions.Clear();
-        SelectedEmulatorRunnerVersionOptions.Add(new RunnerVersionSelectionOption(
-            id: null,
-            name: Strings.NodeSettings_ModeNone));
-
         var selected = SelectedEmulator;
         var intent = InferEffectiveRunnerIntent(selected);
+        var options = new List<RunnerVersionSelectionOption> { new(null, EmulatorSettingsStrings.NoRunnerDefault) };
 
         foreach (var row in OrderRunnerRowsForIntent(intent))
         {
             var suffix = row.Kind == RunnerVersionKind.Wine ? "Wine" : "Proton";
-            SelectedEmulatorRunnerVersionOptions.Add(new RunnerVersionSelectionOption(
+            options.Add(new RunnerVersionSelectionOption(
                 id: row.Id,
                 name: $"{row.Name} ({suffix})",
                 kind: row.Kind));
         }
 
-        SyncSelectedEmulatorRunnerVersionSelection();
+        if (selected?.DefaultRunnerVersionId is { Length: > 0 } id &&
+            !options.Any(option => string.Equals(option.Id, id, StringComparison.Ordinal)))
+            options.Add(new RunnerVersionSelectionOption(id, EmulatorSettingsStrings.MissingRunnerDefault));
+
+        SelectedEmulatorRunnerVersionOptions = options;
+        OnPropertyChanged(nameof(SelectedEmulatorRunnerVersionOptions));
+        OnPropertyChanged(nameof(SelectedEmulatorRunnerVersion));
     }
 
-    private void SyncSelectedEmulatorRunnerVersionSelection()
+    public RunnerVersionSelectionOption? SelectedEmulatorRunnerVersion
     {
-        var defaultId = SelectedEmulator?.DefaultRunnerVersionId;
-        SelectedEmulatorRunnerVersionId = SelectedEmulatorRunnerVersionOptions.Any(o =>
-            string.Equals(o.Id, defaultId, StringComparison.Ordinal))
-            ? defaultId
-            : null;
+        get => SelectedEmulatorRunnerVersionOptions.FirstOrDefault(option =>
+            option.Id == (string.IsNullOrWhiteSpace(SelectedEmulator?.DefaultRunnerVersionId)
+                ? null : SelectedEmulator.DefaultRunnerVersionId));
+        set
+        {
+            if (value != null && SelectedEmulatorRunnerVersionOptions.Contains(value) &&
+                SelectedEmulator is { } emulator &&
+                !ReferenceEquals(value, SelectedEmulatorRunnerVersion))
+                emulator.DefaultRunnerVersionId = value.Id;
+        }
     }
 
     private void RebuildRunnerReplacementOptions()

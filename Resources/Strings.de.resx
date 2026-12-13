@@ -1046,9 +1046,9 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Settings_GeProtonStatusDownloadCanceled" xml:space="preserve"><value>Der GE-Proton-Download wurde abgebrochen.</value></data>
     <data name="Settings_GeProtonStatusInstalledFormat" xml:space="preserve"><value>Installiert: {0}</value></data>
     <data name="Settings_GeProtonStatusInstallFailedFormat" xml:space="preserve"><value>Installation fehlgeschlagen: {0}</value></data>
-    <data name="Settings_EmulatorRunnerTypeLabel" xml:space="preserve"><value>Runner-Typ</value></data>
-    <data name="Settings_EmulatorRunnerVersionLabel" xml:space="preserve"><value>Standard-Runner-Version</value></data>
-    <data name="Settings_EmulatorRunnerDisabledHint" xml:space="preserve"><value>Aktiviere Pro-Spiel-Prefixe, um Emulator-Standards zu aktivieren.</value></data>
+    <data name="Settings_EmulatorRunnerTypeLabel" xml:space="preserve"><value>Starttyp</value></data>
+    <data name="Settings_EmulatorRunnerVersionLabel" xml:space="preserve"><value>Standard-Wine-/Proton-Version</value></data>
+    <data name="Settings_EmulatorRunnerDisabledHint" xml:space="preserve"><value>Aktiviere eine separate Windows-Umgebung pro Spiel, um die Standardversion dieses Profils zu nutzen.</value></data>
     <data name="Settings_SectionSteamLibrary" xml:space="preserve"><value>Steam-Bibliothekspfade</value></data>
     <data name="Settings_SteamLibraryPathsHint" xml:space="preserve"><value>Optional. Füge den Steam-Bibliotheksordner hinzu (z. B. /home/user/.local/share/Steam) oder direkt den Ordner 'steamapps'.</value></data>
     <data name="Settings_SteamLibraryPathWatermark" xml:space="preserve"><value>z. B. /home/user/.local/share/Steam</value></data>
@@ -1335,9 +1335,9 @@ zelda AND platform:switch</value></data>
     <data name="Settings.ConvertExistingLaunchPaths" xml:space="preserve"><value>Startpfade konvertieren</value></data>
     <data name="Settings.DefaultArguments" xml:space="preserve"><value>Standardargumente</value></data>
     <data name="Settings.ExecutablePath" xml:space="preserve"><value>Ausführungsdatei-Pfad</value></data>
-    <data name="Settings_EmulatorExecutableResolvedFormat" xml:space="preserve"><value>Aktuell aufgelöst: {0}</value></data>
-    <data name="Settings_EmulatorExecutableNotFoundFormat" xml:space="preserve"><value>Aktuell aufgelöst: nicht gefunden ({0})</value></data>
-    <data name="Settings_EmulatorExecutablePathLookupHint" xml:space="preserve"><value>Wird über PATH aufgelöst. Systemupdates oder PATH-Änderungen können eine andere ausführbare Datei auswählen.</value></data>
+    <data name="Settings_EmulatorExecutableResolvedFormat" xml:space="preserve"><value>Programm gefunden: {0}</value></data>
+    <data name="Settings_EmulatorExecutableNotFoundFormat" xml:space="preserve"><value>Programm nicht gefunden: {0}</value></data>
+    <data name="Settings_EmulatorExecutablePathLookupHint" xml:space="preserve"><value>Retromind sucht dieses Programm in den in PATH hinterlegten Ordnern.</value></data>
     <data name="Settings_EmulatorExecutableVersionCheck" xml:space="preserve"><value>Wine-Version prüfen</value></data>
     <data name="Settings_EmulatorExecutableVersionChecking" xml:space="preserve"><value>Wird geprüft...</value></data>
     <data name="Settings_EmulatorExecutableVersionStartFailed" xml:space="preserve"><value>Wine konnte nicht gestartet werden.</value></data>
@@ -3824,4 +3824,50 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.ConfirmApproval" xml:space="preserve"><value>Dürfen die aufgeführten Dateien automatisch entfernt werden, sobald ein verifizierter Ersatz für dasselbe GOG-Produkt, dieselbe Plattform und die angegebenen Variantenmerkmale archiviert wurde und eine erforderliche Installation erfolgreich abgeschlossen ist?</value></data>
   <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Die automatische Löschfreigabe für diesen Installer-Satz widerrufen?</value></data>
   <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Entscheidung wird gespeichert …</value></data>
+    <data name="Settings.Emulators.Profiles" xml:space="preserve"><value>Profile</value></data>
+    <data name="Settings.Emulators.SelectProfile" xml:space="preserve"><value>Wähle ein Profil aus oder lege eines an, um ein Startprogramm einzurichten.</value></data>
+    <data name="Settings.Emulators.AddProfile" xml:space="preserve"><value>Emulatorprofil hinzufügen</value></data>
+    <data name="Settings.Emulators.RemoveProfile" xml:space="preserve"><value>Ausgewähltes Emulatorprofil entfernen</value></data>
+    <data name="Settings.Emulators.General" xml:space="preserve"><value>Allgemein</value></data>
+    <data name="Settings.Emulators.ProfileName" xml:space="preserve"><value>Profilname</value></data>
+    <data name="Settings.Emulators.Program" xml:space="preserve"><value>Startprogramm</value></data>
+    <data name="Settings.Emulators.BrowseProgram" xml:space="preserve"><value>Startprogramm auswählen</value></data>
+    <data name="Settings.Emulators.ProgramEmpty" xml:space="preserve"><value>Wähle eine ausführbare Datei aus oder gib den Programmnamen ein.</value></data>
+    <data name="Settings.Emulators.Arguments" xml:space="preserve"><value>Startparameter</value></data>
+    <data name="Settings.Emulators.ArgumentsHint" xml:space="preserve"><value>Retromind ersetzt {file} durch die Spieldatei oder die Disc-Wiedergabeliste.</value></data>
+    <data name="Settings.Emulators.WindowsCompatibility" xml:space="preserve"><value>Windows-Kompatibilität</value></data>
+    <data name="Settings.Emulators.SeparateWindowsEnvironment" xml:space="preserve"><value>Separate Windows-Umgebung pro Spiel</value></data>
+    <data name="Settings.Emulators.WindowsEnvironmentHint" xml:space="preserve"><value>Für Wine oder UMU / Proton erhält damit jedes Spiel eigene Windows-Dateien und Einstellungen.</value></data>
+    <data name="Settings.Emulators.StartTypeHint" xml:space="preserve"><value>Die automatische Erkennung verwendet das Startprogramm und dessen Einstellungen. Bei Bedarf kannst du den Starttyp selbst festlegen.</value></data>
+    <data name="Settings.Emulators.NoRunnerDefault" xml:space="preserve"><value>Kein Standard für dieses Profil</value></data>
+    <data name="Settings.Emulators.MissingRunnerDefault" xml:space="preserve"><value>Gespeicherte Version nicht verfügbar</value></data>
+    <data name="Settings.Emulators.MultipleDiscs" xml:space="preserve"><value>Spiele mit mehreren Discs</value></data>
+    <data name="Settings.Emulators.Playlist" xml:space="preserve"><value>Disc-Wiedergabeliste erstellen (.m3u)</value></data>
+    <data name="Settings.Emulators.PlaylistHint" xml:space="preserve"><value>Mit einer M3U-fähigen Anwendung kannst du über die Wiedergabeliste zwischen den Discs wechseln. Ohne Wiedergabeliste startet Retromind die erste Disc.</value></data>
+    <data name="Settings.Emulators.Advanced" xml:space="preserve"><value>Erweiterte Einstellungen</value></data>
+    <data name="Settings.Emulators.DataLocations" xml:space="preserve"><value>Speicherorte für Programmdaten</value></data>
+    <data name="Settings.Emulators.DataLocationsHint" xml:space="preserve"><value>Du kannst die vorhandenen XDG-Einstellungen übernehmen, die Linux-Standardordner der aktuellen HOME-Umgebung nutzen oder eigene Ordner angeben. Relative Pfade beginnen im Retromind-Datenordner.</value></data>
+    <data name="Settings.Emulators.ConfigFolder" xml:space="preserve"><value>Ordner für Einstellungen</value></data>
+    <data name="Settings.Emulators.DataFolder" xml:space="preserve"><value>Ordner für Daten</value></data>
+    <data name="Settings.Emulators.CacheFolder" xml:space="preserve"><value>Ordner für Zwischendaten</value></data>
+    <data name="Settings.Emulators.StateFolder" xml:space="preserve"><value>Ordner für Programmzustand</value></data>
+    <data name="Settings.Emulators.PortableConfiguration" xml:space="preserve"><value>Portable Konfiguration</value></data>
+    <data name="Settings.Emulators.PortableData" xml:space="preserve"><value>Portable Datenordner verwenden</value></data>
+    <data name="Settings.Emulators.PortableHome" xml:space="preserve"><value>Portable Datenordner und HOME verwenden</value></data>
+    <data name="Settings.Emulators.PortableHint" xml:space="preserve"><value>Beide Voreinstellungen setzen vier XDG-Ordner unter Home im Retromind-Datenordner. Die zweite setzt zusätzlich HOME für das gestartete Programm.</value></data>
+    <data name="Settings.Emulators.AdditionalPrograms" xml:space="preserve"><value>Zusätzliche Startprogramme</value></data>
+    <data name="Settings.Emulators.AdditionalProgramsHint" xml:space="preserve"><value>Programme wie gamemoderun werden in der gezeigten Reihenfolge um den Emulator gelegt. In diesen Parametern steht {file} für den nächsten Startbefehl.</value></data>
+    <data name="Settings.Emulators.AddProgram" xml:space="preserve"><value>Startprogramm hinzufügen</value></data>
+    <data name="Settings.Emulators.RemoveProgram" xml:space="preserve"><value>Startprogramm entfernen</value></data>
+    <data name="Settings.Emulators.Environment" xml:space="preserve"><value>Umgebungsvariablen</value></data>
+    <data name="Settings.Emulators.EnvironmentHint" xml:space="preserve"><value>Diese Variablen gelten für Starts mit diesem Profil. Eine Einstellung am einzelnen Spiel kann sie überschreiben.</value></data>
+    <data name="Settings.Emulators.VariableName" xml:space="preserve"><value>Variablenname</value></data>
+    <data name="Settings.Emulators.RemoveVariable" xml:space="preserve"><value>Variable entfernen</value></data>
+    <data name="Settings.Emulators.Wine" xml:space="preserve"><value>Wine</value></data>
+    <data name="Settings.Emulators.UmuProton" xml:space="preserve"><value>UMU / Proton</value></data>
+    <data name="Settings.Emulators.Generic" xml:space="preserve"><value>Standardprogramm</value></data>
+    <data name="Settings.Emulators.Auto" xml:space="preserve"><value>Automatisch erkennen</value></data>
+    <data name="Settings.Emulators.Host" xml:space="preserve"><value>Linux-Standardordner verwenden</value></data>
+    <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Eigene Ordner festlegen</value></data>
+    <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Vorhandene Umgebung übernehmen</value></data>
 </root>

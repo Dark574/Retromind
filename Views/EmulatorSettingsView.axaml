@@ -1,0 +1,288 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Retromind.ViewModels"
+             xmlns:models="clr-namespace:Retromind.Models"
+             xmlns:p="clr-namespace:Retromind.Resources"
+             xmlns:views="clr-namespace:Retromind.Views"
+             x:Class="Retromind.Views.EmulatorSettingsView"
+             x:DataType="vm:SettingsViewModel">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="Opacity" Value="0.8" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="Border.divider">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,14,0,0" />
+        </Style>
+        <Style Selector="Expander.emulator-options">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="ListBox.profiles ListBoxItem">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid Margin="12" ColumnSpacing="18">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="122" MaxWidth="220" />
+            <ColumnDefinition Width="3.2*" />
+        </Grid.ColumnDefinitions>
+
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+            <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.Profiles}" />
+            <ListBox Grid.Row="1" Classes="profiles" Name="EmulatorProfiles"
+                     ItemsSource="{Binding Emulators}" SelectedItem="{Binding SelectedEmulator, Mode=TwoWay}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:EmulatorConfig">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                <Button Content="+" Command="{Binding AddEmulatorCommand}"
+                        AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.AddProfile}"
+                        ToolTip.Tip="{x:Static p:EmulatorSettingsStrings.AddProfile}" />
+                <Button Content="−" Command="{Binding RemoveEmulatorCommand}"
+                        AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.RemoveProfile}"
+                        ToolTip.Tip="{x:Static p:EmulatorSettingsStrings.RemoveProfile}" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Grid.Column="1" Classes="hint"
+                   IsVisible="{Binding SelectedEmulator, Converter={x:Static ObjectConverters.IsNull}}"
+                   Text="{x:Static p:EmulatorSettingsStrings.SelectProfile}" />
+
+        <ScrollViewer Grid.Column="1" Name="EmulatorDetails" HorizontalScrollBarVisibility="Disabled"
+                      IsVisible="{Binding SelectedEmulator, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="12" Margin="0,0,12,8">
+                <TextBlock Name="EmulatorProfileTitle" Text="{Binding SelectedEmulator.Name}"
+                           FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+                <StackPanel Spacing="9">
+                    <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.General}" />
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.ProfileName}" />
+                        <TextBox Name="EmulatorProfileName" Text="{Binding SelectedEmulator.Name, Mode=TwoWay}"
+                                 AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.ProfileName}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.Program}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBox Name="EmulatorProgram" Text="{Binding SelectedEmulator.Path, Mode=TwoWay}"
+                                     AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.Program}" />
+                            <Button Grid.Column="1" Content="{x:Static p:Strings.Button_Browse}"
+                                    Command="{Binding BrowsePathCommand}"
+                                    AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.BrowseProgram}" />
+                        </Grid>
+                        <TextBlock Classes="hint" Name="EmulatorProgramStatus" Text="{Binding EmulatorExecutableResolutionText}" />
+                        <TextBlock Classes="hint" Text="{Binding EmulatorExecutableResolutionHint}"
+                                   IsVisible="{Binding EmulatorExecutableResolutionHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.Arguments}" />
+                        <TextBox Text="{Binding SelectedEmulator.Arguments, Mode=TwoWay}"
+                                 AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.Arguments}" />
+                        <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.ArgumentsHint}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Classes="divider">
+                    <Expander Classes="emulator-options" Name="WindowsCompatibilitySection"
+                              IsExpanded="{Binding IsEmulatorCompatibilityExpanded, Mode=TwoWay}">
+                        <Expander.Header>
+                            <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.WindowsCompatibility}" />
+                        </Expander.Header>
+                        <StackPanel Spacing="9" Margin="0,8,0,2">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding EmulatorRunnerTypeLabel}" />
+                                <ComboBox Name="EmulatorStartType" ItemsSource="{Binding AvailableEmulatorRunnerTypes}"
+                                          SelectedItem="{Binding SelectedEmulator.RunnerType, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding EmulatorRunnerTypeLabel}"
+                                          HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="models:EmulatorConfig+RunnerIntent">
+                                            <TextBlock Text="{Binding ., Converter={x:Static p:EmulatorSettingsStrings.RunnerLabel}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.StartTypeHint}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4" IsVisible="{Binding IsEmulatorWineVersionCheckVisible}">
+                                <Button HorizontalAlignment="Left" Content="{Binding EmulatorExecutableVersionButtonText}"
+                                        Command="{Binding CheckEmulatorExecutableVersionCommand}" />
+                                <TextBlock Classes="hint" Text="{Binding EmulatorExecutableVersionText}"
+                                           IsVisible="{Binding EmulatorExecutableVersionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <CheckBox Content="{x:Static p:EmulatorSettingsStrings.SeparateWindowsEnvironment}"
+                                          IsChecked="{Binding SelectedEmulator.UsesWinePrefix, Mode=TwoWay}" />
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.WindowsEnvironmentHint}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding EmulatorRunnerVersionLabel}" />
+                                <ComboBox Name="EmulatorRunnerVersion"
+                                          IsEnabled="{Binding IsEmulatorRunnerSelectionEnabled}"
+                                          AutomationProperties.Name="{Binding EmulatorRunnerVersionLabel}"
+                                          HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SettingsViewModel+RunnerVersionSelectionOption">
+                                            <TextBlock Text="{Binding Name}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Classes="hint" Text="{Binding EmulatorRunnerDisabledHint}"
+                                           IsVisible="{Binding !IsEmulatorRunnerSelectionEnabled}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                </Border>
+
+                <Border Classes="divider">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.MultipleDiscs}" />
+                        <CheckBox Content="{x:Static p:EmulatorSettingsStrings.Playlist}"
+                                  IsChecked="{Binding SelectedEmulator.UsePlaylistForMultiDisc, Mode=TwoWay}" />
+                        <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.PlaylistHint}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="divider">
+                    <Expander Classes="emulator-options" Name="AdvancedEmulatorSection">
+                        <Expander.Header>
+                            <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.Advanced}" />
+                        </Expander.Header>
+                        <StackPanel Spacing="16" Margin="0,8,0,2">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.DataLocations}" />
+                                <ComboBox Name="EmulatorDataMode" ItemsSource="{Binding AvailableEmulatorXdgModes}"
+                                          SelectedItem="{Binding SelectedEmulator.XdgMode, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch"
+                                          AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.DataLocations}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="models:EmulatorConfig+XdgOverrideMode">
+                                            <TextBlock Text="{Binding ., Converter={x:Static p:EmulatorSettingsStrings.DataLocationLabel}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.DataLocationsHint}" />
+                                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8"
+                                      IsVisible="{Binding IsEmulatorXdgCustomSelected}">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.ConfigFolder}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding SelectedEmulator.XdgConfigPath}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4">
+                                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.DataFolder}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding SelectedEmulator.XdgDataPath}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="1" Spacing="4">
+                                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.CacheFolder}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding SelectedEmulator.XdgCachePath}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                                        <TextBlock Text="{x:Static p:EmulatorSettingsStrings.StateFolder}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding SelectedEmulator.XdgStatePath}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.PortableConfiguration}" />
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.PortableHint}" />
+                                <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                    <Button Content="{x:Static p:EmulatorSettingsStrings.PortableData}"
+                                            Command="{Binding ApplyPortableXdgPresetCommand}" />
+                                    <Button Content="{x:Static p:EmulatorSettingsStrings.PortableHome}"
+                                            Command="{Binding ApplyPortableXdgAndHomePresetCommand}" />
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.AdditionalPrograms}" />
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.AdditionalProgramsHint}" />
+                                <ItemsControl ItemsSource="{Binding EmulatorNativeWrappers}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SettingsViewModel+LaunchWrapperRow">
+                                            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6" Margin="0,4,0,4">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{x:Static p:EmulatorSettingsStrings.Program}" TextWrapping="Wrap" />
+                                                    <TextBox Text="{Binding Path, Mode=TwoWay}"
+                                                             PlaceholderText="{x:Static p:Strings.Settings_WrapperPathWatermark}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="4">
+                                                    <TextBlock Text="{x:Static p:EmulatorSettingsStrings.Arguments}" TextWrapping="Wrap" />
+                                                    <TextBox Text="{Binding Args, Mode=TwoWay}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Bottom">
+                                                    <Button Content="↑" Padding="7,5"
+                                                            AutomationProperties.Name="{x:Static p:Strings.Settings_MoveUp}"
+                                                            ToolTip.Tip="{x:Static p:Strings.Settings_MoveUp}"
+                                                            Command="{Binding $parent[views:EmulatorSettingsView].((vm:SettingsViewModel)DataContext).MoveEmulatorWrapperUpCommand}"
+                                                            CommandParameter="{Binding .}" />
+                                                    <Button Content="↓" Padding="7,5"
+                                                            AutomationProperties.Name="{x:Static p:Strings.Settings_MoveDown}"
+                                                            ToolTip.Tip="{x:Static p:Strings.Settings_MoveDown}"
+                                                            Command="{Binding $parent[views:EmulatorSettingsView].((vm:SettingsViewModel)DataContext).MoveEmulatorWrapperDownCommand}"
+                                                            CommandParameter="{Binding .}" />
+                                                    <Button Content="×" Padding="7,5"
+                                                            AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.RemoveProgram}"
+                                                            ToolTip.Tip="{x:Static p:EmulatorSettingsStrings.RemoveProgram}"
+                                                            Command="{Binding $parent[views:EmulatorSettingsView].((vm:SettingsViewModel)DataContext).RemoveEmulatorWrapperCommand}"
+                                                            CommandParameter="{Binding .}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{x:Static p:EmulatorSettingsStrings.AddProgram}"
+                                        Command="{Binding AddEmulatorWrapperCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.Environment}" />
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.EnvironmentHint}" />
+                                <ItemsControl ItemsSource="{Binding EmulatorEnvironmentOverrides}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SettingsViewModel+EnvVarRow">
+                                            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6" Margin="0,4,0,4">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{x:Static p:EmulatorSettingsStrings.VariableName}" />
+                                                    <TextBox Text="{Binding Key, Mode=TwoWay}"
+                                                             PlaceholderText="{x:Static p:Strings.Settings_EnvKeyWatermark}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="4">
+                                                    <TextBlock Text="{x:Static p:Strings.Settings_EnvValueLabel}" />
+                                                    <TextBox Text="{Binding Value, Mode=TwoWay}"
+                                                             PlaceholderText="{x:Static p:Strings.Settings_EnvValueWatermark}" />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Content="×" VerticalAlignment="Bottom"
+                                                        AutomationProperties.Name="{x:Static p:EmulatorSettingsStrings.RemoveVariable}"
+                                                        ToolTip.Tip="{x:Static p:EmulatorSettingsStrings.RemoveVariable}"
+                                                        Command="{Binding $parent[views:EmulatorSettingsView].((vm:SettingsViewModel)DataContext).RemoveEmulatorEnvVarCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{x:Static p:Strings.Settings_AddVariable}"
+                                        Command="{Binding AddEmulatorEnvVarCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

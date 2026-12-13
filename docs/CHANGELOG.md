@@ -34,6 +34,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Browse compact emulator profiles and adjust launch programs, Windows compatibility, disc playlists, and advanced options in separate settings sections.
 - Optionally hide base games with a complete local installer in the GOG download picker.
 - Keep customized column widths when reopening the GOG archive overview or import assistant.
 - See which GOG archive recovery options are available, with dates for the previous archive state and the latest complete backup.
