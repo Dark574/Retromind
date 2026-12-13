@@ -9,16 +9,19 @@ using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
+internal enum GogArchiveScanGapReason { AccessDenied, OtherVolume, UnsafeEntry, UnreadableEntry, UnreadableFolder, MissingFolder }
+internal sealed record GogArchiveScanGap(string Path, GogArchiveScanGapReason Reason);
+
 internal sealed record GogArchivePendingVerification(GogArchiveLocalStatus Status,
     ILookup<string, GogArchiveInstallerReference?> Installers, IReadOnlyList<GogArchivePackageReceipt> Unchanged,
-    IReadOnlyList<GogArchiveInstallerReference> Sets);
+    IReadOnlyList<GogArchiveInstallerReference> Sets, IReadOnlyList<GogArchiveScanGap> Unscanned);
 
 public sealed partial class GogArchiveInventory
 {
     internal Task<GogArchivePendingVerification> FindPendingVerificationAsync(GogArchiveManifestStore store,
         DownloadSettings settings, GogArchiveManifestSnapshot manifest, string? productId, CancellationToken ct) => Task.Run(() =>
         new Scan(auth, library, installer, new(FileSystemPathIdentity.Comparer), null, null, null, ct)
-            .FindPendingVerification(store, settings, manifest, productId), ct);
+            .FindPendingVerification(this, store, settings, manifest, productId), ct);
 
     private sealed partial class Scan
     {
@@ -47,11 +50,12 @@ public sealed partial class GogArchiveInventory
                 group.Parts.All(part => !MatchesImportSize(part.Size, entry.Size, allowRounded: true)));
         }
 
-        internal GogArchivePendingVerification FindPendingVerification(GogArchiveManifestStore store, DownloadSettings settings,
-            GogArchiveManifestSnapshot manifest, string? productId)
+        internal GogArchivePendingVerification FindPendingVerification(GogArchiveInventory inventory, GogArchiveManifestStore store,
+            DownloadSettings settings, GogArchiveManifestSnapshot manifest, string? productId)
         {
             var pending = new HashSet<(string Product, GogArchiveInstallerReference Reference)>();
             var unchanged = new List<GogArchivePackageReceipt>();
+            var gaps = new List<GogArchiveScanGap>();
             try
             {
                 var (status, receipts, matched, retired, removedOriginals) =
@@ -71,17 +75,19 @@ public sealed partial class GogArchiveInventory
                     .ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer);
                 var folderScopes = assignments.Where(assignment => assignment.HasDirectoryScope)
                     .Select(assignment => assignment.RelativePath).Distinct(StringComparer.Ordinal).ToArray();
-                var paths = new HashSet<string>(StringComparer.Ordinal) { "." };
-                foreach (var target in assignments.Select(assignment => assignment.RelativePath)
+                var sources = assignments.Select(assignment => assignment.RelativePath)
                     .Concat(assignments.SelectMany(assignment => assignment.BoundInstallers.Select(reference => reference.Directory)))
-                    .Concat(assignments.SelectMany(assignment => recorded[assignment.ProductId].Select(receipt => receipt.SourceDirectory))))
+                    .Concat(assignments.SelectMany(assignment => recorded[assignment.ProductId].Select(receipt => receipt.SourceDirectory)))
+                    .ToHashSet(StringComparer.Ordinal);
+                var paths = new HashSet<string>(StringComparer.Ordinal) { "." };
+                foreach (var target in sources)
                 {
                     var path = target;
                     while (paths.Add(path))
-                        path = Path.GetDirectoryName(path) is { Length: > 0 } parent ? parent : ".";
+                        path = ParentOf(path);
                 }
                 EnumerateArchive(settings, path => paths.Contains(path) || folderScopes.Any(scope =>
-                    GogArchiveManifestStore.ContainsDirectory(scope, path)));
+                    GogArchiveManifestStore.ContainsDirectory(scope, path)), gaps);
                 if (_root.Entry != manifest.DirectoryIdentity || !FileSystemPathIdentity.Equals(_root.Path, manifest.Root))
                     return Result(GogArchiveLocalStatus.Changed);
                 foreach (var receipt in receipts)
@@ -92,6 +98,13 @@ public sealed partial class GogArchiveInventory
                     (receipt.SourceDirectory, Name: file.RelativePath, receipt.Assignment.ProductId)))
                     .ToLookup(item => (item.SourceDirectory, item.Name), item => item.ProductId);
                 ApplyIgnoredImports(manifest, receipts);
+                gaps.RemoveAll(gap => IsIgnoredImport(ParentOf(gap.Path), [Path.GetFileName(gap.Path)]) ||
+                    !paths.Contains(gap.Path) && !folderScopes.Any(scope => GogArchiveManifestStore.ContainsDirectory(scope, gap.Path)) &&
+                    !(LooksLikeInstaller(gap.Path) && sources.Contains(ParentOf(gap.Path))));
+                foreach (var source in sources.OrderBy(path => path.Length))
+                    if (!_folders.ContainsKey(source) && !gaps.Any(gap => GogArchiveManifestStore.ContainsDirectory(gap.Path, source)))
+                        gaps.Add(new(source, GogArchiveScanGapReason.MissingFolder));
+                var unreadable = gaps.Select(gap => gap.Path).ToHashSet(StringComparer.Ordinal);
 
                 var sets = _folders.Values.ToDictionary(folder => folder.RelativePath,
                     folder => ImportSets(folder, bindings).Select(set => set.Installer).OfType<GogArchiveLocalInstallerSet>().ToArray(),
@@ -105,7 +118,7 @@ public sealed partial class GogArchiveInventory
                         if (local == null && (removedOriginals.Contains(new(assignment.ProductId, reference)) ||
                             removedFiles.Contains((assignment.ProductId, reference.Directory, reference.FileName))))
                             continue;
-                        if (!Covered(assignment.ProductId, reference, local?.Files ?? [reference.FileName]))
+                        if (CanCheck(reference) && !Covered(assignment.ProductId, reference, local?.Files ?? [reference.FileName]))
                             pending.Add((assignment.ProductId, reference));
                     }
                     foreach (var receipt in recorded[assignment.ProductId])
@@ -116,7 +129,7 @@ public sealed partial class GogArchiveInventory
                         var reference = assignment.BoundInstallers.FirstOrDefault(reference => reference.Directory == receipt.SourceDirectory &&
                             names.Contains(reference.FileName, StringComparer.Ordinal)) ??
                             new(receipt.SourceDirectory, names.FirstOrDefault(name => LooksLikeInstaller(name) && !IsPart(name)) ?? names[0]);
-                        if (!Covered(assignment.ProductId, reference, names))
+                        if (CanCheck(reference) && !Covered(assignment.ProductId, reference, names))
                             pending.Add((assignment.ProductId, reference));
                     }
                 }
@@ -142,8 +155,17 @@ public sealed partial class GogArchiveInventory
                         }
                 }
                 VerifyArchive(session: null);
-                return Result(pending.Count == 0 && folderScopes.Length > 0 && _readStatus == GogArchiveReadStatus.Partial
-                    ? GogArchiveLocalStatus.Partial : GogArchiveLocalStatus.Complete);
+                inventory.DropDisappearedImportIssues(settings, manifest, productId, item => _folders.TryGetValue(item.Source, out var folder) &&
+                    !unreadable.Contains(item.Source) && Names(item).All(name =>
+                        !folder.Files.ContainsKey(name) && !folder.Skipped.Contains(name) &&
+                        !bindings[item.Source].Contains(new(item.Source, name))));
+                return Result(gaps.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial);
+
+                bool CanCheck(GogArchiveInstallerReference reference) =>
+                    _folders.TryGetValue(reference.Directory, out var folder) &&
+                    !unreadable.Contains(reference.Directory == "." ? reference.FileName :
+                        Path.Combine(reference.Directory, reference.FileName)) &&
+                    (!unreadable.Contains(reference.Directory) || folder.Files.ContainsKey(reference.FileName));
 
                 bool Covered(string id, GogArchiveInstallerReference reference, IReadOnlyList<string> names) =>
                     current[(id, reference.Directory)].Any(receipt =>
@@ -158,7 +180,10 @@ public sealed partial class GogArchiveInventory
             GogArchivePendingVerification Result(GogArchiveLocalStatus status) => new(status,
                 pending.ToLookup(item => item.Product, item => (GogArchiveInstallerReference?)item.Reference, StringComparer.Ordinal),
                 unchanged, pending.Select(item => item.Reference).Distinct().OrderBy(reference => reference.Directory, StringComparer.Ordinal)
-                    .ThenBy(reference => reference.FileName, StringComparer.Ordinal).ToArray());
+                    .ThenBy(reference => reference.FileName, StringComparer.Ordinal).ToArray(),
+                gaps.Distinct().OrderBy(gap => gap.Path, StringComparer.Ordinal).ToArray());
+
+            static string ParentOf(string path) => Path.GetDirectoryName(path) is { Length: > 0 } parent ? parent : ".";
         }
     }
 }

@@ -11,10 +11,12 @@ namespace Retromind.ViewModels;
 public sealed class GogArchiveImportResultsViewModel : ViewModelBase
 {
     private ResultFilter _selectedFilter;
+    private readonly string? _unscanned;
 
-    internal GogArchiveImportResultsViewModel(GogArchiveAdoptionResult result, string dataRead, object account)
+    internal GogArchiveImportResultsViewModel(GogArchiveAdoptionResult result, string dataRead, object account, string? unscanned = null)
     {
         Account = account;
+        _unscanned = unscanned;
         Rows = result.Items.Select(item => new ResultRow(
             GogArchiveProduct.IsKnownTitle(item.ProductId, item.ProductTitle) ? item.ProductTitle! :
                 GogArchiveStrings.Get("Import.Results.UnknownTitle", "Title unavailable"),
@@ -72,6 +74,8 @@ public sealed class GogArchiveImportResultsViewModel : ViewModelBase
     {
         var text = new StringBuilder().AppendLine(GogArchiveStrings.ImportVerificationResults)
             .AppendLine(Summary).AppendLine();
+        if (_unscanned != null)
+            text.AppendLine(_unscanned).AppendLine();
         text.Append(GogArchiveStrings.ImportResultProduct).Append(" | ")
             .Append(GogArchiveStrings.ImportResultInstaller).Append(" | ")
             .Append(GogArchiveStrings.ImportResultStatus).Append(" | ")

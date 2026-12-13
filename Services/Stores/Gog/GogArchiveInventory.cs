@@ -161,7 +161,8 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             return GogArchiveAdoptionIssue.NoMatchingOffer;
         }
 
-        private void EnumerateArchive(DownloadSettings settings, Func<string, bool>? includeDirectory = null)
+        private void EnumerateArchive(DownloadSettings settings, Func<string, bool>? includeDirectory = null,
+            List<GogArchiveScanGap>? gaps = null)
         {
             var root = GogInstallerArchive.GetArchiveRoot(settings);
             _volume = settings.GogArchiveIdentity != null || string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
@@ -170,7 +171,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             _volume?.VerifyPath(root);
             if (adoption?.IsImport == true && !adoption.IsExpectedArchive(_root))
                 throw new GogArchiveVolumeException(Downloads.DownloadReason.ArchiveVolumeDifferent);
-            Enumerate(includeDirectory);
+            Enumerate(includeDirectory, gaps);
         }
 
         private async Task<GogAuthService.CatalogSession?> LoadCatalogAsync(object accountGeneration)

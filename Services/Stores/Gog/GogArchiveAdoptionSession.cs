@@ -10,6 +10,13 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveAdoptionSelection(string Source, GogArchivePackageResult Package);
 
+internal readonly record struct GogArchiveVerificationSetKey(string Product, string Source, string? EntryPoint, string Files)
+{
+    internal static GogArchiveVerificationSetKey From(GogArchiveAdoptionItem item) =>
+        new(item.ProductId, item.Source, item.LocalInstaller?.FileName,
+            item.LocalInstaller == null ? string.Join('\0', item.LocalFiles.Order(StringComparer.Ordinal)) : string.Empty);
+}
+
 internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, DownloadSettings settings,
     GogArchiveManifestSnapshot snapshot, GogArchiveReceiptIndex index, GogArchiveAdoptionSelection? selection,
     IProgress<GogArchiveAdoptionItem>? progress, IReadOnlySet<string>? importProducts, bool includeHistorical,
@@ -17,7 +24,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 {
     private readonly ILookup<string, GogArchivePackageReceipt> _receiptsBySource =
         index.Receipts.ToLookup(receipt => receipt.SourceDirectory, FileSystemPathIdentity.Comparer);
-    private readonly Dictionary<(string Directory, string? EntryPoint, string Files), int> _importResultIndices = new();
+    private readonly Dictionary<GogArchiveVerificationSetKey, int> _importResultIndices = new();
     internal List<GogArchiveAdoptionItem> Items { get; } = [];
     private bool _targetChanged;
     private readonly HashSet<string> _excludedProducts = new(StringComparer.Ordinal);
@@ -180,10 +187,12 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                 var files = names.Where(isLocalFile).ToHashSet(StringComparer.Ordinal);
                 var sets = localSets.Where(set => set.Files.Any(files.Contains)).Take(2).ToArray();
                 var local = sets is [var set] ? set : null;
+                var entryPoints = names.Where(name => GogArchiveInventory.LooksLikeInstaller(name) &&
+                    !System.IO.Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
                 Add(item with
                 {
                     ProductTitle = package.Product.HasKnownTitle ? package.Product.Title : assignment.ProductTitle,
-                    LocalInstaller = local?.Reference,
+                    LocalInstaller = local?.Reference ?? (entryPoints is [var entry] ? new(directory.RelativePath, entry) : null),
                     LocalFiles = local != null && item.Status == GogArchiveAdoptionStatus.Rejected ? local.Files : files.ToArray(),
                     Variants = package.Variant.Language.Length == 0 ? [] :
                         [new(package.Variant.Platform, package.Variant.Language, package.Variant.Version, package.Variant.GroupId)]
@@ -216,7 +225,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
                     continue;
                 var files = findLocalFiles(reference);
                 Add(files.Count == 0
-                    ? unmatched with { Source = reference.Directory, Issue = GogArchiveAdoptionIssue.None,
+                    ? unmatched with { Source = reference.Directory, LocalInstaller = reference, Issue = GogArchiveAdoptionIssue.None,
                         Evidence = GogArchiveEvidence.IncompleteOrDamaged, PartIssues = [new(reference.FileName, GogArchivePartStatus.Missing, null)] }
                     : unmatched with { Source = reference.Directory, LocalInstaller = reference, LocalFiles = files });
             }
@@ -236,10 +245,9 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     private void Add(GogArchiveAdoptionItem result)
     {
         _targetChanged |= result.Status == GogArchiveAdoptionStatus.StaleAssignment;
-        if (IsImport && result.LocalFiles.Count != 0)
+        if (IsImport && (result.LocalInstaller != null || result.LocalFiles.Count != 0))
         {
-            var entryPoint = result.LocalInstaller?.FileName;
-            var key = (result.Source, entryPoint, entryPoint == null ? string.Join('\0', result.LocalFiles.Order(StringComparer.Ordinal)) : string.Empty);
+            var key = GogArchiveVerificationSetKey.From(result);
             if (_importResultIndices.TryGetValue(key, out var index))
             {
                 var previous = Items[index];
@@ -295,26 +303,102 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 
 public sealed partial class GogArchiveInventory
 {
+    private const int MaxImportVerificationIssues = 4096;
+    private sealed record ImportVerificationIssue(GogArchiveAdoptionItem Item, GogArchiveAssignment Assignment, DateTimeOffset CheckedUtc);
     private sealed record ImportVerification(GogArchiveTarget Target, GogArchiveManifestSnapshot Scope, object Account,
-        DateTimeOffset Finished, IReadOnlyList<GogArchiveAdoptionItem> Issues);
+        Dictionary<GogArchiveVerificationSetKey, ImportVerificationIssue> Issues)
+    {
+        internal bool Matches(GogArchiveTarget target, GogArchiveManifestSnapshot manifest, object account) =>
+            Target == target && Scope.ArchiveId == manifest.ArchiveId && Scope.DirectoryIdentity == manifest.DirectoryIdentity &&
+            ReferenceEquals(Account, account);
+    }
 
+    private readonly object _importVerificationLock = new();
     private ImportVerification? _lastImportVerification;
 
     internal object? ResolveImportVerificationAccount(object expected) => auth.ResolveCatalogAccountGeneration(expected);
 
     internal IEnumerable<GogArchiveAdoptionItem> ReadImportVerificationIssues(DownloadSettings selection, GogArchiveOverview overview)
     {
-        var report = Volatile.Read(ref _lastImportVerification);
-        if (report == null || report.Target != GogArchiveTarget.Capture(selection) ||
-            report.Scope.ArchiveId != overview.Manifest.ArchiveId || report.Scope.DirectoryIdentity != overview.Manifest.DirectoryIdentity ||
-            !ReferenceEquals(report.Account, auth.CatalogAccountGeneration))
-            return [];
+        lock (_importVerificationLock)
+        {
+            if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || _lastImportVerification is not { } report ||
+                !report.Matches(GogArchiveTarget.Capture(selection), overview.Manifest, auth.CatalogAccountGeneration))
+                return [];
+            var assignments = overview.Manifest.Assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+            var ignored = GogArchiveManifestStore.EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
+            var receipts = overview.Receipts.Where(receipt => !receipt.HasRemoval)
+                .ToLookup(receipt => (receipt.Assignment.ProductId, receipt.SourceDirectory));
+            foreach (var (key, finding) in report.Issues.ToArray())
+                if (!StillAssigned(finding, assignments) || Names(finding.Item).Intersect(ignored[key.Source], StringComparer.Ordinal).Any() ||
+                    receipts[(key.Product, key.Source)].Any(receipt => receipt.VerifiedUtc > finding.CheckedUtc &&
+                        (key.EntryPoint is { } entry ? receipt.Files.Any(file => file.RelativePath == entry) :
+                            receipt.Files.Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal).SetEquals(finding.Item.LocalFiles))))
+                    report.Issues.Remove(key);
+            return report.Issues.Values.Select(finding => finding.Item).ToArray();
+        }
+    }
 
-        var unchanged = overview.Manifest.Assignments.Intersect(report.Scope.Assignments)
-            .Select(assignment => assignment.ProductId).ToHashSet(StringComparer.Ordinal);
-        var renewed = overview.Receipts.Where(receipt => receipt.VerifiedUtc > report.Finished)
-            .Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
-        return report.Issues.Where(item => unchanged.Contains(item.ProductId) && !renewed.Contains(item.ProductId));
+    private void KeepImportVerificationIssues(DownloadSettings settings, GogArchiveManifestSnapshot snapshot,
+        object account, IEnumerable<GogArchiveAdoptionItem> items)
+    {
+        var target = GogArchiveTarget.Capture(settings);
+        var assignments = snapshot.Assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow;
+        lock (_importVerificationLock)
+        {
+            if (!ReferenceEquals(account, auth.CatalogAccountGeneration))
+                return;
+            if (_lastImportVerification is not { } report || !report.Matches(target, snapshot, account))
+                _lastImportVerification = report = new(target, snapshot, account, []);
+            foreach (var (key, finding) in report.Issues.ToArray())
+                if (!StillAssigned(finding, assignments))
+                    report.Issues.Remove(key);
+            foreach (var item in items)
+            {
+                if (item.LocalInstaller == null && item.LocalFiles.Count == 0 ||
+                    item.Status == GogArchiveAdoptionStatus.StaleAssignment ||
+                    !assignments.TryGetValue(item.ProductId, out var assignment))
+                    continue;
+                var key = GogArchiveVerificationSetKey.From(item);
+                if (item.Status is GogArchiveAdoptionStatus.Saved or GogArchiveAdoptionStatus.AlreadyRecorded)
+                    report.Issues.Remove(key);
+                else if (item.Issue != GogArchiveAdoptionIssue.ProviderMetadataUnavailable || !report.Issues.ContainsKey(key))
+                    report.Issues[key] = new(item, assignment, now);
+            }
+            if (report.Issues.Count > MaxImportVerificationIssues)
+                foreach (var key in report.Issues.OrderBy(pair => pair.Value.CheckedUtc)
+                    .Take(report.Issues.Count - MaxImportVerificationIssues).Select(pair => pair.Key).ToArray())
+                    report.Issues.Remove(key);
+        }
+    }
+
+    private static bool StillAssigned(ImportVerificationIssue finding, IReadOnlyDictionary<string, GogArchiveAssignment> assignments)
+    {
+        var item = finding.Item;
+        return assignments.TryGetValue(item.ProductId, out var existing) &&
+            existing.RelativePath == finding.Assignment.RelativePath && existing.BaseProductId == finding.Assignment.BaseProductId &&
+            (item.LocalInstaller is not { } reference || !finding.Assignment.BoundInstallers.Contains(reference) ||
+                existing.BoundInstallers.Contains(reference)) &&
+            GogArchiveManifestStore.IncludesInstaller(assignments.Values, existing, item.Source, Names(item));
+    }
+
+    private static IReadOnlyList<string> Names(GogArchiveAdoptionItem item) =>
+        item.LocalInstaller is { } reference && !item.LocalFiles.Contains(reference.FileName, StringComparer.Ordinal)
+            ? [reference.FileName, .. item.LocalFiles] : item.LocalFiles;
+
+    private void DropDisappearedImportIssues(DownloadSettings settings, GogArchiveManifestSnapshot snapshot, string? productId,
+        Func<GogArchiveAdoptionItem, bool> isGone)
+    {
+        lock (_importVerificationLock)
+        {
+            if (_lastImportVerification is not { } report ||
+                !report.Matches(GogArchiveTarget.Capture(settings), snapshot, auth.CatalogAccountGeneration))
+                return;
+            foreach (var (key, finding) in report.Issues.ToArray())
+                if ((productId == null || productId == key.Product) && isGone(finding.Item))
+                    report.Issues.Remove(key);
+        }
     }
 
     internal async Task<GogArchiveAdoptionResult> AdoptAsync(GogArchiveManifestStore store, DownloadSettings settings,
@@ -350,14 +434,14 @@ public sealed partial class GogArchiveInventory
             var currentAccount = account == null ? null : ResolveImportVerificationAccount(account);
             if (currentAccount != null && outcome.CatalogStatus != GogArchiveCatalogStatus.AccountChanged &&
                 outcome.ReadStatus is GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial)
-                Volatile.Write(ref _lastImportVerification, new(GogArchiveTarget.Capture(settings), snapshot, currentAccount,
-                    DateTimeOffset.UtcNow, session.Items.Where(item => item.Status is not
-                        (GogArchiveAdoptionStatus.Saved or GogArchiveAdoptionStatus.AlreadyRecorded)).ToArray()));
+                KeepImportVerificationIssues(settings, snapshot, currentAccount, session.Items);
             return result = new(session.Items.ToArray(), outcome.Metrics, ReadStatus: outcome.ReadStatus,
                 CatalogStatus: account != null && currentAccount == null ? GogArchiveCatalogStatus.AccountChanged : outcome.CatalogStatus);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            if (session != null && account != null && ResolveImportVerificationAccount(account) is { } currentAccount)
+                KeepImportVerificationIssues(settings, snapshot, currentAccount, session.Items);
             return result = new(session?.Items.ToArray() ?? [], diagnostics?.VerificationMetrics, Cancelled: true);
         }
         finally { diagnostics?.Report(errorService, null, elapsed.Elapsed, ct.IsCancellationRequested, result, cancellation); }

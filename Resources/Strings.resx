@@ -3328,6 +3328,15 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Import.CheckPendingFailed" xml:space="preserve">
     <value>The pending installer sets could not be determined. Check that the archive is available.</value>
   </data>
+  <data name="GogArchive.Import.PendingPartial" xml:space="preserve">
+    <value>Local check incomplete. Skipped paths ({0})</value>
+  </data>
+  <data name="GogArchive.Import.ScanGap.AccessDenied" xml:space="preserve"><value>Access denied</value></data>
+  <data name="GogArchive.Import.ScanGap.OtherVolume" xml:space="preserve"><value>Path is on a different volume</value></data>
+  <data name="GogArchive.Import.ScanGap.UnsafeEntry" xml:space="preserve"><value>Link or unsupported file type</value></data>
+  <data name="GogArchive.Import.ScanGap.UnreadableEntry" xml:space="preserve"><value>File could not be read</value></data>
+  <data name="GogArchive.Import.ScanGap.UnreadableFolder" xml:space="preserve"><value>Folder could not be read completely</value></data>
+  <data name="GogArchive.Import.ScanGap.MissingFolder" xml:space="preserve"><value>Registered folder is missing</value></data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Verifying confirmed installer sets…</value>
   </data>

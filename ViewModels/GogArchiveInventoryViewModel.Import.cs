@@ -426,6 +426,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var root = Root;
         var account = _inventory.ComparisonAccountGeneration;
         var productId = scopedProduct ?? (IsArchiveHome && SelectedCanVerify ? SelectedOverviewProduct?.Id : null);
+        string? unscanned = null;
         if (scopedProduct == null)
             SelectedArchiveTab = 2;
         IsPackageBusy = true;
@@ -456,7 +457,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 OverviewStatus = string.Empty;
                 SelectedArchiveTab = 2;
             }
-            if (pending.Status != GogArchiveLocalStatus.Complete)
+            if (pending.Status is not (GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial))
             {
                 ImportStatus = pending.Status switch
                 {
@@ -466,35 +467,39 @@ public sealed partial class GogArchiveInventoryViewModel
                 };
                 return;
             }
+            if (pending.Status == GogArchiveLocalStatus.Partial)
+                unscanned = Format("Import.PendingPartial", "Local check incomplete. Skipped paths ({0})", pending.Unscanned.Count) +
+                    Environment.NewLine + string.Join(Environment.NewLine, pending.Unscanned.Select(gap =>
+                        gap.Path + " · " + GogArchiveStrings.Get("Import.ScanGap." + gap.Reason, gap.Reason.ToString())));
             if (pending.Sets.Count == 0)
             {
-                ImportStatus = GogArchiveStrings.Get("Import.NoPending", "No installer verifications are pending.");
+                ImportStatus = unscanned ?? GogArchiveStrings.Get("Import.NoPending", "No installer verifications are pending.");
                 return;
             }
-            if (ShowImportVerificationRetry())
+            if (ShowImportVerificationRetry(unscanned))
                 return;
             var prompt = Format("Import.ConfirmResume",
                 "Verify pending installer sets ({0}) and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.",
                 pending.Sets.Count);
             prompt += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, pending.Sets.Select(reference =>
                 reference.Directory == "." ? reference.FileName : reference.Directory + "/" + reference.FileName));
-            var confirmed = await _confirm(prompt);
+            var confirmed = await _confirm(JoinVerificationStatus(unscanned, prompt));
             if (_disposed || ct.IsCancellationRequested || root != Root)
                 return;
             if (!confirmed)
             {
-                ImportStatus = string.Empty;
+                ImportStatus = unscanned ?? string.Empty;
                 return;
             }
             if (_inventory.ResolveImportVerificationAccount(account) == null)
             {
-                ImportStatus = GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
+                ImportStatus = JoinVerificationStatus(GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed."), unscanned);
                 return;
             }
             if (!Equals(settings, ConfirmedSelectionFor(root)))
                 return;
             await VerifyImportAsync(settings, manifest, pending.Installers.Select(group => group.Key).ToHashSet(StringComparer.Ordinal),
-                root, account, ct, pending.Installers, unchanged: pending.Unchanged);
+                root, account, ct, pending.Installers, unchanged: pending.Unchanged, unscanned: unscanned);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -504,7 +509,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (scopedProduct != null && IsArchiveHome)
                     OverviewStatus = cancelled;
                 else
-                    ImportStatus = cancelled;
+                    ImportStatus = JoinVerificationStatus(cancelled, unscanned);
             }
         }
         finally { IsPackageBusy = false; }
@@ -522,10 +527,10 @@ public sealed partial class GogArchiveInventoryViewModel
     private async Task VerifyImportAsync(DownloadSettings settings, GogArchiveManifestSnapshot manifest,
         IReadOnlySet<string> productIds, string root, object account, CancellationToken ct,
         ILookup<string, GogArchiveInstallerReference?>? installers = null, string? savedAssignments = null,
-        IReadOnlyList<GogArchivePackageReceipt>? unchanged = null)
+        IReadOnlyList<GogArchivePackageReceipt>? unchanged = null, string? unscanned = null)
     {
         var prefix = savedAssignments == null ? string.Empty : savedAssignments + " · ";
-        ImportStatus = prefix + GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…");
+        ImportStatus = JoinVerificationStatus(prefix + GogArchiveStrings.Get("Import.Verifying", "Verifying confirmed installer sets…"), unscanned);
         var sets = 0;
         var bytes = 0L;
         var finished = false;
@@ -567,17 +572,22 @@ public sealed partial class GogArchiveInventoryViewModel
         if (result.CatalogStatus == GogArchiveCatalogStatus.AccountChanged ||
             _inventory.ResolveImportVerificationAccount(account) is not { } currentAccount)
         {
-            ImportStatus = prefix + GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed.");
+            ImportStatus = JoinVerificationStatus(prefix + GogArchiveStrings.Get("Catalog.AccountChanged", "The GOG account changed."), unscanned);
             return;
         }
-        LastImportVerification = new(result, FormatInstallerSize(result.Metrics?.BytesRead ?? bytes, includeExactBytes: false), currentAccount);
-        ImportStatus = savedAssignments ?? string.Empty;
+        LastImportVerification = new(result, FormatInstallerSize(result.Metrics?.BytesRead ?? bytes, includeExactBytes: false),
+            currentAccount, unscanned);
+        ImportStatus = JoinVerificationStatus(savedAssignments, unscanned);
 
         bool Current() => !finished && !_disposed && root == Root && IsPackageBusy && !ct.IsCancellationRequested;
-        void ShowProgress() => ImportStatus = prefix +
+        void ShowProgress() => ImportStatus = JoinVerificationStatus(prefix +
             Format("Import.VerificationProgress", "{0} sets processed · {1} read", sets,
-                FormatInstallerSize(bytes, includeExactBytes: false));
+                FormatInstallerSize(bytes, includeExactBytes: false)), unscanned);
     }
+
+    private static string JoinVerificationStatus(string? first, string? second) =>
+        string.IsNullOrEmpty(first) ? second ?? string.Empty :
+        string.IsNullOrEmpty(second) ? first : first + Environment.NewLine + second;
 
     private static string ImportLabel(GogArchiveImportStatus status) => GogArchiveStrings.Get("Import.Status." + status, status.ToString());
 

@@ -2427,13 +2427,15 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
         var suggested = preview.Rows.Where(row => row.Status == GogArchiveImportStatus.Suggested).ToArray();
         Assert.Equal(known, suggested.Length);
         Assert.Equal(ambiguous, preview.Rows.Count(row => row.Status == GogArchiveImportStatus.Ambiguous));
-        Assert.Equal(unknown, preview.Rows.Count(row => row.Status == GogArchiveImportStatus.NotAssessed));
+        Assert.Equal(unknown + known, preview.Rows.Count(row => row.Status == GogArchiveImportStatus.NotAssessed));
+        Assert.Equal(known, preview.Rows.Count(row => row is { Products.Count: 0, ReviewProductId: null } &&
+            row.Installer?.Reference.FileName == "MOD.exe"));
         Assert.All(suggested, row => Assert.Equal(expected[row.Path], Assert.Single(row.Products).Id));
         Assert.Equal(0, preview.Metrics.InstallerOpens);
         Assert.Equal(0, preview.Metrics.HashPasses);
         Assert.Equal(0, preview.Metrics.BytesRead);
         Assert.Equal(original, Snapshot(root));
-        Log("review", preview.Metrics, $"products={preview.Products.Count}; proposals={known + ambiguous + unknown}; clear={known}; ambiguous={ambiguous}; notAssessed={unknown}; correct={known}; wrong=0");
+        Log("review", preview.Metrics, $"products={preview.Products.Count}; proposals={preview.Rows.Count}; clear={known}; ambiguous={ambiguous}; notAssessed={unknown + known}; correct={known}; wrong=0");
 
         peak = baseline = GC.GetTotalMemory(forceFullCollection: true);
         var saved = await SaveSuggestions(api, setup, preview);

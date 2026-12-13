@@ -467,7 +467,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 [StatusName(GogArchiveUpdateStatus.MetadataError)] : []).Distinct());
             Problems = string.Join(Environment.NewLine, issues.Select(DescribeIssue));
             VerificationFindings = string.Join(Environment.NewLine + Environment.NewLine,
-                importIssues.Select(item => item.Source + " · " + DescribeAdoptionResult(item)).Distinct());
+                importIssues.Select(item => (item.LocalInstaller is { } installer
+                    ? installer.Directory == "." ? installer.FileName : Path.Combine(installer.Directory, installer.FileName)
+                    : Path.Combine(item.Source, string.Join(" · ", item.LocalFiles))) + " · " + DescribeAdoptionResult(item)));
         }
 
         internal string Family { get; }

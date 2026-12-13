@@ -343,8 +343,15 @@ public sealed partial class GogArchiveInventory
             var rows = new List<GogArchiveImportRow>();
             var hasCatalog = _catalogStatus != GogArchiveCatalogStatus.AccountChanged && _products.Count > 0;
             foreach (var directory in _folders.Values)
-            foreach (var (folder, installer, shared, canUseFolderHint) in ImportSets(directory, boundByDirectory))
+            foreach (var (folder, installer, shared, canUseFolderHint, unassignedExecutable) in
+                ImportSets(directory, boundByDirectory, includeAdditionalExecutables: true))
             {
+                if (unassignedExecutable)
+                {
+                    rows.Add(new(directory.RelativePath, GogArchiveImportStatus.NotAssessed, [],
+                        GogArchiveImportHint.None, Installer: installer));
+                    continue;
+                }
                 if (installer != null && bindings.TryGetValue(installer.Reference, out var owner))
                 {
                     seen.Add(installer.Reference);

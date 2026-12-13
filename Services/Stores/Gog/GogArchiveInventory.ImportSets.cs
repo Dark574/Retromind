@@ -52,8 +52,9 @@ public sealed partial class GogArchiveInventory
                 .FirstOrDefault(installer => installer?.Reference == reference)?.Files ?? [reference.FileName];
         }
 
-        private IEnumerable<(Folder Folder, GogArchiveLocalInstallerSet? Installer, bool Shared, bool CanUseFolderHint)> ImportSets(
-            Folder directory, ILookup<string, GogArchiveInstallerReference> bound)
+        private IEnumerable<(Folder Folder, GogArchiveLocalInstallerSet? Installer, bool Shared, bool CanUseFolderHint,
+            bool UnassignedExecutable)> ImportSets(Folder directory, ILookup<string, GogArchiveInstallerReference> bound,
+            bool includeAdditionalExecutables = false)
         {
             var files = directory.Files.Values.Where(file => LooksLikeInstaller(file.Name))
                 .OrderBy(file => file.Name, FileSystemPathIdentity.Comparer).ToArray();
@@ -61,10 +62,15 @@ public sealed partial class GogArchiveInventory
             var selected = bound[directory.RelativePath].Select(reference => reference.FileName)
                 .ToHashSet(FileSystemPathIdentity.Comparer);
             var recognizable = primary.Where(IsRecognizable).ToArray();
-            // Arbitrary executables alongside identifiable installers are often game files or mods.
-            // Keep them as candidates when there is no recognizable installer in this directory.
+            var hasIgnoredInstaller = recognizable.Length == 0 &&
+                directory.IgnoredFiles.Any(file => !IsPart(file.Name) && IsRecognizable(file));
+            var additional = recognizable.Length > 0 || hasIgnoredInstaller
+                ? primary.Except(recognizable).Where(file => file.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).ToArray() : [];
+            // Only the recognized entries participate in grouping and receive folder hints.
             if (recognizable.Length != 0)
                 primary = recognizable;
+            else if (hasIgnoredInstaller)
+                primary = primary.Except(additional).ToArray();
             var groups = primary.ToDictionary(file => file.Name, file => new List<ArchiveFile> { file },
                 FileSystemPathIdentity.Comparer);
             var unpaired = new Dictionary<string, List<ArchiveFile>>(FileSystemPathIdentity.Comparer);
@@ -103,8 +109,7 @@ public sealed partial class GogArchiveInventory
             if (groups.Count == 0)
             {
                 if (directory.Skipped.Any(LooksLikeInstaller) || directory.ImportMarkers.Count > 0 || directory.ImportReceipts.Count > 0)
-                    yield return (directory, null, false, true);
-                yield break;
+                    yield return (directory, null, false, true, false);
             }
 
             var shared = groups.Count > 1;
@@ -137,8 +142,11 @@ public sealed partial class GogArchiveInventory
                     candidate.Variant.Files.Any(part => part.Name != null && folder.Files.ContainsKey(part.Name))));
                 yield return (folder, new(new(directory.RelativePath, name),
                     members.Select(file => file.Name).ToArray(), members[0].Identity), shared,
-                    !shared || primary.Length == 1 && !IsPart(name));
+                    !shared || primary.Length == 1 && !IsPart(name), false);
             }
+            if (includeAdditionalExecutables)
+                foreach (var file in additional)
+                    yield return (directory, new(new(directory.RelativePath, file.Name), [file.Name], file.Identity), true, false, true);
 
             bool IsRecognizable(ArchiveFile file) => selected.Contains(file.Name) ||
                 directory.ImportFileHints.ContainsKey(file.Name) || directory.ImportReceiptFiles.ContainsKey(file.Name) ||

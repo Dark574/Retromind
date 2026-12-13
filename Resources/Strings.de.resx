@@ -3330,6 +3330,15 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.CheckPendingFailed" xml:space="preserve">
     <value>Die ausstehenden Installer-Sätze konnten nicht ermittelt werden. Prüfe, ob das Archiv erreichbar ist.</value>
   </data>
+  <data name="GogArchive.Import.PendingPartial" xml:space="preserve">
+    <value>Lokale Erfassung unvollständig. Übersprungene Pfade ({0})</value>
+  </data>
+  <data name="GogArchive.Import.ScanGap.AccessDenied" xml:space="preserve"><value>Zugriff verweigert</value></data>
+  <data name="GogArchive.Import.ScanGap.OtherVolume" xml:space="preserve"><value>Pfad liegt auf einem anderen Datenträger</value></data>
+  <data name="GogArchive.Import.ScanGap.UnsafeEntry" xml:space="preserve"><value>Verknüpfung oder nicht unterstützter Dateityp</value></data>
+  <data name="GogArchive.Import.ScanGap.UnreadableEntry" xml:space="preserve"><value>Datei konnte nicht gelesen werden</value></data>
+  <data name="GogArchive.Import.ScanGap.UnreadableFolder" xml:space="preserve"><value>Ordner konnte nicht vollständig gelesen werden</value></data>
+  <data name="GogArchive.Import.ScanGap.MissingFolder" xml:space="preserve"><value>Zugeordneter Ordner fehlt</value></data>
   <data name="GogArchive.Import.Verifying" xml:space="preserve">
     <value>Bestätigte Installer-Sätze werden verifiziert …</value>
   </data>

@@ -49,7 +49,7 @@ public sealed partial class GogArchiveInventory
         private sealed record ImportFileHint(HashSet<string> Products, string? StrongProduct, string[] UnmatchedStems,
             IReadOnlySet<string>? ExactProducts = null);
 
-        private void Enumerate(Func<string, bool>? includeDirectory = null)
+        private void Enumerate(Func<string, bool>? includeDirectory = null, List<GogArchiveScanGap>? gaps = null)
         {
             Report(GogArchiveScanPhase.Enumerating, true);
             var pending = new Stack<string>();
@@ -68,18 +68,20 @@ public sealed partial class GogArchiveInventory
                     foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                     {
                         ct.ThrowIfCancellationRequested();
-                        AddEntry(folder, entry, pending);
+                        AddEntry(folder, entry, pending, gaps);
                         Report(GogArchiveScanPhase.Enumerating);
                     }
                 }
                 catch (Exception ex) when (path != _root.Path && IsReadError(ex))
                 {
                     _readStatus = GogArchiveReadStatus.Partial;
+                    gaps?.Add(new(relative, ex is UnauthorizedAccessException
+                        ? GogArchiveScanGapReason.AccessDenied : GogArchiveScanGapReason.UnreadableFolder));
                 }
             }
         }
 
-        private void AddEntry(Folder folder, string path, Stack<string> pending)
+        private void AddEntry(Folder folder, string path, Stack<string> pending, List<GogArchiveScanGap>? gaps)
         {
             var name = Path.GetFileName(path);
             try
@@ -102,6 +104,8 @@ public sealed partial class GogArchiveInventory
                 {
                     folder.Skipped.Add(name);
                     _readStatus = GogArchiveReadStatus.Partial;
+                    gaps?.Add(new(Path.GetRelativePath(_root.Path, path), identity is { } entry && entry.MountId != _root.Entry.MountId
+                        ? GogArchiveScanGapReason.OtherVolume : GogArchiveScanGapReason.UnsafeEntry));
                     return;
                 }
 
@@ -114,6 +118,8 @@ public sealed partial class GogArchiveInventory
             {
                 folder.Skipped.Add(name);
                 _readStatus = GogArchiveReadStatus.Partial;
+                gaps?.Add(new(Path.GetRelativePath(_root.Path, path), ex is UnauthorizedAccessException
+                    ? GogArchiveScanGapReason.AccessDenied : GogArchiveScanGapReason.UnreadableEntry));
             }
         }
 
