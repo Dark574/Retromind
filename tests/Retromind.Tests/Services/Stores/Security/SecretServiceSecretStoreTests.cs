@@ -41,7 +41,7 @@ public sealed class SecretServiceSecretStoreTests
     public async Task FailedCommand_DoesNotExposeStdoutStderrKeysOrValues(string operation)
     {
         using var temp = new TemporaryDirectory();
-        var tool = CreateTool(temp, "/bin/cat >/dev/null </dev/null\nprintf 'unlabeled-secret'\nprintf 'private-service private-account private-password' >&2\nexit 7");
+        var tool = CreateTool(temp, "if [ \"$1\" = store ]; then /bin/cat >/dev/null; fi\nprintf 'unlabeled-secret'\nprintf 'private-service private-account private-password' >&2\nexit 7");
         var store = new SecretServiceSecretStore(tool);
 
         var exception = await Assert.ThrowsAsync<SecretServiceException>(() => operation switch
@@ -57,6 +57,21 @@ public sealed class SecretServiceSecretStoreTests
         Assert.DoesNotContain("private-password", exception.ToString());
         Assert.DoesNotContain(Key.Service, exception.ToString());
         Assert.DoesNotContain(Key.Account, exception.ToString());
+    }
+
+    [Fact]
+    public async Task Store_ReportsFailureWhenCommandClosesInputPrematurely()
+    {
+        using var temp = new TemporaryDirectory();
+        var tool = CreateTool(temp, "exec 0<&-\nexit 7");
+        var store = new SecretServiceSecretStore(tool);
+
+        var exception = await Assert.ThrowsAsync<SecretServiceException>(() =>
+            store.SetAsync(Key, new string('s', 256 * 1024)));
+
+        Assert.Null(exception.ExitCode);
+        Assert.Null(exception.InnerException);
+        Assert.Equal(SecretStorageStatus.Failed, store.GetStorageStatus(Key));
     }
 
     [Fact]
@@ -136,7 +151,7 @@ public sealed class SecretServiceSecretStoreTests
     public async Task FailedCommand_CentralDiagnosticFileContainsOnlySafeMetadata()
     {
         using var temp = new TemporaryDirectory();
-        var tool = CreateTool(temp, "printf 'private-service private-account unlabeled-secret' >&2\nexit 7");
+        var tool = CreateTool(temp, "/bin/cat >/dev/null\nprintf 'private-service private-account unlabeled-secret' >&2\nexit 7");
         var logDirectory = temp.GetPath("Logs", "Exceptions");
         var store = new CompositeSecretStore(new SecretServiceSecretStore(tool), new InMemorySecretStore(),
             new ErrorService(logDirectory));

@@ -33,7 +33,8 @@ internal sealed partial class GogArchiveManifestStore
             .Select(group => group.Key).ToHashSet(new CleanupPathComparer());
         var ignored = overview.Manifest.IgnoredImports.SelectMany(item => item.Files.Select(name => (item.Directory, name)))
             .ToHashSet(new CleanupPathComparer());
-        var sharedInodes = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => Inode(file.FileIdentity)))
+        var sharedInodes = overview.Receipts.Where(receipt => !receipt.IsFullyRemoved)
+            .SelectMany(receipt => receipt.Files.Select(file => Inode(file.FileIdentity)))
             .GroupBy(inode => inode).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
         var rows = new List<GogArchiveCleanupRow>(overview.Receipts.Count);
         foreach (var receipt in overview.Receipts)
