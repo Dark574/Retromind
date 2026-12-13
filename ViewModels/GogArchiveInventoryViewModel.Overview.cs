@@ -23,24 +23,17 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool _showLocalArchive;
     private GogArchiveComparison? _lastComparison;
     private string _overviewStatus = string.Empty;
-    private string _overviewSummary = string.Empty;
     private string _titleSearch = string.Empty;
     private OverviewFilter? _statusFilter, _platformFilter, _languageFilter;
     private IReadOnlyList<OverviewProductRow> _overviewProducts = [], _visibleProducts = [];
     private IReadOnlyList<OverviewFilter> _languageOptions = [];
-    private IReadOnlyList<string> _overviewIssues = [];
     private OverviewProductRow? _selectedOverviewProduct;
     private OverviewVariantRow? _selectedOverviewVariant;
     private OverviewGenerationRow? _selectedOverviewGeneration;
     private IReadOnlyList<OverviewGenerationRow> _selectedInstallerSets = [];
 
-    public IAsyncRelayCommand CheckUpdates { get; }
-    public IAsyncRelayCommand CheckProductOffer { get; }
     public string OverviewStatus { get => _overviewStatus; private set => SetProperty(ref _overviewStatus, value); }
-    public string OverviewSummary { get => _overviewSummary; private set => SetProperty(ref _overviewSummary, value); }
     public IReadOnlyList<OverviewProductRow> OverviewProducts { get => _visibleProducts; private set => SetProperty(ref _visibleProducts, value); }
-    public IReadOnlyList<string> OverviewIssues { get => _overviewIssues; private set => SetProperty(ref _overviewIssues, value); }
-    public bool HasOverviewIssues => OverviewIssues.Count > 0;
     public IRelayCommand OpenLocalImport { get; }
     public bool ShowLocalArchive
     {
@@ -53,13 +46,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public bool HasLocalArchiveCheck => LocalArchive != null;
     public string LocalArchiveSummary => LocalArchive is { } report ? GogArchiveStrings.DescribeLocalCheck(report) : string.Empty;
-    public bool HasLocalArchiveFindings => LocalArchive?.Findings.Count > 0;
     public bool CanReviewUnassignedArchive => LocalArchive?.Findings.Any(finding => finding.NeedsAssignment) == true;
-    public bool CanVerifyLocalArchive => LocalArchive?.Findings.Any(finding =>
-        finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate && !finding.NeedsAssignment) == true;
-    public IReadOnlyList<string> LocalArchiveFindings => LocalArchive?.Findings.Select(finding =>
-        GogArchiveStrings.LocalFinding(finding.Kind) + " · " +
-        (finding.Assignment?.ProductTitle is { } title ? title + " · " : string.Empty) + finding.Path).ToArray() ?? [];
 
     internal void SetLocalArchiveCheck(GogArchiveLocalCheck? report, bool show = false)
     {
@@ -77,10 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         OnPropertyChanged(nameof(HasLocalArchiveCheck));
         OnPropertyChanged(nameof(LocalArchiveSummary));
-        OnPropertyChanged(nameof(HasLocalArchiveFindings));
         OnPropertyChanged(nameof(CanReviewUnassignedArchive));
-        OnPropertyChanged(nameof(CanVerifyLocalArchive));
-        OnPropertyChanged(nameof(LocalArchiveFindings));
     }
 
     public string TitleSearch
@@ -131,7 +115,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 v.Platform == variant.Platform && v.Language == variant.Language && MatchesVariantFilter(v)) ??
                 value?.Variants.FirstOrDefault(MatchesVariantFilter) ?? value?.Variants.FirstOrDefault();
             SelectInstallerSet(key);
-            CheckProductOffer.NotifyCanExecuteChanged();
             RefreshLocalProduct();
         }
     }
@@ -141,10 +124,7 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _selectedOverviewVariant, value))
-            {
                 SelectedOverviewGeneration = DefaultInstallerSet();
-                RefreshArchiveDownloadCommands();
-            }
         }
     }
     public OverviewGenerationRow? SelectedOverviewGeneration
@@ -216,12 +196,12 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshPackageCommands();
     }
 
-    private async Task CheckArchiveAsync(string? extraProductId, CancellationToken ct, bool onlySelected = false)
+    private async Task CheckArchiveProductAsync(string productId, CancellationToken ct)
     {
         if (!CanCheckArchive() || _overview is not { } overview || ConfirmedSelectionFor(Root) is not { } settings)
             return;
         var root = Root;
-        var previousComparison = onlySelected ? _lastComparison ?? CurrentArchiveUpdates : null;
+        var previousComparison = _lastComparison ?? CurrentArchiveUpdates;
         IsPackageBusy = true;
         OverviewStatus = GogArchiveStrings.Get("ComparisonStarting", "Loading GOG metadata…");
         var progress = new Progress<GogArchiveComparisonProgress>(value =>
@@ -232,8 +212,8 @@ public sealed partial class GogArchiveInventoryViewModel
         });
         try
         {
-            var result = await _inventory.CompareArchiveAsync(_manifestStore, settings, overview, extraProductId, progress, ct,
-                onlySelected: onlySelected);
+            var result = await _inventory.CompareArchiveAsync(_manifestStore, settings, overview, productId, progress, ct,
+                onlySelected: true);
             if (_disposed || root != Root || !ReferenceEquals(_overview, overview))
                 return;
             if (result.Status == GogArchiveComparisonStatus.ArchiveChanged || !Equals(settings, ConfirmedSelectionFor(root)))
@@ -251,7 +231,7 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 result = result with
                 {
-                    Variants = previousComparison.Variants.Where(item => item.ProductId != extraProductId)
+                    Variants = previousComparison.Variants.Where(item => item.ProductId != productId)
                         .Concat(result.Variants).ToArray()
                 };
             }
@@ -266,8 +246,6 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (!_disposed && root == Root)
             {
-                if (!onlySelected)
-                    _lastComparison = null;
                 RebuildOverview();
                 OverviewStatus = GogArchiveStrings.Get("ComparisonCancelled", "Installer update check cancelled.");
             }
@@ -336,7 +314,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
             var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
             var variants = prior.Select(group => group.Key).Concat(listed.Keys).Distinct().Select(key =>
-                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key), prior[key], RefreshArchiveDownloadCommands)).ToList();
+                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key), prior[key])).ToList();
             if (variants.Count == 0)
                 variants.Add(new(null, null, new(id, null, null, assignment == null ? GogArchiveUpdateStatus.NotRegistered :
                     GogArchiveUpdateStatus.NoInstallerProven), []));
@@ -362,14 +340,6 @@ public sealed partial class GogArchiveInventoryViewModel
             .OfType<string>().Distinct(StringComparer.Ordinal).Order()
             .Select(value => new OverviewFilter(value, value))).ToArray();
         LanguageFilter = OverviewLanguageOptions.FirstOrDefault(filter => filter.Key == language) ?? OverviewLanguageOptions[0];
-        OverviewIssues = issues.Select(DescribeIssue).ToArray();
-        OnPropertyChanged(nameof(HasOverviewIssues));
-        OverviewSummary = _overview?.CanCompare == true ? Format("OverviewSummary",
-            "{0} registered products · {1} updateable variants · {2} historical or unclear entries · {3} metadata problems",
-            byId.Count, rows.Sum(row => row.Variants.Count(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable)),
-            rows.Where(row => row.Registered).Sum(row => row.Variants.Count(variant => variant.Status is GogArchiveUpdateStatus.Historical
-                or GogArchiveUpdateStatus.NoInstallerProven or GogArchiveUpdateStatus.Unverifiable or GogArchiveUpdateStatus.PossibleChange
-                or GogArchiveUpdateStatus.Ambiguous or GogArchiveUpdateStatus.OfferWithoutReceipt)), issues.Count) : string.Empty;
         FilterOverview();
         if (selectedSet != null && selectedProduct != null && selectedProduct == SelectedOverviewProduct?.Id)
             SelectReplacementAfterCleanup(selectedSet, selectedProduct);
@@ -401,7 +371,6 @@ public sealed partial class GogArchiveInventoryViewModel
         var selected = SelectedOverviewProduct?.Id;
         var search = TitleSearch.Trim();
         OverviewProducts = _overviewProducts.Where(row => MatchesProductSearch(row, search) && MatchesOverviewFilters(row)).ToArray();
-        RefreshArchiveDownloadCommands();
         SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
         if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
             (SelectedOverviewVariant == null || !MatchesVariantFilter(SelectedOverviewVariant)))
@@ -487,29 +456,11 @@ public sealed partial class GogArchiveInventoryViewModel
         internal IReadOnlyList<OverviewGenerationRow> InstallerSets { get; }
     }
 
-    public sealed class OverviewVariantRow : ViewModelBase
+    public sealed class OverviewVariantRow
     {
-        private readonly Action? _markChanged;
-        private bool _marked;
-
-        internal GogArchiveUpdatePlan? Plan { get; }
-        public bool CanQueue => Plan?.Offer.GroupId is { Length: > 0 };
-        public bool CanMarkUpdate => CanQueue && Plan?.Kind == GogArchivePlanKind.ReplaceDifferentPackage;
-        public bool Marked
-        {
-            get => _marked;
-            set
-            {
-                if (SetProperty(ref _marked, value && CanMarkUpdate))
-                    _markChanged?.Invoke();
-            }
-        }
-
         internal OverviewVariantRow(GogInstallPlatform? platform, string? language, GogArchiveVariantComparison? comparison,
-            IEnumerable<GogArchivePackageReceipt> receipts, Action? markChanged = null)
+            IEnumerable<GogArchivePackageReceipt> receipts)
         {
-            _markChanged = markChanged;
-            Plan = comparison?.Plan;
             Platform = platform;
             Language = language;
             var ordered = receipts.OrderByDescending(receipt => receipt.VerifiedUtc).ToArray();

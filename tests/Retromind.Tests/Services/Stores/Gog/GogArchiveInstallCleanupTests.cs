@@ -98,6 +98,8 @@ public sealed partial class GogArchiveCleanupTests
 
     [Theory]
     [InlineData("1.2", false)]
+    [InlineData("1.3", false)]
+    [InlineData("1.3.0", false)]
     [InlineData("1.4", true)]
     [InlineData("release-early-access", false)]
     public async Task ANewInstallationWithoutAnInstalledFingerprintRequiresAProvablyNewerVariant(string current, bool newer)

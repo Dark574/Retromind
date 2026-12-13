@@ -449,7 +449,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     return;
                 }
                 IsPackageBusy = false;
-                await CheckArchiveAsync(scopedProduct, ct, onlySelected: true);
+                await CheckArchiveProductAsync(scopedProduct, ct);
                 return;
             }
             if (scopedProduct != null)

@@ -26,15 +26,12 @@ public sealed partial class GogArchiveInventoryViewModel
         OpenBackupRestore.NotifyCanExecuteChanged();
         ReviewReconstruction.NotifyCanExecuteChanged();
         RecoverSelected.NotifyCanExecuteChanged();
-        CheckUpdates.NotifyCanExecuteChanged();
-        CheckProductOffer.NotifyCanExecuteChanged();
         CheckIntegrity?.NotifyCanExecuteChanged();
         CheckInstallerIntegrity?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
         DownloadProductInstaller?.NotifyCanExecuteChanged();
         CompareProductInstallers?.NotifyCanExecuteChanged();
         RefreshImportCommands();
-        RefreshArchiveDownloadCommands();
         RefreshCleanupCommands();
         TryRefreshConfiguredArchive();
         TryRefreshPublishedArchive();
@@ -45,8 +42,6 @@ public sealed partial class GogArchiveInventoryViewModel
         _verificationCancellation?.Record(reason);
         OpenRecovery.Cancel();
         LoadAssignments.Cancel();
-        CheckUpdates.Cancel();
-        CheckProductOffer.Cancel();
         FindImportSuggestions.Cancel();
         ReviewOpenImports.Cancel();
         ContinueImportReview.Cancel();

@@ -2766,20 +2766,8 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Overview" xml:space="preserve">
     <value>Archivübersicht</value>
   </data>
-  <data name="GogArchive.InventoryActions" xml:space="preserve">
-    <value>Bestandsaufnahme und Verwaltung</value>
-  </data>
   <data name="GogArchive.ReloadOverview" xml:space="preserve">
     <value>Übersicht neu laden</value>
-  </data>
-  <data name="GogArchive.CheckUpdates" xml:space="preserve">
-    <value>Nach Installer-Updates suchen</value>
-  </data>
-  <data name="GogArchive.CheckProductOffer" xml:space="preserve">
-    <value>GOG-Angebot zur Auswahl prüfen</value>
-  </data>
-  <data name="GogArchive.IntegrityNote" xml:space="preserve">
-    <value>Die Übersicht zeigt die zuletzt dokumentierte Prüfung. Die aktuelle Dateiintegrität ist ungeprüft.</value>
   </data>
   <data name="GogArchive.SearchTitles" xml:space="preserve">
     <value>Nach Spieltitel suchen</value>
@@ -2793,9 +2781,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.AnyLanguage" xml:space="preserve">
     <value>Alle Sprachen</value>
   </data>
-  <data name="GogArchive.MetadataProblems" xml:space="preserve">
-    <value>Metadatenprobleme</value>
-  </data>
   <data name="GogArchive.ComparisonStarting" xml:space="preserve">
     <value>GOG-Metadaten werden geladen …</value>
   </data>
@@ -2807,9 +2792,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.ComparisonCancelled" xml:space="preserve">
     <value>Suche nach Installer-Updates abgebrochen.</value>
-  </data>
-  <data name="GogArchive.OverviewSummary" xml:space="preserve">
-    <value>{0} registrierte Produkte · {1} Varianten mit Updates · {2} historische oder ungeklärte Einträge · {3} Metadatenprobleme</value>
   </data>
   <data name="GogArchive.OverviewProductId" xml:space="preserve">
     <value>GOG-Produkt-ID</value>
@@ -3096,9 +3078,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Part.Unchecked" xml:space="preserve">
     <value>Ungelesen</value>
   </data>
-  <data name="GogArchive.Import.Title" xml:space="preserve">
-    <value>Importassistent</value>
-  </data>
   <data name="GogArchive.Import.OnlyOpen" xml:space="preserve">
     <value>Nur offene Zuordnungen</value>
   </data>
@@ -3252,9 +3231,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.StatusColumn" xml:space="preserve">
     <value>Status</value>
   </data>
-  <data name="GogArchive.Import.HintsColumn" xml:space="preserve">
-    <value>Hinweise</value>
-  </data>
   <data name="GogArchive.Import.BlockedProduct" xml:space="preserve">
     <value>Offenes GOG-Produkt {0}</value>
   </data>
@@ -3302,9 +3278,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.ManualChoice" xml:space="preserve">
     <value>{0} für {1} gewählt.</value>
-  </data>
-  <data name="GogArchive.Import.DuplicateChoice" xml:space="preserve">
-    <value>Wähle vor dem Speichern einen Ordner je GOG-Produkt.</value>
   </data>
   <data name="GogArchive.Import.Confirm" xml:space="preserve">
     <value>{0} ausgewählte Zuordnungsänderungen im Archivmanifest speichern?</value>
@@ -3423,21 +3396,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Import.LoadingDlcTitles" xml:space="preserve">
     <value>DLC-Informationen werden geladen …</value>
   </data>
-  <data name="GogArchive.Queue.Archive" xml:space="preserve">
-    <value>Installer archivieren</value>
-  </data>
-  <data name="GogArchive.Queue.Update" xml:space="preserve">
-    <value>Installer aktualisieren</value>
-  </data>
-  <data name="GogArchive.Queue.Marked" xml:space="preserve">
-    <value>Markierte Aktualisierungen einreihen</value>
-  </data>
-  <data name="GogArchive.Queue.All" xml:space="preserve">
-    <value>Alle Archivaktualisierungen einreihen</value>
-  </data>
-  <data name="GogArchive.Queue.Mark" xml:space="preserve">
-    <value>Archivaktualisierung markieren</value>
-  </data>
   <data name="GogArchive.Queue.DestinationUnavailable" xml:space="preserve">
     <value>Prüfe das Archivziel oder das GOG-Installer-Angebot.</value>
   </data>
@@ -3446,9 +3404,6 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Queue.CreateDirectory" xml:space="preserve">
     <value>Mit der Bestätigung werden die aufgeführten neuen Ordner angelegt. Wenn du einen vorhandenen Ordner verwenden möchtest, weise ihn zuerst im Importassistenten zu.</value>
-  </data>
-  <data name="GogArchive.Queue.CurrentOffer" xml:space="preserve">
-    <value>Das aktuelle Angebot wird als zusätzliche Generation archiviert.</value>
   </data>
   <data name="GogArchive.Queue.Added" xml:space="preserve">
     <value>{0} Installer-Sätze eingereiht · {1} übersprungen</value>

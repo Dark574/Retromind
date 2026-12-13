@@ -140,7 +140,7 @@ public sealed class GogArchiveManagerTests
     }
 
     [Fact]
-    public async Task CentralUpdateListUsesExistingPlansWithoutMediaItemsAndQueuesEachPackageOnce()
+    public async Task CentralUpdateListQueuesSelectedPackagesAndPairsTheMatchingGameUpdate()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "22"], ["11"]);
@@ -150,27 +150,44 @@ public sealed class GogArchiveManagerTests
         root.CreateFile("archive/Orbit/setup_dlc.exe", "previous");
         var context = await Prepare(root, api, new("11", "Orbit", "Orbit"), new("22", "Expansion", "Orbit", "11"));
         Assert.Equal(2, (await Adopt(api, context)).Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        api.AddProduct("11", "Orbit", ["22"],
+            api.Group("linux", "en", "base", "2", api.Part("setup.sh", "base update")),
+            api.Group("windows", "en", "extra", "2", api.Part("setup.exe", "additional variant")));
         api.AddProduct("22", "Expansion", [], api.Group("windows", "de", "dlc-next", "2", api.Part("setup_dlc.exe", "replacement")));
-        var overview = await context.Store.LoadOverviewAsync(context.Settings);
-        var comparison = await api.Inventory.CompareArchiveAsync(context.Store, context.Settings, overview);
-        var snapshot = new GogArchiveOfferSnapshot(context.Settings, overview, comparison);
         var manager = new DownloadManagerService(root.GetPath("queue", "downloads.json"), new RecordingErrorService(), TimeProvider.System);
         // Open a paused queue to inspect the normal persisted archive jobs without starting transfers.
         manager.Start(context.Settings, (_, _) => Task.FromResult(new DownloadOutcome(DownloadState.Failed, DownloadReason.NetworkFailure)));
         manager.ToggleQueuePause();
         try
         {
-            var games = new InstalledUpdateOffer[] {
-                new(new MediaItem(), "Orbit", DownloadStore.Gog, "11", "new"),
-                new(new MediaItem(), "Another game", DownloadStore.Epic, "33", "latest")
-            };
-            var vm = new DownloadUpdatesViewModel(_ => Task.FromResult(new DownloadUpdateCheck(games, snapshot)),
-                async (_, rows, ct) =>
+            var vm = new DownloadUpdatesViewModel(async ct =>
+            {
+                var overview = await context.Store.LoadOverviewAsync(context.Settings, ct);
+                var comparison = await api.Inventory.CompareArchiveAsync(context.Store, context.Settings, overview, ct: ct);
+                var snapshot = new GogArchiveOfferSnapshot(context.Settings, overview, comparison);
+                var basePlan = Assert.Single(comparison.Variants, variant => variant.ProductId == "11" &&
+                    variant.Status == GogArchiveUpdateStatus.UpdateAvailable).Plan!;
+                var baseDownload = Assert.Single(await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store,
+                    snapshot, [basePlan], ct, updateOnly: true)).Download;
+                return new DownloadUpdateCheck([
+                    new(new MediaItem(), "Orbit", DownloadStore.Gog, "11", baseDownload.ProviderRevision),
+                    new(new MediaItem(), "Another game", DownloadStore.Epic, "33", "latest")
+                ], snapshot);
+            }, async (result, rows, ct) =>
+            {
+                var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, result.Archive!,
+                    rows.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true);
+                var games = new HashSet<(string ItemId, string ProductId, string Revision)>();
+                var added = 0;
+                foreach (var game in rows.Select(row => row.Game).OfType<InstalledUpdateOffer>())
                 {
-                    var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, snapshot,
-                        rows.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true);
-                    return manager.EnqueueArchives(jobs.Select(item => item.Download));
-                });
+                    if (game.Store == DownloadStore.Gog)
+                        games.Add((game.Item.Id, game.StoreId, game.Revision));
+                    if (await manager.EnqueueAsync(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
+                        added++;
+                }
+                return added + manager.EnqueueArchives(jobs.Select(item => item.Download), games);
+            });
             await vm.Check.ExecuteAsync(null);
             Assert.Equal(0, vm.SelectedCount);
             Assert.False(vm.QueueSelected.CanExecute(null));
@@ -178,14 +195,16 @@ public sealed class GogArchiveManagerTests
             Assert.Null(vm.AllGamesMarked);
             Assert.False(vm.AllArchiveMarked);
             vm.AllArchiveMarked = true;
-            Assert.Equal(2, vm.SelectedCount);
+            Assert.Equal(3, vm.SelectedCount);
             vm.SelectAll.Execute(null);
             Assert.True(vm.AllGamesMarked);
             Assert.True(vm.AllArchiveMarked);
-            Assert.Equal(3, vm.SelectedCount);
+            Assert.Equal(4, vm.SelectedCount);
             vm.AllGamesMarked = false;
+            var baseRow = Assert.Single(vm.ArchiveRows, row => row.Plan?.ProductId == "11");
+            baseRow.Marked = false;
             Assert.Equal(1, vm.SelectedCount);
-            var row = Assert.Single(vm.ArchiveRows);
+            var row = Assert.Single(vm.ArchiveRows, row => row.Marked);
             Assert.Equal("Expansion", row.Title);
             Assert.Contains("Windows · de · 2", row.Details);
             await vm.QueueSelected.ExecuteAsync(null);
@@ -196,6 +215,20 @@ public sealed class GogArchiveManagerTests
             Assert.False(item.Automatic);
             Assert.Equal("22", item.StoreGameId);
             Assert.Equal(0, manager.EnqueueArchives([item.ArchiveDownload! with { GroupId = "renamed group" }]));
+
+            baseRow.Marked = true;
+            vm.GameRows[0].Marked = true;
+            await vm.QueueSelected.ExecuteAsync(null);
+            await vm.QueueSelected.ExecuteAsync(null);
+            var jobs = manager.Snapshot().Select(entry => entry.Job).ToArray();
+            Assert.Equal(3, jobs.Length);
+            var game = Assert.Single(jobs, job => job.Kind == DownloadKind.Update);
+            var archive = Assert.Single(jobs, job => job.Kind == DownloadKind.OfflineInstaller && job.StoreGameId == "11");
+            Assert.Equal(game.Revision, archive.Revision);
+            Assert.Equal(game.Id, archive.CombinedInstallation);
+            Assert.All(jobs.Where(job => job.Kind == DownloadKind.OfflineInstaller), job =>
+                Assert.Equal(GogArchiveDownloadReason.UpdateVariant, job.ArchiveDownload!.Reason));
+            Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
         }
         finally { await manager.StopAsync(); manager.Release(); }
     }
@@ -264,13 +297,18 @@ public sealed class GogArchiveManagerTests
         var known = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings,
             null, "11", CancellationToken.None);
         Assert.NotNull(known);
-        var queues = 0;
+        var queued = new List<GogArchiveDownload>();
         GogArchiveOfferSnapshot? loaded = null;
         using var picker = new GogInstallerPickerViewModel(async (catalog, id, ct) =>
         {
             loaded = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings, catalog, id, ct);
             return loaded;
-        }, (_, _, _) => Task.FromResult(++queues),
+        }, async (snapshot, plan, ct) =>
+        {
+            var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, snapshot, [plan], ct);
+            queued.AddRange(jobs.Select(job => job.Download));
+            return jobs.Count;
+        },
             (snapshot, ct) => GogArchiveDownloadPlanning.IsCurrentAsync(api.Inventory, context.Store, snapshot, context.Settings, ct));
         using var archive = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true), context.Store,
@@ -306,6 +344,21 @@ public sealed class GogArchiveManagerTests
             Assert.Equal("Expansion", Assert.Single(picker.Products, item => item.Product.Id == "22").Product.Title);
         }
 
+        Assert.Empty(queued);
+        if (productId == "11")
+        {
+            picker.SelectedVariant = Assert.Single(picker.Variants, variant => variant.Plan?.Offer.Platform == GogInstallPlatform.Windows);
+            Assert.True(picker.Queue.CanExecute(null));
+            await picker.Queue.ExecuteAsync(null);
+            var job = Assert.Single(queued);
+            Assert.Equal("11", job.Product.Id);
+            Assert.Equal(GogArchiveDownloadReason.AdditionalVariant, job.Reason);
+            Assert.Empty(job.Generations);
+            Assert.Null(job.CleanupConsent);
+            Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+            queued.Clear();
+        }
+
         picker.Search = "Separate";
         picker.SelectedProduct = Assert.Single(picker.Products);
         await picker.LoadingTask;
@@ -313,7 +366,7 @@ public sealed class GogArchiveManagerTests
         Assert.Single(picker.Variants);
         Assert.Null(picker.SelectedVariant);
         Assert.False(picker.Queue.CanExecute(null));
-        Assert.Equal(0, queues);
+        Assert.Empty(queued);
     }
 
     [Fact]
@@ -369,7 +422,7 @@ public sealed class GogArchiveManagerTests
         Assert.Equal(5, reopened.ArchiveAttentionCount);
 
         api.AddProduct("11", "Current", [], api.Group("linux", "en", "one", "2", api.Part("setup.sh", "replacement")));
-        await reopened.CheckUpdates.ExecuteAsync(null);
+        await reopened.CompareProductInstallers.ExecuteAsync(Assert.Single(reopened.ArchiveRows, row => row.Product.Id == "11"));
         Assert.Equal(GogArchiveUpdateStatus.UpdateAvailable, Assert.Single(Product(reopened, "11").Variants).Status);
 
         GogArchiveInventoryViewModel CreateModel() => new(api.Inventory, () => setup.Settings,

@@ -61,7 +61,7 @@ internal sealed partial class DesktopDownloadWorkflow
         var dialog = new GogArchiveInventoryView();
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            manifestStore: _cleanupArchive, enqueueArchive: manager.EnqueueArchives, runCleanup: RunReviewedCleanupAsync,
+            manifestStore: _cleanupArchive, runCleanup: RunReviewedCleanupAsync,
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,

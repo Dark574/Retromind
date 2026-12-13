@@ -79,12 +79,7 @@ public static class GogArchiveStrings
     public static string QueueMarkedSelection => Get("Updates.QueueMarked", "Queue selected updates");
     public static string ReloadCatalog => Get("Picker.Reload", "Reload GOG library");
     public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide already archived games");
-    public static string InventoryActions => Get("InventoryActions", "Inventory and management");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
-    public static string CheckUpdates => Get("CheckUpdates", "Check for installer updates");
-    public static string QueueMarkedUpdates => Get("Queue.Marked", "Queue marked updates");
-    public static string QueueAllUpdates => Get("Queue.All", "Queue all archive updates");
-    public static string QueueMarkUpdate => Get("Queue.Mark", "Mark archive update");
     public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Remove old installer");
     public static string CleanupSafety => Get("Cleanup.Safety", "Removal requires approval and a verified replacement.");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
@@ -93,14 +88,10 @@ public static class GogArchiveStrings
     public static string CleanupCheck => Get("Cleanup.Check", "Check predecessor and replacement");
     public static string CleanupPrevious => Get("Cleanup.Previous", "Predecessor");
     public static string CleanupReplacement => Get("Cleanup.Replacement", "Replacement");
-    public static string CheckProductOffer => Get("CheckProductOffer", "Check selected GOG offer");
-    public static string IntegrityNote => Get("IntegrityNote", "The overview uses saved receipts. File integrity has not been rechecked.");
     public static string SearchTitles => Get("SearchTitles", "Find a game by title");
     public static string AnyStatus => Get("AnyStatus", "All statuses");
     public static string AnyPlatform => Get("AnyPlatform", "All platforms");
     public static string AnyLanguage => Get("AnyLanguage", "All languages");
-    public static string MetadataProblems => Get("MetadataProblems", "Metadata problems");
-    public static string ImportTitle => Get("Import.Title", "Import assistant");
     public static string ImportCandidates => Get("Import.Candidates", "Product candidates");
     public static string ImportVerificationResults => Get("Import.VerificationResults", "Verification results");
     public static string ImportShowResults => Get("Import.Results.Show", "Show results");

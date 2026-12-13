@@ -504,11 +504,13 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
                 progress.TrySetResult();
         };
 
-        var comparison = vm.CheckUpdates.ExecuteAsync(null);
+        var product = Assert.Single(vm.ArchiveRows);
+        Assert.True(vm.CompareProductInstallers.CanExecute(product));
+        var comparison = vm.CompareProductInstallers.ExecuteAsync(product);
         await Task.WhenAll(pendingRequest.Task, progress.Task).WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(vm.IsTargetLocked);
-        Assert.False(vm.CheckUpdates.CanExecute(null));
+        Assert.False(vm.CompareProductInstallers.CanExecute(product));
         Assert.True(vm.Cancel.CanExecute(null));
         vm.Cancel.Execute(null);
         await comparison.WaitAsync(TimeSpan.FromSeconds(5));

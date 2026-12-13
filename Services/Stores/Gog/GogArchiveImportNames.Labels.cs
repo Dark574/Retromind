@@ -32,8 +32,8 @@ internal static partial class GogArchiveImportNames
     private static readonly Regex ImportRepeatTitleLabel = new(
         @"_(?<label>[0-9]{5,}_(?<title>.+)_\(win_release\))$", Options);
 
-    // Filename labels feed the import and archive overview. Existing verification
-    // hints and cleanup keep their version and name rules in ReadInstallerTitles.
+    // Filename labels feed the import and archive overview. Verification
+    // reports use ReadInstallerTitles for tentative update hints.
     internal static InstallerTitles ReadImportName(string filename, string? productTitle = null)
     {
         var legacy = ReadInstallerTitles(filename, productTitle);

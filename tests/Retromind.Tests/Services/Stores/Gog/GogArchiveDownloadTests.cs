@@ -590,61 +590,6 @@ public sealed class GogArchiveDownloadTests
     }
 
     [Fact]
-    public async Task OverviewQueuesMarkedAndBulkUpdatesButAdditionalVariantsRequireIndividualConfirmation()
-    {
-        using var root = new TemporaryDirectory();
-        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
-        using var api = new Api(["11", "22", "33"], ["11", "22", "33"]);
-        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline" });
-        var store = new GogArchiveManifestStore();
-        foreach (var id in new[] { "11", "22" })
-        {
-            var title = "Game " + id;
-            var directory = "Game_" + id;
-            var package = new GogInstallerPackage(id, GogInstallPlatform.Linux, title, "1",
-                [new GogInstallerDownloadFile("", "setup.sh", 3) { Checksum = new(3, Md5("old")) }])
-                { Language = "en", GroupId = "group" };
-            var source = root.CreateFile("staging/" + id + "/setup.sh", "old");
-            var target = new GogArchiveDestination(settings, GogArchiveVolume.Validate(settings), new(id, title, null), null, directory);
-            await store.PublishDownloadAsync(target, package, new(Path.GetDirectoryName(source)!, source, [source]), null, null, default);
-            api.AddProduct(id, title, [],
-                api.Group("linux", "en", "group", "2", api.Part("setup.sh", "new")),
-                api.Group("linux", "de", "extra", "2", api.Part("setup_de.sh", "neu")));
-        }
-        api.AddProduct("33", "New game", [], api.Group("linux", "en", "other", "1", api.Part("first.sh", "new")));
-        await api.SignInAsync();
-
-        var batches = new List<IReadOnlyList<GogArchiveDownload>>();
-        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store, enqueueArchive: plans =>
-            {
-                batches.Add(plans);
-                return plans.Count;
-            });
-        await vm.LoadAssignments.ExecuteAsync(null);
-        await vm.CheckUpdates.ExecuteAsync(null);
-        var first = vm.OverviewProducts.Single(row => row.Id == "11");
-        vm.SelectedOverviewProduct = first;
-        var update = Assert.Single(first.Variants, row => row.CanMarkUpdate);
-        update.Marked = true;
-        Assert.True(vm.QueueMarkedUpdates.CanExecute(null));
-        await vm.QueueMarkedUpdates.ExecuteAsync(null);
-        Assert.Equal("11", Assert.Single(Assert.Single(batches)).Product.Id);
-        await vm.QueueAllUpdates.ExecuteAsync(null);
-        Assert.Equal(["11", "22"], batches[1].Select(plan => plan.Product.Id).Order(StringComparer.Ordinal));
-        Assert.All(batches[1], plan => Assert.Equal(GogArchiveDownloadReason.UpdateVariant, plan.Reason));
-
-        await vm.CheckProductOffer.ExecuteAsync(null);
-        vm.SelectedOverviewVariant = Assert.Single(vm.OverviewProducts.Single(row => row.Id == "11").Variants,
-            row => row.Language == "de");
-        Assert.False(vm.SelectedOverviewVariant.CanMarkUpdate);
-        Assert.True(vm.QueueInstaller.CanExecute(null));
-        await vm.QueueInstaller.ExecuteAsync(null);
-        Assert.Equal(GogArchiveDownloadReason.AdditionalVariant, Assert.Single(batches[2]).Reason);
-        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task RateLimitRetainsRetryAfterWithoutRetryingOrStartingTransfer()
     {
         using var root = new TemporaryDirectory();

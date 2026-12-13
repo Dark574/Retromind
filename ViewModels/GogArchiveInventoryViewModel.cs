@@ -18,7 +18,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
 
     internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, Func<DownloadSettings> settings,
         Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null,
-        Func<IReadOnlyList<GogArchiveDownload>, int>? enqueueArchive = null,
         Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
             Task<GogArchiveCleanupRun>>? runCleanup = null,
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
@@ -38,6 +37,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ImportColumns.Restore(profileSettings?.GogArchiveImportColumnWidths, includeFolder: true);
         var configured = settings().GogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
+        _configuredArchiveRoot = _root;
         Browse = new AsyncRelayCommand(async () =>
         {
             if (await chooseFolder() is { } path && !_disposed)
@@ -53,10 +53,6 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         OpenProductFolder = new AsyncRelayCommand<ArchiveTableRow>(OpenProductFolderAsync,
             row => _openFolder != null && CanManageProductFolder(row));
         ConfigureRecovery(backupService, openBackupRestore);
-        CheckUpdates = new AsyncRelayCommand(ct => CheckArchiveAsync(null, ct), CanCheckArchive);
-        CheckProductOffer = new AsyncRelayCommand(ct => CheckArchiveAsync(SelectedOverviewProduct?.Id, ct),
-            () => CanCheckArchive() && SelectedOverviewProduct != null);
-        ConfigureArchiveDownloads(enqueueArchive);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
         OpenLocalImport = new RelayCommand(OpenImportFromOverview);
@@ -64,15 +60,15 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveManager(downloadInstaller);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
             () => OpenRecovery.CanBeCanceled ||
-            LoadAssignments.CanBeCanceled || CheckUpdates.CanBeCanceled || CheckProductOffer.CanBeCanceled ||
+            LoadAssignments.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
             CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
-        foreach (var command in new[] { OpenRecovery, LoadAssignments, CheckUpdates,
-                     CheckProductOffer, FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
+        foreach (var command in new[] { OpenRecovery, LoadAssignments,
+                     FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
                      CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily,
