@@ -149,8 +149,8 @@ public sealed partial class GogArchiveInventory
                         foreach (var set in installers)
                         {
                             if (!IsIgnoredImport(path, set.Files) && !Covered(assignment.ProductId, set.Reference, set.Files) &&
-                                GogArchiveManifestStore.IncludesInstaller(manifest.Assignments, assignment, path, set.Files) &&
-                                !receiptOwners[(path, set.Reference.FileName)].Any(owner => owner != assignment.ProductId))
+                                !receiptOwners[(path, set.Reference.FileName)].Any(owner => owner != assignment.ProductId) &&
+                                GogArchiveManifestStore.IncludesInstaller(manifest.Assignments, assignment, path, set.Files))
                                 pending.Add((assignment.ProductId, set.Reference));
                         }
                 }

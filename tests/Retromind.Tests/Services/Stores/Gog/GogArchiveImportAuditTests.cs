@@ -126,6 +126,54 @@ public sealed class GogArchiveImportAuditTests
     }
 
     [Fact]
+    public async Task PendingCheckKeepsARecordedMultipartDlcWithItsProductInASharedFolder()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12"], ["11"]);
+        const string exe = "setup_expansion_1.0.exe";
+        const string bin = "setup_expansion_1.0-1.bin";
+        var executable = root.CreateFile($"archive/Game/{exe}", "installer");
+        var part = root.CreateFile($"archive/Game/{bin}", "original");
+        api.AddProduct("11", "Game", ["12"]);
+        api.AddProduct("12", "Expansion", [], api.Group("windows", "en", "dlc", "1.0",
+            api.Part(exe, "installer"), api.Part(bin, "original")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api,
+            new GogArchiveAssignment("12", "Expansion", "Game", "11"));
+        var receipt = GogArchiveAdoptionTests.Saved(await GogArchiveAdoptionTests.Adopt(api, setup));
+        Assert.Equal(2, receipt.Files.Length);
+
+        var manifest = await GogArchiveManifestTests.Save(setup.Store, setup.Settings, setup.Snapshot,
+            new GogArchiveAssignment("11", "Game", "Game"));
+        api.RequestPaths.Clear();
+        var stale = await CheckWithNoPayloadAccess(setup.Snapshot);
+        Assert.Equal(GogArchiveLocalStatus.Changed, stale.Status);
+        Assert.Empty(stale.Sets);
+
+        var before = await CheckWithNoPayloadAccess(manifest);
+        Assert.Equal(GogArchiveLocalStatus.Complete, before.Status);
+        Assert.Empty(before.Sets);
+        Assert.Equal(receipt.GenerationId, Assert.Single(before.Unchanged).GenerationId);
+
+        File.WriteAllText(part, "modified");
+        var after = await CheckWithNoPayloadAccess(manifest);
+        Assert.Equal(GogArchiveLocalStatus.Complete, after.Status);
+        GogArchiveInstallerReference expected = new("Game", exe);
+        Assert.Equal(expected, Assert.Single(after.Sets));
+        Assert.Equal(expected, Assert.Single(after.Installers["12"]));
+        Assert.False(after.Installers.Contains("11"));
+        Assert.Empty(after.Unchanged);
+
+        async Task<GogArchivePendingVerification> CheckWithNoPayloadAccess(GogArchiveManifestSnapshot snapshot)
+        {
+            using var monitor = new GogArchiveManifestTests.OpenMonitor([executable, part]);
+            var pending = await api.Inventory.FindPendingVerificationAsync(setup.Store, setup.Settings, snapshot, null, default);
+            Assert.Empty(api.RequestPaths);
+            Assert.False(monitor.HasActivity());
+            return pending;
+        }
+    }
+
+    [Fact]
     public async Task PrivateMount_PendingCheckReportsTheNestedVolumeAndKeepsAccessibleSets()
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
