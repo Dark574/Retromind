@@ -20,6 +20,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand DismissArchiveIntegrity { get; private set; } = null!;
     public IAsyncRelayCommand CheckIntegrity { get; private set; } = null!;
     public IAsyncRelayCommand CheckInstallerIntegrity { get; private set; } = null!;
+    public IAsyncRelayCommand<IntegrityPanel> RebindIntegrity { get; private set; } = null!;
     public bool IsIntegrityRunning { get => _isIntegrityRunning; private set => SetProperty(ref _isIntegrityRunning, value); }
 
     public IntegrityPanel? InstallerIntegrity => SelectedOverviewGeneration?.Receipt?.GenerationId is { } generation &&
@@ -35,6 +36,8 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckIntegrity = new AsyncRelayCommand(ct => RunIntegrityAsync(null, ct), CanCheckIntegrity);
         CheckInstallerIntegrity = new AsyncRelayCommand(ct => SelectedOverviewGeneration is { } generation
             ? RunIntegrityAsync(generation, ct) : Task.CompletedTask, CanCheckInstallerIntegrity);
+        RebindIntegrity = new AsyncRelayCommand<IntegrityPanel>(RebindIntegrityAsync, panel =>
+            panel?.CanRebind == true && CanCheckIntegrity());
         DismissArchiveIntegrity = new RelayCommand(() =>
         {
             if (!CanDismissArchiveIntegrity) return;
@@ -62,7 +65,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 receipt.Assignment.ProductTitle ?? receipt.Assignment.ProductId, generation!.Version,
                 receipt.Files.FirstOrDefault(file => !file.RelativePath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))?.RelativePath
                     ?? receipt.Files[0].RelativePath),
-            receipt == null ? CheckIntegrity.Cancel : CheckInstallerIntegrity.Cancel, showFindingsByDefault: receipt != null);
+            receipt == null ? CheckIntegrity.Cancel : CheckInstallerIntegrity.Cancel, RebindIntegrity, showFindingsByDefault: receipt != null);
         if (receipt == null)
             _archiveCheck = panel;
         else
@@ -96,6 +99,54 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
+    private async Task RebindIntegrityAsync(IntegrityPanel? panel, CancellationToken ct)
+    {
+        if (panel?.Rebinding is not { } plan || !CanCheckIntegrity() ||
+            ConfirmedSelectionFor(Root) is not { } settings || GogArchiveTarget.Capture(settings) != plan.Target ||
+            !ReferenceEquals(panel, _archiveCheck) && !_installerChecks.ContainsValue(panel))
+            return;
+
+        IsPackageBusy = true;
+        try
+        {
+            if (!await _confirm(Format("Integrity.RebindConfirm",
+                "Update the file identities for {0} installer sets with matching SHA-256 checksums? Existing original installer deletion approvals in this archive will be revoked. Installer files will stay as they are.",
+                plan.Generations.Count)) || !Current() || ct.IsCancellationRequested)
+                return;
+
+            panel.StartRebinding(RebindIntegrity.Cancel, plan.Generations.Count);
+            if (!ReferenceEquals(panel, _archiveCheck))
+                _runningInstallerCheck = panel;
+            IsIntegrityRunning = true;
+            RefreshIntegrityPresentation();
+            var progress = new Progress<int>(value =>
+            {
+                if (!_disposed && panel.IsRunning)
+                    panel.UpdateRebindingProgress(value, plan.Generations.Count);
+            });
+            var result = await _manifestStore.RebindVerifiedInstallersAsync(settings, plan, Current, progress, ct);
+            if (!_disposed)
+                panel.CompleteRebinding(result);
+            if (Current() && result.Updated.Count > 0)
+            {
+                foreach (var other in _installerChecks.Values.Append(_archiveCheck).OfType<IntegrityPanel>())
+                    if (!ReferenceEquals(other, panel))
+                        other.ApplyUpdatedIdentities(result.Updated);
+                await ReadOverviewAsync(settings, Root, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            panel.Stop();
+            _runningInstallerCheck = null;
+            IsIntegrityRunning = false;
+            RefreshIntegrityPresentation();
+            IsPackageBusy = false;
+        }
+
+        bool Current() => !_disposed && Equals(settings, ConfirmedSelectionFor(Root));
+    }
+
     private void RefreshIntegrityPresentation()
     {
         OnPropertyChanged(nameof(InstallerIntegrity));
@@ -115,19 +166,26 @@ public sealed partial class GogArchiveInventoryViewModel
         private string _progress = string.Empty, _result = string.Empty, _findingsSummary = string.Empty;
         private double _percent;
         private bool _isRunning = true, _isIndeterminate = true;
+        private Action _cancel;
 
-        internal IntegrityPanel(string archiveId, string title, Action cancel, bool showFindingsByDefault)
+        internal IntegrityPanel(string archiveId, string title, Action cancel, IAsyncRelayCommand<IntegrityPanel> rebind,
+            bool showFindingsByDefault)
         {
             ArchiveId = archiveId;
             Title = title;
-            Cancel = new RelayCommand(cancel);
+            _cancel = cancel;
+            Cancel = new RelayCommand(() => _cancel());
+            Rebind = rebind;
             ShowFindingsByDefault = showFindingsByDefault;
             UpdateProgress(new(0, 0, 0));
         }
 
         internal string ArchiveId { get; }
+        internal GogArchiveRebindingPlan? Rebinding { get; private set; }
         public string Title { get; }
         public IRelayCommand Cancel { get; }
+        public IAsyncRelayCommand<IntegrityPanel> Rebind { get; }
+        public bool CanRebind => !IsRunning && Rebinding != null;
         public string Progress { get => _progress; private set => SetProperty(ref _progress, value); }
         public string Result { get => _result; private set => SetProperty(ref _result, value); }
         public string FindingsSummary { get => _findingsSummary; private set => SetProperty(ref _findingsSummary, value); }
@@ -149,24 +207,73 @@ public sealed partial class GogArchiveInventoryViewModel
         internal void Complete(GogArchiveIntegrityResult result, GogArchiveIntegrityStatus status)
         {
             UpdateProgress(result.Progress);
-            var findings = result.Files.Where(file => file.Finding != GogArchiveIntegrityFinding.Match).ToArray();
-            Issues = findings.Select(file => new IntegrityRow(file)).ToArray();
-            OnPropertyChanged(nameof(Issues));
-            OnPropertyChanged(nameof(HasIssues));
-            FindingsSummary = string.Join(" · ", findings.GroupBy(file => file.Finding)
-                .Select(group => $"{FindingLabel(group.Key)} ({group.Count():N0})"));
+            Rebinding = status is GogArchiveIntegrityStatus.Complete or GogArchiveIntegrityStatus.Incomplete ? result.Rebinding : null;
+            SetIssues(result.Files.Where(file => file.Finding != GogArchiveIntegrityFinding.Match).Select(file => new IntegrityRow(file)));
             Result = status == GogArchiveIntegrityStatus.Complete && result.Files.Count > 0 && !HasIssues
                 ? GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed")
                 : GogArchiveStrings.Get("Integrity.Status." + status, status.ToString());
         }
 
-        internal void Stop() => IsRunning = false;
+        internal void StartRebinding(Action cancel, int total)
+        {
+            _cancel = cancel;
+            IsRunning = true;
+            OnPropertyChanged(nameof(CanRebind));
+            UpdateRebindingProgress(0, total);
+        }
+
+        internal void UpdateRebindingProgress(int processed, int total)
+        {
+            IsIndeterminate = false;
+            Percent = 100d * processed / total;
+            Progress = Format("Integrity.RebindProgress", "{0} of {1} installer sets processed", processed, total);
+        }
+
+        internal void CompleteRebinding(GogArchiveRebindingResult result)
+        {
+            if (result.Status != GogArchiveIntegrityStatus.Busy)
+                Rebinding = null;
+            ApplyUpdatedIdentities(result.Updated);
+            Result = Format("Integrity.RebindResult", "File identities updated for {0} of {1} installer sets", result.Updated.Count, result.Total);
+            if (result.Status != GogArchiveIntegrityStatus.Complete)
+                Result += " · " + GogArchiveStrings.Get("Integrity.Status." + result.Status, result.Status.ToString());
+        }
+
+        internal void ApplyUpdatedIdentities(IReadOnlySet<string> updated)
+        {
+            if (updated.Count == 0)
+                return;
+            SetIssues(Issues.Where(row => row.File.Finding != GogArchiveIntegrityFinding.IdentityChanged ||
+                row.File.Generation == null || !updated.Contains(row.File.Generation)));
+            if (Rebinding is { } plan)
+            {
+                var remaining = plan.Generations.Where(candidate => !updated.Contains(candidate.Receipt.GenerationId)).ToArray();
+                Rebinding = remaining.Length == 0 ? null : plan with { Generations = remaining };
+            }
+            OnPropertyChanged(nameof(CanRebind));
+        }
+
+        private void SetIssues(IEnumerable<IntegrityRow> issues)
+        {
+            Issues = issues.ToArray();
+            OnPropertyChanged(nameof(Issues));
+            OnPropertyChanged(nameof(HasIssues));
+            FindingsSummary = string.Join(" · ", Issues.GroupBy(row => row.File.Finding)
+                .Select(group => $"{FindingLabel(group.Key)} ({group.Count():N0})"));
+        }
+
+        internal void Stop()
+        {
+            IsRunning = false;
+            OnPropertyChanged(nameof(CanRebind));
+        }
     }
 
     public sealed class IntegrityRow
     {
         private readonly GogArchiveIntegrityFile _file;
         internal IntegrityRow(GogArchiveIntegrityFile file) => _file = file;
+        internal GogArchiveIntegrityFile File => _file;
         public string Product => _file.Product;
         public string Path => _file.RelativePath;
         public string Version => _file.Version ?? string.Empty;

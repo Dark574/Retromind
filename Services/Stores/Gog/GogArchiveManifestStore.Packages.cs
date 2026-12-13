@@ -510,11 +510,11 @@ internal sealed partial class GogArchiveManifestStore
         if (receipt.RemovalHistory is not { } history)
             return true;
         if (receipt is not { SchemaVersion: GogArchivePackageReceipt.CurrentSchema, Origin: GogArchiveReceiptOrigin.Restored,
-                SourceIdentity: null, Cleanup: null, CleanupConsent: null, InstallCleanup: null, DownloadCompletion: null,
+                Cleanup: null, CleanupConsent: null, InstallCleanup: null, DownloadCompletion: null,
                 OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null, Replaces.IsEmpty: true } ||
             history.RemovedParts.IsDefault || history.Originals.IsDefault || history.RemovedParts.IsEmpty && history.Originals.IsEmpty ||
             history.RemovedParts.IsEmpty && history.Replacement != null || !history.RemovedParts.IsEmpty &&
-                (!IsHex(history.Replacement, 64) || history.Replacement == receipt.GenerationId) ||
+                (receipt.SourceIdentity != null || !IsHex(history.Replacement, 64) || history.Replacement == receipt.GenerationId) ||
             history.ManagedGeneration && (!receipt.IsFullyRemoved || !IsPublishedGenerationPath(receipt)) ||
             history.RemovedParts.Any(index => index < 0 || index >= receipt.Files.Length) ||
             history.RemovedParts.Distinct().Count() != history.RemovedParts.Length)

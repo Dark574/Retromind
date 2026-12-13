@@ -27,6 +27,8 @@
                 <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontWeight="SemiBold"
                            IsVisible="{Binding Result, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Text="{Binding FindingsSummary}" TextWrapping="Wrap" IsVisible="{Binding HasIssues}" />
+                <Button Content="{x:Static p:GogArchiveStrings.RebindInstallerIdentities}" Command="{Binding Rebind}"
+                        CommandParameter="{Binding}" IsVisible="{Binding CanRebind}" />
                 <Expander Header="{x:Static p:GogArchiveStrings.IntegrityFindings}" IsVisible="{Binding HasIssues}"
                           IsExpanded="{Binding ShowFindingsByDefault, Mode=OneTime}" HorizontalAlignment="Stretch">
                     <ListBox ItemsSource="{Binding Issues}" MaxHeight="220" ScrollViewer.HorizontalScrollBarVisibility="Disabled">

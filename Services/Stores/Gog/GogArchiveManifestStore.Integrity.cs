@@ -11,13 +11,13 @@ using Retromind.Models;
 namespace Retromind.Services.Stores.Gog;
 
 internal enum GogArchiveIntegrityStatus { Complete, Incomplete, Cancelled, Unavailable, Busy, Changed }
-internal enum GogArchiveIntegrityFinding { Match, Missing, Damaged, Changed, Unreadable, Removed, Unrecorded, ReceiptIssue }
+internal enum GogArchiveIntegrityFinding { Match, Missing, Damaged, Changed, Unreadable, Removed, Unrecorded, ReceiptIssue, IdentityChanged }
 
 internal sealed record GogArchiveIntegrityFile(string Product, string RelativePath, GogArchiveIntegrityFinding Finding,
     string? Generation = null, string? Version = null, GogArchiveReceiptProblem? ReceiptProblem = null);
 internal sealed record GogArchiveIntegrityProgress(int CheckedFiles, int TotalFiles, long BytesRead);
 internal sealed record GogArchiveIntegrityResult(GogArchiveIntegrityStatus Status,
-    IReadOnlyList<GogArchiveIntegrityFile> Files, GogArchiveIntegrityProgress Progress);
+    IReadOnlyList<GogArchiveIntegrityFile> Files, GogArchiveIntegrityProgress Progress, GogArchiveRebindingPlan? Rebinding = null);
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -93,6 +93,7 @@ internal sealed partial class GogArchiveManifestStore
             progress?.Report(new(completed, total, bytes));
             var buffer = new byte[128 * 1024];
             var timer = Stopwatch.StartNew();
+            var verified = new Dictionary<(string Directory, string Name), GogArchiveVerifiedPart>();
 
             foreach (var file in files)
             {
@@ -136,6 +137,8 @@ internal sealed partial class GogArchiveManifestStore
                 }
                 // A missing or changed medium invalidates the run, including failed per-file observations.
                 archive.Verify();
+                if (failure == null && sha256 != null && stamp is { } checkedFile && directoryIdentity is { } checkedDirectory)
+                    verified.Add(file.Key, new(checkedDirectory, checkedFile));
 
                 foreach (var (receipt, part, removed) in file)
                 {
@@ -153,7 +156,10 @@ internal sealed partial class GogArchiveManifestStore
             var incomplete = assignments.Length == 0 || productIds.Count > 0 && assignments.Length != productIds.Count ||
                 recorded.Count != assignments.Length ||
                 findings.Any(file => file.Finding is GogArchiveIntegrityFinding.ReceiptIssue or GogArchiveIntegrityFinding.Unreadable);
-            return Result(incomplete ? GogArchiveIntegrityStatus.Incomplete : GogArchiveIntegrityStatus.Complete);
+            var result = Result(incomplete ? GogArchiveIntegrityStatus.Incomplete : GogArchiveIntegrityStatus.Complete);
+            return findings.Any(file => file.Finding == GogArchiveIntegrityFinding.IdentityChanged)
+                ? result with { Rebinding = PlanRebinding(archive, selection, overview, receipts, findings, verified, ct) }
+                : result;
 
             void ReportIfDue()
             {
@@ -187,9 +193,9 @@ internal sealed partial class GogArchiveManifestStore
         if (current.Size != part.Size || !string.Equals(sha256, part.Sha256, StringComparison.OrdinalIgnoreCase))
             return GogArchiveIntegrityFinding.Damaged;
         if (!SameLocalIdentity(part.FileIdentity.Identity, current.Identity) ||
-            (part.FileIdentity with { Identity = current.Identity }) != current ||
             recordedDirectory is { } expected && (directory is not { } actual || !SameLocalIdentity(expected, actual)))
-            return GogArchiveIntegrityFinding.Changed;
-        return GogArchiveIntegrityFinding.Match;
+            return GogArchiveIntegrityFinding.IdentityChanged;
+        return (part.FileIdentity with { Identity = current.Identity }) == current
+            ? GogArchiveIntegrityFinding.Match : GogArchiveIntegrityFinding.Changed;
     }
 }

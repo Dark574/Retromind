@@ -15,6 +15,9 @@ internal sealed class GogArchiveVolumeException(DownloadReason reason)
     internal DownloadReason Reason { get; } = reason;
 }
 
+internal sealed class GogArchiveMarkerMissingException() : IOException(GogArchiveStrings.Get("VolumeMarkerMissing",
+    "This folder contains a GOG archive manifest, but its volume marker is missing. Copy the original marker with the archive or restore it on the original medium from a metadata backup."));
+
 // The persisted token identifies a confirmed archive root. The current kernel mount and inode
 // pin one operation, including space checks and publication, to the directory that was verified.
 internal sealed class GogArchiveVolume
@@ -104,6 +107,10 @@ internal sealed class GogArchiveVolume
         var token = ReadToken(directory);
         if (token == null)
         {
+            using var handle = new LinuxFileSystemHelper.DirectoryHandle(root, directory.Entry);
+            if (handle.ReadEntry(GogArchiveManifest.FileName, out _) != null ||
+                handle.ReadEntry(GogArchiveManifest.BackupName, out _) != null)
+                throw new GogArchiveMarkerMissingException();
             token = Guid.NewGuid().ToString("N");
             var path = Path.Combine(root, MarkerName);
             using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.CreateNew, FileAccess.Write, null,

@@ -192,7 +192,7 @@ public sealed class GogArchiveEmergencyRestoreTests
     }
 
     [Fact]
-    public async Task MarkerLossCannotBeReboundFromTheBackupAndNormalConfirmationCreatesANewIdentity()
+    public async Task DamagedManifestWithMissingOrForeignMarkerCannotBeReboundByConfirmationOrRestore()
     {
         using var root = new TemporaryDirectory();
         var fixture = MakeFixture(root);
@@ -202,6 +202,9 @@ public sealed class GogArchiveEmergencyRestoreTests
         var before = await Review(fixture, backup);
         Assert.Empty(before.Plan.Entries);
         Assert.False(File.Exists(root.GetPath("archive", GogArchiveVolume.MarkerName)));
+        Assert.Throws<GogArchiveMarkerMissingException>(() => GogArchiveVolume.Confirm(fixture.Settings));
+        Assert.False(File.Exists(root.GetPath("archive", GogArchiveVolume.MarkerName)));
+        File.WriteAllText(root.GetPath("archive", GogArchiveVolume.MarkerName), Guid.NewGuid().ToString("N"));
         var newBinding = GogArchiveVolume.Confirm(fixture.Settings);
         Assert.NotEqual(fixture.Settings.GogArchiveIdentity, newBinding.GogArchiveIdentity);
         var after = await fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, newBinding);

@@ -28,6 +28,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RecoverSelected.NotifyCanExecuteChanged();
         CheckIntegrity?.NotifyCanExecuteChanged();
         CheckInstallerIntegrity?.NotifyCanExecuteChanged();
+        RebindIntegrity?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
         DownloadProductInstaller?.NotifyCanExecuteChanged();
         CompareProductInstallers?.NotifyCanExecuteChanged();
@@ -63,6 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RemoveReviewedInstaller.Cancel();
         CheckIntegrity.Cancel();
         CheckInstallerIntegrity.Cancel();
+        RebindIntegrity.Cancel();
     }
 
 }

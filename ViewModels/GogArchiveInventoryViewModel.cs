@@ -66,13 +66,13 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
-            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
+            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || RebindIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
         foreach (var command in new[] { OpenRecovery, LoadAssignments,
                      FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
                      CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily,
-                     CheckIntegrity, CheckInstallerIntegrity, CompareProductInstallers })
+                     CheckIntegrity, CheckInstallerIntegrity, RebindIntegrity, CompareProductInstallers })
             command.PropertyChanged += (_, _) =>
             {
                 Cancel.NotifyCanExecuteChanged();

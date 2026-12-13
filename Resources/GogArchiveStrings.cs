@@ -60,6 +60,7 @@ public static class GogArchiveStrings
     public static string CheckInstallerIntegrity => Get("Integrity.CheckInstaller", "Check installer");
     public static string CheckAllIntegrity => Get("Integrity.CheckAll", "Check entire archive");
     public static string IntegrityFindings => Get("Integrity.Findings", "Show findings");
+    public static string RebindInstallerIdentities => Get("Integrity.Rebind", "Update file identities");
     public static string ProviderVerification => Get("Integrity.Provider", "Compare installers with GOG");
     public static string SelectAll => Get("Updates.SelectAll", "Select all");
     public static string SetupTitle => Get("Manager.SetupTitle", "Set up the installer archive");

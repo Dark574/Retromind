@@ -3658,6 +3658,26 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Integrity.File.Changed" xml:space="preserve">
     <value>Datei oder Verzeichnis verändert</value>
   </data>
+  <data name="GogArchive.Integrity.File.IdentityChanged" xml:space="preserve">
+    <value>SHA-256 stimmt überein · Datei- oder Ordneridentität geändert</value>
+  </data>
+  <data name="GogArchive.Integrity.Rebind" xml:space="preserve">
+    <value>Dateiidentitäten aktualisieren</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindConfirm" xml:space="preserve">
+    <value>Möchtest du die Dateiidentitäten für {0} Installer-Sätze mit übereinstimmenden SHA-256-Prüfsummen aktualisieren?
+
+Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerrufen. Die Installer-Dateien bleiben unverändert.</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindProgress" xml:space="preserve">
+    <value>{0} von {1} Installer-Sätzen verarbeitet</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindResult" xml:space="preserve">
+    <value>Dateiidentitäten für {0} von {1} Installer-Sätzen aktualisiert</value>
+  </data>
+  <data name="GogArchive.VolumeMarkerMissing" xml:space="preserve">
+    <value>In diesem Ordner liegt ein GOG-Archivmanifest, aber der Archivmarker fehlt. Kopiere den ursprünglichen Marker mit dem Archiv oder stelle ihn auf dem ursprünglichen Datenträger aus einer Metadatensicherung wieder her.</value>
+  </data>
   <data name="GogArchive.Integrity.File.Unreadable" xml:space="preserve">
     <value>Nicht lesbarer oder unsicherer Eintrag</value>
   </data>

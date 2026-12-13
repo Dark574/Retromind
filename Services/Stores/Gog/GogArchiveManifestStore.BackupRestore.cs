@@ -22,18 +22,21 @@ internal sealed partial class GogArchiveManifestStore
             DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true };
         if (plain && receipt.SchemaVersion == GogArchivePackageReceipt.CurrentSchema)
             return file.Bytes;
-        var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } : receipt with
-        {
-            SchemaVersion = GogArchivePackageReceipt.CurrentSchema, Origin = GogArchiveReceiptOrigin.Restored,
-            Predecessors = default, CleanupConsent = null, SourceIdentity = null,
-            Cleanup = null, InstallCleanup = null, OriginalPublication = null, PreparedPublications = default,
-            PreparedByInstallation = null, DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
-        };
+        var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } :
+            WithoutCleanupAuthority(receipt) with { SourceIdentity = null };
         var restored = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
         if (restored.Length > MaxReceiptBytes || !ValidateReceipt(updated, receipt.ArchiveId, binding.Directory, binding.Name))
             throw new InvalidDataException("The restored GOG package receipt is invalid or exceeds the archive limit.");
         return restored;
     }
+
+    private static GogArchivePackageReceipt WithoutCleanupAuthority(GogArchivePackageReceipt receipt) => receipt with
+    {
+        SchemaVersion = GogArchivePackageReceipt.CurrentSchema, Origin = GogArchiveReceiptOrigin.Restored,
+        Predecessors = default, CleanupConsent = null, Cleanup = null, InstallCleanup = null,
+        OriginalPublication = null, PreparedPublications = default, PreparedByInstallation = null,
+        DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
+    };
 
     private static GogArchiveRemovalHistory? RestoredRemovalHistory(GogArchivePackageReceipt receipt)
     {

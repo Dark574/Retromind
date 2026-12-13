@@ -1352,7 +1352,10 @@ SHA-256 values and file metadata in V2 receipts, including historical generation
 compared against every receipt that lists it. The check uses handle-relative reads, validates the
 confirmed medium during the run, and checks for changed archive metadata before reporting completion.
 Short shared leases protect the metadata observations while independent downloads can keep working.
-The result is a local observation and does not change receipts, provider evidence or cleanup consent.
+The check distinguishes matching SHA-256 values with changed file identities. After explicit confirmation,
+it can update complete unshared sets using the observations from that check. The update rechecks their file
+stamps under the archive lease and atomically writes each receipt. It preserves provider evidence and completed
+removal history, and revokes copied original approvals before recording new file identities.
 
 ## Import and metadata flow
 - `ImportService`: recursive local file import with multi-disc grouping/labeling

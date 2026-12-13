@@ -3656,6 +3656,26 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Integrity.File.Changed" xml:space="preserve">
     <value>File or directory changed</value>
   </data>
+  <data name="GogArchive.Integrity.File.IdentityChanged" xml:space="preserve">
+    <value>SHA-256 matches · file or folder identity changed</value>
+  </data>
+  <data name="GogArchive.Integrity.Rebind" xml:space="preserve">
+    <value>Update file identities</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindConfirm" xml:space="preserve">
+    <value>Update the file identities for {0} installer sets with matching SHA-256 checksums?
+
+Existing original installer deletion approvals in this archive will be revoked. Installer files will stay as they are.</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindProgress" xml:space="preserve">
+    <value>{0} of {1} installer sets processed</value>
+  </data>
+  <data name="GogArchive.Integrity.RebindResult" xml:space="preserve">
+    <value>File identities updated for {0} of {1} installer sets</value>
+  </data>
+  <data name="GogArchive.VolumeMarkerMissing" xml:space="preserve">
+    <value>This folder contains a GOG archive manifest, but its volume marker is missing. Copy the original marker with the archive or restore it on the original medium from a metadata backup.</value>
+  </data>
   <data name="GogArchive.Integrity.File.Unreadable" xml:space="preserve">
     <value>Unreadable or unsafe entry</value>
   </data>
