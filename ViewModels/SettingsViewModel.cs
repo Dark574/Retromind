@@ -627,7 +627,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public bool ShowGeProtonReinstallButton =>
         !IsGeReleaseDownloadActive && SelectedGeProtonRelease is { IsInstalled: true };
     public string EmulatorRunnerTypeLabel => T("Settings_EmulatorRunnerTypeLabel", "Start type");
-    public string EmulatorRunnerVersionLabel => T("Settings_EmulatorRunnerVersionLabel", "Default Wine or Proton version");
+    public bool IsEmulatorRunnerAutomatic => SelectedEmulator?.RunnerType == EmulatorConfig.RunnerIntent.Auto;
+    public string EmulatorRunnerVersionLabel => InferEffectiveRunnerIntent(SelectedEmulator) switch
+    {
+        EmulatorConfig.RunnerIntent.Wine => EmulatorSettingsStrings.DefaultWineVersion,
+        EmulatorConfig.RunnerIntent.UmuProton => EmulatorSettingsStrings.DefaultProtonVersion,
+        _ => T("Settings_EmulatorRunnerVersionLabel", "Default Wine or Proton version")
+    };
     public string EmulatorRunnerDisabledHint => T("Settings_EmulatorRunnerDisabledHint",
         "Enable a separate Windows environment per game to use this profile's default version.");
     public string EmulatorExecutableResolutionText
@@ -1161,6 +1167,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         MoveEmulatorWrapperDownCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsEmulatorXdgCustomSelected));
         OnPropertyChanged(nameof(IsEmulatorRunnerSelectionEnabled));
+        OnPropertyChanged(nameof(IsEmulatorRunnerAutomatic));
+        OnPropertyChanged(nameof(EmulatorRunnerVersionLabel));
         IsEmulatorCompatibilityExpanded = UsesWindowsCompatibility(newValue);
         RebuildSelectedEmulatorRunnerVersionOptions();
         RefreshEmulatorExecutableResolution();
@@ -1184,6 +1192,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
         if (e.PropertyName == nameof(EmulatorConfig.Path))
             RefreshEmulatorExecutableResolution();
+
+        if (e.PropertyName == nameof(EmulatorConfig.RunnerType))
+            OnPropertyChanged(nameof(IsEmulatorRunnerAutomatic));
+
+        if (e.PropertyName is nameof(EmulatorConfig.Path) or nameof(EmulatorConfig.RunnerType))
+            OnPropertyChanged(nameof(EmulatorRunnerVersionLabel));
 
         if (e.PropertyName is nameof(EmulatorConfig.Path) or nameof(EmulatorConfig.RunnerType) or nameof(EmulatorConfig.UsesWinePrefix))
             IsEmulatorCompatibilityExpanded |= UsesWindowsCompatibility(SelectedEmulator);

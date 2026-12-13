@@ -1070,7 +1070,7 @@ This action cannot be undone.</value></data>
     <data name="Settings.EmulatorXdgContextHint" xml:space="preserve"><value>Inherit: keep environment.&#10;Host: use host HOME/XDG.&#10;Custom: set explicit XDG paths.</value></data>
     <data name="Settings.EmulatorXdgPresetPortable" xml:space="preserve"><value>Preset: Portable XDG</value></data>
     <data name="Settings.EmulatorXdgPresetPortableHome" xml:space="preserve"><value>Preset: Portable XDG + HOME</value></data>
-    <data name="Settings.EmulatorXdgPresetTip" xml:space="preserve"><value>Compatibility tip: XDG-only is often safer. Adding HOME can break launchers that rely on host user state (e.g. Steam/UMU).</value></data>
+    <data name="Settings.EmulatorXdgPresetTip" xml:space="preserve"><value>For Steam and UMU, using portable data folders alone is usually safer. Both may rely on files in the original home folder.</value></data>
     <data name="Settings_AddVariable" xml:space="preserve"><value>+ Add variable</value></data>
     <data name="Settings_EnvKeyLabel" xml:space="preserve"><value>Key</value></data>
     <data name="Settings_EnvKeyWatermark" xml:space="preserve"><value>e.g. PROTONPATH</value></data>
@@ -3832,16 +3832,18 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Settings.Emulators.BrowseProgram" xml:space="preserve"><value>Choose a launch program</value></data>
     <data name="Settings.Emulators.ProgramEmpty" xml:space="preserve"><value>Choose an executable or enter its command name.</value></data>
     <data name="Settings.Emulators.Arguments" xml:space="preserve"><value>Launch arguments</value></data>
-    <data name="Settings.Emulators.ArgumentsHint" xml:space="preserve"><value>Retromind replaces {file} with the game file or the disc playlist.</value></data>
+    <data name="Settings.Emulators.ArgumentsHint" xml:space="preserve"><value>Retromind replaces {file} with the path to the file being launched, such as a ROM, a DOSBox configuration file, or a disc playlist.</value></data>
     <data name="Settings.Emulators.WindowsCompatibility" xml:space="preserve"><value>Windows compatibility</value></data>
     <data name="Settings.Emulators.SeparateWindowsEnvironment" xml:space="preserve"><value>Separate Windows environment per game</value></data>
     <data name="Settings.Emulators.WindowsEnvironmentHint" xml:space="preserve"><value>Use this for Wine or UMU / Proton to give each game its own Windows files and configuration.</value></data>
     <data name="Settings.Emulators.StartTypeHint" xml:space="preserve"><value>Automatic detection uses the launch program and its configuration. Choose a type if you want to specify it yourself.</value></data>
+    <data name="Settings.Emulators.DefaultWineVersion" xml:space="preserve"><value>Default Wine version</value></data>
+    <data name="Settings.Emulators.DefaultProtonVersion" xml:space="preserve"><value>Default Proton version</value></data>
     <data name="Settings.Emulators.NoRunnerDefault" xml:space="preserve"><value>No default for this profile</value></data>
     <data name="Settings.Emulators.MissingRunnerDefault" xml:space="preserve"><value>Saved version unavailable</value></data>
     <data name="Settings.Emulators.MultipleDiscs" xml:space="preserve"><value>Multi-disc games</value></data>
-    <data name="Settings.Emulators.Playlist" xml:space="preserve"><value>Create a disc playlist (.m3u)</value></data>
-    <data name="Settings.Emulators.PlaylistHint" xml:space="preserve"><value>The emulator receives a playlist so you can switch discs if it supports M3U. With this setting off, Retromind starts the first disc.</value></data>
+    <data name="Settings.Emulators.Playlist" xml:space="preserve"><value>Create a playlist for all discs (.m3u)</value></data>
+    <data name="Settings.Emulators.PlaylistHint" xml:space="preserve"><value>The playlist lets you switch discs in emulators that support M3U. With this setting off, Retromind starts the first disc.</value></data>
     <data name="Settings.Emulators.Advanced" xml:space="preserve"><value>Advanced settings</value></data>
     <data name="Settings.Emulators.DataLocations" xml:space="preserve"><value>Program data locations</value></data>
     <data name="Settings.Emulators.DataLocationsHint" xml:space="preserve"><value>Keep the existing XDG settings, use Linux defaults based on the effective home folder, or set your own folders. Relative paths start at the Retromind data folder.</value></data>
@@ -3851,10 +3853,10 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Settings.Emulators.StateFolder" xml:space="preserve"><value>State folder</value></data>
     <data name="Settings.Emulators.PortableConfiguration" xml:space="preserve"><value>Portable configuration</value></data>
     <data name="Settings.Emulators.PortableData" xml:space="preserve"><value>Use portable data folders</value></data>
-    <data name="Settings.Emulators.PortableHome" xml:space="preserve"><value>Use portable data folders and HOME</value></data>
-    <data name="Settings.Emulators.PortableHint" xml:space="preserve"><value>Both presets set four XDG folders under Home in the Retromind data folder. The second preset also sets HOME for the launched program.</value></data>
+    <data name="Settings.Emulators.PortableHome" xml:space="preserve"><value>Use portable data and home folders</value></data>
+    <data name="Settings.Emulators.PortableHint" xml:space="preserve"><value>Both presets set four XDG paths under Home in the Retromind data folder. The second also sets HOME to that folder for the program you launch.</value></data>
     <data name="Settings.Emulators.AdditionalPrograms" xml:space="preserve"><value>Additional launch programs</value></data>
-    <data name="Settings.Emulators.AdditionalProgramsHint" xml:space="preserve"><value>Programs such as gamemoderun run in the listed order around the emulator. In these arguments, {file} stands for the next command in the chain.</value></data>
+    <data name="Settings.Emulators.AdditionalProgramsHint" xml:space="preserve"><value>The program at the top of the list starts first. In its launch arguments, {file} stands for the next command, which runs either the next program in the list or the emulator.</value></data>
     <data name="Settings.Emulators.AddProgram" xml:space="preserve"><value>Add launch program</value></data>
     <data name="Settings.Emulators.RemoveProgram" xml:space="preserve"><value>Remove launch program</value></data>
     <data name="Settings.Emulators.Environment" xml:space="preserve"><value>Environment variables</value></data>

@@ -24,9 +24,12 @@
         </Style>
         <Style Selector="Expander.emulator-options">
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
+            <Setter Property="Padding" Value="16" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Expander.emulator-options /template/ Border#ExpanderContent">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
         </Style>
         <Style Selector="ListBox.profiles ListBoxItem">
             <Setter Property="Padding" Value="8,4" />
@@ -70,7 +73,7 @@
                 <TextBlock Name="EmulatorProfileTitle" Text="{Binding SelectedEmulator.Name}"
                            FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" />
 
-                <StackPanel Spacing="9">
+                <StackPanel Spacing="12">
                     <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.General}" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="{x:Static p:EmulatorSettingsStrings.ProfileName}" />
@@ -104,7 +107,7 @@
                         <Expander.Header>
                             <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.WindowsCompatibility}" />
                         </Expander.Header>
-                        <StackPanel Spacing="9" Margin="0,8,0,2">
+                        <StackPanel Spacing="12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{Binding EmulatorRunnerTypeLabel}" />
                                 <ComboBox Name="EmulatorStartType" ItemsSource="{Binding AvailableEmulatorRunnerTypes}"
@@ -117,18 +120,6 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.StartTypeHint}" />
-                            </StackPanel>
-                            <StackPanel Spacing="4" IsVisible="{Binding IsEmulatorWineVersionCheckVisible}">
-                                <Button HorizontalAlignment="Left" Content="{Binding EmulatorExecutableVersionButtonText}"
-                                        Command="{Binding CheckEmulatorExecutableVersionCommand}" />
-                                <TextBlock Classes="hint" Text="{Binding EmulatorExecutableVersionText}"
-                                           IsVisible="{Binding EmulatorExecutableVersionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            </StackPanel>
-                            <StackPanel Spacing="4">
-                                <CheckBox Content="{x:Static p:EmulatorSettingsStrings.SeparateWindowsEnvironment}"
-                                          IsChecked="{Binding SelectedEmulator.UsesWinePrefix, Mode=TwoWay}" />
-                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.WindowsEnvironmentHint}" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{Binding EmulatorRunnerVersionLabel}" />
@@ -144,6 +135,19 @@
                                 </ComboBox>
                                 <TextBlock Classes="hint" Text="{Binding EmulatorRunnerDisabledHint}"
                                            IsVisible="{Binding !IsEmulatorRunnerSelectionEnabled}" />
+                            </StackPanel>
+                            <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.StartTypeHint}"
+                                       IsVisible="{Binding IsEmulatorRunnerAutomatic}" />
+                            <StackPanel Spacing="4" IsVisible="{Binding IsEmulatorWineVersionCheckVisible}">
+                                <Button HorizontalAlignment="Left" Content="{Binding EmulatorExecutableVersionButtonText}"
+                                        Command="{Binding CheckEmulatorExecutableVersionCommand}" />
+                                <TextBlock Classes="hint" Text="{Binding EmulatorExecutableVersionText}"
+                                           IsVisible="{Binding EmulatorExecutableVersionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <CheckBox Content="{x:Static p:EmulatorSettingsStrings.SeparateWindowsEnvironment}"
+                                          IsChecked="{Binding SelectedEmulator.UsesWinePrefix, Mode=TwoWay}" />
+                                <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.WindowsEnvironmentHint}" />
                             </StackPanel>
                         </StackPanel>
                     </Expander>
@@ -163,8 +167,8 @@
                         <Expander.Header>
                             <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.Advanced}" />
                         </Expander.Header>
-                        <StackPanel Spacing="16" Margin="0,8,0,2">
-                            <StackPanel Spacing="6">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="4">
                                 <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.DataLocations}" />
                                 <ComboBox Name="EmulatorDataMode" ItemsSource="{Binding AvailableEmulatorXdgModes}"
                                           SelectedItem="{Binding SelectedEmulator.XdgMode, Mode=TwoWay}"
@@ -198,7 +202,7 @@
                                 </Grid>
                             </StackPanel>
 
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="4">
                                 <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.PortableConfiguration}" />
                                 <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.PortableHint}" />
                                 <WrapPanel ItemSpacing="6" LineSpacing="6">
@@ -207,9 +211,10 @@
                                     <Button Content="{x:Static p:EmulatorSettingsStrings.PortableHome}"
                                             Command="{Binding ApplyPortableXdgAndHomePresetCommand}" />
                                 </WrapPanel>
+                                <TextBlock Classes="hint" Text="{x:Static p:Strings.Settings_EmulatorXdgPresetTip}" />
                             </StackPanel>
 
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="4">
                                 <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.AdditionalPrograms}" />
                                 <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.AdditionalProgramsHint}" />
                                 <ItemsControl ItemsSource="{Binding EmulatorNativeWrappers}">
@@ -250,7 +255,7 @@
                                         Command="{Binding AddEmulatorWrapperCommand}" HorizontalAlignment="Left" />
                             </StackPanel>
 
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="4">
                                 <TextBlock Classes="heading" Text="{x:Static p:EmulatorSettingsStrings.Environment}" />
                                 <TextBlock Classes="hint" Text="{x:Static p:EmulatorSettingsStrings.EnvironmentHint}" />
                                 <ItemsControl ItemsSource="{Binding EmulatorEnvironmentOverrides}">

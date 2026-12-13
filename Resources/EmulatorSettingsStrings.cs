@@ -23,6 +23,8 @@ public static class EmulatorSettingsStrings
     public static string SeparateWindowsEnvironment => Get(nameof(SeparateWindowsEnvironment));
     public static string WindowsEnvironmentHint => Get(nameof(WindowsEnvironmentHint));
     public static string StartTypeHint => Get(nameof(StartTypeHint));
+    public static string DefaultWineVersion => Get(nameof(DefaultWineVersion));
+    public static string DefaultProtonVersion => Get(nameof(DefaultProtonVersion));
     public static string NoRunnerDefault => Get(nameof(NoRunnerDefault));
     public static string MissingRunnerDefault => Get(nameof(MissingRunnerDefault));
     public static string MultipleDiscs => Get(nameof(MultipleDiscs));
