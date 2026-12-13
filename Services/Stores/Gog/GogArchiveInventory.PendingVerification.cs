@@ -91,6 +91,7 @@ public sealed partial class GogArchiveInventory
                 var receiptOwners = receipts.SelectMany(receipt => receipt.Files.Select(file =>
                     (receipt.SourceDirectory, Name: file.RelativePath, receipt.Assignment.ProductId)))
                     .ToLookup(item => (item.SourceDirectory, item.Name), item => item.ProductId);
+                ApplyIgnoredImports(manifest, receipts);
 
                 var sets = _folders.Values.ToDictionary(folder => folder.RelativePath,
                     folder => ImportSets(folder, bindings).Select(set => set.Installer).OfType<GogArchiveLocalInstallerSet>().ToArray(),
@@ -134,7 +135,7 @@ public sealed partial class GogArchiveInventory
                     foreach (var assignment in directoryAssignments[scope].Where(assignment => productId == null || productId == assignment.ProductId))
                         foreach (var set in installers)
                         {
-                            if (!Covered(assignment.ProductId, set.Reference, set.Files) &&
+                            if (!IsIgnoredImport(path, set.Files) && !Covered(assignment.ProductId, set.Reference, set.Files) &&
                                 GogArchiveManifestStore.IncludesInstaller(manifest.Assignments, assignment, path, set.Files) &&
                                 !receiptOwners[(path, set.Reference.FileName)].Any(owner => owner != assignment.ProductId))
                                 pending.Add((assignment.ProductId, set.Reference));

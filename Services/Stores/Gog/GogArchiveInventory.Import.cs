@@ -135,9 +135,9 @@ public sealed partial class GogArchiveInventory
                     }
                     if (index.Issues.Count > 0)
                         _readStatus = GogArchiveReadStatus.Partial;
+                    ApplyIgnoredImports(manifest, index.Receipts);
                 }
 
-                ApplyIgnoredImports(manifest);
                 var session = await LoadImportAsync(settings, manifest, account, work, checkpointFile).ConfigureAwait(false);
                 resolvedAccount = session?.Generation ?? account;
                 _root.Verify();
@@ -167,22 +167,28 @@ public sealed partial class GogArchiveInventory
                     !hasReceiptEntries && !ct.IsCancellationRequested);
         }
 
-        private void ApplyIgnoredImports(GogArchiveManifestSnapshot manifest)
+        private ILookup<string, string>? _ignoredImportFiles;
+
+        private void ApplyIgnoredImports(GogArchiveManifestSnapshot manifest, IReadOnlyList<GogArchivePackageReceipt> receipts)
         {
             if (manifest.IgnoredImports.IsEmpty)
                 return;
-            var bound = manifest.Assignments.SelectMany(entry => entry.BoundInstallers).ToHashSet();
-            foreach (var entry in manifest.IgnoredImports)
+            _ignoredImportFiles = GogArchiveManifestStore.EffectiveIgnoredImportFiles(manifest.Document, receipts);
+            foreach (var ignored in _ignoredImportFiles)
             {
-                if (!_folders.TryGetValue(entry.Directory, out var folder) ||
-                    entry.Files.Any(name => folder.ImportReceiptFiles.ContainsKey(name) || bound.Contains(new(entry.Directory, name))))
+                if (!_folders.TryGetValue(ignored.Key, out var folder))
                     continue;
-                foreach (var name in entry.Files)
-                    folder.Files.Remove(name);
-                var names = entry.Files.ToHashSet(FileSystemPathIdentity.Comparer);
+                var names = ignored.ToHashSet(FileSystemPathIdentity.Comparer);
+                foreach (var name in names)
+                    if (folder.Files.Remove(name, out var file))
+                        folder.IgnoredFiles.Add(file);
                 folder.Skipped.RemoveAll(names.Contains);
             }
         }
+
+        private bool IsIgnoredImport(string directory, IEnumerable<string> names) =>
+            _ignoredImportFiles?.Contains(directory) == true &&
+            names.Intersect(_ignoredImportFiles[directory], FileSystemPathIdentity.Comparer).Any();
 
         private void IndexImportHints()
         {

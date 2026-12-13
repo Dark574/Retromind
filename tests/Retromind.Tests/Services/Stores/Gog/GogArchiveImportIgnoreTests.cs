@@ -17,6 +17,201 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveImportIgnoreTests
 {
     [Fact]
+    public async Task ResumedVerificationExcludesIgnoredMultipartInstallerInAssignedDirectory()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string exe = "setup_known_game_1.2_(1234).exe";
+        const string part = "setup_known_game_1.2_(1234)-1.bin";
+        var files = new[] { root.CreateFile($"archive/Game/{exe}", "original"),
+            root.CreateFile($"archive/Game/{part}", "part") };
+        api.AddProduct("11", "Known Game", []);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var reference = Assert.Single(preview.Rows).Installer!.Reference;
+        var ignored = await setup.Store.ChangeImportIgnoresAsync(setup.Settings, preview.Manifest, [reference], false, preview, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, ignored.Status);
+        await GogArchiveManifestTests.Save(setup.Store, setup.Settings, ignored.Snapshot!, new("11", "Known Game", "Game"));
+
+        using var restarted = new Api(["11"], ["11"]);
+        restarted.AddProduct("11", "Known Game", [], restarted.Group("windows", "en", "current", "1.2",
+            restarted.Part(exe, "original"), restarted.Part(part, "part")));
+        await restarted.SignInAsync();
+        var store = new GogArchiveManifestStore();
+        var manifest = await store.LoadAsync(setup.Settings);
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(files);
+        var pending = await restarted.Inventory.FindPendingVerificationAsync(store, setup.Settings, manifest, null, default);
+        Assert.Equal(GogArchiveLocalStatus.Complete, pending.Status);
+        Assert.Empty(pending.Sets);
+        Assert.Empty(restarted.RequestPaths);
+        Assert.False(monitor.HasActivity());
+
+        // A selection prepared before the ignore entry was saved must also be filtered.
+        var oldSelection = new GogArchiveInstallerReference?[] { reference }.ToLookup(_ => "11");
+        var skipped = await restarted.Inventory.AdoptAsync(store, setup.Settings, manifest, null,
+            importProducts: new HashSet<string> { "11" }, importInstallers: oldSelection, unchanged: []);
+        Assert.Empty(skipped.Items);
+        Assert.Empty(restarted.RequestPaths);
+        Assert.Equal(0, skipped.Metrics!.BytesRead);
+        var oldFolderSelection = new GogArchiveInstallerReference?[] { null }.ToLookup(_ => "11");
+        var skippedFolder = await restarted.Inventory.AdoptAsync(store, setup.Settings, manifest, null,
+            importProducts: new HashSet<string> { "11" }, importInstallers: oldFolderSelection);
+        Assert.Empty(skippedFolder.Items);
+        Assert.Empty(restarted.RequestPaths);
+        Assert.Equal(0, skippedFolder.Metrics!.BytesRead);
+        Assert.False(monitor.HasActivity());
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+
+        var restored = await store.ChangeImportIgnoresAsync(setup.Settings, manifest, [reference], true, null, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, restored.Status);
+        var next = await restarted.Inventory.FindPendingVerificationAsync(store, setup.Settings, restored.Snapshot!, null, default);
+        Assert.Equal(reference, Assert.Single(next.Sets));
+        var adopted = await restarted.Inventory.AdoptAsync(store, setup.Settings, restored.Snapshot!, null,
+            importProducts: new HashSet<string> { "11" }, importInstallers: next.Installers, unchanged: next.Unchanged);
+        Assert.Equal(new[] { exe, part }, GogArchiveAdoptionTests.Saved(adopted).Files.Select(file => file.RelativePath));
+        Assert.Contains("/products/11", restarted.RequestPaths);
+        Assert.Equal(2, adopted.Metrics!.InstallerOpens);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IgnoredVariantAndDlcDoNotPreventVerificationOfAnotherInstallerInTheSameDirectory(bool sameSize)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "12"], ["11"]);
+        const string main = "setup_known_game_1.2_(1234).exe";
+        const string ignoredVariant = "setup_known_game_de_1.2_(1234).exe";
+        const string ignoredPart = "setup_known_game_de_1.2_(1234)-1.bin";
+        const string ignoredDlc = "setup_known_game_expansion_1.3_(5678).exe";
+        const string mainPayload = "current permitted main";
+        var variantPayload = sameSize ? new string('x', mainPayload.Length) : "German";
+        root.CreateFile($"archive/Game/{main}", mainPayload);
+        var ignoredFiles = new[] { root.CreateFile($"archive/Game/{ignoredVariant}", variantPayload),
+            root.CreateFile($"archive/Game/{ignoredPart}", "German part"),
+            root.CreateFile($"archive/Game/{ignoredDlc}", "DLC") };
+        api.AddProduct("11", "Known Game", ["12"],
+            api.Group("windows", "en", "en", "1.2", api.Part(main, mainPayload)),
+            api.Group("windows", "de", "de", "1.2", api.Part(ignoredVariant, variantPayload), api.Part(ignoredPart, "German part")));
+        api.AddProduct("12", "Known Game Expansion", [],
+            api.Group("windows", "en", "dlc", "1.3", api.Part(ignoredDlc, "DLC")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var excluded = preview.Rows.Where(row => row.Installer?.Reference.FileName is ignoredVariant or ignoredDlc)
+            .Select(row => row.Installer!.Reference).ToArray();
+        Assert.Equal(2, excluded.Length);
+        var ignored = await setup.Store.ChangeImportIgnoresAsync(setup.Settings, preview.Manifest, excluded, false, preview, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, ignored.Status);
+        GogArchiveInstallerReference allowed = new("Game", main);
+        var baseGame = await GogArchiveManifestTests.Save(setup.Store, setup.Settings, ignored.Snapshot!,
+            new("11", "Known Game", "Game", InstallerSets: [allowed], DirectoryWide: true));
+        var manifest = await GogArchiveManifestTests.Save(setup.Store, setup.Settings, baseGame,
+            new("12", "Known Game Expansion", "Game", "11"));
+        var requestsBefore = api.RequestPaths.Count;
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(ignoredFiles);
+        var pending = await api.Inventory.FindPendingVerificationAsync(setup.Store, setup.Settings, manifest, null, default);
+        Assert.Equal(allowed, Assert.Single(pending.Sets));
+        Assert.False(pending.Installers.Contains("12"));
+
+        var oldSelection = new (string Product, GogArchiveInstallerReference? Reference)[]
+        {
+            ("11", allowed), ("11", new("Game", ignoredVariant)), ("12", new("Game", ignoredDlc))
+        }.ToLookup(item => item.Product, item => item.Reference, StringComparer.Ordinal);
+        var result = await api.Inventory.AdoptAsync(setup.Store, setup.Settings, manifest, null,
+            importProducts: new HashSet<string> { "11", "12" }, importInstallers: oldSelection, unchanged: pending.Unchanged);
+        var receipt = GogArchiveAdoptionTests.Saved(result);
+        Assert.Equal("11", receipt.Assignment.ProductId);
+        Assert.Equal(main, Assert.Single(receipt.Files).RelativePath);
+        Assert.Single(result.Items);
+        Assert.Single(GogArchiveAdoptionTests.ReceiptPaths(root));
+        var requests = api.RequestPaths.Skip(requestsBefore).ToArray();
+        // Equal sizes need the downlink filenames to distinguish the offers. Their checksums
+        // are unnecessary once the filenames show that the second variant is excluded.
+        Assert.Equal(sameSize
+                ? new[] { "/products/11", "/downlink/1", "/checksum/1", "/downlink/2", "/downlink/3" }
+                : new[] { "/products/11", "/downlink/1", "/checksum/1" },
+            requests.Where(path => path.StartsWith("/products/") || path.StartsWith("/downlink/") || path.StartsWith("/checksum/")));
+        Assert.False(monitor.HasActivity());
+        Assert.Equal(1, result.Metrics!.InstallerOpens);
+        Assert.Equal(2, (await setup.Store.LoadAsync(setup.Settings)).IgnoredImports.Length);
+    }
+
+    [Fact]
+    public async Task RestartedReviewDoesNotRetryAnInstallerIgnoredAfterItsCheckpoint()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string exe = "setup_known_game_1.2_(1234).exe";
+        var file = root.CreateFile($"archive/Unsorted/{exe}", "original");
+        root.CreateDirectory("archive", "Other");
+        Configure(api);
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("12", "Other", "Other"));
+        var checkpoint = root.GetPath("profile/import.json");
+        api.Failures["/products/11"] = System.Net.HttpStatusCode.Forbidden;
+        var paused = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings,
+            work: GogArchiveImportAction.Review, checkpointFile: checkpoint);
+        Assert.True(paused.ReviewPaused);
+        Assert.Equal("11", paused.BlockedProduct);
+        var reference = Assert.Single(paused.Rows, row => row.Installer?.Reference.FileName == exe).Installer!.Reference;
+        var ignored = await setup.Store.ChangeImportIgnoresAsync(setup.Settings, paused.Manifest, [reference], false, paused, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, ignored.Status);
+
+        using var restarted = new Api(["11"], ["11"]);
+        Configure(restarted);
+        await restarted.SignInAsync();
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([file]);
+        var resumed = await restarted.Inventory.PreviewImportAsync(new GogArchiveManifestStore(), setup.Settings,
+            work: GogArchiveImportAction.Continue, checkpointFile: checkpoint);
+        Assert.False(resumed.ReviewPaused);
+        Assert.DoesNotContain(resumed.Rows, row => row.Installer?.Reference == reference);
+        Assert.Empty(restarted.RequestPaths);
+        Assert.False(monitor.HasActivity());
+
+        static void Configure(Api api) =>
+            api.AddProduct("11", "Known Game", [], api.Group("windows", "en", "current", "1.2", api.Part(exe, "original")));
+    }
+
+    [Fact]
+    public async Task IgnoreSavedDuringVerificationPreventsReceiptPublication()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        const string exe = "different_filename.exe";
+        root.CreateFile($"archive/Archive Folder/{exe}", "original");
+        api.AddProduct("11", "Game Title", [], api.Group("windows", "en", "current", "1.2", api.Part(exe, "original")));
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("11", "Game Title", "Archive Folder"));
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var row = Assert.Single(preview.Rows, row => row.Installer?.Reference.FileName == exe);
+        Assert.True(GogArchiveManifestStore.CanIgnoreImportRow(row));
+        var pending = await api.Inventory.FindPendingVerificationAsync(setup.Store, setup.Settings, setup.Snapshot, null, default);
+        var reference = Assert.Single(pending.Sets);
+        var changed = false;
+        var progress = new InlineProgress(value =>
+        {
+            if (value.BytesRead == 0 || changed)
+                return;
+            var ignore = setup.Store.ChangeImportIgnoresAsync(setup.Settings, preview.Manifest, [reference], false, preview, default)
+                .GetAwaiter().GetResult();
+            Assert.Equal(GogArchiveManifestWriteStatus.Saved, ignore.Status);
+            changed = true;
+        });
+        var adoption = await api.Inventory.AdoptAsync(setup.Store, setup.Settings, setup.Snapshot, null, progress,
+            importProducts: new HashSet<string> { "11" }, importInstallers: pending.Installers, unchanged: pending.Unchanged);
+        Assert.True(changed);
+        Assert.Equal(1, adoption.Metrics!.InstallerOpens);
+        Assert.Empty(adoption.Items);
+        Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
+        var manifest = await setup.Store.LoadAsync(setup.Settings);
+        Assert.Equal(reference, Assert.Single(manifest.IgnoredImports).Reference);
+        Assert.Equal<GogArchiveAssignment>(setup.Snapshot.Assignments, manifest.Assignments);
+    }
+
+    private sealed class InlineProgress(Action<GogArchiveInventoryProgress> update) : IProgress<GogArchiveInventoryProgress>
+    {
+        public void Report(GogArchiveInventoryProgress value) => update(value);
+    }
+
+    [Fact]
     public async Task ExcludedMultipartSetSurvivesRestartAndNeverReachesMetadataReview()
     {
         using var root = new TemporaryDirectory();

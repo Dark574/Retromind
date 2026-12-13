@@ -131,7 +131,7 @@ internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageRec
 
 internal enum GogArchiveAdoptionStatus
 {
-    Saved, AlreadyRecorded, Rejected, StaleAssignment, Changed, Busy, InvalidMetadata, Failed, Uncertain
+    Saved, AlreadyRecorded, Rejected, StaleAssignment, Changed, Busy, InvalidMetadata, Failed, Uncertain, Ignored
 }
 internal enum GogArchiveAdoptionIssue { None, NoMatchingOffer, ProviderMetadataUnavailable, Ambiguous, AmbiguousVariants }
 internal sealed record GogArchiveVerificationOffer(GogInstallPlatform Platform, string Language, string Version, string? GroupId = null);

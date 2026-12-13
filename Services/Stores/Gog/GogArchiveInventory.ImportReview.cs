@@ -490,20 +490,24 @@ public sealed partial class GogArchiveInventory
             }
         }
 
-        private static IEnumerable<(int Group, int Part)> RelevantParts(string id, GogArchiveImportProduct product, IReadOnlyList<Folder> folders)
+        private IEnumerable<(int Group, int Part)> RelevantParts(string id, GogArchiveImportProduct product, IReadOnlyList<Folder> folders)
         {
             var selection = new HashSet<(int Group, int Part)>();
             foreach (var folder in folders)
             {
                 var candidates = new List<(int Group, int Part, string Name)>();
                 var allowRounded = HasPackageHint(folder, id);
+                var excludedGroups = _ignoredImportFiles?.Contains(folder.RelativePath) == true
+                    ? product.Groups.Select(group => IsIgnoredImport(folder.RelativePath, group.Parts.Select(part => part.Name).OfType<string>())).ToArray()
+                    : null;
                 foreach (var file in folder.Files.Values.Where(file => LooksLikeInstaller(file.Name) && file.Size > 0))
                 {
                     var language = ExplicitLanguage.Match(file.Name);
                     for (var groupIndex = 0; groupIndex < product.Groups.Length; groupIndex++)
                     {
                         var group = product.Groups[groupIndex];
-                        if (!CompatiblePlatform(file.Name, group.Platform) ||
+                        if (excludedGroups?[groupIndex] == true ||
+                            !CompatiblePlatform(file.Name, group.Platform) ||
                             language.Success && group.Language.Length > 0 &&
                             !string.Equals(group.Language.Split('-', '_')[0], language.Groups["code"].Value, StringComparison.OrdinalIgnoreCase))
                             continue;
@@ -577,7 +581,8 @@ public sealed partial class GogArchiveInventory
                         .Select(part => new GogArchiveFileMetadata(part.Id, part.Name, part.Size, null)).ToArray();
                     var candidate = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, parts);
                     foreach (var folder in parts.SelectMany(part => byName[part.Name!]).Distinct())
-                        if (parts.Any(part => folder.Files.TryGetValue(part.Name!, out var file) &&
+                        if (!IsIgnoredImport(folder.RelativePath, parts.Select(part => part.Name!)) &&
+                            parts.Any(part => folder.Files.TryGetValue(part.Name!, out var file) &&
                             MatchesImportSize(part.Size, file.Size, HasProviderNameContext(folder, _products[id]))))
                             folder.Candidates.Add((_products[id], candidate, false));
                 }

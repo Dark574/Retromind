@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Helpers;
 using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
@@ -73,6 +74,23 @@ internal sealed partial class GogArchiveManifestStore
     internal static bool CanIgnoreImportRow(GogArchiveImportRow row) =>
         row.Installer is { PrimaryIdentity: not null } && row.Status != GogArchiveImportStatus.Confirmed &&
         !row.Hints.HasFlag(GogArchiveImportHint.Receipt) && !row.IsRegisteredInstaller;
+
+    internal static ILookup<string, string> EffectiveIgnoredImportFiles(GogArchiveManifest? manifest,
+        IReadOnlyList<GogArchivePackageReceipt> receipts)
+    {
+        if (manifest is not { IgnoredImports.IsDefaultOrEmpty: false })
+            return Enumerable.Empty<string>().ToLookup(name => name);
+
+        // A confirmed set binding or an existing package receipt takes precedence, even
+        // if a restored manifest contains both that evidence and an older ignore entry.
+        var protectedFiles = manifest.Assignments.SelectMany(assignment => assignment.BoundInstallers)
+            .Concat(receipts.SelectMany(receipt => receipt.Files.Select(file =>
+                new GogArchiveInstallerReference(receipt.SourceDirectory, file.RelativePath)))).ToHashSet();
+        return manifest.IgnoredImports
+            .Where(entry => !entry.Files.Any(name => protectedFiles.Contains(new(entry.Directory, name))))
+            .SelectMany(entry => entry.Files.Select(name => (entry.Directory, Name: name)))
+            .ToLookup(file => file.Directory, file => file.Name, FileSystemPathIdentity.Comparer);
+    }
 
     private static IEnumerable<GogArchiveImportRow> IgnoreRows(ImportIgnoreChange change) =>
         change.Preview?.Rows.Where(row => row.Installer is { } installer &&

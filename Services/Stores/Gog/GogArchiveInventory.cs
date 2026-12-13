@@ -102,16 +102,24 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
 
         internal async Task<GogArchiveInventoryResult> RunAsync(DownloadSettings settings, object accountGeneration)
         {
+            var loadCatalog = true;
             try
             {
                 EnumerateArchive(settings);
+                if (adoption is { Manifest.IgnoredImports.IsEmpty: false })
+                {
+                    ApplyIgnoredImports(adoption.Manifest, adoption.Receipts);
+                    if (_ignoredImportFiles!.Count > 0)
+                        loadCatalog = adoption.RestrictIgnoredImports(IsIgnoredImport, OnlyIgnoredInstallers);
+                }
+                IndexCandidateSizes();
             }
             catch (Exception ex) when (IsReadError(ex))
             {
                 return Finish(ReadStatus(ex), [], []);
             }
 
-            var session = await LoadCatalogAsync(accountGeneration).ConfigureAwait(false);
+            var session = loadCatalog ? await LoadCatalogAsync(accountGeneration).ConfigureAwait(false) : null;
             var bindings = adoption?.IsImport == true
                 ? adoption.BoundInstallers.ToLookup(reference => reference.Directory, FileSystemPathIdentity.Comparer) : null;
             try
@@ -130,6 +138,16 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             catch (Exception ex) when (IsReadError(ex))
             {
                 return Finish(ReadStatus(ex), [], []);
+            }
+
+            bool OnlyIgnoredInstallers(GogArchiveAssignment assignment)
+            {
+                if (!assignment.BoundInstallers.IsEmpty ||
+                    !_ignoredImportFiles!.Any(folder => GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, folder.Key)))
+                    return false;
+                return !_folders.Values.Any(folder => GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, folder.RelativePath) &&
+                    folder.Files.Keys.Concat(folder.Skipped).Any(name => LooksLikeInstaller(name) &&
+                        GogArchiveManifestStore.IncludesInstaller(adoption!.Manifest.Assignments, assignment, folder.RelativePath, [name])));
             }
         }
 
@@ -226,7 +244,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             var parents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var id in ids.Order(StringComparer.Ordinal))
             {
-                if (adoption?.IsImport == true && !adoption.IncludesProduct(id))
+                if (adoption?.IncludesProduct(id) == false)
                     continue;
                 try
                 {
@@ -285,31 +303,36 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     var candidates = FindCandidates(product, group);
                     candidates.UnionWith(assignedFolders);
                     if (adoption != null)
-                        candidates.RemoveWhere(folder => !adoption.IncludesCandidate(folder.RelativePath, product.Id));
+                        candidates.RemoveWhere(folder => !adoption.IncludesCandidate(folder.RelativePath, product.Id) ||
+                            OnlyIgnoredGroupMatches(folder, group));
                     if (candidates.Count == 0)
                         continue;
 
-                    if (resolvingPending)
+                    var checkNames = resolvingPending || candidates.Any(folder => _ignoredImportFiles?.Contains(folder.RelativePath) == true);
+                    if (checkNames)
                     {
-                        var named = await ReadPartsAsync(group, namesOnly: true).ConfigureAwait(false);
+                        var named = await ReadPartsAsync(group, resolveName: true, namesOnly: true).ConfigureAwait(false);
                         if (named == null)
                             return;
                         var names = named.Select(file => file.Name).OfType<string>().ToArray();
-                        if (names.Length == group.Parts.Length && !candidates.Any(folder => adoption!.IncludesInstaller(folder.RelativePath, id, names)))
+                        candidates.RemoveWhere(folder => IsIgnoredImport(folder.RelativePath, names) ||
+                            resolvingPending && names.Length == group.Parts.Length &&
+                            !adoption!.IncludesInstaller(folder.RelativePath, id, names));
+                        if (candidates.Count == 0)
                         {
                             _groupsOutsidePendingScope.Add(group);
                             continue;
                         }
                     }
 
-                    var files = await ReadPartsAsync(group, namesOnly: false).ConfigureAwait(false);
+                    var files = await ReadPartsAsync(group, resolveName: checkNames, namesOnly: false).ConfigureAwait(false);
                     if (files == null)
                         return;
                     AddCandidates(candidates, product, group, files);
                 }
             }
 
-            async Task<List<GogArchiveFileMetadata>?> ReadPartsAsync(GogInstallService.ArchiveGroup group, bool namesOnly)
+            async Task<List<GogArchiveFileMetadata>?> ReadPartsAsync(GogInstallService.ArchiveGroup group, bool resolveName, bool namesOnly)
             {
                 var files = new List<GogArchiveFileMetadata>(group.Parts.Length);
                 foreach (var part in group.Parts)
@@ -332,7 +355,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                         }
 
                         GogArchiveFileMetadata file;
-                        if (resolvingPending)
+                        if (resolveName)
                         {
                             if (!namedParts.TryGetValue(key, out var resolved))
                             {
@@ -395,10 +418,24 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
                     return;
                 var variant = new GogArchiveVariant(group.Platform, group.Language, group.Id, group.Version, files);
                 foreach (var folder in candidates)
-                    if ((names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains)) &&
+                    if (!IsIgnoredImport(folder.RelativePath, names) &&
+                        (names.Any(folder.Files.ContainsKey) || names.Any(folder.Skipped.Contains)) &&
                         (adoption?.IsImport != true || adoption.IncludesInstaller(folder.RelativePath, product.Id, names)))
                         folder.Candidates.Add((product, variant, group.HasConsistentFileList));
             }
+        }
+
+        private static bool OnlyIgnoredGroupMatches(Folder folder, GogInstallService.ArchiveGroup group)
+        {
+            // Before resolving downlinks the catalogue gives sizes, but cannot identify local names.
+            // Do not fetch a group that fits only excluded files. Keep uncertain size matches
+            // eligible, including GOG's rounded sizes, and check resolved names before checksums.
+            return folder.IgnoredFiles.Count > 0 &&
+                group.Parts.All(part => folder.IgnoredFiles.Any(file => MatchesImportSize(part.Size, file.Size, allowRounded: true))) &&
+                !folder.Files.Values.Any(file => LooksLikeInstaller(file.Name) && Matches(file)) &&
+                !folder.Skipped.Any(LooksLikeInstaller);
+
+            bool Matches(ArchiveFile file) => group.Parts.Any(part => MatchesImportSize(part.Size, file.Size, allowRounded: true));
         }
 
         private async Task VerifyDirectoriesAsync(GogAuthService.CatalogSession? session,

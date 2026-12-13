@@ -28,6 +28,7 @@ public sealed partial class GogArchiveInventory
             internal string RelativePath { get; } = relativePath;
             internal StoreDirectoryDeletionHelper.DirectoryIdentity Directory { get; } = directory;
             internal Dictionary<string, ArchiveFile> Files { get; } = new(FileSystemPathIdentity.Comparer);
+            internal List<ArchiveFile> IgnoredFiles { get; } = [];
             internal List<string> Skipped { get; } = [];
             internal List<GogArchivePackageResult> Packages { get; } = [];
             internal List<(GogArchiveProduct Product, GogArchiveVariant Variant, bool Consistent)> Candidates { get; } = [];
@@ -106,26 +107,34 @@ public sealed partial class GogArchiveInventory
 
                 var info = new FileInfo(path);
                 folder.Files.Add(name, new ArchiveFile(name, info.Length, info.LastWriteTimeUtc, regular));
-                if (!LooksLikeInstaller(name))
-                    return;
-
-                _installerCandidates++;
-                IndexSize(_sizes, info.Length, folder);
-                // GOG catalog entries in the live sample used whole MiB, usually rounded down.
-                var remainder = info.Length % CatalogSizeUnit;
-                if (remainder > 0)
-                {
-                    if (info.Length > remainder)
-                        IndexSize(_roundedSizes, info.Length - remainder, folder);
-                    var increment = CatalogSizeUnit - remainder;
-                    if (long.MaxValue - info.Length >= increment)
-                        IndexSize(_roundedSizes, info.Length + increment, folder);
-                }
+                if (LooksLikeInstaller(name))
+                    _installerCandidates++;
             }
             catch (Exception ex) when (IsReadError(ex))
             {
                 folder.Skipped.Add(name);
                 _readStatus = GogArchiveReadStatus.Partial;
+            }
+        }
+
+        private void IndexCandidateSizes()
+        {
+            foreach (var folder in _folders.Values)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var file in folder.Files.Values.Where(file => LooksLikeInstaller(file.Name)))
+                {
+                    IndexSize(_sizes, file.Size, folder);
+                    // GOG catalog entries can use whole MiB instead of exact lengths.
+                    var remainder = file.Size % CatalogSizeUnit;
+                    if (remainder == 0)
+                        continue;
+                    if (file.Size > remainder)
+                        IndexSize(_roundedSizes, file.Size - remainder, folder);
+                    var increment = CatalogSizeUnit - remainder;
+                    if (long.MaxValue - file.Size >= increment)
+                        IndexSize(_roundedSizes, file.Size + increment, folder);
+                }
             }
         }
 

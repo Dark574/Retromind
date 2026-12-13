@@ -20,6 +20,9 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     private readonly Dictionary<(string Directory, string? EntryPoint, string Files), int> _importResultIndices = new();
     internal List<GogArchiveAdoptionItem> Items { get; } = [];
     private bool _targetChanged;
+    private readonly HashSet<string> _excludedProducts = new(StringComparer.Ordinal);
+    private readonly HashSet<GogArchiveInstallerReference> _excludedAfterScan = [];
+    private Func<string, IEnumerable<string>, bool>? _isIgnoredImport;
     internal bool IsImport => importProducts != null;
     internal bool IsResuming => unchanged != null;
     internal bool VerifyHistorical => !IsImport || includeHistorical;
@@ -27,7 +30,8 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
     internal IEnumerable<GogArchivePackageReceipt> UnchangedProductReceipts(string productId) =>
         (unchanged ?? []).Where(receipt => receipt.Assignment.ProductId == productId);
     internal IEnumerable<GogArchiveInstallerReference> PendingInstallers(string productId) =>
-        unchanged == null ? [] : importInstallers![productId].OfType<GogArchiveInstallerReference>();
+        unchanged == null ? [] : importInstallers![productId].OfType<GogArchiveInstallerReference>()
+            .Where(reference => _isIgnoredImport?.Invoke(reference.Directory, [reference.FileName]) != true);
 
     internal IEnumerable<GogArchivePackageReceipt> UnchangedInFolder(string source) => (unchanged ?? [])
         .Where(receipt => receipt.SourceDirectory == source && _receiptsBySource[source].Any(current => current == receipt ||
@@ -40,7 +44,8 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             IncludesImportSelection(relativePath, assignment.ProductId) &&
             GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, relativePath));
 
-    internal bool IncludesProduct(string productId) => importProducts == null || importProducts.Contains(productId);
+    internal bool IncludesProduct(string productId) => !_excludedProducts.Contains(productId) &&
+        (importProducts == null || importProducts.Contains(productId));
 
     internal bool IncludesCandidate(string relativePath, string productId) => IsImport
         ? !_targetChanged && IncludesProduct(productId) && IncludesImportSelection(relativePath, productId) &&
@@ -50,6 +55,30 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 
     internal bool IsExpectedArchive(StoreDirectoryDeletionHelper.DirectoryIdentity directory) =>
         directory.Entry == snapshot.DirectoryIdentity && FileSystemPathIdentity.Equals(directory.Path, snapshot.Root);
+
+    internal GogArchiveManifestSnapshot Manifest => snapshot;
+    internal IReadOnlyList<GogArchivePackageReceipt> Receipts => index.Receipts;
+
+    internal bool RestrictIgnoredImports(Func<string, IEnumerable<string>, bool> isIgnored,
+        Func<GogArchiveAssignment, bool> onlyIgnoredInScope)
+    {
+        _isIgnoredImport = isIgnored;
+        if (selection != null && isIgnored(selection.Source, selection.Package.Parts.Select(part => part.Name)))
+            return false;
+        foreach (var assignment in snapshot.Assignments.Where(assignment => IncludesProduct(assignment.ProductId)))
+        {
+            var selected = importInstallers?[assignment.ProductId].ToArray();
+            if (selected is { Length: > 0 } && !selected.Contains(null)
+                ? selected.OfType<GogArchiveInstallerReference>().All(reference => IsIgnored(reference.Directory, [reference.FileName]))
+                : onlyIgnoredInScope(assignment))
+                _excludedProducts.Add(assignment.ProductId);
+        }
+        return snapshot.Assignments.Any(assignment => IncludesProduct(assignment.ProductId));
+    }
+
+    private bool IsIgnored(string source, IEnumerable<string> names) =>
+        _isIgnoredImport?.Invoke(source, names) == true ||
+        _excludedAfterScan.Count > 0 && names.Any(name => _excludedAfterScan.Contains(new(source, name)));
 
     internal IEnumerable<GogArchivePackageReceipt> RecordedForImport(string source) =>
         _receiptsBySource[source].Where(receipt => IncludesProduct(receipt.Assignment.ProductId) &&
@@ -64,8 +93,9 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
 
     // A folder assignment covers its existing directory scope. A set assignment only covers the chosen entry point.
     private bool IncludesImportSelection(string relativePath, string productId, IEnumerable<string>? names = null) =>
-        importInstallers == null || importInstallers[productId].Any(reference => reference == null ||
-            reference.Directory == relativePath && (names == null || names.Contains(reference.FileName, StringComparer.Ordinal)));
+        (names == null || !IsIgnored(relativePath, names)) &&
+        (importInstallers == null || importInstallers[productId].Any(reference => reference == null ||
+            reference.Directory == relativePath && (names == null || names.Contains(reference.FileName, StringComparer.Ordinal))));
 
     internal bool IncludesParts(IEnumerable<string> names) =>
         selection == null || names.Intersect(selection.Package.Parts.Select(part => part.Name), StringComparer.Ordinal).Any();
@@ -130,6 +160,12 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
             }
             var result = store.PublishPackage(settings, snapshot, assignment, directory.RelativePath, sourceIdentity,
                 package, providerSessionCurrent, ct);
+            if (result.Status == GogArchiveAdoptionStatus.Ignored)
+            {
+                foreach (var name in names)
+                    _excludedAfterScan.Add(new(directory.RelativePath, name));
+                continue;
+            }
             AddResult(result with { Evidence = package.Evidence, PartIssues = parts,
                 Issue = package.Evidence == GogArchiveEvidence.Unverified && package.LegacyRevision == null
                     ? GogArchiveAdoptionIssue.ProviderMetadataUnavailable : GogArchiveAdoptionIssue.None });

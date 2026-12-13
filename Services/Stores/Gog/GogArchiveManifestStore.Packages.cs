@@ -214,8 +214,9 @@ internal sealed partial class GogArchiveManifestStore
             if (issues.Count > 0)
                 return Outcome(GogArchiveAdoptionStatus.InvalidMetadata);
 
+            var previous = found.FirstOrDefault(prior => prior.GenerationId == receipt.GenerationId);
             VerifyFiles();
-            if (found.FirstOrDefault(prior => prior.GenerationId == receipt.GenerationId) is { } previous)
+            if (previous != null)
             {
                 // In particular, finish a previous publication whose directory sync was uncertain.
                 directory.Flush();
@@ -237,7 +238,7 @@ internal sealed partial class GogArchiveManifestStore
                 // After publication finish the durability check even if cancellation has arrived.
                 if (!published)
                     ct.ThrowIfCancellationRequested();
-                if (CurrentAdoptionAssignment(archive, assignment, source, names) != current)
+                if (CurrentAdoptionAssignment(archive, assignment, source, names, previous == null ? found : null) != current)
                     throw new AdoptionChangedException(GogArchiveAdoptionStatus.StaleAssignment);
                 if (archive.FindDirectory(assignment.RelativePath) != directory.Identity ||
                     archive.FindDirectory(source) != sourceIdentity || !MatchesFiles(archive, filesDirectory, receipt) ||
@@ -288,12 +289,15 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static GogArchiveAssignment? CurrentAdoptionAssignment(Archive archive, GogArchiveAssignment expected,
-        string source, IEnumerable<string> names)
+        string source, IEnumerable<string> names, IReadOnlyList<GogArchivePackageReceipt>? receipts = null)
     {
         archive.Verify();
         var current = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories: false);
         if (current.Status != GogArchiveManifestStatus.Ready)
             return null;
+        if (receipts != null && names.Intersect(EffectiveIgnoredImportFiles(current.Document, receipts)[source],
+                FileSystemPathIdentity.Comparer).Any())
+            throw new AdoptionChangedException(GogArchiveAdoptionStatus.Ignored);
         var assignments = current.Document!.Assignments;
         var assignment = assignments.FirstOrDefault(entry => SameBinding(entry, expected));
         return assignment != null && IncludesInstaller(assignments, assignment, source, names) ? assignment : null;

@@ -51,7 +51,7 @@ public sealed partial class GogArchiveInventory
                 }
 
                 var names = receipt.Files.Select(part => part.Name).ToArray();
-                if (adoption != null && !adoption.IncludesParts(names))
+                if (IsIgnoredImport(folder.RelativePath, names) || adoption != null && !adoption.IncludesParts(names))
                     continue;
                 if (adoption?.IsImport == true)
                 {
