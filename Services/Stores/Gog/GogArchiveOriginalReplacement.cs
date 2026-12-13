@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Serialization;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
 
@@ -28,7 +29,10 @@ internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOrigin
 }
 
 internal sealed record GogOriginalReplacement(Guid Revision, GogArchiveInstallerReference Installer, string? Generation, int FileCount,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveCleanupProgress? Progress = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveCleanupProgress? Progress = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogReviewedOriginalEvidence? Reviewed = null);
+internal sealed record GogReviewedOriginalEvidence(string Fingerprint, LinuxFileSystemHelper.FileStamp ManifestStamp,
+    Guid? DecisionRevision, ImmutableArray<GogOriginalPart> Parts);
 internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, ArchiveOrder, QueuedDownload, PreparedInstallation, ReappliedDlc, ReviewedRemoval }
 internal sealed record GogOriginalPublication(Guid Operation, GogOriginalCompletion Completion,
     ImmutableArray<GogOriginalReplacement> Originals, bool QueueCompleted = false,

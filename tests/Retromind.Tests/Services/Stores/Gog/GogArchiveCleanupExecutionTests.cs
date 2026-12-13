@@ -385,15 +385,23 @@ public sealed partial class GogArchiveCleanupTests
         if (selection?.GogArchiveDirectory != "Archive")
             return 2;
         Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(root, "Retromind.AppImage"));
-        using var queue = new DownloadQueueStore(Path.Combine(root, "downloads.json"));
-        var jobs = queue.Load().Jobs;
-        var store = new GogArchiveManifestStore((phase, _) =>
+        var reviewed = args.Length > 3 && args[3] == "reviewed";
+        var store = new GogArchiveManifestStore((phase, path) =>
         {
-            if (phase.ToString() != args[2])
+            if (phase.ToString() != args[2] ||
+                reviewed && phase == GogArchiveManifestCheckpoint.BeforeRename && path != GogArchiveManifest.FileName)
                 return;
             Console.WriteLine("checkpoint");
             Console.ReadLine();
         });
+        if (reviewed)
+        {
+            var preview = await store.PreviewReviewedCleanupAsync(selection, default);
+            return (await store.RemoveReviewedInstallerAsync(selection, preview, Assert.Single(preview.ManualRows),
+                () => true, default)).Status == GogArchiveCleanupRun.Finished ? 0 : 1;
+        }
+        using var queue = new DownloadQueueStore(Path.Combine(root, "downloads.json"));
+        var jobs = queue.Load().Jobs;
         return await store.RunCleanupAsync(selection, jobs, () => true) == GogArchiveCleanupRun.Finished ? 0 : 1;
     }
 

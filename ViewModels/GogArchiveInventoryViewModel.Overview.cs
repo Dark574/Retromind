@@ -191,7 +191,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct)
     {
-        var preview = settings == null ? null : await _manifestStore.PreviewReviewedCleanupAsync(settings, ct);
+        var preview = settings == null ? null : await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
         if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root))
             return;
         var manifest = preview?.Overview.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);

@@ -103,7 +103,7 @@ internal sealed partial class GogArchiveManifestStore
                         RequireCurrent, RequireSnapshot, RequireRequested, ct).ConfigureAwait(false);
                 }
                 if (reviewed != null)
-                    return ReviewedRemovalCompleted(receipts, reviewed) ? GogArchiveCleanupRun.Finished : GogArchiveCleanupRun.Protected;
+                    return ReviewedRemovalCompleted(archive, receipts, reviewed) ? GogArchiveCleanupRun.Finished : GogArchiveCleanupRun.Protected;
                 foreach (var group in candidates.Where(group => !finishedGroups.Contains(group.Key)))
                 {
                     RequireCurrent();

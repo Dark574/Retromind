@@ -53,6 +53,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Manually remove explicitly assigned GOG originals with a fully verified replacement, including separate byte-identical copies. Interrupted removals keep their recorded progress and leave uncertain files protected.
 - Remove approved GOG originals manually when a verified replacement is already archived. The archive overview hides fully removed installers and keeps unfinished cleanup visible.
 - Starting a prepared GOG update also picks up original installer approvals for DLCs that will be reinstalled. Each DLC must finish installing before its original can be removed.
 - Review original installers with unusual GOG version suffixes, see why protected sets cannot be approved, and choose from readable installer variant labels.

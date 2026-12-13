@@ -527,11 +527,21 @@ internal sealed partial class GogArchiveManifestStore
                 IsRelativeDirectory(link.Installer.Directory) && IsReceiptPart(link.Installer.FileName) &&
                 ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&
                 (link.Generation == null || IsHex(link.Generation, 64) && link.Generation != receipt.GenerationId) &&
+                (link.Reviewed == null || publication.Completion == GogOriginalCompletion.ReviewedRemoval &&
+                    link.Generation == null && link.Revision == publication.Operation &&
+                    IsHex(link.Reviewed.Fingerprint, 64) && link.Reviewed.ManifestStamp.Identity.IsRegularFile &&
+                    link.Reviewed.DecisionRevision != Guid.Empty && !link.Reviewed.Parts.IsDefault &&
+                    link.Reviewed.Parts.Length == link.FileCount &&
+                    link.Reviewed.Parts.All(part => part != null && IsReceiptPart(part.Name) && part.Stamp.Size > 0 &&
+                        part.Stamp.Identity.IsRegularFile && IsHex(part.Sha256, 64)) &&
+                    link.Reviewed.Parts.DistinctBy(part => part.Name, StringComparer.OrdinalIgnoreCase).Count() == link.FileCount &&
+                    link.Reviewed.Parts.Any(part => part.Name == link.Installer.FileName)) &&
                 (link.Progress == null || link.Generation == null && link.Progress.OriginalRevision == link.Revision &&
                     link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == (publication.PreparedConsent ?? receipt.CleanupConsent) &&
                     link.Progress.JobId == publication.Operation && !link.Progress.OriginalApproved && !link.Progress.Steps.IsDefault &&
                     Enum.IsDefined(link.Progress.Block) && link.Progress.Steps.All(s => s != null &&
                         s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) &&
+                        (link.Reviewed == null || s.OriginalFile == link.Reviewed.Parts[s.Index].Name) &&
                         Enum.IsDefined(s.State) && Enum.IsDefined(s.Failure) &&
                         (s.Failure == GogArchiveCleanupFailure.None || s.State == GogArchiveCleanupStepState.Failed)) &&
                     link.Progress.Steps.Count(s => s.State == GogArchiveCleanupStepState.Pending) <= 1 &&

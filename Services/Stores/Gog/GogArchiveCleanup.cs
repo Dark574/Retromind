@@ -47,7 +47,8 @@ internal sealed record GogOriginalCleanupStatus(string Title, string File, strin
 
 internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
     string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,
-    LinuxFileSystemHelper.FileStamp Source, IReadOnlyList<GogArchiveCleanupFile> Files, Guid? OriginalRevision = null)
+    LinuxFileSystemHelper.FileStamp Source, IReadOnlyList<GogArchiveCleanupFile> Files, Guid? OriginalRevision = null,
+    string? ReviewedFingerprint = null)
 {
     internal long Bytes => Files.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Stamp.Size));
 }

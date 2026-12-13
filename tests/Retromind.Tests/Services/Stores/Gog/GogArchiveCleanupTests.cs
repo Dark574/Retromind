@@ -14,14 +14,10 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("alpha 1.12.0.19", "alpha_1.12.0.18", true)]
-    [InlineData("alpha 1.12.0.19", "alpha_1.12.0.20", false)]
-    [InlineData("alpha 1.12.0.19", "alpha_mod_1.12.0.18", false)]
-    [InlineData("alpha 1.12.0.19", "beta_1.12.0.18", false)]
-    [InlineData("alpha 1.12.0.20", "alpha_1.12.0.18", false)]
-    [InlineData("1.12.0.19", "alpha_1.12.0.18", false)]
-    public async Task ManualCleanupRequiresCorroboratedPrereleaseNameAndRefreshesTheArchiveOverview(
-        string offered, string oldLabel, bool candidateExpected)
+    [InlineData("alpha_1.12.0.18", true)]
+    [InlineData("alpha_mod_1.12.0.18", false)]
+    public async Task ManualCleanupUsesTheExplicitBindingAndRefreshesTheArchiveOverview(
+        string oldLabel, bool candidateExpected)
     {
         using var fixture = new Fixture();
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
@@ -40,7 +36,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Null(Assert.Single(vm.SelectedInstallerSets).Manual);
         Assert.False(vm.CheckInstallerIntegrity.CanExecute(null));
 
-        var replacement = await fixture.Publish(product, offered, "provider payload",
+        var replacement = await fixture.Publish(product, "alpha 1.12.0.19", "provider payload",
             installerFileName: "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe");
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([old, part, fixture.PartPath(replacement)]))
         {

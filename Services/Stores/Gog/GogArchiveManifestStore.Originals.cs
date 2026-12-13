@@ -311,6 +311,14 @@ internal sealed partial class GogArchiveManifestStore
         var bound = manifest.Assignments.SelectMany(a => a.BoundInstallers.Select(r => (File: (r.Directory, r.FileName), Assignment: a)))
             .ToLookup(x => x.File, x => x.Assignment.ProductId, paths);
         var ignored = manifest.IgnoredImports.SelectMany(i => i.Files.Select(f => (i.Directory, f))).ToHashSet(paths);
+        var reviewing = overview.Receipts.SelectMany(receipt => receipt.OriginalPublications()
+            .Where(publication => publication.Completion == GogOriginalCompletion.ReviewedRemoval)
+            .SelectMany(publication => publication.Originals)
+            .Select(link => (Link: link, Key: new GogOriginalKey(receipt.Assignment.ProductId, link.Installer))))
+            .Where(entry => !IsCompletedOriginalRemoval(entry.Link.Generation == null ? entry.Link.Progress : overview.Receipts
+                .FirstOrDefault(previous => previous.GenerationId == entry.Link.Generation)?.Cleanup, entry.Link) ||
+                entry.Link.Reviewed is { } evidence && ReviewedEvidenceCurrent(evidence, decisions.GetValueOrDefault(entry.Key), overview, rebindReceipt))
+            .Select(entry => entry.Key).ToHashSet();
         foreach (var assignment in manifest.Assignments)
         {
             var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
@@ -387,6 +395,8 @@ internal sealed partial class GogArchiveManifestStore
                 var files = parts.ToImmutable();
                 if (files.IsEmpty || !files.Any(f => f.Name == reference.FileName))
                     Protect(GogOriginalProtection.IncompleteSet, reference.FileName);
+                if (reviewing.Contains(key))
+                    Protect(GogOriginalProtection.CleanupStarted);
 
                 void Protect(GogOriginalProtection reason, string? file = null) =>
                     protection ??= new(reason, file);
