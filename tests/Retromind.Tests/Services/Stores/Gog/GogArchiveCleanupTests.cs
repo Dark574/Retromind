@@ -40,8 +40,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             installerFileName: "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe");
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([old, part, fixture.PartPath(replacement)]))
         {
-            vm.ArchivePublished();
-            await vm.LoadAssignments.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+            await NotifyArchiveAndWait(vm);
             vm.TitleSearch = "Found";
             vm.CleanupFilter = vm.OverviewCleanupOptions[1];
             Assert.False(monitor.HasActivity());

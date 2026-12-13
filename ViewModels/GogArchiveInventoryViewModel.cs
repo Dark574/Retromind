@@ -38,16 +38,16 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         var configured = settings().GogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         _configuredArchiveRoot = _root;
-        Browse = new AsyncRelayCommand(async () =>
+        Browse = new AsyncRelayCommand(async ct =>
         {
             if (await chooseFolder() is { } path && !_disposed)
             {
                 Root = path;
-                await LoadAssignmentsAsync(CancellationToken.None);
+                await LoadAssignmentsAsync(ct);
             }
         }, () => !IsTargetLocked);
         LoadAssignments = new AsyncRelayCommand(LoadAssignmentsAsync,
-            () => !IsManifestBusy && !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
+            () => !_disposed && !IsManifestBusy && !IsPackageBusy && !string.IsNullOrWhiteSpace(Root));
         ChangeProductFolder = new AsyncRelayCommand<ArchiveTableRow>(ChangeProductFolderAsync, CanManageProductFolder);
         RemoveProductAssignment = new AsyncRelayCommand<ArchiveTableRow>(RemoveAssignmentAsync, CanManageProductFolder);
         OpenProductFolder = new AsyncRelayCommand<ArchiveTableRow>(OpenProductFolderAsync,
@@ -98,6 +98,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         {
             if (!SetProperty(ref _root, value ?? string.Empty))
                 return;
+            ClearArchiveRefresh();
             _preferredImportPath = null;
             LastImportVerification = null;
             ResetImportPreview();
@@ -110,6 +111,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        ClearArchiveRefresh();
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
         CancelWork(GogArchiveVerificationCancellationReason.ViewModelDisposed);
         Browse.Cancel();

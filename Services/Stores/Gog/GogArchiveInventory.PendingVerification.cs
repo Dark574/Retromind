@@ -136,6 +136,7 @@ public sealed partial class GogArchiveInventory
 
                 var directoryAssignments = manifest.Assignments.Where(assignment => assignment.HasDirectoryScope)
                     .ToLookup(assignment => assignment.RelativePath, StringComparer.Ordinal);
+                var installerBindings = new GogArchiveInstallerBindingIndex(manifest);
                 foreach (var (path, installers) in sets)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -150,7 +151,7 @@ public sealed partial class GogArchiveInventory
                         {
                             if (!IsIgnoredImport(path, set.Files) && !Covered(assignment.ProductId, set.Reference, set.Files) &&
                                 !receiptOwners[(path, set.Reference.FileName)].Any(owner => owner != assignment.ProductId) &&
-                                GogArchiveManifestStore.IncludesInstaller(manifest.Assignments, assignment, path, set.Files))
+                                installerBindings.Includes(assignment, path, set.Files))
                                 pending.Add((assignment.ProductId, set.Reference));
                         }
                 }

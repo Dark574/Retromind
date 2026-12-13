@@ -60,6 +60,7 @@ internal sealed partial class GogArchiveManifestStore
             ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories);
         }
         var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+        var bindings = integrityProducts == null ? new GogArchiveInstallerBindingIndex(manifest) : null;
         receipts.RemoveAll(receipt =>
         {
             var recorded = receipt.Assignment;
@@ -67,7 +68,7 @@ internal sealed partial class GogArchiveManifestStore
                 return true;
             if (assignments.TryGetValue(recorded.ProductId, out var current) &&
                 (integrityProducts != null ? current.RelativePath == recorded.RelativePath :
-                    SameBinding(current, recorded) && IncludesInstaller(manifest.Assignments, current, receipt.SourceDirectory,
+                    SameBinding(current, recorded) && bindings!.Includes(current, receipt.SourceDirectory,
                         receipt.Files.Select(file => file.RelativePath))))
                 return false;
             issues.Add(new(FromDirectory(recorded.RelativePath, receipt.FileName),

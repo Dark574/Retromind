@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Threading;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
@@ -6,6 +7,7 @@ namespace Retromind.ViewModels;
 public sealed partial class GogArchiveInventoryViewModel
 {
     private bool _refreshPublishedArchive;
+    private DispatcherOperation? _archiveRefresh;
     private bool _refreshConfiguredArchive;
     private string _configuredArchiveRoot;
 
@@ -26,10 +28,28 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void TryRefreshPublishedArchive()
     {
-        if (!_refreshPublishedArchive || _disposed || LoadAssignments.IsRunning || !LoadAssignments.CanExecute(null))
+        if (_archiveRefresh != null || !CanRefreshPublishedArchive())
             return;
+
+        // Let publication and cleanup notifications already queued on the dispatcher share a load.
+        _archiveRefresh = Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _archiveRefresh = null;
+            if (!CanRefreshPublishedArchive())
+                return;
+            _refreshPublishedArchive = false;
+            LoadAssignments.Execute(null);
+        }, DispatcherPriority.Background);
+    }
+
+    private bool CanRefreshPublishedArchive() =>
+        _refreshPublishedArchive && !_disposed && !LoadAssignments.IsRunning && LoadAssignments.CanExecute(null);
+
+    private void ClearArchiveRefresh()
+    {
         _refreshPublishedArchive = false;
-        LoadAssignments.Execute(null);
+        _archiveRefresh?.Abort();
+        _archiveRefresh = null;
     }
 
     internal void RefreshConfiguredArchive()
@@ -49,7 +69,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var configured = _settings().GogArchiveDirectory;
         _configuredArchiveRoot = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         Root = _configuredArchiveRoot;
-        if (ConfirmedSelectionFor(Root) != null)
-            ArchivePublished();
+        _lastComparison = null;
+        ArchiveMetadataChanged();
     }
 }

@@ -49,8 +49,7 @@ public sealed partial class GogArchiveCleanupTests
 
         var newPackage = await fixture.Publish("77", "1.0", "fresh archive");
         using var newReads = new GogArchiveManifestTests.OpenMonitor([fixture.PartPath(newPackage)]);
-        model.ArchivePublished();
-        await model.LoadAssignments.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        await NotifyArchiveAndWait(model);
         Assert.Equal(["11", "44", "77"], snapshots.Last());
         Assert.Empty(api.RequestPaths);
         Assert.False(reads.HasActivity());

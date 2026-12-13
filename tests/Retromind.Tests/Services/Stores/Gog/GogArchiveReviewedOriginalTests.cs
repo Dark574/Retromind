@@ -140,10 +140,10 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Contains(sandReplacement.Files[0].RelativePath, prompt);
             Assert.True(File.Exists(sandsExe));
             confirm = true;
-            await model.LoadAssignments.ExecutionTask!;
+            await WaitForArchiveRefresh(model);
             Assert.True(model.RemoveReviewedInstaller.CanExecute(null));
             await model.RemoveReviewedInstaller.ExecuteAsync(null);
-            await model.LoadAssignments.ExecutionTask!;
+            await WaitForArchiveRefresh(model);
             Assert.Equal(sandReplacement.GenerationId, Assert.Single(model.SelectedInstallerSets).Receipt?.GenerationId);
             Assert.Equal(sandReplacement.GenerationId, model.SelectedOverviewGeneration?.Receipt?.GenerationId);
             Assert.False(model.CanRevokeOriginal);

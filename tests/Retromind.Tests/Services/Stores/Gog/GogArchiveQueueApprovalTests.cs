@@ -428,7 +428,7 @@ public sealed partial class GogArchiveCleanupTests
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
         var expected = model.SelectedOverviewGeneration.Original!.Decision!.Revision;
         await model.RetryCleanup.ExecuteAsync(null);
-        await model.LoadAssignments.ExecutionTask!;
+        await WaitForArchiveRefresh(model);
         Assert.Equal(expected.ToString("N"), retry);
         Assert.False(File.Exists(old));
         Assert.True(File.Exists(other));
