@@ -12,6 +12,12 @@ internal sealed class TemporaryDirectory : IDisposable
         Directory.CreateDirectory(RootPath);
     }
 
+    internal TemporaryDirectory(string path)
+    {
+        EnsureSafeCleanupPath(path);
+        RootPath = path;
+    }
+
     public string RootPath { get; }
 
     public string GetPath(params string[] segments)

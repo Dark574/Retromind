@@ -54,6 +54,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Resume GOG archive cleanup after a restart or temporary archive interruption, even if the successful download was removed from the queue history. Each DLC keeps its own installation result.
 - Keep ignored GOG installer sets out of resumed verification and prevent a new package receipt if the set is ignored before it is saved.
 - Manually remove explicitly assigned GOG originals with a fully verified replacement, including separate byte-identical copies. Interrupted removals keep their recorded progress and leave uncertain files protected.
 - Remove approved GOG originals manually when a verified replacement is already archived. The archive overview hides fully removed installers and keeps unfinished cleanup visible.

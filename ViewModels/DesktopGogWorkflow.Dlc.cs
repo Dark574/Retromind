@@ -11,6 +11,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Stores;
 using Retromind.Services;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Views;
 
@@ -338,15 +339,13 @@ internal sealed partial class DesktopGogWorkflow
                 Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
                     ? () => AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()))
                     : null;
-                Task? archiveCompletion = null;
-                if (!workflowResult.ArchivePending)
-                    release = ReleaseAfterGogInstallation(release, dlcAuthorization, downloadSettings,
-                        installerPackage, previousArchiveRevision, progressLogVm,
-                        completion => archiveCompletion = completion);
+                if (workflowResult.ArchiveCompletion is { } archiveCompletion)
+                {
+                    applied.InstallationReceipt = Guid.NewGuid().ToString("N");
+                    StageArchiveInstallation(archiveCompletion, StoreInstallationReceipt.ReadDlc(item, applied), isDlc: true);
+                }
                 if (!await SaveDlcStateAsync(item, applied, target, release))
                     return BuildSavePendingResult();
-                if (archiveCompletion != null)
-                    await archiveCompletion;
 
                 if (workflowResult.ArchivePending)
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(

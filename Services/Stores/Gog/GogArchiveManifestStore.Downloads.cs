@@ -49,11 +49,19 @@ internal sealed partial class GogArchiveManifestStore
 
     private static ImmutableArray<GogOriginalReplacement> ApprovedOriginalLinks(Archive archive,
         GogArchivePackageReceipt published, IReadOnlyList<GogArchivePackageReceipt> receipts, GogOriginalScope applicable,
-        bool requireDirectPlan = false)
+        bool requireDirectPlan = false, bool requireReadableDecisions = false)
     {
         Dictionary<GogOriginalKey, GogOriginalDecision> decisions;
-        try { decisions = ReadDecisions(archive, out _); }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return []; }
+        try
+        {
+            decisions = ReadDecisions(archive, out var stamp);
+            if (requireReadableDecisions && stamp == null)
+                return default;
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
+        {
+            return requireReadableDecisions ? default : [];
+        }
         // A started (including completed or uncertain) file journal already owns this
         // revision. Later publications cannot move its remainder onto a different replacement.
         var pinned = receipts.SelectMany(r => r.OriginalPublications()).SelectMany(p =>
@@ -157,7 +165,7 @@ internal sealed partial class GogArchiveManifestStore
 
     internal async Task<string> PublishDownloadAsync(GogArchiveDestination destination, GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct,
-        Action<string>? publishedGeneration = null, string? installedRevision = null,
+        Action<GogArchivePackageReceipt>? publishedReceipt = null, string? installedRevision = null,
         GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
@@ -353,7 +361,9 @@ internal sealed partial class GogArchiveManifestStore
                 SaveReceipt(linked, expected);
         }
         RequireFiles();
-        publishedGeneration?.Invoke(receipt.GenerationId);
+        if (publishedReceipt != null)
+            publishedReceipt(FindReceipt(archive, assignment.RelativePath, receipt.FileName) ??
+                throw new IOException("The published GOG package receipt is unavailable."));
         return Path.GetFullPath(Path.Combine(archive.Root, source));
 
         GogArchivePackageReceipt WithApprovedOriginals(GogArchivePackageReceipt published)

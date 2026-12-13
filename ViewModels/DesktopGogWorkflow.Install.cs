@@ -548,25 +548,20 @@ internal sealed partial class DesktopGogWorkflow
                             AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
                     }
                     : null;
-                Task? archiveCompletion = null;
-                if (!fromQueue && !workflowResult.ArchivePending)
-                    release = ReleaseAfterGogInstallation(release, archiveAuthorization, downloadSettings,
-                        selectedInstallerPackage, previousArchiveRevision, progressLogVm,
-                        completion => archiveCompletion = completion);
                 if (workflowResult.ArchivePending)
                     preparedOperation = null;
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
-                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation);
+                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation,
+                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue);
                 var installation = StoreInstallationReceipt.Read(item);
-                if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation };
+                if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation,
+                    ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null };
                 if (!saved)
                 {
                     AppendProcessLog(progressLogVm, OperationSavePendingMessage());
                     return new(GogInstallationPhase.SavePending, installation);
                 }
 
-                if (archiveCompletion != null)
-                    await archiveCompletion;
                 confirmedResult = new(GogInstallationPhase.Confirmed, installation);
                 if (!workflowResult.ArchivePending)
                 {

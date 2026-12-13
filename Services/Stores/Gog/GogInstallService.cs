@@ -594,7 +594,7 @@ public sealed partial class GogInstallService
     internal async Task<string> ArchivePackageAsync(GogInstallerPackage package, string archiveDirectory,
         GogDownloadedInstallerPackage downloaded, CancellationToken ct, bool releaseQueueStaging = false,
         GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
-        GogArchiveDownload? order = null, Func<bool>? accountCurrent = null, Action<string>? publishedGeneration = null,
+        GogArchiveDownload? order = null, Func<bool>? accountCurrent = null, Action<GogArchivePackageReceipt>? publishedReceipt = null,
         string? installedRevision = null, GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null)
     {
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
@@ -604,7 +604,7 @@ public sealed partial class GogInstallService
             directory = registeredArchive == null
                 ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume).ConfigureAwait(false)
                 : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
-                    publishedGeneration, installedRevision, installAuthorization, preparedOperation)
+                    publishedReceipt, installedRevision, installAuthorization, preparedOperation)
                     .ConfigureAwait(false);
             if (releaseQueueStaging)
                 GogInstallerArchive.DeleteArchivedQueuedFilesBestEffort(package, downloaded);

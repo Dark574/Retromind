@@ -176,7 +176,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: true,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                    publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision,
+                    publishedReceipt: receipt => publishedGeneration = receipt.GenerationId, installedRevision: installedRevision,
                     installAuthorization: request.Job.ArchiveInstallAuthorization).ConfigureAwait(false);
             }
 
@@ -256,7 +256,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
                         registeredArchive: registeredArchive, order: order,
                         accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                        publishedGeneration: id => publishedGeneration = id, installedRevision: installedRevision,
+                        publishedReceipt: receipt => publishedGeneration = receipt.GenerationId, installedRevision: installedRevision,
                         installAuthorization: request.Job.ArchiveInstallAuthorization)
                         .ConfigureAwait(false);
                 }

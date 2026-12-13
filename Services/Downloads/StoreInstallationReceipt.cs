@@ -18,6 +18,19 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
     private static bool IsHash(string? value) =>
         value is { Length: 64 } && System.Linq.Enumerable.All(value, Uri.IsHexDigit);
 
+    internal static InstalledGameVersion? ReadDlc(MediaItem item, GogDlcInstallationState dlc)
+    {
+        var path = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);
+        if (dlc.Incomplete || !Guid.TryParseExact(dlc.InstallationReceipt, "N", out _) ||
+            !GogInstallerFingerprint.IsProviderSignature(dlc.InstalledProviderSignature) || string.IsNullOrWhiteSpace(path) ||
+            GogMediaItemStateHelper.TryGetGameId(item) == null || dlc.Platform is not ("linux" or "windows") ||
+            item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) != dlc.Platform)
+            return null;
+        var revision = GogInstallerArchive.GetRevision(dlc.InstalledVersion, dlc.InstalledProviderSignature);
+        return new(item.Id, DownloadStore.Gog, dlc.ProductId, revision, dlc.Platform,
+            Receipt: new(dlc.InstallationReceipt!, revision, Hash(path)));
+    }
+
     internal static InstalledGameVersion? Read(MediaItem item)
     {
         if (!StoreGameIdentityHelper.HasStoredIdentity(item) ||

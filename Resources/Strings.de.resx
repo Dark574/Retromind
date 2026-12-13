@@ -3514,9 +3514,6 @@ Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe e
   <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
     <value>Der erfolgreiche Abschluss der Installation ist noch nicht erfasst.</value>
   </data>
-  <data name="GogArchive.Cleanup.InstallCompletionFailed" xml:space="preserve">
-    <value>Der erfolgreiche Installationsabschluss konnte nicht für die Archivbereinigung erfasst werden. Der vorherige Installer bleibt erhalten.</value>
-  </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
   </data>

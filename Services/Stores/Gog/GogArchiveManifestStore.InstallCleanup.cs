@@ -1,79 +1,125 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    internal Task<bool> CompleteInstallCleanupAsync(DownloadSettings selection,
-        GogArchiveInstallAuthorization authorization, string productId, string revision) =>
-        Task.Run(async () =>
+    private sealed class CompletionHandoff(IReadOnlyList<GogArchiveLibraryCompletion> pending, bool transferOnly)
+    {
+        internal IReadOnlyList<GogArchiveLibraryCompletion> PendingInstalls { get; } = pending;
+        internal bool TransferOnly { get; } = transferOnly;
+        internal List<DownloadJob> Jobs { get; } = [];
+        internal List<GogArchiveLibraryCompletion> Installations { get; } = [];
+    }
+
+    private static void ApplyCompletionProofs(Archive archive, DownloadSettings settings, GogArchiveOverview overview,
+        GogArchivePackageReceipt[] receipts, IReadOnlyList<DownloadJob> jobs, CompletionHandoff? handoff, Guid consent,
+        Action<GogArchivePackageReceipt> save, Action requireCurrent)
+    {
+        var target = GogArchiveTarget.Capture(settings);
+        foreach (var proof in handoff?.PendingInstalls ?? [])
         {
-            using var archive = Open(selection);
-            if (!authorization.Matches(selection, archive.Id))
-                return false;
+            if (!proof.Published || !proof.IsValid || proof.Archive.Target != target || proof.Archive.Consent != consent ||
+                FindOne(receipt => proof.Archive.Matches(receipt) && proof.IsDlc == (receipt.Assignment.BaseProductId != null)) is not { } receipt)
+                continue;
+            requireCurrent();
+            if (receipt.InstallCleanup is { Completed: false } installation)
+                save(receipt = receipt with { InstallCleanup = installation with { Completed = true } });
+            ConfirmDurable(receipt);
+            handoff!.Installations.Add(proof);
+        }
 
-            var deadline = System.Diagnostics.Stopwatch.StartNew();
-            using var lease = await WaitForLeaseAsync().ConfigureAwait(false);
-            var snapshot = Read(archive);
-            if (snapshot.Status != GogArchiveManifestStatus.Ready ||
-                snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == productId) is not { } assignment)
-                return false;
-            using var folder = archive.OpenDirectory(assignment.RelativePath);
-            if (folder == null)
-                return false;
-
-            var receipts = new List<GogArchivePackageReceipt>();
-            var issues = new List<GogArchiveReceiptIssue>();
-            ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, CancellationToken.None);
-            if (issues.Count != 0)
-                return false;
-
-            var completed = false;
-            foreach (var receipt in receipts.Where(receipt =>
-                receipt.Assignment.ProductId == productId && receipt.PackageRevision == revision &&
-                receipt.CleanupConsent == authorization.Consent && receipt.InstallCleanup?.Operation == authorization.Operation &&
-                IncludesInstaller(snapshot.Assignments, assignment, receipt.SourceDirectory,
-                    receipt.Files.Select(part => part.RelativePath))))
+        foreach (var job in jobs.Where(job => job.HasCleanupCompletion && job.ArchiveTarget == target))
+        {
+            requireCurrent();
+            var received = false;
+            var awaiting = false;
+            if (job.HasArchiveInstallCompletion && job.ArchiveInstallConsent == consent &&
+                FindOne(receipt => JobMatchesInstallation(job, receipt, consent)) is { } installed)
             {
-                if (receipt.InstallCleanup is { Completed: false } installation)
-                {
-                    if (folder.ObserveFile(receipt.FileName) is not { } expected ||
-                        FindReceipt(archive, assignment.RelativePath, receipt.FileName) is not { } current ||
-                        current.InstallCleanup != installation || current.CleanupConsent != authorization.Consent ||
-                        current.GenerationId != receipt.GenerationId)
-                        return false;
-                    var updated = current with { InstallCleanup = installation with { Completed = true } };
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
-                    Write(archive, receipt.FileName, expected.Identity, bytes, () => { }, () =>
-                    {
-                        archive.VerifyLease();
-                        if (!IsCurrentAssignment(archive, snapshot, assignment) ||
-                            archive.FindDirectory(assignment.RelativePath) != folder.Identity ||
-                            folder.ObserveFile(receipt.FileName) != expected)
-                            throw new IOException("The GOG installer receipt changed before completion could be recorded.");
-                    }, folder);
-                }
-                completed = true;
+                if (installed.InstallCleanup is { Completed: false } installation)
+                    installed = installed with { InstallCleanup = installation with { Completed = true } };
+                RecordQueuePublication(job, installed);
+                received = true;
             }
-            return completed;
-
-            async Task<FileStream> WaitForLeaseAsync()
+            if (job.PublishedArchiveGeneration is { } generation &&
+                FindOne(receipt => MatchesQueuedDownload(job, receipt, generation)) is { } downloaded)
             {
-                while (true)
-                {
-                    if (archive.TryExistingLease(exclusive: true, out var exists) is { } acquired)
-                        return acquired;
-                    if (!exists || deadline.Elapsed >= TimeSpan.FromSeconds(5))
-                        throw new GogArchivePublicationDeferred(Services.Downloads.DownloadReason.ArchiveBusy);
-                    await Task.Delay(TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
-                }
+                if (job.ArchiveDownload is { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupInstallation: null } plan &&
+                    plan.CleanupConsent == consent && downloaded.CleanupConsent == consent && downloaded.InstallCleanup == null &&
+                    downloaded.DownloadCompletion == null && !downloaded.Replaces.IsEmpty &&
+                    downloaded.Replaces.All(link => plan.Generations.Contains(link.GenerationId)))
+                    downloaded = downloaded with { DownloadCompletion = new(job.Id, plan.Generations) };
+                RecordQueuePublication(job, downloaded);
+                received = true;
             }
-        });
+            if (job.HasPreparedOriginalCompletion && job.PreparedOriginals is { } prepared && prepared.Consent == consent)
+            {
+                var match = FindOne(receipt => receipt.Assignment.ProductId == job.StoreGameId &&
+                    receipt.PackageRevision == job.Revision && GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform &&
+                    (prepared.Generation != null ? receipt.GenerationId == prepared.Generation && receipt.VerifiedUtc == prepared.VerifiedUtc
+                        : receipt.PreparedByInstallation == prepared.Scope.Operation));
+                var preparedResolved = false;
+                if (match != null && RecordPreparedOriginals(archive, overview, receipts, match, job, consent, out preparedResolved) is { } recorded)
+                {
+                    save(recorded);
+                    match = recorded;
+                }
+                if (match != null && (preparedResolved || match.OriginalPublications().Any(publication =>
+                    publication.Completion == GogOriginalCompletion.PreparedInstallation && publication.Operation == prepared.Scope.Operation &&
+                    publication.QueueCompleted && publication.PreparedConsent == consent)))
+                {
+                    ConfirmDurable(match);
+                    received = true;
+                }
+                else awaiting = true;
+            }
+            if (received && !awaiting)
+                handoff?.Jobs.Add(job);
+        }
+
+        GogArchivePackageReceipt? FindOne(Func<GogArchivePackageReceipt, bool> predicate)
+        {
+            var matches = receipts.Where(predicate).Take(2).ToArray();
+            return matches is [var match] && IsCurrentReceiptAssignment(archive, overview.Manifest, match) ? match : null;
+        }
+
+        void RecordQueuePublication(DownloadJob job, GogArchivePackageReceipt receipt)
+        {
+            if (receipt.OriginalPublication is { QueueCompleted: false } publication && ProvesOriginalCompletion(job, receipt, target, consent))
+                receipt = receipt with { OriginalPublication = publication with { QueueCompleted = true } };
+            if (receipt != receipts.First(previous => previous.GenerationId == receipt.GenerationId))
+                save(receipt);
+            ConfirmDurable(receipt);
+        }
+
+        void ConfirmDurable(GogArchivePackageReceipt receipt)
+        {
+            if (handoff == null) return;
+            // A restart may see the receipt after its rename but before the directory sync.
+            using var folder = archive.OpenDirectory(receipt.Assignment.RelativePath) ?? throw new CleanupStateException();
+            folder.Flush();
+            requireCurrent();
+            if (!MatchesOverview(archive, overview, CancellationToken.None))
+                throw new CleanupStateException();
+        }
+    }
+
+    private static bool JobMatchesInstallation(DownloadJob job, GogArchivePackageReceipt receipt, Guid consent) =>
+        receipt.OriginalPublication?.Completion != GogOriginalCompletion.ReappliedDlc &&
+        receipt.InstallCleanup?.Operation == job.Id && receipt.CleanupConsent == consent &&
+        receipt.Assignment.ProductId == job.StoreGameId && GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform &&
+        receipt.PackageRevision == job.Revision &&
+        (job.InstalledArchiveGeneration == null || job.InstalledArchiveGeneration == receipt.GenerationId);
+
+    private static bool MatchesQueuedDownload(DownloadJob job, GogArchivePackageReceipt receipt, string generation) =>
+        job.State == DownloadState.Completed && job.Reason == DownloadReason.None && receipt.GenerationId == generation &&
+        receipt.Assignment.ProductId == job.StoreGameId && GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform &&
+        receipt.PackageRevision == (job.ArchiveDownload?.ProviderRevision ?? job.Revision) &&
+        (job.ArchiveDownload is not { } plan || plan.Language == receipt.Language && plan.GroupId == receipt.GroupId);
 }

@@ -38,7 +38,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AwaitingFirstStart = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedOriginalInstall? PreparedOriginals = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedDlcApprovals? PreparedDlcs = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedDlcApprovals? PreparedDlcs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledArchiveGeneration = null)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
@@ -48,7 +49,10 @@ internal sealed record DownloadJob(
     internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
         State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;
 
-    internal bool HasCleanupCompletion => PublishedArchiveGeneration != null || HasArchiveInstallCompletion || HasPreparedOriginalCompletion;
+    internal bool HasCleanupCompletion =>
+        State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
+        (ArchiveDownload?.CleanupConsent != null || ArchiveInstallConsent != null && OriginalScope != null) ||
+        HasArchiveInstallCompletion || HasPreparedOriginalCompletion;
 
     internal bool HasArchiveInstallCompletion => this is
     {
@@ -68,7 +72,8 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.
 internal sealed record InstalledGameVersion(string ItemId, DownloadStore Store, string StoreGameId,
     string Revision, string Platform, string? PreviousPlatform = null, bool CompletesUnversionedUpdates = true,
-    bool ConfirmsRepair = false, bool CanMatchUpdateRevision = true, StoreInstallationReceipt? Receipt = null, Guid? PreparedOriginalOperation = null);
+    bool ConfirmsRepair = false, bool CanMatchUpdateRevision = true, StoreInstallationReceipt? Receipt = null,
+    Guid? PreparedOriginalOperation = null, string? ArchiveGeneration = null);
 internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove, DiscardRepair }
 
 internal sealed record DownloadExecution(

@@ -142,6 +142,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("changed group")]
     [InlineData("lost payload")]
     [InlineData("save pending")]
+    [InlineData("unavailable approvals")]
     public async Task PreparedInstallationUsesOnlyItsOwnPinnedReplacementAndDurableSuccess(string scenario)
     {
         using var f = new Fixture();
@@ -235,8 +236,21 @@ public sealed partial class GogArchiveCleanupTests
             }
         }
         finally { await manager.StopAsync(); manager.Release(); }
-        await f.Store.RunCleanupAsync(f.Settings, [finished], () => true);
-        var eligible = scenario is "successful" or "dlc" or "save pending";
+        if (scenario == "unavailable approvals")
+        {
+            var file = Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile);
+            var held = f.Root.GetPath("decisions");
+            File.Move(file, held);
+            var deferred = await f.Store.RunCompletionCleanupAsync(f.Settings, [finished], [], () => true);
+            Assert.Empty(deferred.Jobs);
+            Assert.True(File.Exists(original));
+            File.Move(held, file);
+            var confirmed = await f.Store.RunCompletionCleanupAsync(f.Settings, [finished], [], () => true);
+            Assert.Equal(finished, Assert.Single(confirmed.Jobs));
+        }
+        else
+            await f.Store.RunCleanupAsync(f.Settings, [finished], () => true);
+        var eligible = scenario is "successful" or "dlc" or "save pending" or "unavailable approvals";
         Assert.Equal(!eligible, File.Exists(original));
         Assert.Equal(!eligible, File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
         Assert.True(File.Exists(f.PartPath(replacement)));

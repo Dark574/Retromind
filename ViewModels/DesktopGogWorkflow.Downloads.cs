@@ -13,7 +13,7 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopGogWorkflow
 {
-    internal event Action? ArchiveInstallationCompleted;
+    internal event Action<GogArchiveLibraryCompletion>? ArchiveInstallationApplied;
 
     internal async Task<DownloadOutcome> RunQueuedDownloadAsync(GogQueuedDownloadService service, MediaItem item,
         DownloadExecution execution, CancellationToken ct)
@@ -114,51 +114,33 @@ internal sealed partial class DesktopGogWorkflow
     private static DownloadOutcome RequireFreshPayload() =>
         new(DownloadState.Queued, DownloadReason.GogPayloadChanged, RedownloadRequired: true);
 
-    private Action? ReleaseAfterGogInstallation(Action? release, GogArchiveInstallAuthorization? authorization,
-        DownloadSettings settings, GogInstallerPackage package, string? predecessor, ProcessLogViewModel log,
-        Action<Task> completionStarted)
-    {
-        if (authorization == null || !settings.KeepGogInstallers ||
-            !GogInstallerFingerprint.HasProviderIdentity(package))
-            return release;
-        var revision = GogInstallerArchive.GetRevision(package);
-        if (revision == predecessor && authorization.OriginalScope == null)
-            return release;
-        return () =>
-        {
-            completionStarted(RecordCompletionAsync());
-            release?.Invoke();
-        };
-
-        async Task RecordCompletionAsync()
-        {
-            try
-            {
-                if (await new GogArchiveManifestStore().CompleteInstallCleanupAsync(settings, authorization, package.GameId, revision))
-                    ArchiveInstallationCompleted?.Invoke();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                AppendProcessLog(log, T("GogArchive.Cleanup.InstallCompletionFailed",
-                    "Archive cleanup could not record the successful installation. The previous installer was kept."));
-            }
-        }
-    }
-
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
-        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null)
+        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null,
+        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         if (providerVerified || confirmsRepair)
             return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Gog,
                 package.GameId, GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
-                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation), release);
+                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation,
+                ArchiveGeneration: fromQueue ? archiveCompletion?.Generation : null), release,
+                onApplied: !fromQueue && archiveCompletion != null ? installed => StageArchiveInstallation(archiveCompletion, installed, isDlc: false) : null);
 
         StampInstallation(item);
         var proof = StoreInstallationReceipt.Read(item);
         if (proof != null && release != null)
             Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
         return await Workspace.SaveStoreMetadata();
+    }
+
+    private void StageArchiveInstallation(GogArchiveInstallCompletion archive, InstalledGameVersion? installed, bool isDlc)
+    {
+        if (installed?.Receipt is { } receipt)
+        {
+            var proof = new GogArchiveLibraryCompletion(archive, installed.ItemId, receipt, isDlc);
+            if (proof.IsValid && proof.Matches(installed))
+                ArchiveInstallationApplied?.Invoke(proof);
+        }
     }
 }

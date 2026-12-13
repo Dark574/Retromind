@@ -17,4 +17,6 @@ public sealed class GogDlcInstallationState
     public string? InstalledInstallerSignature { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InstalledProviderSignature { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InstallationReceipt { get; set; }
 }

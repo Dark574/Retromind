@@ -136,10 +136,11 @@ public sealed partial class GogArchiveCleanupTests
             var next = await f.Publish("11", "current", "new", installAuthorization: execution.Job.ArchiveInstallAuthorization);
             return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision,
                 PublishedArchiveGeneration: next.GenerationId);
-        }, archiveCleanup: async (entries, selection, current) =>
+        }, archiveHandoff: async (selection, entries, installs, current) =>
         {
-            await f.Store.RunCleanupAsync(selection, entries, current);
-            if (entries.Any(j => j.PublishedArchiveGeneration != null)) done.TrySetResult();
+            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+            if (run.Jobs.Count > 0) done.TrySetResult();
+            return run;
         });
         try
         {
@@ -153,6 +154,76 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(original.Claims.Single(), recorded.OriginalScope!.Claims.Single());
         Assert.NotNull(recorded.PublishedArchiveGeneration);
         Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OriginalReplacement_RemovingCompletedQueueHistoryWhileArchiveIsBusyRetainsCompletion(bool capacity)
+    {
+        using var f = new Fixture();
+        await ApproveParts(f);
+        var path = f.Root.GetPath("queue", "downloads.json");
+        if (capacity)
+        {
+            using var seed = new DownloadQueueStore(path);
+            seed.Load();
+            seed.Save(Enumerable.Range(1, DownloadQueueStore.Capacity - 1).Select(index => new DownloadJob(
+                Guid.NewGuid(), "paused-" + index, DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
+                DownloadState.Paused)).ToArray());
+        }
+        var blocked = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        FileStream? lease = null;
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Start(f.Settings, async (execution, _) =>
+        {
+            var next = await f.Publish("11", "current", "new", installAuthorization: execution.Job.ArchiveInstallAuthorization);
+            lease = File.Open(Path.Combine(f.Archive, GogArchiveManifest.LeaseName), FileMode.Open, FileAccess.ReadWrite);
+            Assert.True(Retromind.Helpers.LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(lease));
+            return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision,
+                PublishedArchiveGeneration: next.GenerationId);
+        }, archiveHandoff: async (selection, entries, installs, current) =>
+        {
+            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+            if (run.Status == GogArchiveCleanupRun.Busy && entries.SingleOrDefault() is { } job)
+                blocked.TrySetResult(job.Id);
+            return run;
+        });
+        var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
+        try
+        {
+            Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.OfflineInstaller, platform: "windows", storeGameId: "11"));
+            var completed = await blocked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (capacity)
+            {
+                manager.ToggleQueuePause();
+                Assert.True(await manager.EnqueueAsync("queued-to-capacity", DownloadStore.Gog, DownloadKind.Update));
+                var next = Assert.Single(manager.Snapshot(), row => row.Job.ItemId == "queued-to-capacity").Job;
+                Assert.True(manager.Change(next.Id, DownloadAction.Pause));
+                manager.ToggleQueuePause();
+                Assert.Equal(DownloadQueueStore.Capacity, manager.Snapshot().Length);
+            }
+            else
+                Assert.True(manager.Change(completed, DownloadAction.Remove));
+            Assert.DoesNotContain(manager.Snapshot(), row => row.Job.Id == completed);
+            Assert.True(File.Exists(original));
+        }
+        finally { await manager.StopAsync(); manager.Release(); lease?.Dispose(); }
+
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Start(f.Settings, (_, _) => throw new InvalidOperationException("The finished download must not run again."),
+            archiveHandoff: async (selection, entries, installs, current) =>
+            {
+                var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+                resumed.TrySetResult();
+                return run;
+            });
+        try { await resumed.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+        finally { await manager.StopAsync(); manager.Release(); }
+        Assert.False(File.Exists(original));
+        using var persisted = new DownloadQueueStore(path);
+        Assert.Empty(persisted.Load().PendingArchiveJobs!);
     }
 
     [Fact]
@@ -206,7 +277,8 @@ public sealed partial class GogArchiveCleanupTests
         var scope = await ApproveParts(f, parent: parent);
         var queued = pathway is "queued" or "reapply";
         var auth = new GogArchiveInstallAuthorization(scope.Operation, GogArchiveTarget.Capture(f.Settings), f.Settings.GogCleanupConsent!.Value,
-            scope, queued ? GogOriginalCompletion.QueuedInstallation : GogOriginalCompletion.DirectInstallation);
+            scope, pathway == "reapply" ? GogOriginalCompletion.ReappliedDlc :
+                queued ? GogOriginalCompletion.QueuedInstallation : GogOriginalCompletion.DirectInstallation);
         await using var direct = pathway is "direct" or "dlc"
             ? await GogArchiveInstallAuthorization.CaptureAsync(f.Settings, [parent ?? "11"]) : null;
         if (direct != null)
@@ -225,12 +297,16 @@ public sealed partial class GogArchiveCleanupTests
         await f.Store.RunCleanupAsync(f.Settings, [.. archives, job with { State = DownloadState.Cancelled }], () => true);
         var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
         Assert.True(File.Exists(original));
-        if (!queued && !combined || pathway == "reapply")
+        if (!queued && !combined)
             Assert.True(await f.Store.CompleteInstallCleanupAsync(f.Settings, auth, "11", next.PackageRevision));
         if (pathway == "reapply")
         {
-            await f.Store.RunCleanupAsync(f.Settings, [], () => true);
+            await f.Store.RunCleanupAsync(f.Settings, [job], () => true);
             Assert.True(File.Exists(original));
+            var proof = new GogArchiveLibraryCompletion(GogArchiveInstallCompletion.From(next, auth)!, "game",
+                new(Guid.NewGuid().ToString("N"), next.PackageRevision, new string('A', 64)), IsDlc: true, Published: true);
+            var run = await f.Store.RunCompletionCleanupAsync(f.Settings, [], [proof], () => true);
+            Assert.Equal(proof, Assert.Single(run.Installations));
         }
         var jobs = queued || combined ? archives.Append(job).ToArray() : archives;
         Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, jobs, () => true));
@@ -395,5 +471,57 @@ public sealed partial class GogArchiveCleanupTests
         var status = await f.Store.RunCleanupAsync(f.Settings, [proof], () => true);
         Assert.Equal(GogArchiveCleanupRun.Finished, status);
         Assert.Equal(f.Settings.GogCleanupFileSystem == null, File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+    }
+
+    [Fact]
+    public async Task PrivateMount_PendingCompletionResumesAfterTheConfirmedArchiveReturns()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var f = new Fixture(useMount: true);
+        var scope = await ApproveParts(f);
+        var replacement = await f.Publish("11", "current", "new", originalOrder: scope);
+        var path = f.Root.GetPath("queue", "downloads.json");
+        using (var seed = new DownloadQueueStore(path))
+        {
+            seed.Load();
+            seed.Save([], pendingArchiveJobs: [ArchiveProof(f, replacement, scope)]);
+        }
+        f.Unmount();
+        var foreignFile = f.Root.CreateFile("Archive/Game/" + OriginalExe, "fallback file");
+        var unavailable = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), new ArchiveProbeClock());
+        manager.Start(f.Settings, (_, _) => throw new InvalidOperationException("The finished download must not run again."),
+            archiveHandoff: async (settings, jobs, installs, current) =>
+            {
+                var run = await f.Store.RunCompletionCleanupAsync(settings, jobs, installs, current);
+                if (run.Status == GogArchiveCleanupRun.VolumeUnavailable) unavailable.TrySetResult();
+                if (run.Jobs.Count > 0) acknowledged.TrySetResult();
+                return run;
+            });
+        try
+        {
+            await unavailable.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("fallback file", File.ReadAllText(foreignFile));
+            Assert.True(File.Exists(f.Root.GetPath("Disk/Game/" + OriginalExe)));
+            f.Remount();
+            await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(f.Settings.GogCleanupFileSystem == null, File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+            Assert.Equal("new", File.ReadAllText(f.PartPath(replacement)));
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+        f.Unmount();
+        Assert.Equal("fallback file", File.ReadAllText(foreignFile));
+        using var queue = new DownloadQueueStore(path);
+        Assert.Empty(queue.Load().PendingArchiveJobs!);
+    }
+
+    private sealed class ArchiveProbeClock : TimeProvider
+    {
+        private readonly long _started = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch +
+            global::System.Diagnostics.Stopwatch.GetElapsedTime(_started) * 100;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            System.CreateTimer(callback, state, dueTime / 100, period);
     }
 }

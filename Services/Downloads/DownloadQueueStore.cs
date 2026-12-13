@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
@@ -19,7 +20,9 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
     private StoreDirectoryDeletionHelper.DirectoryIdentity _directory;
     private LinuxFileSystemHelper.EntryIdentity _leaseIdentity;
 
-    internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs);
+    internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingArchiveJobs = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogArchiveLibraryCompletion>? PendingArchiveInstalls = null);
 
     internal QueueState Load()
     {
@@ -47,10 +50,14 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 ? new QueueState(false, root.Deserialize<DownloadJob[]>()!)
                 : root.Deserialize<QueueState>();
             if (state?.Jobs is not { } jobs || jobs.Count > Capacity || jobs.Any(job => !IsValid(job)) ||
-                jobs.Select(job => job.Id).Distinct().Count() != jobs.Count)
+                jobs.Select(job => job.Id).Distinct().Count() != jobs.Count ||
+                state.PendingArchiveJobs?.Any(job => !IsValid(job) || !job.HasCleanupCompletion) == true ||
+                state.PendingArchiveInstalls?.Any(proof => proof?.IsValid != true) == true ||
+                state.PendingArchiveInstalls?.Select(proof => proof.Archive).Distinct().Count() != state.PendingArchiveInstalls?.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
-            if (jobs.Any(job => job.HasCleanupCompletion))
+            if (jobs.Any(job => job.HasCleanupCompletion) || state.PendingArchiveJobs?.Count > 0 ||
+                state.PendingArchiveInstalls?.Count > 0)
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
                 parent.Flush();
@@ -65,13 +72,14 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         }
     }
 
-    internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false)
+    internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false,
+        IReadOnlyList<DownloadJob>? pendingArchiveJobs = null, IReadOnlyList<GogArchiveLibraryCompletion>? pendingArchiveInstalls = null)
     {
         if (_lease == null)
             throw new InvalidOperationException("The download queue is not open.");
 
         VerifyLease();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls));
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
@@ -99,6 +107,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.PayloadRevision == null || job.Store == DownloadStore.Gog &&
             job.PayloadRevision.Length == 64 && job.PayloadRevision.All(Uri.IsHexDigit)) &&
         (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
+        (job.InstalledArchiveGeneration == null || job.Store == DownloadStore.Gog &&
+            GogArchiveInstallCompletion.IsDigest(job.InstalledArchiveGeneration)) &&
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
         (job.Platform is null or "windows" or "linux") &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
@@ -143,7 +153,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
             job.StoreGameId == job.ArchiveDownload.Product.Id &&
             job.Platform == Retromind.Services.Stores.Gog.GogInstallerArchive.GetPlatformName(job.ArchiveDownload.Platform));
 
-    private static bool IsIdentifier(string? value) =>
+    internal static bool IsIdentifier(string? value) =>
         value is { Length: > 0 and <= 128 } &&
         value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 

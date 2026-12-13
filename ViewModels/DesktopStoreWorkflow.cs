@@ -49,13 +49,15 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
     internal event Action<InstalledGameVersion, bool>? InstallationCompleted;
     internal event Action<InstalledGameVersion>? InstallationApplied;
 
-    protected async Task<bool> SaveInstalledGameAsync(MediaItem item, InstalledGameVersion installed, Action? release = null)
+    protected async Task<bool> SaveInstalledGameAsync(MediaItem item, InstalledGameVersion installed, Action? release = null,
+        Action<InstalledGameVersion>? onApplied = null)
     {
         StampInstallation(item);
         var proof = StoreInstallationReceipt.Read(item);
         if (proof != null && release != null)
             Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
         installed = installed with { Receipt = proof?.Receipt };
+        onApplied?.Invoke(installed);
         InstallationApplied?.Invoke(installed);
         var saved = await Workspace.SaveStoreMetadata();
         saved |= Workspace.StorePersistence.IsPublished(proof);

@@ -3512,9 +3512,6 @@ Imported original installers still require separate approval before deletion.</v
   <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
     <value>Successful installation has not yet been recorded.</value>
   </data>
-  <data name="GogArchive.Cleanup.InstallCompletionFailed" xml:space="preserve">
-    <value>Archive cleanup could not record the successful installation. The previous installer was kept.</value>
-  </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>
   </data>

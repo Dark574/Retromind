@@ -14,8 +14,21 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
+internal sealed record GogArchiveCompletionRun(GogArchiveCleanupRun Status, IReadOnlyList<DownloadJob> Jobs,
+    IReadOnlyList<GogArchiveLibraryCompletion> Installations);
+
 internal sealed partial class GogArchiveManifestStore
 {
+    internal async Task<GogArchiveCompletionRun> RunCompletionCleanupAsync(DownloadSettings selection,
+        IReadOnlyList<DownloadJob> jobs, IReadOnlyList<GogArchiveLibraryCompletion> installations, Func<bool> current,
+        bool transferOnly = false)
+    {
+        var completions = new CompletionHandoff(installations, transferOnly);
+        var status = await Task.Run(() => RunCleanupCoreAsync(selection, jobs, current, null, null, null,
+            CancellationToken.None, completions)).ConfigureAwait(false);
+        return new(status, completions.Jobs, completions.Installations);
+    }
+
     internal Task<GogArchiveCleanupRun> RunCleanupAsync(DownloadSettings selection, IReadOnlyList<DownloadJob> completedJobs,
         Func<bool> current, string? retry = null, IReadOnlyList<GogArchiveCleanupApproval>? approvals = null,
         CancellationToken ct = default) =>
@@ -29,7 +42,8 @@ internal sealed partial class GogArchiveManifestStore
 
     private async Task<GogArchiveCleanupRun> RunCleanupCoreAsync(DownloadSettings selection,
         IReadOnlyList<DownloadJob> completedJobs, Func<bool> current, string? retry,
-        IReadOnlyList<GogArchiveCleanupApproval>? approvals, GogArchiveManualCleanupRow? reviewed, CancellationToken ct)
+        IReadOnlyList<GogArchiveCleanupApproval>? approvals, GogArchiveManualCleanupRow? reviewed, CancellationToken ct,
+        CompletionHandoff? handoff = null)
     {
         if (!current() || reviewed == null && selection.GogCleanupConsent == null)
             return GogArchiveCleanupRun.Protected;
@@ -59,29 +73,13 @@ internal sealed partial class GogArchiveManifestStore
             var observations = new Dictionary<string, GogArchiveDirectoryObservation>(overview.Directories, StringComparer.Ordinal);
             overview = overview with { Directories = observations };
             var interruptOriginals = new OriginalCleanupInterruption();
-            var installed = completedJobs.Where(job => job.HasArchiveInstallCompletion)
-                .ToLookup(job => job.Id);
             var receipts = overview.Receipts.ToArray();
-            for (var index = 0; index < receipts.Length; index++)
-            {
-                var receipt = receipts[index];
-                if (receipt.OriginalPublication?.Completion == GogOriginalCompletion.ReappliedDlc ||
-                    receipt.InstallCleanup is not { Completed: false } installation || receipt.CleanupConsent != consent ||
-                    !installed[installation.Operation].Any(job => job.ArchiveInstallConsent == consent &&
-                        job.ArchiveTarget == GogArchiveTarget.Capture(selection) && job.StoreGameId == receipt.Assignment.ProductId &&
-                        job.Platform == GogInstallerArchive.GetPlatformName(receipt.Platform) && job.Revision == receipt.PackageRevision))
-                    continue;
-
-                RequireCurrent();
-                receipts[index] = WriteCleanupReceipt(archive, overview, observations,
-                    receipt with { InstallCleanup = installation with { Completed = true } });
-            }
+            if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
+                ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent, SaveReceipt, RequireCurrent);
+            if (handoff?.TransferOnly == true)
+                return GogArchiveCleanupRun.Finished;
             overview = overview with { Receipts = receipts };
 
-            var jobs = completedJobs.Where(job => job is { State: DownloadState.Completed, PublishedArchiveGeneration: not null,
-                ArchiveDownload: { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupInstallation: null } order } &&
-                order.CleanupConsent == consent && order.Target == GogArchiveTarget.Capture(selection))
-                .ToLookup(job => job.PublishedArchiveGeneration!, StringComparer.Ordinal);
             var chosen = approvals?.ToHashSet();
             var preview = BuildCleanupPreview(selection, overview, clock, ct);
             var candidates = preview.Rows.Where(row => row.Replacement != null && row.Previous.Cleanup?.OriginalRevision == null &&
@@ -94,11 +92,10 @@ internal sealed partial class GogArchiveManifestStore
             var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
             try
             {
-                if (chosen == null && (reviewed != null || completedJobs.Any(j => j.HasPreparedOriginalCompletion) ||
-                    receipts.Any(r => r.OriginalPublications().Any())))
+                if (chosen == null && (reviewed != null || receipts.Any(r => r.OriginalPublications().Any())))
                 {
                     ActiveOriginalCleanup[archive.Id] = interruptOriginals;
-                    await RunOriginalReplacementsAsync(archive, selection, overview, receipts, completedJobs, consent, retry,
+                    await RunOriginalReplacementsAsync(archive, selection, overview, receipts, consent, retry,
                         reviewed, buffer, path => TrackDirectory(path), canRebind, CleanRecordedPredecessors, SaveReceipt,
                         RequireCurrent, RequireSnapshot, RequireRequested, ct).ConfigureAwait(false);
                 }
@@ -124,14 +121,10 @@ internal sealed partial class GogArchiveManifestStore
                         {
                             if (chosen != null)
                                 continue;
-                            var proof = jobs[generation].FirstOrDefault(job => job.ArchiveDownload is { } plan &&
-                                plan.Product.Id == previous.Assignment.ProductId &&
-                                plan.Platform == previous.Platform && plan.Language == previous.Language &&
-                                plan.GroupId == previous.GroupId && plan.ProviderRevision == row.Replacement!.PackageRevision &&
-                                plan.Generations.Contains(previous.GenerationId));
-                            var operation = row.Replacement!.InstallCleanup is { Completed: true } installation &&
+                            Guid? operation = row.Replacement!.InstallCleanup is { Completed: true } installation &&
                                 row.Replacement.Replaces.Contains(GogArchivePredecessor.From(previous))
-                                ? installation.Operation : proof?.Id;
+                                ? installation.Operation : row.Replacement.DownloadCompletion is { } download &&
+                                    download.Predecessors.Contains(previous.GenerationId) ? download.Operation : null;
                             if (operation == null)
                                 continue;
                             state = new(operation.Value, generation, consent, false, []);

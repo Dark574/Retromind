@@ -444,6 +444,9 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
             receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null ||
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
+            receipt.DownloadCompletion is { } completed && (completed.Operation == Guid.Empty || receipt.CleanupConsent == null ||
+                receipt.InstallCleanup != null || receipt.Replaces.IsEmpty || completed.Predecessors.IsDefaultOrEmpty ||
+                completed.Predecessors.Length > 128 || completed.Predecessors.Any(id => !IsHex(id, 64) || id == receipt.GenerationId)) ||
             receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) ||
             !ValidOriginalPublication(receipt) || receipt.PreparedByInstallation == Guid.Empty ||
             (!receipt.Replaces.IsEmpty || receipt.OriginalPublication != null || receipt.PreparedByInstallation != null ||

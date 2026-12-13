@@ -43,6 +43,8 @@ internal static class CometProbeProgram
                     return await GogArchiveBackupFailureTests.RunProbeAsync(args);
                 case "--gog-archive-cleanup-probe":
                     return await GogArchiveCleanupTests.RunCleanupProbeAsync(args);
+                case "--gog-archive-desktop-completion-probe":
+                    return await ViewModels.DesktopGogQueuedInstallationTests.RunDesktopArchiveCompletionProbeAsync(args);
                 default:
                     return 2;
             }

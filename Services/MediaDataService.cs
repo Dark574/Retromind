@@ -97,6 +97,7 @@ public class MediaDataService
                     MetadataFileStorage.TryPublishCopy(FilePath, BackupPath);
 
                 MetadataFileStorage.Publish(TempPath, FilePath);
+                LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(FilePath)!);
                 _loadFailure = null;
                 _loaded = true;
                 _loadedFromBackup = false;
@@ -241,6 +242,7 @@ public class MediaDataService
                     ?? throw new JsonException($"Library file '{path}' contains null instead of a media tree.");
 
         ValidateLibraryStructure(roots);
+        LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(path)!);
         return roots;
     }
 
@@ -483,7 +485,8 @@ public class MediaDataService
                 Incomplete = installation.Incomplete,
                 InstalledVersion = installation.InstalledVersion,
                 InstalledInstallerSignature = installation.InstalledInstallerSignature,
-                InstalledProviderSignature = installation.InstalledProviderSignature
+                InstalledProviderSignature = installation.InstalledProviderSignature,
+                InstallationReceipt = installation.InstallationReceipt
             })
             .ToList();
     }

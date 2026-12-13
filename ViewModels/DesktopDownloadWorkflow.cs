@@ -35,11 +35,15 @@ internal sealed partial class DesktopDownloadWorkflow(
 
     internal void OnLibraryPublished(int version, ObservableCollection<MediaNode> roots)
     {
-        var items = EnumerateItems(roots);
-        var installations = items.GroupBy(item => item.Id, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1).Select(group => StoreInstallationReceipt.Read(group.Single()))
+        var items = EnumerateItems(roots).ToArray();
+        var uniqueItems = items.GroupBy(item => item.Id, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
+        var installations = uniqueItems.Select(StoreInstallationReceipt.Read)
             .OfType<InstalledGameVersion>().ToDictionary(item => item.ItemId, StringComparer.Ordinal);
-        manager.SetPublishedInstallations(installations.Values);
+        var dlcs = uniqueItems.SelectMany(item => (item.GogDlcInstallations ?? []).GroupBy(dlc => dlc.ProductId, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1).Select(group => StoreInstallationReceipt.ReadDlc(item, group.Single())))
+            .OfType<InstalledGameVersion>();
+        manager.SetPublishedInstallations(installations.Values, dlcs);
         workspace.StorePersistence.Confirm(version, items, workspace.FindParentNode, installations);
     }
 
@@ -62,20 +66,22 @@ internal sealed partial class DesktopDownloadWorkflow(
         var settings = workspace.Settings.Downloads;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
-            async (completed, selection, current) =>
+            archiveHandoff: async (selection, completed, installs, current) =>
             {
-                var result = await _cleanupArchive.RunCleanupAsync(selection, completed, current).ConfigureAwait(false);
-                CleanupChanged?.Invoke(result);
-                if (result == GogArchiveCleanupRun.PersistenceFailed)
+                var result = await _cleanupArchive.RunCompletionCleanupAsync(selection, completed, installs, current).ConfigureAwait(false);
+                CleanupChanged?.Invoke(result.Status);
+                if (result.Status == GogArchiveCleanupRun.PersistenceFailed)
                     errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,
                         nameof(DesktopDownloadWorkflow), "GOG archive cleanup could not safely record its progress."));
+                return result;
             });
         gog.UpdateFound += EnqueueKnownUpdate;
         epic.UpdateFound += EnqueueKnownUpdate;
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
-        gog.ArchiveInstallationCompleted += manager.RequestArchiveCleanup;
+        gog.ArchiveInstallationApplied += manager.StageArchiveInstallation;
+        gogDownloads.ArchivePublished += manager.RequestArchiveCleanup;
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
@@ -143,7 +149,8 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationCompleted -= manager.CompleteInstalledUpdate;
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
-        gog.ArchiveInstallationCompleted -= manager.RequestArchiveCleanup;
+        gog.ArchiveInstallationApplied -= manager.StageArchiveInstallation;
+        gogDownloads.ArchivePublished -= manager.RequestArchiveCleanup;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();

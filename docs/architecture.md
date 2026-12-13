@@ -1517,6 +1517,17 @@ The result is a local observation and does not change receipts, provider evidenc
   The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
   catalog on request and resolves offers and owned DLCs for the selected product family. Archive
   management screens reuse the import, verification, cleanup preview and recovery commands.
+  The download queue retains successful GOG archive completions in its existing atomic state file until
+  their package receipts acknowledge them. Removing or evicting visible history leaves pending
+  completions intact. Direct installations and individually reapplied DLCs stage the operation,
+  product, revision and generation before saving the library. The saved library's installation token
+  confirms the exact installation, with a separate token for each DLC. The library directory is synced
+  before publication is reported and when recovery loads a saved snapshot.
+  The existing scheduler transfers these completions under the archive lease and syncs the receipt
+  directory before clearing the pending records. The package receipt retains the completion across
+  restart and the existing file-step journal tracks actual removals. The scheduler retries a busy
+  lease a bounded number of times. While the confirmed archive is absent it checks the volume identity
+  before scheduling another transfer. Queue pause and the current cleanup consent still govern execution.
   Confirmed base-game installation/update/reinstall results from both store workflows also reconcile matching
   update jobs through the download workflow. Matching uses item/store identity, platform and installed revision;
   offline-installer jobs and different target versions remain untouched. In-flight preflights cannot install

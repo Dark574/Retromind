@@ -64,7 +64,7 @@ internal sealed record GogInstallerWorkflowResult(
     bool? PackageFilesVerified = null,
     bool PayloadMayBeIncomplete = false,
     StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null,
-    GogInstallerStagingUse? StagingUse = null);
+    GogInstallerStagingUse? StagingUse = null, GogArchiveInstallCompletion? ArchiveCompletion = null);
 
 /// <summary>
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
@@ -255,6 +255,7 @@ public sealed class GogInstallerWorkflowService
 
         GogDownloadedInstallerPackage downloadedPackage;
         var archivePending = false;
+        GogArchiveInstallCompletion? archiveCompletion = null;
         try
         {
             var queuedStaging = GogInstallerArchive.GetStagingDirectory(package);
@@ -303,7 +304,9 @@ public sealed class GogInstallerWorkflowService
                         cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive,
                         installedRevision: request.InstalledArchiveRevision,
                         installAuthorization: request.ArchiveInstallAuthorization,
-                        preparedOperation: request.RequireCachedPayload ? request.PreparedOriginalOperation : null).ConfigureAwait(false);
+                        preparedOperation: request.RequireCachedPayload ? request.PreparedOriginalOperation : null,
+                        publishedReceipt: receipt => archiveCompletion =
+                            GogArchiveInstallCompletion.From(receipt, request.ArchiveInstallAuthorization)).ConfigureAwait(false);
                     ClearPendingArchiveBestEffort(request.StagingDirectory, PayloadRevision());
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }
@@ -370,7 +373,8 @@ public sealed class GogInstallerWorkflowService
                 install,
                 cancellationToken)
             .ConfigureAwait(false);
-        return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse };
+        return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
+            ArchiveCompletion = executionResult.Success && !archivePending ? archiveCompletion : null };
     }
 
     // A fresh install can reuse provider-verified files, but cannot replace a different retained snapshot.
