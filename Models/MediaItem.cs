@@ -375,6 +375,10 @@ public partial class MediaItem : ObservableObject
 
     // --- Launch Configuration ---
 
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    private bool _pauseDownloadsWhilePlaying;
+
     /// <summary>
     /// Link to a specific Emulator Profile ID (if MediaType is Emulator)
     /// If null, manual configuration below is used

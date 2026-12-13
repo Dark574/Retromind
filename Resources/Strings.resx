@@ -1857,6 +1857,30 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
   <data name="Downloads.WindowHint" xml:space="preserve">
     <value>The window may cross midnight. Equal times allow downloads all day. Start now overrides the window for one job.</value>
   </data>
+  <data name="Downloads.GameplayMode" xml:space="preserve">
+    <value>Downloads while playing</value>
+  </data>
+  <data name="Downloads.GameplayContinue" xml:space="preserve">
+    <value>Keep downloading (default)</value>
+  </data>
+  <data name="Downloads.GameplayPauseAll" xml:space="preserve">
+    <value>Pause for all games</value>
+  </data>
+  <data name="Downloads.GameplayPauseSelected" xml:space="preserve">
+    <value>Pause for selected games</value>
+  </data>
+  <data name="Downloads.GameplayHint" xml:space="preserve">
+    <value>All games includes every title Retromind starts and can reliably track. For selected games, use the checkbox in the media editor.</value>
+  </data>
+  <data name="Downloads.PauseWhilePlaying" xml:space="preserve">
+    <value>Pause downloads while playing</value>
+  </data>
+  <data name="Downloads.PausedForGameplay" xml:space="preserve">
+    <value>Downloads paused while playing</value>
+  </data>
+  <data name="Downloads.GameplayFinishingInstallation" xml:space="preserve">
+    <value>Downloads paused while playing. The current installation will finish, including any required downloads.</value>
+  </data>
   <data name="Downloads.Speed" xml:space="preserve">
     <value>Download speed in MB/s (0 = unlimited)</value>
   </data>

@@ -115,6 +115,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(MediaItem.PrefixPath),
             nameof(MediaItem.RunnerVersionId),
             nameof(MediaItem.OverrideWatchProcess),
+            nameof(MediaItem.PauseDownloadsWhilePlaying),
             nameof(MediaItem.LastPlayed),
             nameof(MediaItem.PlayCount),
             nameof(MediaItem.TotalPlayTime));
@@ -254,6 +255,7 @@ public sealed class MediaDataServiceSnapshotTests
             PrefixPath = "Prefixes/Game",
             RunnerVersionId = "runner-id",
             OverrideWatchProcess = "game-process",
+            PauseDownloadsWhilePlaying = true,
             LastPlayed = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
             PlayCount = 7,
             TotalPlayTime = TimeSpan.FromHours(12)

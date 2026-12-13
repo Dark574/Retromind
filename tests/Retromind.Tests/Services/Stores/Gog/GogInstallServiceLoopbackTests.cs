@@ -209,6 +209,72 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
+    public async Task Loopback_GameplayPauseResumesTheSamePartialInstaller()
+    {
+        const string etag = "\"gameplay-fixture\"";
+        await using var server = new LoopbackServer(async (request, stream, ct) =>
+        {
+            if (request.IsRange)
+            {
+                await SendAsync(stream, 206, "rest", 4, ct, etag, "bytes 4-7/8");
+                return;
+            }
+            await SendAsync(stream, 200, "part", 8, ct, etag);
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        });
+        using var temp = new TemporaryDirectory();
+        using var client = new HttpClient();
+        var service = CreateService(client);
+        var package = LoopbackPackage(server.Uri("/game"), 8);
+        var manager = new DownloadManagerService(temp.GetPath("downloads.json"), new RecordingErrorService(), TimeProvider.System);
+        var partWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.Changed += () =>
+        {
+            var row = manager.Snapshot().SingleOrDefault();
+            if (row.Job?.State == DownloadState.Queued && manager.IsPausedForGameplay)
+                paused.TrySetResult();
+            if (row.Job?.State == DownloadState.Completed)
+                completed.TrySetResult();
+        };
+        manager.Start(new() { GameplayDownloads = GameplayDownloadMode.PauseForAll }, async (work, ct) =>
+        {
+            var progress = new ProgressSink(update =>
+            {
+                work.Progress(new(update.BytesDownloadedOverall, update.BytesTotalOverall));
+                if (update.BytesDownloadedOverall == 4)
+                    partWritten.TrySetResult();
+            });
+            await service.DownloadInstallerPackageAsync(package, temp.RootPath, progress, ct);
+            return new(DownloadState.Completed);
+        });
+        try
+        {
+            Assert.True(manager.Enqueue("gog", DownloadStore.Gog, DownloadKind.Update));
+            await partWritten.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using (manager.BeginGameplaySession(selected: false))
+            {
+                await paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Single(server.Requests);
+                Assert.Equal(4, Assert.Single(manager.Snapshot()).Progress.Bytes);
+                Assert.Equal("part", await File.ReadAllTextAsync(temp.GetPath("setup.sh.part")));
+                Assert.True(File.Exists(temp.GetPath("setup.sh.part.identity")));
+            }
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var resumed = Assert.Single(server.Requests, request => request.IsRange);
+            Assert.Equal("bytes=4-", resumed.Range);
+            Assert.Equal(etag, resumed.IfRange);
+            Assert.Equal("partrest", await File.ReadAllTextAsync(temp.GetPath("setup.sh")));
+        }
+        finally
+        {
+            await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            manager.Release();
+        }
+    }
+
+    [Fact]
     public async Task Loopback_RejectsPartialResponseToFullRequest()
     {
         await using var server = new LoopbackServer((_, stream, ct) =>

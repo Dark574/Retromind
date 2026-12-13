@@ -342,7 +342,8 @@ public partial class App : Application
                 steamProcessTrackingService,
                 gogCometSessionService,
                 gogPlaytimeSyncService,
-                errorService);
+                errorService,
+                provider.GetRequiredService<DownloadManagerService>().BeginGameplaySession);
         });
         services.AddSingleton<ImportService>();
         services.AddSingleton<StoreImportService>();

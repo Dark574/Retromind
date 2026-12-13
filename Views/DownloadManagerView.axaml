@@ -43,6 +43,7 @@
                 <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
                         ToolTip.Tip="{x:Static p:DownloadStrings.QueuePauseHint}" />
             </WrapPanel>
+            <TextBlock Text="{Binding GameplayPauseStatus}" IsVisible="{Binding IsPausedForGameplay}" TextWrapping="Wrap" />
         </StackPanel>
 
         <Grid Grid.Row="2">

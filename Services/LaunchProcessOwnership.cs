@@ -79,7 +79,8 @@ internal sealed class LaunchProcessOwnership
         !IsSharedRuntime(identity) &&
         ReadIdentity(identity.Pid) is { } current && current.StartTime == identity.StartTime;
 
-    internal async Task<TimeSpan?> WaitForSuccessorsAsync(Stopwatch sessionClock, CancellationToken ct)
+    internal async Task<TimeSpan?> WaitForSuccessorsAsync(Stopwatch sessionClock, CancellationToken ct,
+        Action? onSuccessorDetected = null)
     {
         if (!_marked)
             return null;
@@ -102,7 +103,11 @@ internal sealed class LaunchProcessOwnership
                 nextDiscovery = sessionClock.Elapsed + (known.Count > 0 ? DiscoveryInterval : PollInterval);
             }
             if (known.Count > 0)
+            {
+                if (finalDuration == null)
+                    onSuccessorDetected?.Invoke();
                 finalDuration = lastObserved = sessionClock.Elapsed;
+            }
             else if (sessionClock.Elapsed - lastObserved >= ExitObservation)
                 break;
             await Task.Delay(PollInterval, ct).ConfigureAwait(false);

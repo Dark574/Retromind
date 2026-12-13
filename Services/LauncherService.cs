@@ -29,6 +29,7 @@ public sealed class LauncherService
     private readonly LaunchEnvironmentService _launchEnvironmentService;
     private readonly WinePrefixService _winePrefixService;
     private readonly LaunchProcessService _launchProcessService;
+    private readonly Func<bool, IDisposable>? _beginGameplaySession;
     private readonly ProtonPrefixRelocationService _protonPrefixRelocationService;
     private readonly SteamProcessTrackingService _steamProcessTrackingService;
     private readonly IGogCometSessionService? _gogCometSessionService;
@@ -89,7 +90,8 @@ public sealed class LauncherService
         SteamProcessTrackingService steamProcessTrackingService,
         IGogCometSessionService? gogCometSessionService,
         IGogPlaytimeSyncService? gogPlaytimeSyncService,
-        IErrorService? errorService = null)
+        IErrorService? errorService = null,
+        Func<bool, IDisposable>? beginGameplaySession = null)
     {
         _libraryRootPath = libraryRootPath ?? throw new ArgumentNullException(nameof(libraryRootPath));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -105,6 +107,7 @@ public sealed class LauncherService
         _gogCometSessionService = gogCometSessionService;
         _gogPlaytimeSyncService = gogPlaytimeSyncService;
         _errorService = errorService;
+        _beginGameplaySession = beginGameplaySession;
         _gogCometLaunches = new GogCometLaunches(errorService);
     }
 
@@ -184,6 +187,8 @@ public sealed class LauncherService
         Process? process = null;
         GogCometLaunches.Launch? gogCometLaunch = null;
         ActiveLaunchSessionRegistration? activeSession = null;
+        IDisposable? gameplaySession = null;
+        var pauseDownloadsForItem = item.PauseDownloadsWhilePlaying;
         LaunchProcessOutputCapture? outputCapture = null;
         var stopwatch = Stopwatch.StartNew();
         var watchedProcessName = string.IsNullOrWhiteSpace(item.OverrideWatchProcess)
@@ -309,6 +314,13 @@ public sealed class LauncherService
             stopwatch.Stop();
             elapsed = stopwatch.Elapsed;
 
+            if (gameplaySession != null)
+                TryAfterStart("EndGameplaySession", () =>
+                {
+                    gameplaySession.Dispose();
+                    return true;
+                }, fallback: false);
+
             await _gogCometLaunches.FinishAsync(gogCometLaunch,
                     graceful: observation.Outcome != ProcessObservationOutcome.Cancelled && !IsShuttingDown)
                 .ConfigureAwait(false);
@@ -420,6 +432,7 @@ public sealed class LauncherService
                             cancellationToken,
                             onProcessesDetected: _ =>
                             {
+                                ConfirmGameplaySession();
                                 if (ownership != null)
                                     activeSession ??= _launchProcessService.BeginOwnedWatchedSession(watchedProcessName, ownership);
                             },
@@ -454,6 +467,8 @@ public sealed class LauncherService
                             steamProcessTrackingSession,
                             onGameProcessesDetected: identities =>
                             {
+                                if (identities.Count > 0)
+                                    ConfirmGameplaySession();
                                 if (activeSession is { } registration)
                                     _launchProcessService.UpdateObservedSession(registration, identities);
                                 else
@@ -468,6 +483,8 @@ public sealed class LauncherService
 
                 trackingMode = "DirectProcess";
                 trackingPhase = "WaitForExit";
+                if (_beginGameplaySession != null && ownershipPrepared && !startedProcess.HasExited)
+                    ConfirmGameplaySession();
                 await _launchProcessService.WaitForProcessExitAsync(startedProcess, cancellationToken).ConfigureAwait(false);
                 observedExit = new(startedProcess.ExitCode, ObservedExitSource.DirectRoot);
                 if (!ownershipPrepared)
@@ -480,7 +497,8 @@ public sealed class LauncherService
                 if (ownership != null)
                 {
                     trackingPhase = "ObserveSuccessor";
-                    var successor = await _launchProcessService.WaitForSuccessorsAsync(ownership, stopwatch, cancellationToken)
+                    var successor = await _launchProcessService.WaitForSuccessorsAsync(ownership, stopwatch, cancellationToken,
+                            _beginGameplaySession == null ? null : ConfirmGameplaySession)
                         .ConfigureAwait(false);
                     if (successor is { } finalObservation)
                     {
@@ -506,6 +524,14 @@ public sealed class LauncherService
                     trackingMode);
                 return new(ProcessObservationOutcome.Failed, Exit: observedExit);
             }
+        }
+
+        void ConfirmGameplaySession()
+        {
+            if (gameplaySession == null && _beginGameplaySession is { } begin &&
+                !cancellationToken.IsCancellationRequested && !IsShuttingDown)
+                gameplaySession = TryAfterStart<IDisposable?>("BeginGameplaySession",
+                    () => begin(pauseDownloadsForItem), fallback: null);
         }
     }
 

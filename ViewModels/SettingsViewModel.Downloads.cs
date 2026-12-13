@@ -43,6 +43,29 @@ public partial class SettingsViewModel
         }
     }
 
+    public string[] GameplayDownloadModes =>
+    [
+        T("Downloads.GameplayContinue", "Keep downloading (default)"),
+        T("Downloads.GameplayPauseAll", "Pause for all games"),
+        T("Downloads.GameplayPauseSelected", "Pause for selected games")
+    ];
+
+    public int GameplayDownloadModeIndex
+    {
+        get => Enum.IsDefined(DownloadOptions.GameplayDownloads) ? (int)DownloadOptions.GameplayDownloads : 0;
+        set
+        {
+            if (Enum.IsDefined((GameplayDownloadMode)value) && DownloadOptions.GameplayDownloads != (GameplayDownloadMode)value)
+            {
+                DownloadOptions = DownloadOptions with { GameplayDownloads = (GameplayDownloadMode)value };
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public string GameplayDownloadHint => T("Downloads.GameplayHint",
+        "All games includes every title Retromind starts and can reliably track. For selected games, use the checkbox in the media editor.");
+
     public string[] GogUpdateIntervalOptions => GogUpdateIntervals.Select(interval => interval switch
     {
         GogUpdateInterval.Hours24 => T("Downloads.GogUpdateEveryDay", "Every 24 hours (default)"),

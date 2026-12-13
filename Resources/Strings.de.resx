@@ -1859,6 +1859,30 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
   <data name="Downloads.WindowHint" xml:space="preserve">
     <value>Das Zeitfenster kann über Mitternacht reichen. Gleiche Uhrzeiten erlauben Downloads ganztägig. „Jetzt starten“ übersteuert das Fenster für einen Auftrag.</value>
   </data>
+  <data name="Downloads.GameplayMode" xml:space="preserve">
+    <value>Downloads während des Spielens</value>
+  </data>
+  <data name="Downloads.GameplayContinue" xml:space="preserve">
+    <value>Downloads fortsetzen (Standard)</value>
+  </data>
+  <data name="Downloads.GameplayPauseAll" xml:space="preserve">
+    <value>Bei allen Spielen pausieren</value>
+  </data>
+  <data name="Downloads.GameplayPauseSelected" xml:space="preserve">
+    <value>Bei ausgewählten Spielen pausieren</value>
+  </data>
+  <data name="Downloads.GameplayHint" xml:space="preserve">
+    <value>„Bei allen Spielen“ gilt für jeden Titel, den Retromind startet und dessen Laufzeit es zuverlässig beobachten kann. Für ausgewählte Spiele gilt die Checkbox im Medieneditor.</value>
+  </data>
+  <data name="Downloads.PauseWhilePlaying" xml:space="preserve">
+    <value>Downloads während des Spielens pausieren</value>
+  </data>
+  <data name="Downloads.PausedForGameplay" xml:space="preserve">
+    <value>Downloads während des Spielens pausiert</value>
+  </data>
+  <data name="Downloads.GameplayFinishingInstallation" xml:space="preserve">
+    <value>Downloads während des Spielens pausiert. Die laufende Installation und ihre benötigten Downloads werden noch abgeschlossen.</value>
+  </data>
   <data name="Downloads.Speed" xml:space="preserve">
     <value>Downloadgeschwindigkeit in MB/s (0 = unbegrenzt)</value>
   </data>

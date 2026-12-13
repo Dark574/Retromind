@@ -374,6 +374,8 @@
                                 </Border>
                             </StackPanel>
                             <TextBox Text="{Binding OverrideWatchProcess}" PlaceholderText="{x:Static p:Strings.Media_WatermarkOverrideWatchProcess}" />
+                            <CheckBox Content="{x:Static p:DownloadStrings.PauseWhilePlaying}"
+                                      IsChecked="{Binding PauseDownloadsWhilePlaying}" />
                         </StackPanel>
 
                         <!-- Arguments: always visible -->

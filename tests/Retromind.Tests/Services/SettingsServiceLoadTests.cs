@@ -41,6 +41,24 @@ public sealed class SettingsServiceLoadTests
     }
 
     [Fact]
+    public async Task LegacySettings_KeepDownloadingAndPersistTheSelectedGameplayMode()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        File.WriteAllText(temp.GetPath("app_settings.json"), """{"Downloads":{"AutomaticUpdates":1}}""");
+        var service = new SettingsService();
+
+        var settings = await service.LoadAsync();
+        Assert.Equal(GameplayDownloadMode.Continue, settings.Downloads.GameplayDownloads);
+        settings.Downloads = settings.Downloads with { GameplayDownloads = GameplayDownloadMode.PauseForSelected };
+        await service.SaveAsync(settings);
+
+        var reloaded = await new SettingsService().LoadAsync();
+        Assert.Equal(GameplayDownloadMode.PauseForSelected, reloaded.Downloads.GameplayDownloads);
+        Assert.False(JsonSerializer.Deserialize<MediaItem>("""{"Title":"Legacy"}""")!.PauseDownloadsWhilePlaying);
+    }
+
+    [Fact]
     public async Task LegacySettings_RestoreBigModePositionByDefaultAndPersistOptOutWithBookmark()
     {
         using var temp = new TemporaryDirectory();

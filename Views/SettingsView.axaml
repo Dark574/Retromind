@@ -1134,6 +1134,10 @@
                                           SelectedIndex="{Binding GogUpdateIntervalIndex, Mode=TwoWay}" />
                                 <TextBlock Text="{x:Static p:DownloadStrings.GogHint}" TextWrapping="Wrap" />
                                 <TextBlock Text="{x:Static p:DownloadStrings.EpicHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static p:DownloadStrings.GameplayMode}" />
+                                <ComboBox ItemsSource="{Binding GameplayDownloadModes}"
+                                          SelectedIndex="{Binding GameplayDownloadModeIndex, Mode=TwoWay}" />
+                                <TextBlock Text="{Binding GameplayDownloadHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
                         <Border Classes="section">

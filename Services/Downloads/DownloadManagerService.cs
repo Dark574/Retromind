@@ -25,6 +25,7 @@ public sealed class DownloadManagerService
     private readonly Dictionary<Guid, DateTimeOffset> _blockedUntil = new();
     private readonly Dictionary<Guid, DownloadProgress> _progress = new();
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
+    private readonly HashSet<GameplaySession> _gameplaySessions = [];
     private List<DownloadJob> _jobs = [];
     private ImmutableHashSet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
         ImmutableHashSet<(string, string?)>.Empty;
@@ -64,6 +65,7 @@ public sealed class DownloadManagerService
     internal bool PersistenceFailed { get { lock (_gate) return _persistenceFailed; } }
     internal bool IsInstalling { get { lock (_gate) return _active?.Installing == true; } }
     internal bool IsQueuePaused { get { lock (_gate) return _queuePaused; } }
+    internal bool IsPausedForGameplay { get { lock (_gate) return GameplayPauseApplies; } }
     internal GogArchiveTarget CurrentGogArchiveTarget { get { lock (_gate) return GogArchiveTarget.Capture(_settings); } }
     internal (DownloadState? Activity, bool NeedsRepair,
         IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations) GetQueueStatus()
@@ -81,6 +83,46 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
             return _jobs.Select(job => (job, _progress.GetValueOrDefault(job.Id))).ToArray();
+    }
+
+    // Called with the queue lock held. Session registrations are intentionally memory-only.
+    private bool GameplayPauseApplies => _settings.GameplayDownloads switch
+    {
+        GameplayDownloadMode.PauseForAll => _gameplaySessions.Count != 0,
+        GameplayDownloadMode.PauseForSelected => _gameplaySessions.Any(session => session.Selected),
+        _ => false
+    };
+
+    internal IDisposable BeginGameplaySession(bool selected)
+    {
+        lock (_gate)
+        {
+            var wasPaused = GameplayPauseApplies;
+            var session = new GameplaySession(this, selected);
+            _gameplaySessions.Add(session);
+            if (!wasPaused && GameplayPauseApplies)
+            {
+                InterruptForGameplay();
+                Notify();
+            }
+            return session;
+        }
+    }
+
+    private void EndGameplaySession(GameplaySession session)
+    {
+        lock (_gate)
+        {
+            var wasPaused = GameplayPauseApplies;
+            if (_gameplaySessions.Remove(session) && wasPaused && !GameplayPauseApplies)
+                Notify();
+        }
+    }
+
+    private void InterruptForGameplay()
+    {
+        if (GameplayPauseApplies && _active is { Installing: false } active)
+            active.StopForGameplay = true;
     }
 
     internal void SetPublishedInstallations(IEnumerable<InstalledGameVersion> installations,
@@ -329,6 +371,7 @@ public sealed class DownloadManagerService
         {
             var previous = _settings;
             _settings = settings ?? new();
+            InterruptForGameplay();
             if (previous != _settings)
                 ScheduleArchiveCleanup();
             if (_settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall &&
@@ -560,7 +603,8 @@ public sealed class DownloadManagerService
             return RequestInstallation(id);
         lock (_gate)
         {
-            if (_stopping || _persistenceFailed || _queuePaused && action == DownloadAction.Start)
+            if (_stopping || _persistenceFailed ||
+                (_queuePaused || GameplayPauseApplies) && action == DownloadAction.Start)
                 return false;
             var index = _jobs.FindIndex(job => job.Id == id);
             if (index < 0)
@@ -619,7 +663,7 @@ public sealed class DownloadManagerService
                     job.State is DownloadState.Paused or DownloadState.InstallationPending or DownloadState.Failed:
                     next[index] = CancelJob(job);
                     break;
-                case DownloadAction.Repair when job.State == DownloadState.RepairRequired && !_queuePaused:
+                case DownloadAction.Repair when job.State == DownloadState.RepairRequired && !_queuePaused && !GameplayPauseApplies:
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None,
                         Automatic = false, OverrideWindow = true, InstallRequested = true, RepairRequested = true };
                     break;
@@ -653,7 +697,7 @@ public sealed class DownloadManagerService
         DownloadSettings settings;
         lock (_gate)
         {
-            if (_stopping || _persistenceFailed || _active?.Id == id ||
+            if (_stopping || _persistenceFailed || GameplayPauseApplies || _active?.Id == id ||
                 _jobs.Find(j => j.Id == id) is not { } selected || !CanRequestInstallation(selected, _queuePaused))
                 return false;
             job = selected;
@@ -664,7 +708,7 @@ public sealed class DownloadManagerService
             ? GogArchiveManifestStore.CapturePreparedInstallation(settings, job, reapplyProducts ?? []) : default;
         lock (_gate)
         {
-            if (_stopping || _persistenceFailed || _active?.Id == id || _settings != settings ||
+            if (_stopping || _persistenceFailed || GameplayPauseApplies || _active?.Id == id || _settings != settings ||
                 !_jobs.Contains(job) || !CanRequestInstallation(job, _queuePaused))
                 return false;
             if (!Update(job with { State = DownloadState.Queued, Reason = DownloadReason.None,
@@ -834,6 +878,9 @@ public sealed class DownloadManagerService
 
     private (DownloadJob?, TimeSpan?) SelectJob(DownloadSettings settings)
     {
+        if (GameplayPauseApplies)
+            return (null, null);
+
         var now = _time.GetUtcNow();
         var zone = GetScheduleTimeZone(settings);
         var allowed = DownloadSchedule.IsAllowed(settings, TimeZoneInfo.ConvertTime(now, zone));
@@ -884,7 +931,15 @@ public sealed class DownloadManagerService
                          job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall;
         var execution = new DownloadExecution(job, settings, mayInstall,
             progress => ReportProgress(active, progress), () => BeginInstallation(active, job, cancellation.Token));
-        var work = ExecuteAsync(execution, cancellation.Token);
+        bool stoppedBeforeExecution;
+        lock (_gate)
+        {
+            InterruptForGameplay();
+            stoppedBeforeExecution = active.StopForGameplay;
+        }
+        var work = stoppedBeforeExecution
+            ? Task.FromResult(new DownloadOutcome(DownloadState.Queued))
+            : ExecuteAsync(execution, cancellation.Token);
         while (!work.IsCompleted)
         {
             TimeSpan? wait = null;
@@ -908,10 +963,11 @@ public sealed class DownloadManagerService
                         }
                         interrupt = true;
                     }
-                    else if (!job.OverrideWindow && !CanRunDuringQueuePause(job))
+                    else if (!active.StopForGameplay && !job.OverrideWindow && !CanRunDuringQueuePause(job))
                     {
                         wait = GetWindowWait(_settings, _time.GetUtcNow(), GetScheduleTimeZone(_settings));
                     }
+                    interrupt |= active.StopForGameplay;
                 }
             }
             if (interrupt)
@@ -926,7 +982,13 @@ public sealed class DownloadManagerService
         lock (_gate)
         {
             _active = null;
-            var finished = active.InterruptedJob ?? (job with { State = outcome.State, Reason = outcome.Reason });
+            // A completed transfer still publishes its result when pausing races with completion.
+            var installationDeferred = active.InstallationDeferredForGameplay && outcome.State == DownloadState.InstallationPending;
+            var finished = active.InterruptedJob ?? (job with
+            {
+                State = installationDeferred ? DownloadState.Queued : outcome.State,
+                Reason = installationDeferred ? DownloadReason.None : outcome.Reason
+            });
             finished = ApplyAutomaticUpdateExclusion(ApplyDownloadPayload(finished, outcome));
             finished = finished with { RetryAt = outcome.RetryAt };
 
@@ -1041,6 +1103,11 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
         {
+            if (GameplayPauseApplies || active.StopForGameplay)
+            {
+                active.InstallationDeferredForGameplay = true;
+                return false;
+            }
             if (_queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
@@ -1049,9 +1116,12 @@ public sealed class DownloadManagerService
                 job.Store == DownloadStore.Epic && !job.OverrideWindow && !IsWindowOpen(_settings))
                 return false;
 
-            if (!Update(job with { State = DownloadState.Installing, Reason = DownloadReason.None }))
-                return false;
             active.Installing = true;
+            if (!Update(job with { State = DownloadState.Installing, Reason = DownloadReason.None }))
+            {
+                active.Installing = false;
+                return false;
+            }
             Notify();
             return true;
         }
@@ -1283,8 +1353,16 @@ public sealed class DownloadManagerService
         internal DownloadJob Job { get; } = job;
         internal Guid Id => Job.Id;
         internal bool Installing { get; set; }
+        internal bool StopForGameplay { get; set; }
+        internal bool InstallationDeferredForGameplay { get; set; }
         internal (InstalledGameVersion Version, bool LibrarySaved)? InstalledVersion { get; set; }
         internal DownloadJob? InterruptedJob { get; set; }
         internal DateTimeOffset LastNotification { get; set; } = DateTimeOffset.MinValue;
+    }
+
+    private sealed class GameplaySession(DownloadManagerService manager, bool selected) : IDisposable
+    {
+        internal bool Selected { get; } = selected;
+        public void Dispose() => manager.EndGameplaySession(this);
     }
 }

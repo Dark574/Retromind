@@ -442,6 +442,7 @@ public class MediaDataService
             PrefixPath = item.PrefixPath,
             RunnerVersionId = item.RunnerVersionId,
             OverrideWatchProcess = item.OverrideWatchProcess,
+            PauseDownloadsWhilePlaying = item.PauseDownloadsWhilePlaying,
             LastPlayed = item.LastPlayed,
             PlayCount = item.PlayCount,
             TotalPlayTime = item.TotalPlayTime,

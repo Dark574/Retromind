@@ -62,7 +62,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                 var products = reapplyProducts?.Invoke(job);
                 await Task.Run(() => _manager.RequestInstallation(job.Id, products));
             }
-        }, () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Install) &&
+        }, () => !QueueUnavailable && !_manager.IsPausedForGameplay &&
+            Selected is { } selected && MayChange(selected.Job, DownloadAction.Install) &&
             DownloadManagerService.CanRequestInstallation(selected.Job, _manager.IsQueuePaused));
         Repair = Create(DownloadAction.Repair, DownloadState.RepairRequired);
         Earlier = Create(DownloadAction.Earlier, DownloadState.Queued, DownloadState.Paused, DownloadState.WaitingForWindow,
@@ -82,6 +83,10 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public string QueuePauseLabel => _manager.IsQueuePaused
         ? Retromind.Resources.DownloadStrings.ResumeQueue
         : Retromind.Resources.DownloadStrings.PauseQueue;
+    public bool IsPausedForGameplay => _manager.IsPausedForGameplay;
+    public string GameplayPauseStatus => _manager.IsInstalling
+        ? Retromind.Resources.DownloadStrings.GameplayFinishingInstallation
+        : Retromind.Resources.DownloadStrings.PausedForGameplay;
     public string? InterruptionCompletionHint => (Selected is { } selected
         ? _manager.GetFinishingInterruption(selected.Job.Id) : null) switch
     {
@@ -90,7 +95,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         _ => T("Downloads.InterruptionCompletion", "Wait for the current operation to stop.")
     };
     public string? InstallOrRepairHint => InterruptionCompletionHint ??
-        (_manager.IsQueuePaused ? Retromind.Resources.DownloadStrings.QueuePauseHint : null);
+        (IsPausedForGameplay ? GameplayPauseStatus :
+            _manager.IsQueuePaused ? Retromind.Resources.DownloadStrings.QueuePauseHint : null);
 
     public bool HasSelectedGame => _game != null && _selectedStore() != null;
     public string? SelectedGameTitle => _game?.Title;
@@ -180,10 +186,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     private IRelayCommand Create(DownloadAction action, params DownloadState[] allowed) =>
         new RelayCommand(() => { if (Selected is { } selected) _manager.Change(selected.Job.Id, action); },
-            () => !QueueUnavailable && (action != DownloadAction.Start || !_manager.IsQueuePaused) &&
+            () => !QueueUnavailable &&
+                  (action is not (DownloadAction.Start or DownloadAction.Repair) ||
+                   !_manager.IsQueuePaused && !IsPausedForGameplay) &&
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
                   MayChange(selected.Job, action) &&
-                  (action != DownloadAction.Repair || !_manager.IsQueuePaused) &&
                   allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
@@ -245,6 +252,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(QueueUnavailable));
         OnPropertyChanged(nameof(QueuePauseLabel));
+        OnPropertyChanged(nameof(IsPausedForGameplay));
+        OnPropertyChanged(nameof(GameplayPauseStatus));
         Selected = Entries.FirstOrDefault(entry => entry.Job.Id == selectedId) ?? Entries.FirstOrDefault();
         RefreshCommands();
     }

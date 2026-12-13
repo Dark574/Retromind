@@ -12,6 +12,8 @@ public enum AutomaticUpdateMode
 
 public enum GogInstallerRetention { KeepAll, RemoveSuperseded }
 
+public enum GameplayDownloadMode { Continue, PauseForAll, PauseForSelected }
+
 public enum GogUpdateInterval
 {
     Hours3 = 3,
@@ -25,6 +27,8 @@ public enum GogUpdateInterval
 public sealed record DownloadSettings
 {
     public AutomaticUpdateMode AutomaticUpdates { get; init; } = AutomaticUpdateMode.Disabled;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public GameplayDownloadMode GameplayDownloads { get; init; }
     public GogUpdateInterval GogUpdateCheckInterval { get; init; } = GogUpdateInterval.Hours24;
     public bool LimitToTimeWindow { get; init; }
     public TimeOnly WindowStart { get; init; } = new(0, 0);

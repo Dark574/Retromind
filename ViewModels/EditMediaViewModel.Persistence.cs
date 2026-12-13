@@ -68,6 +68,7 @@ public partial class EditMediaViewModel
         item.OverrideWatchProcess = string.IsNullOrWhiteSpace(OverrideWatchProcess)
             ? null
             : OverrideWatchProcess;
+        item.PauseDownloadsWhilePlaying = PauseDownloadsWhilePlaying;
 
         // 2. Emulator / launcher path handling (selection-driven)
         switch (SelectedEmulatorProfile?.Kind)

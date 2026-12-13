@@ -54,7 +54,7 @@ public sealed class LaunchProcessService
     private readonly object _activeSessionGate = new();
     private readonly SemaphoreSlim _activeSessionStopGate = new(1, 1);
     private readonly Func<Process, CancellationToken, Task> _waitForProcessExit;
-    private readonly Func<LaunchProcessOwnership, Stopwatch, CancellationToken, Task<TimeSpan?>> _waitForSuccessors;
+    private readonly Func<LaunchProcessOwnership, Stopwatch, CancellationToken, Task<TimeSpan?>>? _waitForSuccessors;
     private ActiveLaunchSession? _activeSession;
     private long _nextActiveSessionId;
 
@@ -67,8 +67,7 @@ public sealed class LaunchProcessService
         Func<LaunchProcessOwnership, Stopwatch, CancellationToken, Task<TimeSpan?>>? waitForSuccessors)
     {
         _waitForProcessExit = waitForProcessExit ?? WaitForExitAsync;
-        _waitForSuccessors = waitForSuccessors ??
-            ((ownership, clock, ct) => ownership.WaitForSuccessorsAsync(clock, ct));
+        _waitForSuccessors = waitForSuccessors;
     }
 
     public Process? Start(ProcessStartInfo startInfo) => Start(startInfo, null);
@@ -436,8 +435,9 @@ public sealed class LaunchProcessService
     internal Task WaitForProcessExitAsync(Process process, CancellationToken ct) =>
         _waitForProcessExit(process, ct);
 
-    internal Task<TimeSpan?> WaitForSuccessorsAsync(LaunchProcessOwnership ownership, Stopwatch clock, CancellationToken ct) =>
-        _waitForSuccessors(ownership, clock, ct);
+    internal Task<TimeSpan?> WaitForSuccessorsAsync(LaunchProcessOwnership ownership, Stopwatch clock, CancellationToken ct,
+        Action? onSuccessorDetected = null) =>
+        _waitForSuccessors?.Invoke(ownership, clock, ct) ?? ownership.WaitForSuccessorsAsync(clock, ct, onSuccessorDetected);
 
     private static async Task WaitForExitAsync(Process process, CancellationToken ct)
     {

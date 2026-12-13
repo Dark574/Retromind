@@ -522,6 +522,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     }
     
     [ObservableProperty] private string _overrideWatchProcess = string.Empty;
+    [ObservableProperty] private bool _pauseDownloadsWhilePlaying;
 
     public bool IsCustomLauncherVisible => IsManualEmulator;
     
@@ -883,6 +884,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         // Load launch configuration
         LauncherPath = _originalItem.LauncherPath;
         OverrideWatchProcess = _originalItem.OverrideWatchProcess ?? string.Empty;
+        PauseDownloadsWhilePlaying = _originalItem.PauseDownloadsWhilePlaying;
         WorkingDirectory = _originalItem.WorkingDirectory ?? string.Empty;
         XdgConfigPath = _originalItem.XdgConfigPath ?? string.Empty;
         XdgDataPath = _originalItem.XdgDataPath ?? string.Empty;

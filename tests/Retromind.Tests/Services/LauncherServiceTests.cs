@@ -2,6 +2,7 @@ using System.Reflection;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
 using Retromind.Services.Stores.Gog.Comet;
@@ -12,6 +13,141 @@ namespace Retromind.Tests.Services;
 
 public sealed class LauncherServiceTests
 {
+    [Theory]
+    [InlineData("native")]
+    [InlineData("emulator")]
+    [InlineData("wine")]
+    [InlineData("proton")]
+    public async Task GameplaySession_FollowsTheOwnedSuccessorAfterTheLauncherExits(string runner)
+    {
+        using var temp = new TemporaryDirectory();
+        var executable = temp.CreateFile(runner, """
+            #!/bin/sh
+            /bin/sh -c 'while [ ! -e "$RETROMIND_TEST_RELEASE" ]; do /bin/sleep .05; done' >/dev/null 2>&1 &
+            exit 0
+            """);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var released = temp.GetPath("release");
+        var item = new MediaItem("Owned game session")
+        {
+            PauseDownloadsWhilePlaying = true,
+            MediaType = runner == "native" ? MediaType.Native : MediaType.Emulator,
+            LauncherPath = executable,
+            Files = [new() { Path = temp.CreateFile(runner is "wine" or "proton" ? "game.exe" : "game.rom") }],
+            EnvironmentOverrides = new() { ["RETROMIND_TEST_RELEASE"] = released }
+        };
+        if (runner == "wine")
+            item.EnvironmentOverrides["WINEPREFIX"] = temp.CreateDirectory("wineprefix");
+        if (runner == "proton")
+            item.EnvironmentOverrides["STEAM_COMPAT_DATA_PATH"] = temp.CreateDirectory("compat-data");
+
+        var rootExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processes = new LaunchProcessService(async (process, ct) =>
+        {
+            await process.WaitForExitAsync(ct);
+            rootExited.TrySetResult();
+        }, waitForSuccessors: null);
+        var manager = new DownloadManagerService(temp.GetPath("downloads.json"), new RecordingErrorService(), TimeProvider.System);
+        manager.UpdateSettings(new() { GameplayDownloads = GameplayDownloadMode.PauseForSelected });
+        manager.Changed += () =>
+        {
+            if (manager.IsPausedForGameplay)
+                paused.TrySetResult();
+        };
+        var launcher = CreateGameplayLauncher(temp, processes, new SteamProcessTrackingService(), manager.BeginGameplaySession);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var launch = launcher.LaunchAsync(item, recordStatistics: false, cancellationToken: timeout.Token);
+        try
+        {
+            var first = await Task.WhenAny(rootExited.Task, launch).WaitAsync(timeout.Token);
+            if (first == launch)
+                Assert.Fail((await launch).ErrorMessage ?? "The launch finished before the root exit was observed.");
+            await paused.Task.WaitAsync(timeout.Token);
+            Assert.False(launch.IsCompleted);
+            Assert.True(manager.IsPausedForGameplay);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(released, "");
+            await launch.WaitAsync(TimeSpan.FromSeconds(5));
+            manager.Release();
+        }
+        Assert.False(manager.IsPausedForGameplay);
+        Assert.True((await launch).WasSessionTracked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GameplaySession_SteamStartsOnlyWhenConfirmedAndRegistersOnce(bool confirmed)
+    {
+        using var temp = new TemporaryDirectory();
+        var item = CreateSteamCommandItem(temp, "Steam gameplay");
+        var entered = 0;
+        var disposed = 0;
+        var tracker = new StubSteamProcessTrackingService(TimeSpan.FromSeconds(20), report: onProcesses =>
+        {
+            Assert.Equal(0, entered);
+            if (!confirmed)
+                return;
+            onProcesses!([new(100, 1)]);
+            onProcesses!([new(100, 1), new(101, 2)]);
+            Assert.Equal(1, entered);
+            Assert.Equal(0, disposed);
+        }, tracked: confirmed);
+        var launcher = CreateGameplayLauncher(temp, new LaunchProcessService(), tracker, _ =>
+        {
+            entered++;
+            return new GameplayProbe(() => disposed++);
+        });
+
+        var result = await launcher.LaunchAsync(item, recordStatistics: false);
+
+        Assert.Equal(confirmed, result.WasSessionTracked);
+        Assert.Equal(confirmed ? 1 : 0, entered);
+        Assert.Equal(entered, disposed);
+    }
+
+    [Fact]
+    public async Task GameplaySession_FailedAndUnobservedStartsNeverRegister()
+    {
+        using var temp = new TemporaryDirectory();
+        var entered = 0;
+        var launcher = CreateGameplayLauncher(temp, new LaunchProcessService(), new SteamProcessTrackingService(), _ =>
+        {
+            entered++;
+            return new GameplayProbe(() => { });
+        });
+        var missing = new MediaItem("Missing executable") { Files = [new() { Path = temp.GetPath("missing") }] };
+        Assert.False((await launcher.LaunchAsync(missing, recordStatistics: false)).IsStarted);
+
+        var delegated = temp.CreateFile("heroic", "#!/bin/sh\nexit 0\n");
+        File.SetUnixFileMode(delegated, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var external = new MediaItem("Delegated game") { MediaType = MediaType.Command, Files = [new() { Path = delegated }] };
+        Assert.True(LauncherService.IsDelegatedCommand(external));
+        var result = await launcher.LaunchAsync(external, recordStatistics: false);
+        Assert.True(result.IsStarted);
+        Assert.False(result.WasSessionTracked);
+        Assert.Equal(0, entered);
+    }
+
+    private static LauncherService CreateGameplayLauncher(TemporaryDirectory temp, LaunchProcessService processes,
+        SteamProcessTrackingService steam, Func<bool, IDisposable> begin)
+    {
+        var settings = new AppSettings();
+        var errors = new RecordingErrorService();
+        return new LauncherService(temp.RootPath, settings, new LaunchLogService(temp.GetPath("logs")),
+            new LaunchPlaylistService(temp.RootPath, errors), new LaunchEnvironmentService(),
+            new WinePrefixService(temp.RootPath, settings), processes, new ProtonPrefixRelocationService(temp.RootPath, settings),
+            steam, gogCometSessionService: null, gogPlaytimeSyncService: null, errorService: errors, beginGameplaySession: begin);
+    }
+
+    private sealed class GameplayProbe(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+
     [Theory]
     [InlineData("\"Retro  Games\"", "Retro  Games")]
     [InlineData("\"  Retro\tGames  \"", "  Retro\tGames  ")]
@@ -1472,7 +1608,8 @@ public sealed class LauncherServiceTests
         DateTimeOffset StartedAtUtc,
         TimeSpan Duration);
 
-    private sealed class StubSteamProcessTrackingService(TimeSpan duration, Exception? failure = null)
+    private sealed class StubSteamProcessTrackingService(TimeSpan duration, Exception? failure = null,
+        Action<Action<IReadOnlyCollection<SteamProcessIdentity>>?>? report = null, bool tracked = true)
         : SteamProcessTrackingService(
             "/proc",
             _ => { },
@@ -1504,7 +1641,8 @@ public sealed class LauncherServiceTests
             TrackCalls++;
             if (failure is not null)
                 return Task.FromException<SteamProcessTrackingResult>(failure);
-            return Task.FromResult(new SteamProcessTrackingResult(true, duration));
+            report?.Invoke(onGameProcessesDetected);
+            return Task.FromResult(new SteamProcessTrackingResult(tracked, duration));
         }
     }
 
