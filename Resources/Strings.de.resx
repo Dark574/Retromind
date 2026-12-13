@@ -3873,11 +3873,19 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Eigene Ordner festlegen</value></data>
     <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Vorhandene Umgebung übernehmen</value></data>
     <data name="Itch.Auth.CheckPrompt" xml:space="preserve"><value>Auf ein gespeichertes itch.io-Konto prüfen.</value></data>
-    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Im Browser anmelden</value></data>
+    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Im Browser anmelden (empfohlen)</value></data>
+    <data name="Itch.Auth.ChooseApiKey" xml:space="preserve"><value>Mit persönlichem API-Key anmelden</value></data>
+    <data name="Itch.Auth.ApiKey" xml:space="preserve"><value>Persönlicher API-Key</value></data>
+    <data name="Itch.Auth.ApiKeySettings" xml:space="preserve"><value>API-Key-Einstellungen auf itch.io öffnen</value></data>
+    <data name="Itch.Auth.ApiKeySignIn" xml:space="preserve"><value>Anmelden</value></data>
+    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>Ein persönlicher API-Key gewährt umfassenden Zugriff auf dein itch.io-Konto. Diese Anmeldung ermöglicht Retromind den Import öffentlicher und privater Sammlungen, auf die du Zugriff hast.</value></data>
+    <data name="Itch.Auth.CheckingApiKey" xml:space="preserve"><value>Persönlicher API-Key wird geprüft …</value></data>
+    <data name="Itch.Auth.MethodBrowser" xml:space="preserve"><value>Anmeldemethode · Browser (OAuth)</value></data>
+    <data name="Itch.Auth.MethodApiKey" xml:space="preserve"><value>Anmeldemethode · Persönlicher API-Key</value></data>
     <data name="Itch.Auth.SignOut" xml:space="preserve"><value>Lokal abmelden</value></data>
     <data name="Itch.Auth.Check" xml:space="preserve"><value>Konto prüfen</value></data>
     <data name="Itch.Auth.Revoke" xml:space="preserve"><value>Zugriff auf itch.io verwalten</value></data>
-    <data name="Itch.Auth.RevokeHint" xml:space="preserve"><value>Die lokale Abmeldung entfernt das Konto von diesem Rechner. Widerrufe den App-Zugriff in den itch.io-Kontoeinstellungen, um das Token ungültig zu machen.</value></data>
+    <data name="Itch.Auth.RevokeHint" xml:space="preserve"><value>Die lokale Abmeldung entfernt das Konto von diesem Rechner. Um die Zugangsdaten auf itch.io ungültig zu machen, widerrufe den App-Zugriff oder lösche den persönlichen API-Key in den itch.io-Kontoeinstellungen.</value></data>
     <data name="Itch.Auth.Waiting" xml:space="preserve"><value>Schließe die Anmeldung im Browser ab.</value></data>
     <data name="Itch.Auth.Online" xml:space="preserve"><value>Angemeldet als {0}.</value></data>
     <data name="Itch.Auth.OfflineAccount" xml:space="preserve"><value>Offline · gespeichertes Konto {0}.</value></data>
@@ -3888,6 +3896,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Error.Unavailable" xml:space="preserve"><value>Das mitgelieferte itch.io-Hilfsprogramm ist nicht verfügbar.</value></data>
     <data name="Itch.Error.Storage" xml:space="preserve"><value>Die privaten itch.io-Kontodaten konnten nicht sicher geöffnet oder entfernt werden.</value></data>
     <data name="Itch.Error.Credentials" xml:space="preserve"><value>itch.io hat die gespeicherten Zugangsdaten abgelehnt. Melde dich lokal ab und anschließend erneut an.</value></data>
+    <data name="Itch.Error.AlreadySignedIn" xml:space="preserve"><value>Ein itch.io-Konto ist bereits angemeldet. Melde dich lokal ab, bevor du das Konto oder die Anmeldemethode wechselst.</value></data>
+    <data name="Itch.Error.ApiKeyRejected" xml:space="preserve"><value>itch.io hat den persönlichen API-Key abgelehnt. Prüfe, ob er noch gültig ist und vollständig kopiert wurde.</value></data>
     <data name="Itch.Error.Offline" xml:space="preserve"><value>itch.io ist derzeit nicht erreichbar.</value></data>
     <data name="Itch.Error.Authorization" xml:space="preserve"><value>Die Browser-Anmeldung wurde nicht abgeschlossen. Versuche es erneut.</value></data>
     <data name="Itch.Error.Catalog" xml:space="preserve"><value>Der itch.io-Vorgang konnte nicht abgeschlossen werden.</value></data>

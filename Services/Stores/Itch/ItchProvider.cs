@@ -10,7 +10,8 @@ using Retromind.Services.Stores.Abstractions;
 namespace Retromind.Services.Stores.Itch;
 
 internal enum ItchConnection { SignedOut, Online, Offline, InvalidCredentials }
-internal sealed record ItchAccount(ItchConnection Connection, StoreAccountInfo? Profile = null);
+internal enum ItchSignInMethod { Browser, PersonalApiKey }
+internal sealed record ItchAccount(ItchConnection Connection, StoreAccountInfo? Profile = null, ItchSignInMethod? SignInMethod = null);
 
 internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
     Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> startButler) : IStoreAuthProvider, IStoreLibraryProvider
@@ -28,7 +29,8 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
         if (!workspace.HasSession())
             return new ItchAccount(ItchConnection.SignedOut);
         await using var butler = await StartAsync(workspace, token).ConfigureAwait(false);
-        return await ReadAccountAsync(butler, token).ConfigureAwait(false);
+        var account = await ReadAccountAsync(butler, token).ConfigureAwait(false);
+        return account.Profile == null ? account : account with { SignInMethod = workspace.ReadSignInMethod() };
     }, ct);
 
     public async Task<StoreAuthState> GetAuthStateAsync(CancellationToken ct = default)
@@ -42,29 +44,45 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
 
     public Task<StoreAccountInfo> SignInInteractiveAsync(
         Func<StoreSignInChallenge, CancellationToken, Task<StoreSignInResponse?>>? challengeResolver = null,
-        CancellationToken ct = default) => RunAsync(async (workspace, token) =>
+        CancellationToken ct = default) => SignInAsync(ItchSignInMethod.Browser, oauth.SignInAsync, ct);
+
+    internal Task<StoreAccountInfo> SignInWithApiKeyAsync(string apiKey, CancellationToken ct)
+    {
+        var key = apiKey.Trim();
+        if (key.Length == 0 || key.Length > 8192 || key.Any(char.IsWhiteSpace))
+            throw new ItchException(ItchFailure.ApiKeyRejected);
+        return SignInAsync(ItchSignInMethod.PersonalApiKey, _ => Task.FromResult(key), ct);
+    }
+
+    private Task<StoreAccountInfo> SignInAsync(ItchSignInMethod method, Func<CancellationToken, Task<string>> getCredential,
+        CancellationToken ct) => RunAsync(async (workspace, token) =>
     {
         if (workspace.HasSession())
         {
             await using (var existing = await StartAsync(workspace, token).ConfigureAwait(false))
             {
-                var result = await existing.CallAsync(ItchRpcMethod.Profiles, null, token).ConfigureAwait(false);
-                if (ItchJson.Items(result, "profiles").Length != 0)
-                    throw new ItchException(ItchFailure.Storage);
+                if (await ReadSavedProfileAsync(existing, token).ConfigureAwait(false) != null)
+                    throw new ItchException(ItchFailure.AlreadySignedIn);
             }
             workspace.ClearSession();
         }
 
-        var accessToken = await oauth.SignInAsync(token).ConfigureAwait(false);
+        var credential = await getCredential(token).ConfigureAwait(false);
         var committed = false;
         try
         {
+            if (method == ItchSignInMethod.PersonalApiKey)
+            {
+                // Record the method before Butler can persist the new profile. Logout retires both together.
+                workspace.PrepareSession();
+                workspace.MarkPersonalApiKeySignIn();
+            }
             StoreAccountInfo profile;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             await using (var butler = await StartAsync(workspace, token).ConfigureAwait(false))
             {
-                var reply = await butler.CallAsync(ItchRpcMethod.Login, new { apiKey = accessToken }, timeout.Token).ConfigureAwait(false);
+                var reply = await butler.CallAsync(ItchRpcMethod.Login, new { apiKey = credential }, timeout.Token).ConfigureAwait(false);
                 profile = MapProfile(ItchJson.Field(reply, "profile"));
                 token.ThrowIfCancellationRequested();
             }
@@ -75,6 +93,11 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             throw new ItchException(ItchFailure.Offline);
+        }
+        catch (ItchException ex) when (method == ItchSignInMethod.PersonalApiKey &&
+                                      ex.Failure is ItchFailure.InvalidCredentials or ItchFailure.Forbidden)
+        {
+            throw new ItchException(ItchFailure.ApiKeyRejected);
         }
         finally
         {

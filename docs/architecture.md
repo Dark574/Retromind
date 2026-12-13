@@ -2183,19 +2183,29 @@ account files. JSON-RPC is restricted to version, profile and catalog methods. D
 payloads stay out of application logging.
 
 The OAuth authorization code arrives at the registered `/callback` path on a temporary numeric loopback port.
-Retromind validates PKCE state, exchanges the code in memory and passes the token once to Butler. Butler keeps
-one account in the private host state directory, chosen before portable HOME/XDG overrides. A cached profile can
-still be used offline. Local sign-out retires the entire account directory including SQLite sidecars and retries
-interrupted retirement before opening it again. Server-side revocation is available in the user's itch.io account
-settings. The portable library stores the itch.io Game-ID. Cached catalog evidence distinguishes download keys,
-bundle membership, free listings and collections. Import and linking share the desktop picker and check identity
-across the library.
+Retromind validates PKCE state and exchanges the code in memory. Users can also explicitly choose the personal
+API-key form in Integrations. It clears the masked entry when submitted or dismissed and passes the credential
+to the same `Profile.LoginWithAPIKey` RPC over private pipes. Only Butler persists the credential. An empty marker
+inside the session directory records personal-key sign-in before Butler commits the profile. For older browser
+sessions the marker is absent. This supports showing the method after a restart or during offline use.
+
+Butler keeps one account in the private host state directory, chosen before portable HOME/XDG overrides. A cached
+profile can still be used offline. Changing accounts or sign-in methods requires local sign-out. Local sign-out
+retires the entire account directory including the method marker and SQLite sidecars and retries interrupted
+retirement before opening it again. Server-side revocation is available in the user's itch.io account settings.
+The portable library stores the itch.io Game-ID. Cached catalog evidence distinguishes download keys, bundle
+membership, free listings and collections. Import and linking share the desktop picker and check identity across
+the library.
 
 Retromind requests `profile:me`, `profile:owned`, `profile:collections` and `game:view:uploads`. A live test with
 those four scopes confirmed that Butler can list the account's collections. The contents endpoint returned HTTP 403
 with the error `api key does not permit 'collection:view'` for both a public collection and an account-owned private
 collection. The [third-party OAuth scope list](https://itch.io/docs/api/oauth#scopes) omits this scope. The picker
 reports the access denial and still shows the owned and bundle titles it could retrieve.
+
+The same catalog reads work for personal API keys, which itch.io issues with broad account access. A live test
+confirmed that this method can read a public collection and the account's own private collection. The RPC allowlist
+for catalog reads is the same for both sign-in methods.
 
 When collection contents are available, Butler fetches upstream pages and Retromind follows the local RPC cursor.
 Butler 15.32.0 caps refreshes at 2,000 games per collection, so the picker reports possible truncation at that limit.

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Web;
+using Retromind.Models.Stores;
 using Retromind.Services.Stores.Itch;
 using Retromind.ViewModels;
 
@@ -174,7 +175,7 @@ public sealed class ItchAuthTests : IDisposable
     }
 
     [Fact]
-    public async Task AccountSwitchRequiresLocalLogoutBeforeStartingAnotherBrowserLogin()
+    public async Task SwitchingAccountsOrSignInMethodsRequiresLocalLogout()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var browser = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
@@ -192,22 +193,136 @@ public sealed class ItchAuthTests : IDisposable
             using var callback = await browser.GetAsync(authorization["redirect_uri"] + "?code=second-fixture&state=" + authorization["state"], ct);
             return callback.IsSuccessStatusCode;
         });
-        var provider = new ItchProvider(state, oauth, (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, parameters, _) =>
+        var provider = new ItchProvider(state, oauth, (workspace, _) => Task.FromResult<IItchButler>(new FakeButler((method, parameters, _) =>
         {
             if (method == ItchRpcMethod.Profiles)
                 return Task.FromResult(JsonSerializer.SerializeToElement(new { profiles = new[] { Profile("2026-10-01T00:00:00Z") } }));
             Assert.Equal(ItchRpcMethod.Login, method);
-            Assert.Equal("second-fixture-token", parameters.GetProperty("apiKey").GetString());
+            var expectedCredential = workspace.ReadSignInMethod() == ItchSignInMethod.Browser ? "second-fixture-token" : "fixture-personal-key";
+            Assert.Equal(expectedCredential, parameters.GetProperty("apiKey").GetString());
             return Task.FromResult(JsonSerializer.SerializeToElement(new { profile = new { id = 23L } }));
         })));
 
-        await Assert.ThrowsAsync<ItchException>(() => provider.SignInInteractiveAsync(ct: timeout.Token));
+        Assert.Equal(ItchFailure.AlreadySignedIn, (await Assert.ThrowsAsync<ItchException>(
+            () => provider.SignInInteractiveAsync(ct: timeout.Token))).Failure);
+        Assert.Equal(0, opened);
+        Assert.Equal(ItchFailure.AlreadySignedIn, (await Assert.ThrowsAsync<ItchException>(
+            () => provider.SignInWithApiKeyAsync("fixture-personal-key", timeout.Token))).Failure);
+        await provider.SignOutAsync(forgetPersistentToken: true, timeout.Token);
+
+        await provider.SignInWithApiKeyAsync("fixture-personal-key", timeout.Token);
+        Assert.Equal(ItchFailure.AlreadySignedIn, (await Assert.ThrowsAsync<ItchException>(
+            () => provider.SignInInteractiveAsync(ct: timeout.Token))).Failure);
         Assert.Equal(0, opened);
         await provider.SignOutAsync(forgetPersistentToken: true, timeout.Token);
         var second = await provider.SignInInteractiveAsync(ct: timeout.Token);
         Assert.Equal("23", second.AccountId);
         Assert.Equal(1, opened);
-        Assert.Equal(2, provider.AccountRevision);
+        Assert.Equal(4, provider.AccountRevision);
+    }
+
+    [Fact]
+    public async Task PersonalApiKeyUsesThePrivateSessionAndReadOnlyCatalogAcrossRestartAndRevocation()
+    {
+        const string fixtureKey = "fixture-personal-key";
+        var portable = Path.Combine(_root.FullName, "portable");
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), portable);
+        using var http = new HttpClient(new TokenEndpoint(_ => throw new InvalidOperationException("Unexpected OAuth exchange")));
+        var oauth = new ItchOAuth(http, (_, _) => throw new InvalidOperationException("Unexpected system browser"));
+        var current = "2026-10-02T00:00:00Z";
+        var revoked = false;
+        var calls = new List<ItchRpcMethod>();
+        Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> start = (workspace, _) =>
+            Task.FromResult<IItchButler>(new FakeButler((method, parameters, _) =>
+            {
+                calls.Add(method);
+                if (method == ItchRpcMethod.Login)
+                {
+                    Assert.Equal(fixtureKey, parameters.GetProperty("apiKey").GetString());
+                    Assert.Equal(ItchSignInMethod.PersonalApiKey, workspace.ReadSignInMethod());
+                }
+                if (method == ItchRpcMethod.UseSavedLogin && revoked)
+                    throw new ItchException(ItchFailure.Forbidden);
+
+                return Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+                {
+                    ItchRpcMethod.Profiles => new { profiles = new[] { Profile("2026-10-01T00:00:00Z") } },
+                    ItchRpcMethod.Login or ItchRpcMethod.UseSavedLogin => new { profile = Profile(current) },
+                    ItchRpcMethod.OwnedKeys => new { items = new[] { new { game = new { id = 100, title = "Owned" } } } },
+                    ItchRpcMethod.Bundles => new { items = new[] { new { bundleId = 200 } } },
+                    ItchRpcMethod.BundleGames => new { items = new[] { new { game = new { id = 101, title = "Bundle" } } } },
+                    ItchRpcMethod.Collections => new { items = new[] { new { id = 10, title = "Public", @private = false }, new { id = 20, title = "Private", @private = true } } },
+                    ItchRpcMethod.CollectionGames => new { items = new[] { new { game = new { id = 102, title = "In both collections" } } } },
+                    _ => throw new InvalidOperationException("Unexpected Butler method")
+                }));
+            }));
+        var first = new ItchIntegrationViewModel(new ItchProvider(state, oauth, start)) { ShowApiKeyForm = true, ApiKey = $" {fixtureKey} " };
+        await first.SignInWithApiKeyCommand.ExecuteAsync(null);
+        var expectedMethod = ViewModelBase.T("Itch.Auth.MethodApiKey", "Sign-in method · Personal API key");
+        Assert.Equal(expectedMethod, first.SignInMethodText);
+        Assert.Equal(string.Format(ViewModelBase.T("Itch.Auth.Online", "Signed in as {0}."), "Fixture"), first.Status);
+        Assert.Empty(first.ApiKey);
+        Assert.False(first.ShowApiKeyForm);
+        string session;
+        using (var workspace = state.Open())
+        {
+            session = workspace.PathToSession;
+            var marker = Assert.Single(Directory.GetFiles(session));
+            Assert.Empty(File.ReadAllBytes(marker));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(marker));
+        }
+
+        var restarted = new ItchProvider(state, oauth, start);
+        var reopened = new ItchIntegrationViewModel(restarted);
+        await reopened.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(expectedMethod, reopened.SignInMethodText);
+        Assert.Equal(first.Status, reopened.Status);
+        var catalog = await restarted.GetCatalogAsync(null, default);
+        Assert.Equal(3, catalog.Games.Count);
+        Assert.Equal([10L, 20L], Assert.Single(catalog.Games, title => title.StoreGameId == "102").Collections.Select(collection => collection.Id));
+
+        current = "2026-10-01T00:00:00Z";
+        await reopened.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(expectedMethod, reopened.SignInMethodText);
+        Assert.Equal(string.Format(ViewModelBase.T("Itch.Auth.OfflineAccount", "Offline · showing the saved account {0}."), "Fixture"), reopened.Status);
+
+        revoked = true;
+        await reopened.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(expectedMethod, reopened.SignInMethodText);
+        Assert.Equal(ItchIntegrationViewModel.TextFor(ItchFailure.InvalidCredentials), reopened.Status);
+        Assert.Equal(ItchFailure.InvalidCredentials, (await Assert.ThrowsAsync<ItchException>(
+            () => restarted.GetCatalogAsync(null, default))).Failure);
+        Assert.Single(calls, method => method == ItchRpcMethod.Login);
+        await reopened.SignOutCommand.ExecuteAsync(null);
+        Assert.Null(reopened.SignInMethodText);
+        Assert.False(Directory.Exists(session));
+        Assert.False(Directory.Exists(portable));
+    }
+
+    [Theory]
+    [InlineData((int)ItchFailure.InvalidCredentials)]
+    [InlineData((int)ItchFailure.Forbidden)]
+    public async Task RejectedPersonalApiKeyClearsInputAndIncompleteSession(int responseFailure)
+    {
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
+        using var http = new HttpClient(new TokenEndpoint(_ => throw new InvalidOperationException("Unexpected OAuth exchange")));
+        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException("Unexpected system browser")),
+            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) =>
+            {
+                Assert.Equal(ItchRpcMethod.Login, method);
+                throw new ItchException((ItchFailure)responseFailure);
+            })));
+        var viewModel = new ItchIntegrationViewModel(provider) { ShowApiKeyForm = true, ApiKey = "fixture-rejected-key" };
+        await viewModel.SignInWithApiKeyCommand.ExecuteAsync(null);
+        Assert.Equal(ItchIntegrationViewModel.TextFor(ItchFailure.ApiKeyRejected), viewModel.Status);
+        Assert.Empty(viewModel.ApiKey);
+        Assert.Null(viewModel.SignInMethodText);
+        Assert.Equal(ItchConnection.SignedOut, (await provider.GetAccountAsync(default)).Connection);
+
+        viewModel.ApiKey = "fixture-pending-key";
+        viewModel.Cancel();
+        Assert.Empty(viewModel.ApiKey);
+        Assert.False(viewModel.ShowApiKeyForm);
     }
 
     [Theory]

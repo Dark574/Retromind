@@ -81,6 +81,7 @@ internal sealed class ItchHostState(string? stateHome, string portableRoot)
         internal string PathToSession => Path.Combine(anchor.Path, "session");
         internal string Database => Path.Combine(PathToSession, "butler.db");
         internal string LogoutMarker => Path.Combine(anchor.Path, "logout-pending");
+        private string ApiKeySignInMarker => Path.Combine(PathToSession, "personal-api-key-login");
 
         internal void PrepareSession()
         {
@@ -102,6 +103,26 @@ internal sealed class ItchHostState(string? stateHome, string portableRoot)
         }
 
         internal bool HasSession() => LinuxFileSystemHelper.ReadEntryIdentity(PathToSession) != null;
+
+        internal ItchSignInMethod ReadSignInMethod()
+        {
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(anchor, PathToSession);
+            var session = StoreDirectoryDeletionHelper.CaptureDirectory(PathToSession);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(session, ApiKeySignInMarker, singleLink: true) == null)
+                return ItchSignInMethod.Browser;
+
+            RequirePrivate(ApiKeySignInMarker, FileModePrivate);
+            return ItchSignInMethod.PersonalApiKey;
+        }
+
+        internal void MarkPersonalApiKeySignIn()
+        {
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(anchor, PathToSession);
+            var session = StoreDirectoryDeletionHelper.CaptureDirectory(PathToSession);
+            StoreDirectoryDeletionHelper.WriteRegularChildAtomically(session, ApiKeySignInMarker,
+                stream => ((FileStream)stream).Flush(flushToDisk: true), singleLink: true);
+            LinuxFileSystemHelper.FlushDirectory(session.Path);
+        }
 
         internal void ClearSession()
         {

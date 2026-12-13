@@ -15,6 +15,11 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
 
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _showApiKeyForm;
+    [ObservableProperty] private string _apiKey = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSignInMethod))]
+    private string? _signInMethodText;
 
     internal ItchIntegrationViewModel(ItchProvider? provider)
     {
@@ -23,26 +28,48 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
     }
 
     public string Title => "itch.io";
-    public string SignInText => T("Itch.Auth.SignIn", "Sign in in your browser");
+    public string SignInText => T("Itch.Auth.SignIn", "Sign in with your browser (recommended)");
+    public string ChooseApiKeyText => T("Itch.Auth.ChooseApiKey", "Sign in with a personal API key");
+    public string ApiKeyLabel => T("Itch.Auth.ApiKey", "Personal API key");
+    public string ApiKeySettingsText => T("Itch.Auth.ApiKeySettings", "Open itch.io API key settings");
+    public string ApiKeySignInText => T("Itch.Auth.ApiKeySignIn", "Sign in");
+    public string ApiKeyHint => T("Itch.Auth.ApiKeyHint", "A personal API key grants broad access to your itch.io account. This sign-in method enables Retromind to import public and private collections you can access.");
     public string SignOutText => T("Itch.Auth.SignOut", "Sign out locally");
     public string RefreshText => T("Itch.Auth.Check", "Check account");
     public string CancelText => T("Button.Cancel", "Cancel");
     public string RevokeText => T("Itch.Auth.Revoke", "Manage access on itch.io");
-    public string RevokeHint => T("Itch.Auth.RevokeHint", "Local sign-out removes the account from this computer. Revoke the application's access in your itch.io account settings to invalidate its token.");
+    public string RevokeHint => T("Itch.Auth.RevokeHint", "Local sign-out removes the account from this computer. To invalidate the credential on itch.io, revoke the app authorization or delete the personal API key in your itch.io account settings.");
+    public bool ShowSignInMethods => Available && _connection == ItchConnection.SignedOut;
+    public bool HasSignInMethod => SignInMethodText != null;
 
     private bool Available => _provider != null && ItchButler.IsAvailable;
     private bool CanRefresh() => Available && !IsBusy;
     private bool CanSignIn() => CanRefresh() && _connection == ItchConnection.SignedOut;
     private bool CanSignOut() => CanRefresh() && _connection != ItchConnection.SignedOut;
     private bool CanCancel() => IsBusy;
+    private bool CanSignInWithApiKey() => CanSignIn() && ShowApiKeyForm && !string.IsNullOrWhiteSpace(ApiKey);
 
     partial void OnIsBusyChanged(bool value)
     {
         RefreshCommand.NotifyCanExecuteChanged();
         SignInCommand.NotifyCanExecuteChanged();
+        ToggleApiKeyFormCommand.NotifyCanExecuteChanged();
+        SignInWithApiKeyCommand.NotifyCanExecuteChanged();
         SignOutCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnShowApiKeyFormChanged(bool value)
+    {
+        if (!value)
+            ApiKey = "";
+        SignInWithApiKeyCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnApiKeyChanged(string value) => SignInWithApiKeyCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanSignIn))]
+    private void ToggleApiKeyForm() => ShowApiKeyForm = !ShowApiKeyForm;
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync(CancellationToken ct) => RunAsync(() => _provider!.GetAccountAsync(ct), ct);
@@ -50,8 +77,18 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanSignIn))]
     private Task SignInAsync(CancellationToken ct) => RunAsync(async () =>
     {
+        ShowApiKeyForm = false;
         Status = T("Itch.Auth.Waiting", "Complete the sign-in in your browser.");
-        return new ItchAccount(ItchConnection.Online, await _provider!.SignInInteractiveAsync(ct: ct));
+        return new ItchAccount(ItchConnection.Online, await _provider!.SignInInteractiveAsync(ct: ct), ItchSignInMethod.Browser);
+    }, ct);
+
+    [RelayCommand(CanExecute = nameof(CanSignInWithApiKey))]
+    private Task SignInWithApiKeyAsync(CancellationToken ct) => RunAsync(async () =>
+    {
+        var key = ApiKey;
+        ApiKey = "";
+        Status = T("Itch.Auth.CheckingApiKey", "Checking your personal API key…");
+        return new ItchAccount(ItchConnection.Online, await _provider!.SignInWithApiKeyAsync(key, ct), ItchSignInMethod.PersonalApiKey);
     }, ct);
 
     [RelayCommand(CanExecute = nameof(CanSignOut))]
@@ -66,7 +103,9 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
     {
         RefreshCommand.Cancel();
         SignInCommand.Cancel();
+        SignInWithApiKeyCommand.Cancel();
         SignOutCommand.Cancel();
+        ShowApiKeyForm = false;
     }
 
     [RelayCommand]
@@ -83,6 +122,15 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         {
             var account = await operation();
             _connection = account.Connection;
+            if (_connection != ItchConnection.SignedOut)
+                ShowApiKeyForm = false;
+            OnPropertyChanged(nameof(ShowSignInMethods));
+            SignInMethodText = account.SignInMethod switch
+            {
+                ItchSignInMethod.Browser => T("Itch.Auth.MethodBrowser", "Sign-in method · Browser (OAuth)"),
+                ItchSignInMethod.PersonalApiKey => T("Itch.Auth.MethodApiKey", "Sign-in method · Personal API key"),
+                _ => null
+            };
             var display = account.Profile?.DisplayName ?? "itch.io";
             Status = account.Connection switch
             {
@@ -111,8 +159,10 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         ItchFailure.Unavailable => T("Itch.Error.Unavailable", "The bundled itch.io helper is unavailable."),
         ItchFailure.Storage => T("Itch.Error.Storage", "The private itch.io account data could not be safely opened or removed."),
         ItchFailure.SignedOut => T("Itch.Auth.SignedOut", "No itch.io account is signed in."),
+        ItchFailure.AlreadySignedIn => T("Itch.Error.AlreadySignedIn", "An itch.io account is already signed in. Sign out locally before switching accounts or sign-in methods."),
+        ItchFailure.ApiKeyRejected => T("Itch.Error.ApiKeyRejected", "itch.io rejected the personal API key. Check that the key is current and was copied in full."),
         ItchFailure.InvalidCredentials or ItchFailure.Forbidden => T("Itch.Error.Credentials", "itch.io rejected the saved credentials. Sign out locally, then sign in again."),
-        ItchFailure.CollectionsDenied => T("Itch.Collections.Denied", "itch.io denied this OAuth session access to some collection contents."),
+        ItchFailure.CollectionsDenied => T("Itch.Collections.Denied", "itch.io denied this session access to some collection contents."),
         ItchFailure.Offline => T("Itch.Error.Offline", "itch.io is currently unreachable."),
         ItchFailure.Authorization => T("Itch.Error.Authorization", "The browser sign-in did not complete. Try signing in again."),
         _ => T("Itch.Error.Catalog", "The itch.io operation could not be completed.")

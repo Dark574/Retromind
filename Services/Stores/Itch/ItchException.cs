@@ -9,6 +9,8 @@ internal enum ItchFailure
     Process,
     Authorization,
     SignedOut,
+    AlreadySignedIn,
+    ApiKeyRejected,
     InvalidCredentials,
     Forbidden,
     CollectionsDenied,

@@ -3871,11 +3871,19 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Set custom folders</value></data>
     <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Keep the existing environment</value></data>
     <data name="Itch.Auth.CheckPrompt" xml:space="preserve"><value>Check for a saved itch.io account.</value></data>
-    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Sign in in your browser</value></data>
+    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Sign in with your browser (recommended)</value></data>
+    <data name="Itch.Auth.ChooseApiKey" xml:space="preserve"><value>Sign in with a personal API key</value></data>
+    <data name="Itch.Auth.ApiKey" xml:space="preserve"><value>Personal API key</value></data>
+    <data name="Itch.Auth.ApiKeySettings" xml:space="preserve"><value>Open itch.io API key settings</value></data>
+    <data name="Itch.Auth.ApiKeySignIn" xml:space="preserve"><value>Sign in</value></data>
+    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>A personal API key grants broad access to your itch.io account. This sign-in method enables Retromind to import public and private collections you can access.</value></data>
+    <data name="Itch.Auth.CheckingApiKey" xml:space="preserve"><value>Checking your personal API key…</value></data>
+    <data name="Itch.Auth.MethodBrowser" xml:space="preserve"><value>Sign-in method · Browser (OAuth)</value></data>
+    <data name="Itch.Auth.MethodApiKey" xml:space="preserve"><value>Sign-in method · Personal API key</value></data>
     <data name="Itch.Auth.SignOut" xml:space="preserve"><value>Sign out locally</value></data>
     <data name="Itch.Auth.Check" xml:space="preserve"><value>Check account</value></data>
     <data name="Itch.Auth.Revoke" xml:space="preserve"><value>Manage access on itch.io</value></data>
-    <data name="Itch.Auth.RevokeHint" xml:space="preserve"><value>Local sign-out removes the account from this computer. Revoke the application's access in your itch.io account settings to invalidate its token.</value></data>
+    <data name="Itch.Auth.RevokeHint" xml:space="preserve"><value>Local sign-out removes the account from this computer. To invalidate the credential on itch.io, revoke the app authorization or delete the personal API key in your itch.io account settings.</value></data>
     <data name="Itch.Auth.Waiting" xml:space="preserve"><value>Complete the sign-in in your browser.</value></data>
     <data name="Itch.Auth.Online" xml:space="preserve"><value>Signed in as {0}.</value></data>
     <data name="Itch.Auth.OfflineAccount" xml:space="preserve"><value>Offline · showing the saved account {0}.</value></data>
@@ -3886,6 +3894,8 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Error.Unavailable" xml:space="preserve"><value>The bundled itch.io helper is unavailable.</value></data>
     <data name="Itch.Error.Storage" xml:space="preserve"><value>The private itch.io account data could not be safely opened or removed.</value></data>
     <data name="Itch.Error.Credentials" xml:space="preserve"><value>itch.io rejected the saved credentials. Sign out locally, then sign in again.</value></data>
+    <data name="Itch.Error.AlreadySignedIn" xml:space="preserve"><value>An itch.io account is already signed in. Sign out locally before switching accounts or sign-in methods.</value></data>
+    <data name="Itch.Error.ApiKeyRejected" xml:space="preserve"><value>itch.io rejected the personal API key. Check that the key is current and was copied in full.</value></data>
     <data name="Itch.Error.Offline" xml:space="preserve"><value>itch.io is currently unreachable.</value></data>
     <data name="Itch.Error.Authorization" xml:space="preserve"><value>The browser sign-in did not complete. Try signing in again.</value></data>
     <data name="Itch.Error.Catalog" xml:space="preserve"><value>The itch.io operation could not be completed.</value></data>
@@ -3901,7 +3911,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Picker.AllGames" xml:space="preserve"><value>All games</value></data>
     <data name="Itch.Picker.SelectAllShown" xml:space="preserve"><value>Select all shown</value></data>
     <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (private)</value></data>
-    <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied this OAuth session access to some collection contents.</value></data>
+    <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied this session access to some collection contents.</value></data>
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>No download key found</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler can read up to 2,000 titles per collection. A collection may be incomplete.</value></data>
     <data name="Itch.Link.Menu" xml:space="preserve"><value>Link to itch.io title...</value></data>
