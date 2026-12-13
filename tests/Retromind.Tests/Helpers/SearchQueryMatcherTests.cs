@@ -137,7 +137,7 @@ public sealed class SearchQueryMatcherTests
 
         Assert.Contains(data.Fields, field => field.Key == "store");
         Assert.Contains(data.Fields, field => field.Key == "gogupdate");
-        Assert.Equal(["epic", "gog", "steam"], data.SuggestionsByField["store"]);
+        Assert.Equal(["epic", "gog", "itch", "steam"], data.SuggestionsByField["store"]);
         Assert.Equal(["false", "true"], data.SuggestionsByField["gogupdate"]);
     }
 

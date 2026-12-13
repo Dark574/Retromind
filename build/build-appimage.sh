@@ -9,6 +9,7 @@ APPDIR="$WORK_DIR/AppDir"
 TOOL_CACHE_DIR="$PROJECT_ROOT/.build-cache/appimage-tools"
 LEGENDARY_VERSION_FILE="$BUILD_DIR/legendary-version.env"
 COMET_VERSION_FILE="$BUILD_DIR/comet-version.env"
+BUTLER_VERSION_FILE="$BUILD_DIR/butler-version.env"
 ENVIRONMENT_FILE="$BUILD_DIR/appimage-environment.env"
 BUILDER_IMAGE="retromind-appimage-builder:bookworm"
 BUILDX_BUILDER="${RETROMIND_BUILDX_BUILDER:-retromind-appimage-v2}"
@@ -41,6 +42,7 @@ fi
 
 . "$LEGENDARY_VERSION_FILE"
 . "$COMET_VERSION_FILE"
+. "$BUTLER_VERSION_FILE"
 . "$ENVIRONMENT_FILE"
 
 if [ -z "${LEGENDARY_VERSION:-}" ]; then
@@ -262,6 +264,7 @@ docker cp "$CID:/out/tools" "$WORK_DIR/tools"
 docker cp "$CID:/out/runtime-libs" "$WORK_DIR/runtime-libs"
 docker cp "$CID:/out/legendary-licenses" "$WORK_DIR/legendary-licenses"
 docker cp "$CID:/out/comet-licenses" "$WORK_DIR/comet-licenses"
+docker cp "$CID:/out/butler-licenses" "$WORK_DIR/butler-licenses"
 docker cp "$CID:/out/gog-archive-licenses" "$WORK_DIR/gog-archive-licenses"
 docker cp "$CID:/out/build-environment" "$WORK_DIR/build-environment"
 cleanup_container
@@ -296,6 +299,11 @@ for helper in sidplayfp ffplay secret-tool legendary comet innoextract 7zz; do
     echo "Notice: $helper not found in builder output (feature may be unavailable in AppImage)."
   fi
 done
+
+for helper in butler retromind-butler-launch; do
+  install -m 0755 "$WORK_DIR/tools/bin/$helper" "$APPDIR/usr/bin/$helper"
+done
+install -m 0644 "$WORK_DIR/tools/bin/libc7zip.so" "$WORK_DIR/tools/bin/7z.so" "$APPDIR/usr/bin/"
 
 for helper in innoextract 7zz; do
   if [ ! -x "$APPDIR/usr/bin/$helper" ]; then
@@ -421,6 +429,9 @@ else
   exit 1
 fi
 
+mkdir -p "$DOC_DIR/Licenses/Butler-Bundle"
+cp -r "$WORK_DIR/butler-licenses/." "$DOC_DIR/Licenses/Butler-Bundle/"
+
 echo "Validate final AppDir ELF dependencies and ABI compatibility..."
 cp -a "$WORK_DIR/gog-archive-licenses/." "$DOC_DIR/Licenses/"
 docker run --rm --platform linux/amd64 \
@@ -470,6 +481,7 @@ while IFS="$(printf '\t')" read -r package_name package_version package_architec
   manifest_record debian-package "$package_name" "$package_version" "$package_architecture"
 done < "$WORK_DIR/build-environment/debian-packages.tsv"
 
+manifest_record component butler "$BUTLER_VERSION" "commit $BUTLER_COMMIT; SHA-256 $BUTLER_ARCHIVE_SHA256"
 manifest_record component legendary "$LEGENDARY_VERSION" "commit $LEGENDARY_SOURCE_COMMIT"
 manifest_record component innoextract "$(awk -F '\t' '$1 == "innoextract" {print $2; exit}' "$WORK_DIR/build-environment/debian-packages.tsv")" "Debian Bookworm archive reader"
 manifest_record component 7zz "$(sed -n '1s/^7-Zip \([^,]*\),.*/\1/p' "$WORK_DIR/gog-archive-licenses/7-Zip/Source.txt")" "pinned upstream RAR reader"

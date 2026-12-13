@@ -128,6 +128,7 @@ public static class SearchQueryBuilderHelper
         buckets["played"].Add("true");
         buckets["played"].Add("false");
         buckets["store"].Add(StoreProviderBadgeHelper.GogProviderId);
+        buckets["store"].Add(StoreProviderBadgeHelper.ItchProviderId);
         buckets["store"].Add(StoreProviderBadgeHelper.SteamProviderId);
         buckets["store"].Add(StoreProviderBadgeHelper.EpicProviderId);
         buckets["gogupdate"].Add("true");

@@ -40,6 +40,12 @@ public partial class SettingsView : Window
         return true;
     }
 
+    private void OnItchSettingsLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: ItchIntegrationViewModel itch } && itch.RefreshCommand.CanExecute(null))
+            itch.RefreshCommand.Execute(null);
+    }
+
     private void OnClosed(object? sender, EventArgs e) => DetachViewModel();
 
     private void DetachViewModel()

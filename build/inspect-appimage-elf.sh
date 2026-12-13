@@ -54,7 +54,7 @@ while IFS= read -r elf_file; do
       runtime_profile="vlc"
       library_path="$vlc_library_path"
       ;;
-    usr/bin/ffplay|usr/bin/sidplayfp|usr/bin/secret-tool|usr/bin/legendary|usr/bin/comet|usr/bin/innoextract|usr/bin/7zz|usr/lib/*)
+    usr/bin/ffplay|usr/bin/sidplayfp|usr/bin/secret-tool|usr/bin/legendary|usr/bin/comet|usr/bin/innoextract|usr/bin/7zz|usr/bin/butler|usr/bin/retromind-butler-launch|usr/bin/libc7zip.so|usr/bin/7z.so|usr/lib/*)
       runtime_profile="helper"
       library_path="$helper_library_path"
       ;;
@@ -110,7 +110,7 @@ while IFS= read -r elf_file; do
           ;;
         *)
           case "$needed" in
-            libc.so.6|libm.so.6|libpthread.so.0|librt.so.1|libdl.so.2|ld-linux-*.so.*)
+            libc.so.6|libm.so.6|libpthread.so.0|librt.so.1|libdl.so.2|libresolv.so.2|ld-linux-*.so.*)
               classification="host-required"
               detail="provided by the host glibc; maximum symbol version is validated separately"
               ;;

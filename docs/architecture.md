@@ -2173,6 +2173,33 @@ Tests run these scripts under Linux in isolated temporary directories, with per-
 downloads and fake Docker/package commands. Standard shell utilities (including `setsid` for process-group
 interruption tests) and `jq` are required. Real container validation remains part of environment updates.
 
+### itch.io account and catalog
+
+The AppImage pins the official Butler executable, its native libraries and their source notices. Retromind
+starts the helper on demand for each account or catalog operation. The Linux launch helper applies `umask 077`,
+parent-death supervision and a seccomp filter for `listen(2)`. Butler communicates through private stdio pipes
+and can make outbound API requests. One operation lease covers opening and closing Butler and retiring its
+account files. JSON-RPC is restricted to version, profile and catalog methods. Diagnostic streams and RPC
+payloads stay out of application logging.
+
+The OAuth authorization code arrives at the registered `/callback` path on a temporary numeric loopback port.
+Retromind validates PKCE state, exchanges the code in memory and passes the token once to Butler. Butler keeps
+one account in the private host state directory, chosen before portable HOME/XDG overrides. A cached profile can
+still be used offline. Local sign-out retires the entire account directory including SQLite sidecars and retries
+interrupted retirement before opening it again. Server-side revocation is available in the user's itch.io account
+settings. The portable library stores the itch.io Game-ID. Cached catalog evidence distinguishes download keys,
+bundle membership, free listings and collections. Import and linking share the desktop picker and check identity
+across the library.
+
+Collection import is opt-in. The host profile stores the import mode and selected collection IDs per account
+independently of the disposable login session. The list uses `profile:collections` and the read-only
+`collection:view` scope covers collection contents. Butler fetches upstream pages and Retromind follows the local
+RPC cursor. Butler 15.32.0 caps refreshes at 2,000 games per collection, so the picker reports possible truncation
+when it reaches that limit. The picker merges all retrieved memberships by Game-ID. Imported or explicitly linked
+items keep collection IDs and access evidence from that import. Private collection titles stay in the host cache
+and in the picker. Membership changes on itch.io never delete a local library item. Later installation must verify
+the available uploads and access for the current account.
+
 ## Automated tests
 
 `Retromind.sln` includes the `tests/Retromind.Tests` xUnit project. The main SDK project explicitly excludes

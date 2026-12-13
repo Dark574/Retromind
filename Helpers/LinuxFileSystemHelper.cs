@@ -128,6 +128,14 @@ internal static partial class LinuxFileSystemHelper
             throw new IOException($"Could not unlink '{path}' (errno {Marshal.GetLastPInvokeError()}).");
     }
 
+    internal static bool IsOwnedWithMode(string path, UnixFileMode mode)
+    {
+        const uint modeAndUser = 0x0002 | 0x0008; // STATX_MODE | STATX_UID
+        return Statx(CurrentDirectory, path, NoFollowNoAutomount, modeAndUser, out var status) == 0 &&
+               (status.Mask & modeAndUser) == modeAndUser && status.UserId == GetEffectiveUserId() &&
+               (status.Mode & ~FileTypeMask) == (int)mode;
+    }
+
     internal static bool IsRegularFile(string path)
     {
         try
@@ -148,6 +156,7 @@ internal static partial class LinuxFileSystemHelper
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint NumberOfLinks;
+        [FieldOffset(20)] public uint UserId;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
@@ -159,6 +168,9 @@ internal static partial class LinuxFileSystemHelper
         [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(144)] public ulong MountId;
     }
+
+    [LibraryImport("libc", EntryPoint = "geteuid")]
+    private static partial uint GetEffectiveUserId();
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int Statx(int directory, string path, int flags, uint mask, out StatxResult result);

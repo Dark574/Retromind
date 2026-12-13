@@ -12,6 +12,8 @@ namespace Retromind;
 
 internal sealed class Program
 {
+    internal static string? ItchHostStateHome { get; private set; }
+
     // NOTE:
     // Do not touch Avalonia / UI APIs before AppMain is called. Things aren't initialized yet.
 
@@ -92,6 +94,7 @@ internal sealed class Program
         try
         {
             var settings = await service.LoadAsync().ConfigureAwait(false);
+            ItchHostStateHome = Services.Stores.Itch.ItchHostState.CaptureStateHome();
             PortableEnvironment.ApplyPortableXdgPaths(settings);
             return (service, settings);
         }

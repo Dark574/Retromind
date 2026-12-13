@@ -171,11 +171,13 @@ public sealed class ScrapedAssetImporter
     private async Task DownloadScrapedAssetAsync(
         string url,
         string destinationPath,
-        AssetType type)
+        AssetType type,
+        CancellationToken ct)
     {
         var isVideo = type == AssetType.Video;
         var maximumBytes = isVideo ? MaxVideoBytes : AsyncImageHelper.MaximumHttpImageBytes;
-        using var timeout = new CancellationTokenSource(isVideo ? TimeSpan.FromMinutes(5) : _httpClient.Timeout);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(isVideo ? TimeSpan.FromMinutes(5) : _httpClient.Timeout);
 
         using var response = await _httpClient.GetAsync(
             url,
@@ -214,7 +216,11 @@ public sealed class ScrapedAssetImporter
             throw new InvalidDataException("The scraper asset download is incomplete.");
     }
 
-    private async Task<bool> DownloadAndSetAssetAsync(string url, MediaItem item, List<string> nodePath, AssetType type)
+    internal Task<bool> ImportCoverAsync(Uri uri, MediaItem item, List<string> nodePath, CancellationToken ct) =>
+        DownloadAndSetAssetAsync(uri.AbsoluteUri, item, nodePath, AssetType.Cover, ct);
+
+    private async Task<bool> DownloadAndSetAssetAsync(string url, MediaItem item, List<string> nodePath, AssetType type,
+        CancellationToken ct = default)
     {
         DirectoryInfo? tempDirectory = null;
         try
@@ -222,7 +228,8 @@ public sealed class ScrapedAssetImporter
             tempDirectory = Directory.CreateTempSubdirectory("retromind-scraped-asset-");
             var tempPathWithExt = Path.Combine(tempDirectory.FullName, "asset" + GetScrapedAssetExtension(url, type));
             // Preview bitmaps may have been resized. Persist the original response.
-            await DownloadScrapedAssetAsync(url, tempPathWithExt, type);
+            await DownloadScrapedAssetAsync(url, tempPathWithExt, type, ct);
+            ct.ThrowIfCancellationRequested();
 
             var imported = await _fileService.ImportAssetAsync(tempPathWithExt, item, nodePath, type);
             if (imported != null)
@@ -231,7 +238,7 @@ public sealed class ScrapedAssetImporter
                 return true;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Debug.WriteLine($"[Scraper] Could not import {type}: {ex.GetType().Name}");
         }

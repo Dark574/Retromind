@@ -29,7 +29,8 @@ internal static class StoreLinkChangeService
         var currentProviderId = StoreProviderBadgeHelper.GetProviderId(item);
         if (currentProviderId != null &&
             !string.Equals(currentProviderId, StoreProviderIds.Gog, StringComparison.Ordinal) &&
-            !string.Equals(currentProviderId, StoreProviderIds.Epic, StringComparison.Ordinal))
+            !string.Equals(currentProviderId, StoreProviderIds.Epic, StringComparison.Ordinal) &&
+            !string.Equals(currentProviderId, StoreProviderIds.Itch, StringComparison.Ordinal))
         {
             return StoreLinkChangeBlockReason.UnsupportedCurrentProvider;
         }

@@ -73,6 +73,10 @@
                                             Command="{Binding EpicLinkCommand}"
                                             CommandParameter="{Binding $parent[Window]}"
                                             IsVisible="{Binding ShowEpicLinkAction}" />
+                                    <Button Content="{Binding ItchLinkText}"
+                                            Command="{Binding ItchLinkCommand}"
+                                            CommandParameter="{Binding $parent[Window]}"
+                                            IsVisible="{Binding ShowItchLinkAction}" Margin="8,0,0,0" />
                                 </WrapPanel>
                                 <ProgressBar IsVisible="{Binding IsStoreLinkOperationRunning}"
                                              IsIndeterminate="{Binding IsStoreLinkOperationRunning}"

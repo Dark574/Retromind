@@ -651,7 +651,8 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         Func<Window, Task<bool>>? epicUninstall = null,
         Func<Window, Task>? epicManageDlcs = null,
         Func<Window, Task>? viewLastLaunchLog = null,
-        bool hasLastLaunchLog = false)
+        bool hasLastLaunchLog = false,
+        Func<Window, Task<bool>>? itchLink = null)
     {
         _originalItem = item;
         _editedFiles = CloneFiles(item.Files);
@@ -673,7 +674,8 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             gogCheckUpdates,
             gogUpdate,
             gogUninstall,
-            gogManageDlcs);
+            gogManageDlcs,
+            itchLink);
         InitializeEpicManagement(
             epicInstall,
             epicCheckUpdates,

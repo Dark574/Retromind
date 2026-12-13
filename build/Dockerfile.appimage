@@ -442,6 +442,11 @@ RUN apt-get update \
     && sh /usr/local/bin/bundle-gog-archive-tools \
     && rm -rf /var/lib/apt/lists/*
 
+COPY build/butler-version.env build/bundle-itch-butler.sh native/itch/retromind-butler-launch.c /tmp/itch-bundle/
+RUN sh /tmp/itch-bundle/bundle-itch-butler.sh /tmp/itch-bundle/butler-version.env \
+    /tmp/itch-bundle/retromind-butler-launch.c /out
+RUN --network=none /out/tools/bin/butler fetch-7z-libs
+
 COPY build/inspect-appimage-elf.sh /usr/local/bin/inspect-appimage-elf
 RUN set -eu; \
     mkdir -p /out/build-environment; \

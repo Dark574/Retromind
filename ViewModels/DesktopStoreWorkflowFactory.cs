@@ -5,6 +5,8 @@ using Retromind.Services.Stores;
 using Retromind.Services.Stores.Abstractions;
 using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
+using Retromind.Services.Scrapers;
 
 namespace Retromind.ViewModels;
 
@@ -20,8 +22,12 @@ public sealed class DesktopStoreWorkflowFactory(
     GogArchiveInventory gogArchive,
     IErrorService errors,
     LibraryHealthService? libraryHealth = null,
-    MetadataBackupService? metadataBackups = null)
+    MetadataBackupService? metadataBackups = null,
+    ScrapedAssetImporter? assetImporter = null)
 {
+    internal DesktopItchWorkflow CreateItch(DesktopStoreWorkspace workspace) =>
+        new(workspace, providers.TryGetProvider(StoreProviderIds.Itch, out var itch) ? itch as ItchProvider : null, assetImporter);
+
     internal (DesktopGogWorkflow Gog, DesktopEpicWorkflow Epic, DesktopDownloadWorkflow Downloads)
         Create(DesktopStoreWorkspace workspace)
     {

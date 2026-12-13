@@ -26,16 +26,21 @@ public sealed partial class FolderImportProgressViewModel : ViewModelBase, IDisp
     [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
     private bool _isCancelling;
 
-    public FolderImportProgressViewModel()
+    public FolderImportProgressViewModel() : this(
+        T("FolderImport.Title", "Import ROM folder"),
+        T("FolderImport.Description", "Retromind is finding matching files and existing media. Nothing is added until this step finishes."),
+        T("FolderImport.Scanning", "Scanning the selected folder...")) { }
+
+    internal FolderImportProgressViewModel(string title, string description, string status)
     {
-        _statusText = T("FolderImport.Scanning", "Scanning the selected folder...");
+        Title = title;
+        Description = description;
+        _statusText = status;
         CancelCommand = new RelayCommand(RequestCancel, CanCancel);
     }
 
-    public string Title => T("FolderImport.Title", "Import ROM folder");
-    public string Description => T(
-        "FolderImport.Description",
-        "Retromind is finding matching files and existing media. Nothing is added until this step finishes.");
+    public string Title { get; }
+    public string Description { get; }
     public string CancelText => T("Button.Cancel", "Cancel");
     public IRelayCommand CancelCommand { get; }
     public CancellationToken Token => _cancellationTokenSource.Token;

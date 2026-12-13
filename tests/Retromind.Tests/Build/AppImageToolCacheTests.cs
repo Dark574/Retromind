@@ -317,7 +317,7 @@ public sealed class AppImageToolCacheTests : IDisposable
     {
         var project = _fixture.Files.CreateDirectory("project with spaces");
         var build = Path.Combine(project, "build");
-        _fixture.CopyBuildFiles(build, "legendary-version.env", "comet-version.env", "appimage-environment.env",
+        _fixture.CopyBuildFiles(build, "legendary-version.env", "comet-version.env", "butler-version.env", "appimage-environment.env",
             "buildkitd.appimage.toml", "cache-appimage-tool.sh");
         // Keep production orchestration; replace only the artifact pins with tiny, non-executable fixture payloads.
         var script = File.ReadAllText(AppImageScriptFixture.ScriptPath("build-appimage.sh"));

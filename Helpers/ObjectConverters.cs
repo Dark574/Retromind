@@ -167,8 +167,14 @@ public static class ObjectConverters
             var providerId = StoreProviderBadgeHelper.GetProviderId(item);
             return providerId == null ||
                    string.Equals(providerId, StoreProviderBadgeHelper.GogProviderId, StringComparison.Ordinal) ||
-                   string.Equals(providerId, StoreProviderBadgeHelper.EpicProviderId, StringComparison.Ordinal);
+                   string.Equals(providerId, StoreProviderBadgeHelper.EpicProviderId, StringComparison.Ordinal) ||
+                   string.Equals(providerId, StoreProviderBadgeHelper.ItchProviderId, StringComparison.Ordinal);
         });
+
+    public static readonly IValueConverter StoreLinkItchMenuVisible =
+        new FuncValueConverter<MediaItem?, bool>(item => item != null &&
+            StoreProviderBadgeHelper.GetProviderId(item) != StoreProviderBadgeHelper.ItchProviderId &&
+            StoreProviderBadgeHelper.GetProviderId(item) != StoreProviderBadgeHelper.SteamProviderId);
 
     public static readonly IValueConverter StoreLinkGogMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>

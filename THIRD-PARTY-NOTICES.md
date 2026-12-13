@@ -232,6 +232,18 @@ notices for both tools and their bundled libraries, along with the corresponding
 
 ---
 
+## itch.io Butler
+
+The AppImage bundles the pinned official [Butler](https://github.com/itchio/butler) executable (MIT)
+with [libc7zip](https://github.com/itchio/libc7zip) (MIT), its lib7zip wrapper (MPL 2.0), and
+[7-Zip](https://www.7-zip.org/) (see the upstream LGPL, BSD and unRAR notices). The AppImage ships
+license material and the native libraries' corresponding sources under
+`usr/share/doc/retromind/Licenses/Butler-Bundle`. See `build/butler-version.env` for the pinned source
+and official distribution checksums. Butler runs as a separate process over private pipes.
+See [Butler.Notice.txt](Licenses/Butler.Notice.txt) for the linked Go module notices and their provenance.
+
+---
+
 ## Other NuGet Packages
 
 Retromind currently references additional NuGet packages such as:
@@ -251,7 +263,7 @@ Please consult the `Licenses/` directory and package metadata for the complete, 
 
 ## Store names
 
-Retromind may display the names GOG, Steam, Epic Games, and Heroic solely to identify the source of an imported game.
+Retromind may display the names GOG, Steam, Epic Games, itch.io, and Heroic solely to identify the source of an imported game.
 These names and associated trademarks belong to their respective owners. Retromind is not affiliated with or
 endorsed by those owners. No third-party store logos or artwork are bundled for these labels.
 

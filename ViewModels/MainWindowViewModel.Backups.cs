@@ -13,7 +13,7 @@ public partial class MainWindowViewModel
 
     private async Task RestoreMetadataBackupAsync(MetadataBackupInfo backup, MetadataRestoreMode restoreMode)
     {
-        if (_downloads.HasStoreActivity)
+        if (HasStoreActivity)
             throw new InvalidOperationException(Resources.DownloadStrings.ExitBusy);
         _closingDownloads = true;
         await _downloads.StopAsync();

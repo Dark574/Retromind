@@ -17,6 +17,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
     private readonly IReadOnlyList<GogPickerGameEntry> _allEntries;
     private readonly bool _singleSelection;
     private readonly string _providerDisplayName;
+    private readonly bool _isItch;
     private CancellationTokenSource? _filterCts;
     private int _selectedCount;
     private bool _disposed;
@@ -47,7 +48,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
             CultureInfo.CurrentCulture,
             T("Store.Picker.HeaderFormat", "{0} library"),
             _providerDisplayName);
-    public string OnlyNewInNodeText => T("Gog.Picker.OnlyNewInNode", "Only new in this category");
+    public string OnlyNewInNodeText => _isItch ? T("Itch.Picker.OnlyNew", "Only new in the library") : T("Gog.Picker.OnlyNewInNode", "Only new in this category");
     public string SearchPlaceholderText => string.Format(
         CultureInfo.CurrentCulture,
         T("Store.Picker.SearchPlaceholderFormat", "Search by title, {0} ID, or platform..."),
@@ -59,6 +60,8 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         ? T("Gog.Link.Apply", "Link game")
         : T("Gog.Picker.AddSelection", "Add selection");
     public string CancelText => Strings.Button_Cancel;
+    public string CatalogNotice { get; }
+    public bool HasCatalogNotice => CatalogNotice.Length > 0;
     public bool ShowOnlyNewInNodeFilter => !_singleSelection;
     public bool ShowBulkSelectionActions => !_singleSelection;
 
@@ -87,20 +90,23 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         bool singleSelection = false,
         string? initialSearchText = null,
         string providerId = StoreProviderIds.Gog,
-        string providerDisplayName = "GOG")
+        string providerDisplayName = "GOG",
+        string? catalogNotice = null)
     {
         if (games == null) throw new ArgumentNullException(nameof(games));
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(providerDisplayName);
 
         _singleSelection = singleSelection;
+        _isItch = providerId == StoreProviderIds.Itch;
+        CatalogNotice = catalogNotice ?? "";
         _providerDisplayName = providerDisplayName.Trim();
         _onlyNewInNode = !singleSelection;
         _searchText = initialSearchText?.Trim() ?? string.Empty;
 
         var existingIds = existingInTargetNode ?? new HashSet<string>(StringComparer.Ordinal);
         var usage = usageByGameId ?? new Dictionary<string, int>(StringComparer.Ordinal);
-        var statusAlreadyInNode = T("Gog.Picker.StatusAlreadyInNode", "Already in this category");
+        var statusAlreadyInNode = _isItch ? T("Itch.Picker.InLibrary", "Already in the library") : T("Gog.Picker.StatusAlreadyInNode", "Already in this category");
         var statusLinkedFormat = T("Gog.Picker.StatusLinkedFormat", "Already linked {0}x");
         var statusNew = T("Gog.Picker.StatusNew", "New");
 
@@ -279,6 +285,11 @@ public partial class GogPickerGameEntry : ObservableObject
     public bool IsSelectionEnabled => !ExistsInTargetNode;
     public int ExistingUsageCount { get; }
     public string StatusText { get; }
+    public string AvailabilityText { get; }
+    public bool HasAvailability => AvailabilityText.Length > 0;
+    public bool CanOpenStorePage => Game.ProviderId == StoreProviderIds.Itch && Game.StorePage != null;
+    public string OpenStorePageText => Text("Itch.Picker.OpenPage", "Open on itch.io");
+    public IRelayCommand OpenStorePageCommand { get; }
 
     [ObservableProperty]
     private bool _isSelected;
@@ -305,7 +316,28 @@ public partial class GogPickerGameEntry : ObservableObject
                 ? string.Format(CultureInfo.CurrentCulture, statusLinkedFormat, ExistingUsageCount)
                 : statusNew;
 
-        _searchIndex = $"{DisplayTitle}\n{StoreGameId}\n{Platform}".ToUpperInvariant();
+        var availability = game.Availability;
+        var labels = new List<string>();
+        if (availability.HasFlag(StoreGameAvailability.Owned))
+            labels.Add(Text("Itch.Availability.Owned", "Owned or claimed"));
+        if (availability.HasFlag(StoreGameAvailability.UnclaimedBundle))
+            labels.Add(Text("Itch.Availability.Bundle", "Bundle · unclaimed"));
+        if (availability.HasFlag(StoreGameAvailability.Free))
+            labels.Add(Text("Itch.Availability.Free", "Listed as free"));
+        if (availability.HasFlag(StoreGameAvailability.InCollection))
+        {
+            labels.Add(game.Collections.Count > 0 ? string.Join(", ", game.Collections.Select(collection => collection.Title))
+                : Text("Itch.Availability.Collection", "In a collection"));
+            if (availability == StoreGameAvailability.InCollection)
+                labels.Add(Text("Itch.Collections.NoKey", "No download key found"));
+        }
+        AvailabilityText = string.Join(" · ", labels);
+        OpenStorePageCommand = new AsyncRelayCommand(async () =>
+        {
+            if (Game.StorePage is { } uri)
+                await SystemBrowserLauncher.TryOpenQuietlyAsync(uri, CancellationToken.None);
+        }, () => CanOpenStorePage);
+        _searchIndex = $"{DisplayTitle}\n{StoreGameId}\n{Platform}\n{AvailabilityText}".ToUpperInvariant();
     }
 
     public bool Matches(string normalizedFilter)
@@ -315,6 +347,8 @@ public partial class GogPickerGameEntry : ObservableObject
 
         return _searchIndex.Contains(normalizedFilter, StringComparison.Ordinal);
     }
+
+    private static string Text(string key, string fallback) => Strings.ResourceManager.GetString(key, Strings.Culture) ?? fallback;
 
     partial void OnIsSelectedChanged(bool value) => SelectionChanged?.Invoke(this);
 }

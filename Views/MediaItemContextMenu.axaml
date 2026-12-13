@@ -132,6 +132,10 @@
                   Command="{Binding Commands.LinkMediaItemToEpicCommand}"
                   CommandParameter="{Binding Item}"
                   IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreSwitchToEpicMenuVisible}}" />
+        <MenuItem Header="{Binding Commands.LinkItchText}"
+                  Command="{Binding Commands.LinkMediaItemToItchCommand}"
+                  CommandParameter="{Binding Item}"
+                  IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreLinkItchMenuVisible}}" />
     </MenuItem>
 
     <MenuItem Header="{x:Static p:Strings.Button_Delete}"

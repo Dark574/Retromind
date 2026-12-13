@@ -12,6 +12,7 @@ public partial class EditMediaViewModel
 {
     private Func<Window, Task<bool>>? _gogLink;
     private Func<Window, Task<bool>>? _epicLink;
+    private Func<Window, Task<bool>>? _itchLink;
     private Func<Window, Task<bool>>? _gogInstallOrReinstall;
     private Func<Window, Task>? _gogCheckUpdates;
     private Func<Window, Task<bool>>? _gogUpdate;
@@ -21,6 +22,7 @@ public partial class EditMediaViewModel
     private bool _isGogOperationRunning;
 
     public IAsyncRelayCommand<Window?> GogLinkCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<Window?> ItchLinkCommand { get; private set; } = null!;
     public IAsyncRelayCommand<Window?> EpicLinkCommand { get; private set; } = null!;
     public IAsyncRelayCommand<Window?> GogInstallOrReinstallCommand { get; private set; } = null!;
     public IAsyncRelayCommand<Window?> GogCheckUpdatesCommand { get; private set; } = null!;
@@ -38,7 +40,8 @@ public partial class EditMediaViewModel
             var providerId = StoreProviderBadgeHelper.GetProviderId(_originalItem);
             return providerId == null ||
                    string.Equals(providerId, StoreProviderBadgeHelper.GogProviderId, StringComparison.Ordinal) ||
-                   string.Equals(providerId, StoreProviderBadgeHelper.EpicProviderId, StringComparison.Ordinal);
+                   string.Equals(providerId, StoreProviderBadgeHelper.EpicProviderId, StringComparison.Ordinal) ||
+                   string.Equals(providerId, StoreProviderBadgeHelper.ItchProviderId, StringComparison.Ordinal);
         }
     }
 
@@ -63,6 +66,10 @@ public partial class EditMediaViewModel
         }
     }
 
+    public bool ShowItchLinkAction => _itchLink != null && IsStoreLinkingVisible &&
+        StoreProviderBadgeHelper.GetProviderId(_originalItem) != StoreProviderBadgeHelper.ItchProviderId;
+    public string ItchLinkText => T("Itch.Link.Menu", "Link to itch.io title...");
+
     public bool ShowGogUpdateAction =>
         GogMediaItemStateHelper.HasUpdateAvailable(_originalItem);
 
@@ -85,6 +92,7 @@ public partial class EditMediaViewModel
 
             GogLinkCommand.NotifyCanExecuteChanged();
             EpicLinkCommand.NotifyCanExecuteChanged();
+            ItchLinkCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(IsEditorBusy));
         }
     }
@@ -104,6 +112,7 @@ public partial class EditMediaViewModel
             GogManageDlcsCommand.NotifyCanExecuteChanged();
             GogLinkCommand.NotifyCanExecuteChanged();
             EpicLinkCommand.NotifyCanExecuteChanged();
+            ItchLinkCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(IsEditorBusy));
         }
     }
@@ -116,6 +125,8 @@ public partial class EditMediaViewModel
             var providerId = StoreProviderBadgeHelper.GetProviderId(_originalItem);
             if (string.Equals(providerId, StoreProviderBadgeHelper.GogProviderId, StringComparison.Ordinal))
                 return T("Store.Link.LinkedGog", "Linked to GOG");
+            if (providerId == StoreProviderBadgeHelper.ItchProviderId)
+                return T("Itch.Link.Linked", "Linked to itch.io");
             if (string.Equals(providerId, StoreProviderBadgeHelper.EpicProviderId, StringComparison.Ordinal))
             {
                 return StoreGameIdentityHelper.HasStoredIdentity(_originalItem)
@@ -201,10 +212,12 @@ public partial class EditMediaViewModel
         Func<Window, Task>? checkUpdates,
         Func<Window, Task<bool>>? update,
         Func<Window, Task<bool>>? uninstall,
-        Func<Window, Task>? manageDlcs)
+        Func<Window, Task>? manageDlcs,
+        Func<Window, Task<bool>>? itchLink)
     {
         _gogLink = gogLink;
         _epicLink = epicLink;
+        _itchLink = itchLink;
         _gogInstallOrReinstall = installOrReinstall;
         _gogCheckUpdates = checkUpdates;
         _gogUpdate = update;
@@ -217,6 +230,9 @@ public partial class EditMediaViewModel
         EpicLinkCommand = new AsyncRelayCommand<Window?>(
             owner => RunStoreLinkAsync(owner, _epicLink),
             owner => ShowEpicLinkAction && CanRunStoreLink(owner, _epicLink));
+        ItchLinkCommand = new AsyncRelayCommand<Window?>(
+            owner => RunStoreLinkAsync(owner, _itchLink),
+            owner => ShowItchLinkAction && CanRunStoreLink(owner, _itchLink));
         GogInstallOrReinstallCommand = new AsyncRelayCommand<Window?>(
             owner => RunGogActionAsync(owner, _gogInstallOrReinstall),
             owner => CanRunGogAction(owner, _gogInstallOrReinstall));
@@ -378,12 +394,14 @@ public partial class EditMediaViewModel
         OnPropertyChanged(nameof(IsStoreLinkingVisible));
         OnPropertyChanged(nameof(ShowGogLinkAction));
         OnPropertyChanged(nameof(ShowEpicLinkAction));
+        OnPropertyChanged(nameof(ShowItchLinkAction));
         OnPropertyChanged(nameof(StoreLinkStatusText));
         OnPropertyChanged(nameof(StoreLinkHint));
         OnPropertyChanged(nameof(GogLinkText));
         OnPropertyChanged(nameof(EpicLinkText));
         GogLinkCommand.NotifyCanExecuteChanged();
         EpicLinkCommand.NotifyCanExecuteChanged();
+        ItchLinkCommand.NotifyCanExecuteChanged();
     }
 
     private void ReloadLaunchConfigurationFromOriginalItem()

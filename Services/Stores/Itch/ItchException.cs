@@ -1,0 +1,23 @@
+using System;
+
+namespace Retromind.Services.Stores.Itch;
+
+internal enum ItchFailure
+{
+    Unavailable,
+    Storage,
+    Process,
+    Authorization,
+    SignedOut,
+    InvalidCredentials,
+    Forbidden,
+    CollectionsDenied,
+    Offline,
+    Catalog
+}
+
+// RPC errors, URLs and HTTP response bodies can contain credentials. Keep this boundary opaque.
+internal sealed class ItchException(ItchFailure failure) : Exception($"itch.io operation failed ({failure}).")
+{
+    internal ItchFailure Failure { get; } = failure;
+}

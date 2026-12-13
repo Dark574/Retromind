@@ -9,6 +9,9 @@ using Retromind.Services;
 using Retromind.Services.Achievements;
 using Retromind.Services.RetroAchievements;
 using Retromind.Services.SteamAchievements;
+using Retromind.Services.Stores;
+using Retromind.Services.Stores.Itch;
+using Retromind.Models.Stores;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
@@ -16,6 +19,7 @@ namespace Retromind.ViewModels;
 public sealed class DesktopSettingsWorkflow
 {
     private readonly AppSettings _settings;
+    private readonly StoreProviderRegistry? _storeProviders;
     private readonly SettingsService _settingsService;
     private readonly RetroAchievementsAccountService _retroAchievementsAccountService;
     private readonly SteamAchievementsAccountService _steamAchievementsAccountService;
@@ -36,9 +40,11 @@ public sealed class DesktopSettingsWorkflow
         ScraperCredentialService scraperCredentialService,
         LibraryHealthService libraryHealthService,
         RetroAchievementsCachePathProvider retroAchievementsCachePathProvider,
-        StoreAchievementCachePathProvider storeAchievementCachePathProvider)
+        StoreAchievementCachePathProvider storeAchievementCachePathProvider,
+        StoreProviderRegistry? storeProviders = null)
     {
         _settings = settings;
+        _storeProviders = storeProviders;
         _settingsService = settingsService;
         _retroAchievementsAccountService = retroAchievementsAccountService;
         _steamAchievementsAccountService = steamAchievementsAccountService;
@@ -65,6 +71,8 @@ public sealed class DesktopSettingsWorkflow
             rootItems,
             gamepadService,
             _scraperCredentialService);
+        if (_storeProviders?.TryGetProvider(StoreProviderIds.Itch, out var itch) == true && itch is ItchProvider provider)
+            settingsVm.ItchIntegration = new ItchIntegrationViewModel(provider);
         if (initialTabIndex.HasValue)
             settingsVm.SelectedSettingsTabIndex = initialTabIndex.Value;
 
@@ -135,7 +143,11 @@ public sealed class DesktopSettingsWorkflow
                 openGogArchive == null ? null : () => openGogArchive(healthDialog));
             await healthDialog.ShowDialog(dialog);
         };
-        dialog.Closed += (_, _) => settingsVm.Dispose();
+        dialog.Closed += (_, _) =>
+        {
+            settingsVm.ItchIntegration?.Cancel();
+            settingsVm.Dispose();
+        };
 
         return (settingsVm, dialog);
     }

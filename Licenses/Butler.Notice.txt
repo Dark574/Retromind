@@ -1,0 +1,16 @@
+Butler 15.32.0 for Linux x86-64
+
+The AppImage bundles the official itch.io build. The Butler-Bundle directory
+contains the corresponding release's MIT text, the libc7zip and lib7zip texts,
+7-Zip's upstream notices and the native libraries' pinned sources. Retromind's
+small Linux launcher is part of Retromind and does not modify Butler.
+
+Butler.Dependencies.txt lists the Go modules embedded in the binary, with the
+license and notice texts from their hash-verified module archives. Butler.Go.txt
+contains the Go runtime license.
+
+Some itch.io modules at the pinned revisions do not contain a separate license
+text. Their upstream README files identify arkive and kompress as BSD, and
+intact and hades as MIT. The inspected fresh-steamer, hush and screw revisions
+do not state separate terms in their README files. The module list records the
+exact source revisions for traceability. The upstream Butler project is MIT.

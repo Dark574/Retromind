@@ -145,6 +145,7 @@ public sealed class DesktopLaunchWorkflowTests
                 launchProcessService: processes, errorService: Errors));
             SetField("_gogWorkflow", RuntimeHelpers.GetUninitializedObject(typeof(DesktopGogWorkflow)));
             SetField("_epicWorkflow", RuntimeHelpers.GetUninitializedObject(typeof(DesktopEpicWorkflow)));
+            SetField("_itchWorkflow", RuntimeHelpers.GetUninitializedObject(typeof(DesktopItchWorkflow)));
             typeof(MainWindowViewModel).GetMethod("InitializeCommands", PrivateInstance)!.Invoke(ViewModel, null);
         }
 

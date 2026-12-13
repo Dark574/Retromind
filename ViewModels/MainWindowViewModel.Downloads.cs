@@ -57,7 +57,7 @@ public partial class MainWindowViewModel
         }
     }
 
-    internal bool HasStoreActivity => _downloads.HasStoreActivity;
+    internal bool HasStoreActivity => _downloads.HasStoreActivity || _itchWorkflow.HasForegroundOperation;
 
     [RelayCommand]
     private void OpenDownloads() => _downloads.ShowDownloads(GetCurrentSelectedItem());

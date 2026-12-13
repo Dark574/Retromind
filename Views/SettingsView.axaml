@@ -658,6 +658,45 @@
                         </ScrollViewer>
                     </TabItem>
 
+                    <TabItem Header="itch.io">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <Border Classes="section" Margin="10,10,20,20" DataContext="{Binding ItchIntegration}">
+                                <StackPanel x:DataType="vm:ItchIntegrationViewModel" Spacing="12" Loaded="OnItchSettingsLoaded">
+                                    <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="16" />
+                                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                                    <ProgressBar IsIndeterminate="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Height="3" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="{Binding SignInText}" Command="{Binding SignInCommand}" Margin="0,0,8,4" />
+                                        <Button Content="{Binding RefreshText}" Command="{Binding RefreshCommand}" Margin="0,0,8,4" />
+                                        <Button Content="{Binding SignOutText}" Command="{Binding SignOutCommand}" Margin="0,0,8,4" />
+                                        <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding RevokeHint}" TextWrapping="Wrap" Opacity="0.7" />
+                                    <Button Content="{Binding RevokeText}" Command="{Binding OpenRevocationSettingsCommand}" />
+                                    <StackPanel IsVisible="{Binding CanConfigureCollections}" Spacing="8" Margin="0,8,0,0">
+                                        <TextBlock Text="{Binding CollectionsTitle}" FontWeight="Bold" />
+                                        <Button Content="{Binding LoadCollectionsText}" Command="{Binding LoadCollectionsCommand}" />
+                                        <StackPanel IsVisible="{Binding CollectionSettingsLoaded}"
+                                                    IsEnabled="{Binding AreCollectionSettingsEditable}" Spacing="8">
+                                            <ComboBox ItemsSource="{Binding CollectionModes}"
+                                                      SelectedIndex="{Binding CollectionModeIndex, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding CollectionsTitle}" />
+                                            <ItemsControl ItemsSource="{Binding CollectionOptions}" IsVisible="{Binding ShowCollectionOptions}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:ItchCollectionOption">
+                                                        <CheckBox Content="{Binding Title}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <Button Content="{Binding SaveCollectionsText}" Command="{Binding SaveCollectionsCommand}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding CollectionStatus}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </ScrollViewer>
+                    </TabItem>
+
                     <TabItem Header="{Binding RetroAchievementsTabTitle}">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="10,10,20,20">

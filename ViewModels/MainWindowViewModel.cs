@@ -51,6 +51,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly StoreImportService _storeService;
     private readonly DesktopGogWorkflow _gogWorkflow;
     private readonly DesktopEpicWorkflow _epicWorkflow;
+    private readonly DesktopItchWorkflow _itchWorkflow;
     private readonly DesktopDownloadWorkflow _downloads;
     private readonly SettingsService _settingsService;
     private readonly MetadataService _metadataService;
@@ -505,7 +506,7 @@ public partial class MainWindowViewModel : ViewModelBase
                  editor.IsGeReleaseDownloadActive));
         _fileService.LibraryChanged += _libraryTracker.MarkDirty;
         _launcherService.StatisticsUpdated += OnLaunchStatisticsUpdated;
-        (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(new DesktopStoreWorkspace(
+        var storeWorkspace = new DesktopStoreWorkspace(
             _currentSettings,
             GetWindow: () => CurrentWindow,
             GetStorageProvider: () => StorageProvider,
@@ -524,7 +525,9 @@ public partial class MainWindowViewModel : ViewModelBase
             GetLibraryVersion: () => _libraryTracker.DirtyVersion,
             GetSettingsVersion: () => _persistence.SettingsVersion,
             SaveStoreMetadataAsync: _persistence.SaveLibraryAsync,
-            SaveSettingsOnly: SaveSettingsOnly));
+            SaveSettingsOnly: SaveSettingsOnly);
+        (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace);
+        _itchWorkflow = storeWorkflowFactory.CreateItch(storeWorkspace);
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         

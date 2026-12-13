@@ -48,10 +48,12 @@ public sealed class MediaItemContextMenuTests
             var menu = controller.Prepare(tile, new MediaItemMenuContext(commands, first, node));
             var edit = Items(menu).Single(i => ReferenceEquals(i.Command, commands.EditMediaCommand));
             var add = Items(menu).Single(i => ReferenceEquals(i.Command, commands.AddMediaCommand));
+            var linkItch = Items(menu).Single(i => ReferenceEquals(i.Command, commands.LinkMediaItemToItchCommand));
             Assert.Same(first, edit.CommandParameter);
+            Assert.Same(first, linkItch.CommandParameter);
             Assert.Same(node, add.CommandParameter);
             Assert.True(add.IsVisible);
-            Assert.Equal(31, Items(menu).Count());
+            Assert.Equal(32, Items(menu).Count());
 
             controller.Close();
             Assert.Null(menu.DataContext);
@@ -61,6 +63,7 @@ public sealed class MediaItemContextMenuTests
             tile.DataContext = second;
             Assert.Same(menu, controller.Prepare(tile, new MediaItemMenuContext(commands, second, null)));
             Assert.Same(second, edit.CommandParameter);
+            Assert.Same(second, linkItch.CommandParameter);
             Assert.False(add.IsVisible); // The search view retains its smaller action set.
             edit.Command!.Execute(edit.CommandParameter);
             Assert.Same(second, edited);
@@ -172,7 +175,7 @@ public sealed class MediaItemContextMenuTests
             }));
         typeof(MainWindowViewModel).GetProperty(nameof(MainWindowViewModel.AddMediaCommand))!
             .SetValue(commands, new AsyncRelayCommand<MediaNode?>(_ => Task.CompletedTask));
-        foreach (var name in new[] { "InstallStoreItemCommand", "UpdateGogCommand", "UpdateEpicCommand" })
+        foreach (var name in new[] { "InstallStoreItemCommand", "UpdateGogCommand", "UpdateEpicCommand", "LinkMediaItemToItchCommand" })
             typeof(MainWindowViewModel).GetProperty(name)!
                 .SetValue(commands, new AsyncRelayCommand<MediaItem?>(_ => Task.CompletedTask));
         return commands;

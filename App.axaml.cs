@@ -23,6 +23,7 @@ using Retromind.Services.Stores;
 using Retromind.Services.Stores.Abstractions;
 using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
+using Retromind.Services.Stores.Itch;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Achievements;
 using Retromind.Services.Stores.Gog.Auth;
@@ -402,6 +403,13 @@ public partial class App : Application
             provider.GetRequiredService<LegendaryCliClient>()));
         services.AddSingleton<EpicProvider>();
         services.AddSingleton<IStoreProvider>(provider => provider.GetRequiredService<EpicProvider>());
+        services.AddSingleton(_ => new ItchProvider(
+            new ItchHostState(Program.ItchHostStateHome, AppPaths.DataRoot),
+            new ItchOAuth(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            {
+                Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 64 * 1024
+            }, SystemBrowserLauncher.TryOpenQuietlyAsync), ItchButler.StartAsync));
+        services.AddSingleton<IStoreProvider>(provider => provider.GetRequiredService<ItchProvider>());
 
         services.AddSingleton<RetroAchievementsApiClient>();
         services.AddSingleton<RetroAchievementsAccountService>();

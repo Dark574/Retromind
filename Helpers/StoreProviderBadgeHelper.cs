@@ -9,6 +9,7 @@ internal static class StoreProviderBadgeHelper
 {
     public const string GogProviderId = StoreProviderIds.Gog;
     public const string SteamProviderId = StoreProviderIds.Steam;
+    public const string ItchProviderId = StoreProviderIds.Itch;
     public const string EpicProviderId = StoreProviderIds.Epic;
 
     public static string? GetProviderId(MediaItem? item)
@@ -95,6 +96,7 @@ internal static class StoreProviderBadgeHelper
             GogProviderId => "GOG",
             SteamProviderId => "STEAM",
             EpicProviderId => "EPIC",
+            ItchProviderId => "itch.io",
             _ => null
         };
 
@@ -107,6 +109,7 @@ internal static class StoreProviderBadgeHelper
             GogProviderId => "GOG",
             SteamProviderId => "Steam",
             EpicProviderId => "Epic Games",
+            ItchProviderId => "itch.io",
             _ => null
         };
 
@@ -115,6 +118,8 @@ internal static class StoreProviderBadgeHelper
         var trimmed = providerId?.Trim();
         if (string.Equals(trimmed, GogProviderId, StringComparison.OrdinalIgnoreCase))
             return GogProviderId;
+        if (string.Equals(trimmed, ItchProviderId, StringComparison.OrdinalIgnoreCase))
+            return ItchProviderId;
         if (string.Equals(trimmed, SteamProviderId, StringComparison.OrdinalIgnoreCase))
             return SteamProviderId;
         if (string.Equals(trimmed, EpicProviderId, StringComparison.OrdinalIgnoreCase) ||

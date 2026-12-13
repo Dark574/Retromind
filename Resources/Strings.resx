@@ -3870,4 +3870,60 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Settings.Emulators.Host" xml:space="preserve"><value>Use standard Linux folders</value></data>
     <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Set custom folders</value></data>
     <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Keep the existing environment</value></data>
+    <data name="Itch.Auth.CheckPrompt" xml:space="preserve"><value>Check for a saved itch.io account.</value></data>
+    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Sign in in your browser</value></data>
+    <data name="Itch.Auth.SignOut" xml:space="preserve"><value>Sign out locally</value></data>
+    <data name="Itch.Auth.Check" xml:space="preserve"><value>Check account</value></data>
+    <data name="Itch.Auth.Revoke" xml:space="preserve"><value>Manage access on itch.io</value></data>
+    <data name="Itch.Auth.RevokeHint" xml:space="preserve"><value>Local sign-out removes the account from this computer. Revoke the application's access in your itch.io account settings to invalidate its token.</value></data>
+    <data name="Itch.Auth.Waiting" xml:space="preserve"><value>Complete the sign-in in your browser.</value></data>
+    <data name="Itch.Auth.Online" xml:space="preserve"><value>Signed in as {0}.</value></data>
+    <data name="Itch.Auth.OfflineAccount" xml:space="preserve"><value>Offline · showing the saved account {0}.</value></data>
+    <data name="Itch.Auth.SignedOut" xml:space="preserve"><value>No itch.io account is signed in.</value></data>
+    <data name="Itch.Auth.BrowserFailed" xml:space="preserve"><value>The browser could not be opened.</value></data>
+    <data name="Itch.Browser.Return" xml:space="preserve"><value>Return to Retromind to finish signing in.</value></data>
+    <data name="Itch.Browser.Cancelled" xml:space="preserve"><value>Sign-in was declined. You can close this tab.</value></data>
+    <data name="Itch.Error.Unavailable" xml:space="preserve"><value>The bundled itch.io helper is unavailable.</value></data>
+    <data name="Itch.Error.Storage" xml:space="preserve"><value>The private itch.io account data could not be safely opened or removed.</value></data>
+    <data name="Itch.Error.Credentials" xml:space="preserve"><value>itch.io rejected the saved credentials. Sign out locally, then sign in again.</value></data>
+    <data name="Itch.Error.Offline" xml:space="preserve"><value>itch.io is currently unreachable.</value></data>
+    <data name="Itch.Error.Authorization" xml:space="preserve"><value>The browser sign-in did not complete. Try signing in again.</value></data>
+    <data name="Itch.Error.Catalog" xml:space="preserve"><value>The itch.io operation could not be completed.</value></data>
+    <data name="Itch.Cancelled" xml:space="preserve"><value>Operation cancelled.</value></data>
+    <data name="Itch.Picker.InLibrary" xml:space="preserve"><value>Already in the library</value></data>
+    <data name="Itch.Picker.OnlyNew" xml:space="preserve"><value>Only new in the library</value></data>
+    <data name="Itch.Picker.OpenPage" xml:space="preserve"><value>Open on itch.io</value></data>
+    <data name="Itch.Availability.Owned" xml:space="preserve"><value>Owned or claimed</value></data>
+    <data name="Itch.Availability.Free" xml:space="preserve"><value>Listed as free</value></data>
+    <data name="Itch.Availability.Bundle" xml:space="preserve"><value>Bundle · unclaimed</value></data>
+    <data name="Itch.Availability.Collection" xml:space="preserve"><value>In a collection</value></data>
+    <data name="Itch.Collections.Title" xml:space="preserve"><value>Collections in library import</value></data>
+    <data name="Itch.Collections.Load" xml:space="preserve"><value>Load collections and preferences</value></data>
+    <data name="Itch.Collections.Save" xml:space="preserve"><value>Save collection preferences</value></data>
+    <data name="Itch.Collections.None" xml:space="preserve"><value>Exclude collections</value></data>
+    <data name="Itch.Collections.All" xml:space="preserve"><value>All collections</value></data>
+    <data name="Itch.Collections.Selected" xml:space="preserve"><value>Selected collections</value></data>
+    <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (private)</value></data>
+    <data name="Itch.Collections.Offline" xml:space="preserve"><value>Offline · showing saved collections.</value></data>
+    <data name="Itch.Collections.Empty" xml:space="preserve"><value>This account has no collections.</value></data>
+    <data name="Itch.Collections.Saved" xml:space="preserve"><value>Collection preferences saved.</value></data>
+    <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied access to some collections. If you signed in before collection import was added, sign out locally and sign in again to grant read access.</value></data>
+    <data name="Itch.Collections.NoKey" xml:space="preserve"><value>No download key found</value></data>
+    <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler can read up to 2,000 titles per collection. A collection may be incomplete.</value></data>
+    <data name="Itch.Link.Menu" xml:space="preserve"><value>Link to itch.io title...</value></data>
+    <data name="Itch.Link.Linked" xml:space="preserve"><value>Linked to itch.io</value></data>
+    <data name="Itch.Link.Confirm" xml:space="preserve"><value>Link this item to '{0}' on itch.io? Files, launch settings and existing media will be kept.</value></data>
+    <data name="Itch.Link.SaveFailed" xml:space="preserve"><value>The itch.io link could not be saved.</value></data>
+    <data name="Itch.Import.Menu" xml:space="preserve"><value>Import itch.io titles...</value></data>
+    <data name="Itch.Import.Title" xml:space="preserve"><value>itch.io library</value></data>
+    <data name="Itch.Import.Description" xml:space="preserve"><value>Reading your itch.io catalog.</value></data>
+    <data name="Itch.Import.Loading" xml:space="preserve"><value>Loading titles...</value></data>
+    <data name="Itch.Import.Count" xml:space="preserve"><value>{0:N0} titles found</value></data>
+    <data name="Itch.Import.SignInRequired" xml:space="preserve"><value>Sign in to itch.io in Settings → Integrations before importing.</value></data>
+    <data name="Itch.Import.Covers" xml:space="preserve"><value>Import itch.io covers</value></data>
+    <data name="Itch.Import.CoversHint" xml:space="preserve"><value>The selected titles have been added to the library.</value></data>
+    <data name="Itch.Library.NoCache" xml:space="preserve"><value>There is no saved itch.io catalog to show offline.</value></data>
+    <data name="Itch.Library.Empty" xml:space="preserve"><value>No itch.io titles were found.</value></data>
+    <data name="Itch.Library.Offline" xml:space="preserve"><value>Offline · showing previously loaded titles and access information.</value></data>
+    <data name="Itch.Library.Partial" xml:space="preserve"><value>Some collections or bundles could not be read.</value></data>
 </root>

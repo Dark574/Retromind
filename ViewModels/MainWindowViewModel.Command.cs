@@ -65,6 +65,7 @@ public partial class MainWindowViewModel
     public IAsyncRelayCommand<MediaItem?> ManageEpicDlcsCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> ManageGogDlcsCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> LinkMediaItemToGogCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<MediaItem?> LinkMediaItemToItchCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> LinkMediaItemToEpicCommand { get; private set; } = null!;
     
     public IAsyncRelayCommand OpenSettingsCommand { get; private set; } = null!;
@@ -81,6 +82,7 @@ public partial class MainWindowViewModel
     public IAsyncRelayCommand<MediaNode?> ImportRomsCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaNode?> ImportSteamCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaNode?> ImportEpicCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<MediaNode?> ImportItchCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaNode?> ImportGogCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaNode?> IdentifyNodeWithRetroAchievementsCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> IdentifyMediaWithRetroAchievementsCommand { get; private set; } = null!;
@@ -96,6 +98,8 @@ public partial class MainWindowViewModel
     // Command to attach new manuals/documents directly from the main grid context menu
     public IAsyncRelayCommand<MediaItem?> AddManualToMediaCommand { get; private set; } = null!;
 
+    public string ImportItchText => T("Itch.Import.Menu", "Import itch.io titles...");
+    public string LinkItchText => T("Itch.Link.Menu", "Link to itch.io title...");
     public string ImportGogText => T("Gog.Media.AddMenu", "Import GOG games...");
     public string TestPlayMediaMenuText => T("Ctx.Media.TestLaunch", "Test launch (without tracking)");
     public string ViewLastLaunchLogMenuText => T("Launch.ViewLastLog", "View last launch log");
@@ -163,6 +167,7 @@ public partial class MainWindowViewModel
         LinkMediaItemToGogCommand = new AsyncRelayCommand<MediaItem?>(
             _gogWorkflow.LinkMediaItemToGogFromContextAsync,
             _gogWorkflow.CanLinkMediaItemToGog);
+        LinkMediaItemToItchCommand = new AsyncRelayCommand<MediaItem?>(_itchWorkflow.LinkFromContextAsync, _itchWorkflow.CanLink);
         LinkMediaItemToEpicCommand = new AsyncRelayCommand<MediaItem?>(
             _epicWorkflow.LinkMediaItemToEpicFromContextAsync,
             _epicWorkflow.CanLinkMediaItemToEpic);
@@ -183,6 +188,7 @@ public partial class MainWindowViewModel
         ImportRomsCommand = new AsyncRelayCommand<MediaNode?>(ImportRomsAsync, CanOperateOnNode);
         ImportSteamCommand = new AsyncRelayCommand<MediaNode?>(ImportSteamAsync, CanOperateOnNode);
         ImportEpicCommand = new AsyncRelayCommand<MediaNode?>(node => _epicWorkflow.ImportEpicAsync(node ?? SelectedNode), CanOperateOnNode);
+        ImportItchCommand = new AsyncRelayCommand<MediaNode?>(node => _itchWorkflow.ImportAsync(node ?? SelectedNode), CanOperateOnNode);
         ImportGogCommand = new AsyncRelayCommand<MediaNode?>(node => _gogWorkflow.ImportGogAsync(node ?? SelectedNode), CanOperateOnNode);
         IdentifyNodeWithRetroAchievementsCommand = new AsyncRelayCommand<MediaNode?>(
             IdentifyNodeWithRetroAchievementsAsync,
@@ -381,6 +387,7 @@ public partial class MainWindowViewModel
         ManageGogDlcsCommand.NotifyCanExecuteChanged();
         LinkMediaItemToGogCommand.NotifyCanExecuteChanged();
         LinkMediaItemToEpicCommand.NotifyCanExecuteChanged();
+        LinkMediaItemToItchCommand.NotifyCanExecuteChanged();
         IdentifyMediaWithRetroAchievementsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanPlaySelectedMedia));
         OnPropertyChanged(nameof(PlaySelectedMediaButtonText));
@@ -646,6 +653,7 @@ public partial class MainWindowViewModel
         ImportSteamCommand.NotifyCanExecuteChanged();
         ImportEpicCommand.NotifyCanExecuteChanged();
         ImportGogCommand.NotifyCanExecuteChanged();
+        ImportItchCommand.NotifyCanExecuteChanged();
         ScrapeNodeCommand.NotifyCanExecuteChanged();
         IdentifyNodeWithRetroAchievementsCommand.NotifyCanExecuteChanged();
         IdentifyMediaWithRetroAchievementsCommand.NotifyCanExecuteChanged();

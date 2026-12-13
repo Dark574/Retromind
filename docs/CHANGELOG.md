@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Sign in to itch.io under Integrations, import titles with their covers and platform information, or link them to existing library entries. You can include all or selected collections, including free games without a download key. The picker shows ownership, unclaimed bundles, free listings, and collection membership.
 - Pause Download Manager transfers while playing any tracked title or only titles selected in the media editor. Transfers resume when the last eligible game exits and the queue can run.
 - Continue using a copied GOG archive by checking its installers offline and confirming updated file identities for matching sets. This invalidates copied removal approvals. After changing the archive path, automatic cleanup stays off until you enable it again.
 - Set the GOG update check interval in Download Manager settings, from every three hours to every seven days.

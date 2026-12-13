@@ -307,6 +307,9 @@
                                                        <MenuItem Header="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportGogText}"
                                                                  Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportGogCommand}"
                                                                  CommandParameter="{Binding .}" />
+                                                       <MenuItem Header="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportItchText}"
+                                                                 Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportItchCommand}"
+                                                                 CommandParameter="{Binding .}" />
                                                    </MenuItem>
 
                                                    <Separator />
