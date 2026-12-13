@@ -112,7 +112,7 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         ItchFailure.Storage => T("Itch.Error.Storage", "The private itch.io account data could not be safely opened or removed."),
         ItchFailure.SignedOut => T("Itch.Auth.SignedOut", "No itch.io account is signed in."),
         ItchFailure.InvalidCredentials or ItchFailure.Forbidden => T("Itch.Error.Credentials", "itch.io rejected the saved credentials. Sign out locally, then sign in again."),
-        ItchFailure.CollectionsDenied => T("Itch.Collections.Denied", "itch.io denied access to some collections. If you signed in before collection import was added, sign out locally and sign in again to grant read access."),
+        ItchFailure.CollectionsDenied => T("Itch.Collections.Denied", "itch.io denied this OAuth session access to some collection contents."),
         ItchFailure.Offline => T("Itch.Error.Offline", "itch.io is currently unreachable."),
         ItchFailure.Authorization => T("Itch.Error.Authorization", "The browser sign-in did not complete. Try signing in again."),
         _ => T("Itch.Error.Catalog", "The itch.io operation could not be completed.")

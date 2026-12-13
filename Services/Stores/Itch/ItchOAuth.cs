@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -17,7 +18,7 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed class ItchOAuth(HttpClient http, Func<Uri, CancellationToken, Task<bool>> openBrowser)
 {
     internal const string ClientId = "01f07a392f3b05aa355d28d29ee9c61d";
-    internal const string Scope = "profile:me profile:owned profile:collections game:view:uploads collection:view";
+    internal const string Scope = "profile:me profile:owned profile:collections game:view:uploads";
     internal const string CallbackPath = "/callback";
     internal static readonly Uri RevocationSettings = new("https://itch.io/user/settings/api-keys");
     private static readonly Uri TokenUri = new("https://api.itch.io/oauth/token");
@@ -91,6 +92,12 @@ internal sealed class ItchOAuth(HttpClient http, Func<Uri, CancellationToken, Ta
             using var data = JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
             var accessToken = ItchJson.Text(data.RootElement, "access_token");
             if (string.IsNullOrWhiteSpace(accessToken) || accessToken.Length > 8192)
+                throw new ItchException(ItchFailure.Authorization);
+            // The token response can omit scope when it matches the request.
+            var scope = ItchJson.Field(data.RootElement, "scope");
+            if (scope.ValueKind != JsonValueKind.Undefined &&
+                (scope.ValueKind != JsonValueKind.String ||
+                 Scope.Split(' ').Except(scope.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal).Any()))
                 throw new ItchException(ItchFailure.Authorization);
             return accessToken;
         }

@@ -3901,7 +3901,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Picker.AllGames" xml:space="preserve"><value>All games</value></data>
     <data name="Itch.Picker.SelectAllShown" xml:space="preserve"><value>Select all shown</value></data>
     <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (private)</value></data>
-    <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied access to some collections. If you signed in before collection import was added, sign out locally and sign in again to grant read access.</value></data>
+    <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied this OAuth session access to some collection contents.</value></data>
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>No download key found</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler can read up to 2,000 titles per collection. A collection may be incomplete.</value></data>
     <data name="Itch.Link.Menu" xml:space="preserve"><value>Link to itch.io title...</value></data>

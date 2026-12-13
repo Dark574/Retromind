@@ -26,7 +26,10 @@ public sealed class ItchAuthTests : IDisposable
             Assert.Equal("fixture-code", fields["code"]);
             Assert.Equal(challenge, ItchOAuth.BuildChallenge(fields["code_verifier"]!));
             Assert.Null(fields["client_secret"]);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"fixture-token\"}") };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"access_token":"fixture-token","scope":"profile:collections game:view:uploads profile:me profile:owned"}""")
+            };
         }));
         var oauth = new ItchOAuth(oauthHttp, async (start, ct) =>
         {
@@ -37,7 +40,7 @@ public sealed class ItchAuthTests : IDisposable
             var authorization = begin.Headers.Location!;
             Assert.Equal("https://itch.io/user/oauth", authorization.GetLeftPart(UriPartial.Path));
             var query = HttpUtility.ParseQueryString(authorization.Query);
-            Assert.Equal("profile:me profile:owned profile:collections game:view:uploads collection:view", query["scope"]);
+            Assert.Equal("profile:me profile:owned profile:collections game:view:uploads", query["scope"]);
             Assert.Equal("S256", query["code_challenge_method"]);
             Assert.Null(query["code_verifier"]);
             challenge = query["code_challenge"];
@@ -51,6 +54,20 @@ public sealed class ItchAuthTests : IDisposable
             return true;
         });
         Assert.Equal("fixture-token", await oauth.SignInAsync(timeout.Token));
+    }
+
+    [Fact]
+    public async Task TokenExchangeRejectsAnExplicitGrantThatOmitsARequestedScope()
+    {
+        using var http = new HttpClient(new TokenEndpoint(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"access_token":"fixture-token","scope":"profile:me profile:owned game:view:uploads"}""")
+        })));
+        var oauth = new ItchOAuth(http, (_, _) => throw new InvalidOperationException());
+
+        var error = await Assert.ThrowsAsync<ItchException>(() => oauth.ExchangeAsync(
+            "fixture-code", "fixture-verifier", new Uri("http://127.0.0.1:34567/callback"), default));
+        Assert.Equal(ItchFailure.Authorization, error.Failure);
     }
 
     [Fact]
