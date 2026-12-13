@@ -1833,6 +1833,18 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
   <data name="Downloads.ModeInstall" xml:space="preserve">
     <value>Download and install when safe</value>
   </data>
+  <data name="Downloads.GogUpdateInterval" xml:space="preserve">
+    <value>GOG update check interval</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryHours" xml:space="preserve">
+    <value>Every {0} hours</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryDay" xml:space="preserve">
+    <value>Every 24 hours (default)</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryWeek" xml:space="preserve">
+    <value>Every 7 days</value>
+  </data>
   <data name="Downloads.Window" xml:space="preserve">
     <value>Only download within a daily time window</value>
   </data>

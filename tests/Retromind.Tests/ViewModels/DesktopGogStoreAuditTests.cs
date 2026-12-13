@@ -18,6 +18,36 @@ namespace Retromind.Tests.ViewModels;
 public sealed class DesktopGogStoreAuditTests
 {
     [Fact]
+    public async Task GogIntervalChangesApplyToInstalledItemsAndPreserveManualChecksForExcludedGames()
+    {
+        using var temp = new TemporaryDirectory();
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        var (item, _) = CreateInstalledItem(temp);
+        fixture.Category.Items.Add(item);
+        item.CustomFields[CustomFieldKeyHelper.StoreGameId] = "456";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "0.9";
+        var oldCheck = DateTimeOffset.UtcNow.AddHours(-10).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        item.CustomFields[CustomFieldKeyHelper.StoreUpdateLastCheckedUtc] = oldCheck;
+
+        Assert.Equal(GogUpdateResult.NotDue, await fixture.Desktop.CheckGogUpdatesForItemCoreAsync(item, force: false, default));
+        fixture.Workspace.Settings.Downloads = new DownloadSettings { GogUpdateCheckInterval = GogUpdateInterval.Hours6 };
+        fixture.Desktop.ApplyGogUpdateSettings(fixture.Workspace.Settings.Downloads);
+        item.CustomFields[CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded] = "true";
+        Assert.Equal(GogUpdateResult.NotApplicable, await fixture.Desktop.CheckGogUpdatesForItemCoreAsync(item, force: false, default));
+        Assert.Equal(0, handler.ProductReads);
+
+        Assert.Equal(GogUpdateResult.UpdateAvailable, await fixture.Desktop.CheckGogUpdatesForItemCoreAsync(item, force: true, default));
+        Assert.Equal(1, handler.ProductReads);
+        item.CustomFields.Remove(CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded);
+        Assert.Equal(GogUpdateResult.NotDue, await fixture.Desktop.CheckGogUpdatesForItemCoreAsync(item, force: false, default));
+        Assert.Equal(1, handler.ProductReads);
+        item.CustomFields[CustomFieldKeyHelper.StoreUpdateLastCheckedUtc] = oldCheck;
+        Assert.Equal(GogUpdateResult.UpdateAvailable, await fixture.Desktop.CheckGogUpdatesForItemCoreAsync(item, force: false, default));
+        Assert.Equal(2, handler.ProductReads);
+    }
+
+    [Fact]
     public async Task ArchivedInstaller_RequestsInstallationWithoutManagedInstallOrActiveWindow()
     {
         using var temp = new TemporaryDirectory();
@@ -529,10 +559,13 @@ public sealed class DesktopGogStoreAuditTests
         };
 
         internal string? PlayTasks { get; set; }
+        internal int ProductReads { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path.StartsWith("/products/", StringComparison.Ordinal))
+                ProductReads++;
             if (path == "/account/gameDetails/1901.json" && PlayTasks == null)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (path is "/456.sh" or "/457.sh")

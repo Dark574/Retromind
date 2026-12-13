@@ -23,6 +23,24 @@ public sealed class SettingsServiceLoadTests
     }
 
     [Fact]
+    public async Task LegacyDownloadSettings_DefaultToDailyGogChecksAndPersistASelectedInterval()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var service = new SettingsService();
+        File.WriteAllText(temp.GetPath("app_settings.json"), """{"Downloads":{"AutomaticUpdates":1}}""");
+
+        var settings = await service.LoadAsync();
+        Assert.Equal(GogUpdateInterval.Hours24, settings.Downloads.GogUpdateCheckInterval);
+        settings.Downloads = settings.Downloads with { GogUpdateCheckInterval = GogUpdateInterval.Days7 };
+        await service.SaveAsync(settings);
+
+        var reloaded = await new SettingsService().LoadAsync();
+        Assert.Equal(GogUpdateInterval.Days7, reloaded.Downloads.GogUpdateCheckInterval);
+        Assert.Equal(AutomaticUpdateMode.DownloadOnly, reloaded.Downloads.AutomaticUpdates);
+    }
+
+    [Fact]
     public async Task LegacySettings_RestoreBigModePositionByDefaultAndPersistOptOutWithBookmark()
     {
         using var temp = new TemporaryDirectory();

@@ -1835,6 +1835,18 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
   <data name="Downloads.ModeInstall" xml:space="preserve">
     <value>Herunterladen und wenn möglich installieren</value>
   </data>
+  <data name="Downloads.GogUpdateInterval" xml:space="preserve">
+    <value>GOG-Update-Prüfintervall</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryHours" xml:space="preserve">
+    <value>Alle {0} Stunden</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryDay" xml:space="preserve">
+    <value>Alle 24 Stunden (Standard)</value>
+  </data>
+  <data name="Downloads.GogUpdateEveryWeek" xml:space="preserve">
+    <value>Alle 7 Tage</value>
+  </data>
   <data name="Downloads.Window" xml:space="preserve">
     <value>Downloads auf ein tägliches Zeitfenster beschränken</value>
   </data>

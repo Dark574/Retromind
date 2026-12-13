@@ -14,6 +14,10 @@ internal sealed partial class DesktopGogWorkflow
 {
     internal event Action<MediaItem, string>? UpdateFound;
 
+    internal void ApplyGogUpdateSettings(DownloadSettings? settings) =>
+        _gogUpdateChecks.SetUpdateInterval(settings?.GogUpdateCheckInterval ?? GogUpdateInterval.Hours24,
+            wakeOnShorterInterval: settings?.AutomaticUpdates is AutomaticUpdateMode.DownloadOnly or AutomaticUpdateMode.DownloadAndInstall);
+
     internal void StartGogUpdateBackgroundLoop(bool requestImmediateSweep = false) =>
         _gogUpdateChecks.StartBackgroundChecks(
             () => UiThreadHelper.InvokeAsync(GetInstalledGogItems),
@@ -38,7 +42,8 @@ internal sealed partial class DesktopGogWorkflow
     {
         foreach (var item in node.Items)
         {
-            if (CreateInstalledGogSnapshot(item) is { } snapshot && _gogUpdateChecks.IsAutomaticCheckDue(snapshot))
+            if (!CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields) &&
+                CreateInstalledGogSnapshot(item) is { } snapshot && _gogUpdateChecks.IsAutomaticCheckDue(snapshot))
                 (snapshot.NeedsAvailableRevision ? knownUpdates : regularChecks).Add(item);
         }
 
@@ -109,7 +114,8 @@ internal sealed partial class DesktopGogWorkflow
     internal async Task<GogUpdateResult> CheckGogUpdatesForItemCoreAsync(
         MediaItem item, bool force, CancellationToken ct)
     {
-        var snapshot = await UiThreadHelper.InvokeAsync(() => CreateInstalledGogSnapshot(item))
+        var snapshot = await UiThreadHelper.InvokeAsync(() =>
+                force || !CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields) ? CreateInstalledGogSnapshot(item) : null)
             .ConfigureAwait(false);
         if (snapshot == null)
             return GogUpdateResult.NotApplicable;

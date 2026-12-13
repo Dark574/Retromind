@@ -12,9 +12,20 @@ public enum AutomaticUpdateMode
 
 public enum GogInstallerRetention { KeepAll, RemoveSuperseded }
 
+public enum GogUpdateInterval
+{
+    Hours3 = 3,
+    Hours6 = 6,
+    Hours12 = 12,
+    Hours24 = 24,
+    Hours48 = 48,
+    Days7 = 168
+}
+
 public sealed record DownloadSettings
 {
     public AutomaticUpdateMode AutomaticUpdates { get; init; } = AutomaticUpdateMode.Disabled;
+    public GogUpdateInterval GogUpdateCheckInterval { get; init; } = GogUpdateInterval.Hours24;
     public bool LimitToTimeWindow { get; init; }
     public TimeOnly WindowStart { get; init; } = new(0, 0);
     public TimeOnly WindowEnd { get; init; } = new(6, 0);
@@ -34,6 +45,9 @@ public sealed record DownloadSettings
     public string? GogCleanupFileSystem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GogCleanupNewProfileDefault { get; init; }
+
+    internal static GogUpdateInterval NormalizeGogUpdateInterval(GogUpdateInterval interval) =>
+        Enum.IsDefined(interval) ? interval : GogUpdateInterval.Hours24;
 
     internal Guid? CleanupConsentFor(string archiveId) =>
         GogRetention == GogInstallerRetention.RemoveSuperseded && GogCleanupArchiveId == archiveId &&

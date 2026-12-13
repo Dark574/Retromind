@@ -17,6 +17,8 @@ namespace Retromind.ViewModels;
 
 public partial class SettingsViewModel
 {
+    private static readonly GogUpdateInterval[] GogUpdateIntervals = Enum.GetValues<GogUpdateInterval>();
+
     public sealed record UpdateModeOption(AutomaticUpdateMode Mode, string Label);
     public UpdateModeOption[] DownloadUpdateModes =>
     [
@@ -38,6 +40,26 @@ public partial class SettingsViewModel
         {
             if (Enum.IsDefined((AutomaticUpdateMode)value))
                 DownloadOptions = DownloadOptions with { AutomaticUpdates = (AutomaticUpdateMode)value };
+        }
+    }
+
+    public string[] GogUpdateIntervalOptions => GogUpdateIntervals.Select(interval => interval switch
+    {
+        GogUpdateInterval.Hours24 => T("Downloads.GogUpdateEveryDay", "Every 24 hours (default)"),
+        GogUpdateInterval.Days7 => T("Downloads.GogUpdateEveryWeek", "Every 7 days"),
+        _ => string.Format(T("Downloads.GogUpdateEveryHours", "Every {0} hours"), (int)interval)
+    }).ToArray();
+
+    public int GogUpdateIntervalIndex
+    {
+        get => Array.IndexOf(GogUpdateIntervals, DownloadSettings.NormalizeGogUpdateInterval(DownloadOptions.GogUpdateCheckInterval));
+        set
+        {
+            if (value >= 0 && value < GogUpdateIntervals.Length && DownloadOptions.GogUpdateCheckInterval != GogUpdateIntervals[value])
+            {
+                DownloadOptions = DownloadOptions with { GogUpdateCheckInterval = GogUpdateIntervals[value] };
+                OnPropertyChanged();
+            }
         }
     }
 

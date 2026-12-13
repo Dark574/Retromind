@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Retromind.Helpers;
 
@@ -24,6 +25,9 @@ public static class CustomFieldKeyHelper
     public const string StoreUpdateLastStatus = InternalStorePrefix + "LastUpdateCheckStatus";
     public const string StoreUpdateRetryAfterUtc = InternalStorePrefix + "UpdateRetryAfterUtc";
     public const string StoreUninstallRemainingInstallPath = InternalStorePrefix + "UninstallRemainingInstallPath";
+
+    internal static bool IsExcludedFromAutomaticUpdates(IReadOnlyDictionary<string, string> fields) =>
+        fields.GetValueOrDefault(StoreAutomaticUpdatesExcluded) == "true";
 
     public static bool IsInternal(string? key)
     {

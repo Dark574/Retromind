@@ -1546,7 +1546,9 @@ The result is a local observation and does not change receipts, provider evidenc
   GOG uninstall marks the owned game folder incomplete before deletion and removes its ownership marker after the
   other entries. It independently records game removal and optional prefix cleanup, so prefix errors or an
   interrupted prefix cleanup preserve the prefix path and allow confirmed game removal to be saved.
-  The background sweep looks for due checks every five minutes. Completed checks are due after 24 hours.
+  The background sweep looks for due checks every five minutes. Completed checks use the GOG interval
+  from the download settings and the last successful check timestamp. The default is 24 hours. Shortening
+  the interval wakes the existing sweep when automatic updates are enabled.
   A failed installer request, unavailable session, or missing installer sets a separate retry deadline of
   15 minutes, 30 minutes, or one hour respectively. Older records use their status and existing timestamp
   to determine the next check. Each new background loop waits for the previous loop to finish unwinding.

@@ -46,7 +46,6 @@ internal sealed class GogUpdateCheckService
     private const string InstallerUnknownStatus = "unknown";
     private const string ErrorStatus = "error";
 
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
     private static readonly TimeSpan BackgroundSweepInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan FailedCheckRetryInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan MissingAuthRetryInterval = TimeSpan.FromMinutes(30);
@@ -65,6 +64,7 @@ internal sealed class GogUpdateCheckService
     private readonly SemaphoreSlim _sweepRequested = new(0, 1);
     private CancellationTokenSource? _loopCts;
     private Task _loopTask = Task.CompletedTask;
+    private int _checkIntervalHours = (int)GogUpdateInterval.Hours24;
     private DateTimeOffset _authCacheValidUntilUtc = DateTimeOffset.MinValue;
     private bool _authAvailableCached;
 
@@ -85,6 +85,24 @@ internal sealed class GogUpdateCheckService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
+    internal void SetUpdateInterval(GogUpdateInterval interval, bool wakeOnShorterInterval)
+    {
+        var hours = (int)DownloadSettings.NormalizeGogUpdateInterval(interval);
+        lock (_loopLock)
+        {
+            var previousHours = Interlocked.Exchange(ref _checkIntervalHours, hours);
+            if (wakeOnShorterInterval && hours < previousHours && _loopCts is { IsCancellationRequested: false })
+                RequestSweep();
+        }
+    }
+
+    // Called with the loop lock held. One pending request is enough to recheck all candidates.
+    private void RequestSweep()
+    {
+        if (_sweepRequested.CurrentCount == 0)
+            _sweepRequested.Release();
+    }
+
     internal void StartBackgroundChecks(
         Func<Task<IReadOnlyList<MediaItem>>> getCandidates,
         Func<MediaItem, CancellationToken, Task<GogUpdateResult>> checkCandidate,
@@ -94,8 +112,8 @@ internal sealed class GogUpdateCheckService
         {
             if (_loopCts is { IsCancellationRequested: false })
             {
-                if (requestImmediateSweep && _sweepRequested.CurrentCount == 0)
-                    _sweepRequested.Release();
+                if (requestImmediateSweep)
+                    RequestSweep();
                 return;
             }
 
@@ -203,12 +221,12 @@ internal sealed class GogUpdateCheckService
                now - lastChecked >= GetCheckInterval(snapshot.LastStatus);
     }
 
-    private static TimeSpan GetCheckInterval(string? status) => status switch
+    private TimeSpan GetCheckInterval(string? status) => status switch
     {
         AuthMissingStatus => MissingAuthRetryInterval,
         InstallerUnknownStatus => UnknownInstallerRetryInterval,
         ErrorStatus => FailedCheckRetryInterval,
-        _ => CheckInterval
+        _ => TimeSpan.FromHours(Volatile.Read(ref _checkIntervalHours))
     };
 
     internal async Task<GogUpdateResult> CheckAsync(

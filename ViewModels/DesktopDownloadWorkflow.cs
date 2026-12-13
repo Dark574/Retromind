@@ -91,6 +91,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         var previousMode = _automaticUpdateMode;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         manager.UpdateSettings(settings);
+        gog.ApplyGogUpdateSettings(settings);
         (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.RefreshConfiguredArchive();
         if (_running)
         {
@@ -289,5 +290,5 @@ internal sealed partial class DesktopDownloadWorkflow(
     }
 
     private static bool IsExcluded(MediaItem item) =>
-        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded) == "true";
+        CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields);
 }

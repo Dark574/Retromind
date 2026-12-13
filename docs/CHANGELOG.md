@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Set the GOG update check interval in Download Manager settings, from every three hours to every seven days.
 - Approve or revoke automatic removal for individual GOG installer sets in their archive details. Approve a base-game installer together with its eligible DLC installers in one step.
 - Change or remove existing folder assignments from the archive overview. Create assignments through the import assistant and restore the previous manifest from archive recovery.
 - Review detected executables in the GOG import assistant and ignore individual files or installer sets. Show and restore ignored entries for each archive.

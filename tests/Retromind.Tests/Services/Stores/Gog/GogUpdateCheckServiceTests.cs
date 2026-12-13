@@ -173,6 +173,43 @@ public sealed class GogUpdateCheckServiceTests
         Assert.Equal(3, requests);
     }
 
+    [Theory]
+    [InlineData(GogUpdateInterval.Hours3, 3)]
+    [InlineData(GogUpdateInterval.Hours6, 6)]
+    [InlineData(GogUpdateInterval.Hours12, 12)]
+    [InlineData(GogUpdateInterval.Hours24, 24)]
+    [InlineData(GogUpdateInterval.Hours48, 48)]
+    [InlineData(GogUpdateInterval.Days7, 168)]
+    [InlineData((GogUpdateInterval)0, 24)]
+    public async Task AutomaticChecks_UseTheSelectedIntervalFromThePersistedTimestamp(GogUpdateInterval interval, int hours)
+    {
+        var clock = new ManualClock();
+        var auth = new StubAuth();
+        var service = CreateService(auth, clock: clock);
+        var snapshot = Snapshot() with { LastCheckedUtc = clock.GetUtcNow(), LastStatus = "up_to_date" };
+        service.SetUpdateInterval(interval, wakeOnShorterInterval: true);
+
+        clock.Advance(TimeSpan.FromHours(hours) - TimeSpan.FromSeconds(1));
+        Assert.Equal(GogUpdateResult.NotDue, await CheckAsync(service, snapshot));
+        Assert.Equal(0, auth.StateReads);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, snapshot));
+        Assert.Equal(1, auth.StateReads);
+    }
+
+    [Fact]
+    public async Task LongerIntervalAppliesImmediatelyAndManualChecksStillBypassIt()
+    {
+        var clock = new ManualClock();
+        var service = CreateService(clock: clock);
+        var snapshot = Snapshot() with { LastCheckedUtc = clock.GetUtcNow().AddHours(-25) };
+        Assert.True(service.IsAutomaticCheckDue(snapshot));
+        service.SetUpdateInterval(GogUpdateInterval.Days7, wakeOnShorterInterval: true);
+
+        Assert.Equal(GogUpdateResult.NotDue, await CheckAsync(service, snapshot));
+        Assert.Equal(GogUpdateResult.Unverified, await CheckAsync(service, snapshot, force: true));
+    }
+
     [Fact]
     public async Task CheckAsync_BackfillsMissingTargetRevisionBeforeTheDailyCheckAndRespectsRetryDeadline()
     {
@@ -386,10 +423,11 @@ public sealed class GogUpdateCheckServiceTests
     {
         var clock = new ManualClock();
         var service = CreateService(clock: clock);
+        service.SetUpdateInterval(GogUpdateInterval.Days7, wakeOnShorterInterval: true);
         var now = clock.GetUtcNow();
         var snapshot = Snapshot() with
         {
-            LastCheckedUtc = now.AddHours(-1),
+            LastCheckedUtc = now.AddDays(-10),
             RetryAfterUtc = now.AddMinutes(15),
             LastStatus = "error"
         };
@@ -417,6 +455,63 @@ public sealed class GogUpdateCheckServiceTests
         }
         finally
         {
+            await service.StopBackgroundChecksAsync().WaitAsync(TestTimeout);
+        }
+    }
+
+    [Fact]
+    public async Task ShorteningTheIntervalWakesTheExistingSweepAndCoalescesChangesDuringACheck()
+    {
+        var clock = new ManualClock();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var followUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        var sweeps = 0;
+        var service = CreateService(getPackage: async (_, _, ct) =>
+        {
+            Interlocked.Increment(ref requests);
+            started.TrySetResult();
+            await release.Task.WaitAsync(ct);
+            return Remote;
+        }, clock: clock);
+        var snapshot = Snapshot() with { LastCheckedUtc = clock.GetUtcNow().AddHours(-7) };
+        var item = new MediaItem("Game");
+        service.StartBackgroundChecks(() =>
+        {
+            if (Interlocked.Increment(ref sweeps) == 3)
+                followUp.TrySetResult();
+            return Task.FromResult<IReadOnlyList<MediaItem>>([item]);
+        }, (_, ct) => service.CheckAsync(snapshot, false, update =>
+        {
+            snapshot = snapshot with { LastCheckedUtc = update.CheckedUtc, LastStatus = update.Status };
+            return Task.CompletedTask;
+        }, IgnoreDlc, ct));
+
+        try
+        {
+            Assert.Equal(TimeSpan.FromMinutes(5), (await clock.NextTimerAsync()).Delay);
+            Assert.Equal(0, Volatile.Read(ref requests));
+            service.SetUpdateInterval(GogUpdateInterval.Hours6, wakeOnShorterInterval: true);
+            await started.Task.WaitAsync(TestTimeout);
+
+            service.SetUpdateInterval(GogUpdateInterval.Hours3, wakeOnShorterInterval: true);
+            service.SetUpdateInterval(GogUpdateInterval.Hours3, wakeOnShorterInterval: true);
+            service.SetUpdateInterval(GogUpdateInterval.Days7, wakeOnShorterInterval: true);
+            Assert.Equal(GogUpdateResult.InFlight, await CheckAsync(service, snapshot, force: true));
+            Assert.Equal(2, Volatile.Read(ref sweeps));
+            release.TrySetResult();
+
+            var throttle = await clock.NextTimerAsync();
+            Assert.Equal(TimeSpan.FromSeconds(2), throttle.Delay);
+            clock.Fire(throttle);
+            await followUp.Task.WaitAsync(TestTimeout);
+            Assert.Equal(GogUpdateResult.NotDue, await CheckAsync(service, snapshot));
+            Assert.Equal(1, Volatile.Read(ref requests));
+        }
+        finally
+        {
+            release.TrySetResult();
             await service.StopBackgroundChecksAsync().WaitAsync(TestTimeout);
         }
     }

@@ -27,6 +27,7 @@ internal sealed partial class DesktopGogWorkflow : DesktopStoreWorkflow
         _gogLaunchDetectionService = launchDetectionService;
         _gogInstallerWorkflowService = installerWorkflowService;
         _gogUpdateChecks = new GogUpdateCheckService(authProvider, installService);
+        ApplyGogUpdateSettings(workspace.Settings.Downloads);
     }
 
     internal Task StopBackgroundChecksAsync() => _gogUpdateChecks.StopBackgroundChecksAsync();

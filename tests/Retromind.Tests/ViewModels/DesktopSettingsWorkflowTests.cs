@@ -47,6 +47,11 @@ public sealed class DesktopSettingsWorkflowTests
             new LibraryHealthService(), retroCachePaths, storeCachePaths);
         using var viewModel = await workflow.CreateViewModelAsync([], gamepadService: null, initialTabIndex: 2);
         Assert.Equal(2, viewModel.SelectedSettingsTabIndex);
+        Assert.Equal(6, viewModel.GogUpdateIntervalOptions.Length);
+        Assert.Equal(3, viewModel.GogUpdateIntervalIndex);
+        viewModel.GogUpdateIntervalIndex = 5;
+        viewModel.GogUpdateIntervalIndex = -1;
+        Assert.Equal(5, viewModel.GogUpdateIntervalIndex);
         Assert.True(viewModel.HasStoredRetroAchievementsApiKey);
         viewModel.RetroAchievementsApiKey = "new-achievement-key";
         Assert.Single(viewModel.Scrapers).ApiKey = "new-scraper-key";
@@ -88,6 +93,7 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(keepNewSecrets ? "new-scraper-key" : "old-scraper-key", Assert.Single(settings.Scrapers).ApiKey);
         var persisted = await settingsService.LoadAsync();
         Assert.Equal(settingsSaved, persisted.UsePortableHomeInAppImage);
+        Assert.Equal(settingsSaved ? GogUpdateInterval.Days7 : GogUpdateInterval.Hours24, persisted.Downloads.GogUpdateCheckInterval);
         Assert.Equal(settingsSaved ? settings.Downloads.GogCleanupConsent : null, persisted.Downloads!.GogCleanupConsent);
         Assert.Equal(!settingsSaved, File.Exists(retroCacheFile));
         Assert.Equal(!settingsSaved, File.Exists(storeCacheFile));

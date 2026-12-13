@@ -28,6 +28,7 @@ public static class DownloadStrings
     public static string Remove => Get("Remove", "Remove from list");
     public static string ExitBusy => Get("ExitBusy", "A store installation or maintenance operation is in progress. Let it finish before closing Retromind or restoring a backup. You can leave Retromind open and close it safely when the operation ends.");
     public static string Mode => Get("Mode", "Automatic game updates");
+    public static string GogUpdateInterval => Get("GogUpdateInterval", "GOG update check interval");
     public static string Window => Get("Window", "Only download within a daily time window");
     public static string WindowFrom => Get("WindowFrom", "Start (local time)");
     public static string WindowTo => Get("WindowTo", "End (local time)");
