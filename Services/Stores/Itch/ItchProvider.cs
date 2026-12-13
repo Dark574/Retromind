@@ -198,7 +198,10 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
         if (id <= 0)
             throw new ItchException(ItchFailure.Authorization);
         var user = ItchJson.Field(profile, "user");
+        var displayName = ItchJson.Text(user, "displayName");
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = ItchJson.Text(user, "username");
         return new StoreAccountInfo(id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ItchJson.Text(user, "displayName") ?? ItchJson.Text(user, "username"), null);
+            string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(), null);
     }
 }

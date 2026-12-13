@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Web;
 using Retromind.Services.Stores.Itch;
+using Retromind.ViewModels;
 
 namespace Retromind.Tests.Services.Stores.Itch;
 
@@ -68,6 +69,58 @@ public sealed class ItchAuthTests : IDisposable
         var error = await Assert.ThrowsAsync<ItchException>(() => oauth.ExchangeAsync(
             "fixture-code", "fixture-verifier", new Uri("http://127.0.0.1:34567/callback"), default));
         Assert.Equal(ItchFailure.Authorization, error.Failure);
+    }
+
+    [Theory]
+    [InlineData("  Fixture Player  ", "fixture-user", "Fixture Player")]
+    [InlineData("", "fixture-user", "fixture-user")]
+    [InlineData(" \t ", "fixture-user", "fixture-user")]
+    [InlineData(null, "fixture-user", "fixture-user")]
+    [InlineData("", " ", "itch.io")]
+    public async Task AccountStatusUsesTheSameNonblankNameForLoginAndOnlineOrOfflineRestore(string? displayName,
+        string username, string expectedName)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var browser = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        using var tokenEndpoint = new HttpClient(new TokenEndpoint(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("""{"access_token":"fixture-token"}""") })));
+        var oauth = new ItchOAuth(tokenEndpoint, async (start, ct) =>
+        {
+            using var begin = await browser.GetAsync(start, ct);
+            var authorization = HttpUtility.ParseQueryString(begin.Headers.Location!.Query);
+            using var callback = await browser.GetAsync(authorization["redirect_uri"] + "?code=fixture-code&state=" + authorization["state"], ct);
+            return callback.IsSuccessStatusCode;
+        });
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
+        var refreshedAt = "2026-10-02T00:00:00Z";
+        var networkError = false;
+        object ButlerProfile(string lastConnected) => new { id = 42L, lastConnected, user = new { displayName, username } };
+        var provider = new ItchProvider(state, oauth, (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) =>
+        {
+            if (method == ItchRpcMethod.UseSavedLogin && networkError)
+                throw new ItchException(ItchFailure.Offline);
+            return Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+            {
+                ItchRpcMethod.Profiles => new { profiles = new[] { ButlerProfile("2026-10-01T00:00:00Z") } },
+                ItchRpcMethod.Login or ItchRpcMethod.UseSavedLogin => new { profile = ButlerProfile(refreshedAt) },
+                _ => throw new InvalidOperationException()
+            }));
+        })));
+        var viewModel = new ItchIntegrationViewModel(provider);
+        var onlineStatus = string.Format(ViewModelBase.T("Itch.Auth.Online", "Signed in as {0}."), expectedName);
+        var offlineStatus = string.Format(ViewModelBase.T("Itch.Auth.OfflineAccount", "Offline · showing the saved account {0}."), expectedName);
+
+        await viewModel.SignInCommand.ExecuteAsync(null).WaitAsync(timeout.Token);
+        Assert.Equal(onlineStatus, viewModel.Status);
+        await viewModel.RefreshCommand.ExecuteAsync(null).WaitAsync(timeout.Token);
+        Assert.Equal(onlineStatus, viewModel.Status);
+
+        refreshedAt = "2026-10-01T00:00:00Z";
+        await viewModel.RefreshCommand.ExecuteAsync(null).WaitAsync(timeout.Token);
+        Assert.Equal(offlineStatus, viewModel.Status);
+        networkError = true;
+        await viewModel.RefreshCommand.ExecuteAsync(null).WaitAsync(timeout.Token);
+        Assert.Equal(offlineStatus, viewModel.Status);
     }
 
     [Fact]

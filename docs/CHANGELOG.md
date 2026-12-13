@@ -58,6 +58,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- The itch.io account status shows your username when your profile has no display name, including when restoring a saved session offline.
 - Hide desktop windows such as the Download Manager and GOG archive while BigMode is open. Downloads and archive checks continue, and returning to the desktop restores the previously visible windows with their current selections.
 - Keep GOG verification findings for each installer set when another set is rechecked. Resume verification for accessible sets and see which paths were skipped. Extra executables beside multipart installers appear separately and can be ignored.
 - Preserve confirmed GOG installer removals when restoring archive metadata, even if the empty version folder was removed. Files added later at the same path remain visible and protected.
