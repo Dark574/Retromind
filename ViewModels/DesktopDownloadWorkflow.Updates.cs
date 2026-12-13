@@ -22,6 +22,8 @@ internal sealed partial class DesktopDownloadWorkflow
 
     private void ShowUpdates(Window owner)
     {
+        if (!CanShowDownloadWindow(owner))
+            return;
         if (_updateWindow is { } existing)
         {
             existing.Activate();
@@ -32,7 +34,7 @@ internal sealed partial class DesktopDownloadWorkflow
         var model = new DownloadUpdatesViewModel(CheckUpdatesAsync, (result, chosen, ct) =>
             QueueUpdatesAsync(dialog, result, chosen, ct));
         dialog.DataContext = model;
-        dialog.Opened += (_, _) => model.Check.Execute(null);
+        StartOnFirstOpen(dialog, () => model.Check.Execute(null));
         dialog.Closed += (_, _) => { model.Cancel.Execute(null); _updateWindow = null; };
         _updateWindow = dialog;
         dialog.Show(owner);
@@ -162,6 +164,8 @@ internal sealed partial class DesktopDownloadWorkflow
 
     private void ShowInstallerPicker(Window owner, string? productId, GogArchiveOfferSnapshot? known)
     {
+        if (!CanShowDownloadWindow(owner))
+            return;
         if (_installerPicker is { } existing)
         {
             if (productId != null && existing.DataContext is GogInstallerPickerViewModel picker)
@@ -186,7 +190,7 @@ internal sealed partial class DesktopDownloadWorkflow
             archiveModel.PropertyChanged += RefreshArchivedGames;
         }
         dialog.DataContext = model;
-        dialog.Opened += (_, _) => model.OpenForProduct(productId, known);
+        StartOnFirstOpen(dialog, () => model.OpenForProduct(productId, known));
         dialog.Closed += (_, _) =>
         {
             if (archiveModel != null)

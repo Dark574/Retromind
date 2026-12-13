@@ -55,6 +55,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Hide the Download Manager and other desktop windows while BigMode is open. Returning to the desktop restores the same windows and preserves their current work and selection.
 - Keep GOG verification findings for each installer set when another set is rechecked. Resume verification for accessible sets and see which paths were skipped. Extra executables beside multipart installers appear separately and can be ignored.
 - Preserve confirmed GOG installer removals when restoring archive metadata, even if the empty version folder was removed. Files added later at the same path remain visible and protected.
 - Resume GOG archive cleanup after a restart or temporary archive interruption, even if the successful download was removed from the queue history. Each DLC keeps its own installation result.

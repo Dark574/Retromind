@@ -21,14 +21,13 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal void ShowDownloads(MediaItem? selected)
     {
+        if (workspace.GetWindow() is not { } owner || !CanShowDownloadWindow(owner))
+            return;
         if (_downloadWindow is { } existing)
         {
             existing.Activate();
             return;
         }
-        if (workspace.GetWindow() is not { } owner)
-            return;
-
         var titles = AllItems().GroupBy(item => item.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().Title, StringComparer.Ordinal);
         var dialog = new DownloadManagerView();
@@ -49,6 +48,8 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal void ShowGogArchive(Window owner, bool showLocalCheck = false)
     {
+        if (!CanShowDownloadWindow(owner))
+            return;
         if (_gogArchiveWindow is { } existing)
         {
             if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
@@ -76,7 +77,7 @@ internal sealed partial class DesktopDownloadWorkflow
         if (libraryHealth != null)
             libraryHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
-        dialog.Opened += (_, _) => model.LoadAssignments.Execute(null);
+        StartOnFirstOpen(dialog, () => model.LoadAssignments.Execute(null));
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gogArchiveWindow, dialog))
@@ -94,12 +95,12 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closing += async (_, closing) =>
         {
             if (closingAfterImport) return;
-            if (waitingForImport || model.CanCancelApprovals)
+            if (waitingForImport || dialog.IsVisible && model.CanCancelApprovals)
             {
                 closing.Cancel = true;
                 return;
             }
-            var pending = model.CancelImportWorkForClose();
+            var pending = model.CancelImportWorkForClose(includeApprovals: !dialog.IsVisible);
             if (pending.Length == 0) return;
             closing.Cancel = true;
             waitingForImport = true;
@@ -122,6 +123,20 @@ internal sealed partial class DesktopDownloadWorkflow
             _gogArchiveWindow = null;
         };
         dialog.Show(owner);
+    }
+
+    private static bool CanShowDownloadWindow(Window owner) =>
+        owner.IsVisible && owner.DataContext is not MainWindowViewModel { FullScreenContent: not null };
+
+    private static void StartOnFirstOpen(Window window, Action start)
+    {
+        window.Opened += Opened;
+
+        void Opened(object? sender, EventArgs args)
+        {
+            window.Opened -= Opened;
+            start();
+        }
     }
 
     private Task ShowArchiveBackupDialogAsync(Window owner, MetadataBackupService backupService, string archiveId)

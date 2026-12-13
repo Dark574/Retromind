@@ -150,12 +150,14 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    internal Task[] CancelImportWorkForClose()
+    internal Task[] CancelImportWorkForClose(bool includeApprovals = false)
     {
         _verificationCancellation?.Record(GogArchiveVerificationCancellationReason.WindowClosing);
         var commands = new[] { FindImportSuggestions, ReviewOpenImports, ContinueImportReview,
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
             IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers };
+        if (includeApprovals)
+            commands = [.. commands, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily];
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
         foreach (var command in running)
             command.Cancel();

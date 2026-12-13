@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Retromind.Helpers;
@@ -61,8 +64,7 @@ internal sealed class DesktopBigModeSession
             if (_shutdownRequested)
                 return;
 
-            prepare?.Invoke();
-            await OpenCoreAsync(createViewModel, generation);
+            await OpenCoreAsync(createViewModel, prepare, generation);
         }
         finally
         {
@@ -70,9 +72,17 @@ internal sealed class DesktopBigModeSession
         }
     }
 
-    private async Task OpenCoreAsync(Func<Theme, BigModeViewModel> createViewModel, long generation)
+    private async Task OpenCoreAsync(Func<Theme, BigModeViewModel> createViewModel, Action? prepare, long generation)
     {
         var window = _getWindow();
+        var desktopWindows = new List<DesktopWindow>();
+        if (window != null)
+            CaptureOwnedWindows(window, desktopWindows);
+
+        // Hiding an owner also hides its dialogs and ends their modal session.
+        if (desktopWindows.Any(item => item.Window.IsDialog))
+            return;
+
         var previousWindowState = window?.WindowState ?? WindowState.Maximized;
         BigModeViewModel? viewModel = null;
         BigModeHostView? host = null;
@@ -80,8 +90,10 @@ internal sealed class DesktopBigModeSession
 
         try
         {
-            if (window != null && previousWindowState != WindowState.FullScreen)
-                window.WindowState = WindowState.FullScreen;
+            prepare?.Invoke();
+            // Hide children first. Avalonia clears ownership on Hide, so keep the original tree.
+            for (var index = desktopWindows.Count - 1; index >= 0; index--)
+                desktopWindows[index].Window.Hide();
 
             // BigMode opens at the virtual root, with its own theme setting.
             var initialThemePath = GetEffectiveThemePath(null);
@@ -97,7 +109,7 @@ internal sealed class DesktopBigModeSession
             var themeSwitcher = new BigModeThemeSwitcher(
                 viewModel, host, initialThemePath, GetEffectiveThemePath, ThemeLoader.LoadTheme,
                 viewModel.PrepareForThemeSwapAsync);
-            presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher, generation);
+            presentation = new Presentation(viewModel, host, previousWindowState, themeSwitcher, generation, desktopWindows);
             var opened = presentation;
 
             viewModel.RequestPlay += item => PlayAsync(opened, item);
@@ -113,6 +125,11 @@ internal sealed class DesktopBigModeSession
             viewModel.RequestClose += () => UiThreadHelper.InvokeAsync(() => CloseOnUiThread(opened, restoreDesktop: true));
 
             viewModel.InvalidatePreviewCaches(stopCurrentPreview: false);
+
+            // Wayland confirms fullscreen asynchronously. Request it only after
+            // the host has opened successfully, so rollback cannot race that request.
+            if (window != null && previousWindowState != WindowState.FullScreen)
+                window.WindowState = WindowState.FullScreen;
         }
         catch
         {
@@ -143,8 +160,7 @@ internal sealed class DesktopBigModeSession
             }
             finally
             {
-                if (window is { WindowState: WindowState.FullScreen } && previousWindowState != WindowState.FullScreen)
-                    window.WindowState = previousWindowState;
+                RestoreDesktopWindows(window, previousWindowState, desktopWindows);
             }
 
             throw;
@@ -168,9 +184,19 @@ internal sealed class DesktopBigModeSession
         var runningTrim = _heapTrim.CancelAndGetRunning();
         try
         {
-            await (_presentation is { } presentation
-                ? CloseOnUiThread(presentation, restoreDesktop: false)
-                : _closeTask);
+            if (_presentation is { } presentation)
+            {
+                await CloseOnUiThread(presentation, restoreDesktop: false);
+                // Hidden windows no longer belong to the main window for shutdown.
+                for (var index = presentation.DesktopWindows.Count - 1; index >= 0; index--)
+                {
+                    var child = presentation.DesktopWindows[index].Window;
+                    if (child.PlatformImpl != null)
+                        RunCleanupStep("BigMode hidden window close", child.Close);
+                }
+            }
+            else
+                await _closeTask;
         }
         finally
         {
@@ -219,10 +245,7 @@ internal sealed class DesktopBigModeSession
 
         try
         {
-            var window = _getWindow();
-            if (window is { WindowState: WindowState.FullScreen } &&
-                presentation.PreviousWindowState != WindowState.FullScreen)
-                window.WindowState = presentation.PreviousWindowState;
+            RestoreDesktopWindows(_getWindow(), presentation.PreviousWindowState, presentation.DesktopWindows);
 
             var synchronized = await _syncDesktopSelection();
             if (synchronized && teardownSucceeded && !_shutdownRequested && _presentation == null)
@@ -231,6 +254,92 @@ internal sealed class DesktopBigModeSession
         catch (Exception ex)
         {
             Debug.WriteLine($"[CoreApp] Could not restore desktop selection: {ex}");
+        }
+    }
+
+    private static void CaptureOwnedWindows(Window owner, List<DesktopWindow> windows)
+    {
+        foreach (var child in owner.OwnedWindows)
+        {
+            if (!child.IsVisible)
+                continue;
+            windows.Add(new(child, owner, child.Position, child.ClientSize, child.WindowState));
+            CaptureOwnedWindows(child, windows);
+        }
+    }
+
+    private void RestoreDesktopWindows(Window? mainWindow, WindowState previousWindowState,
+        IReadOnlyList<DesktopWindow> windows)
+    {
+        if (mainWindow is { WindowState: WindowState.FullScreen } && previousWindowState != WindowState.FullScreen)
+            RunCleanupStep("BigMode main window state", () => mainWindow.WindowState = previousWindowState);
+
+        // Avalonia requires a visible owner when a child is shown again.
+        foreach (var item in windows)
+        {
+            var child = item.Window;
+            if (child.PlatformImpl == null || child.IsVisible || !item.Owner.IsVisible)
+                continue;
+
+            RunCleanupStep("BigMode desktop window restore", () =>
+            {
+                var showActivated = child.ShowActivated;
+                child.SetCurrentValue(Window.ShowActivatedProperty, false);
+                try
+                {
+                    if (item.State == WindowState.Normal)
+                    {
+                        child.Position = item.Position;
+                        RestoreWindowSize(child, item.Size);
+                    }
+                    child.Show(item.Owner);
+                    if (child.WindowState != item.State)
+                        child.WindowState = item.State;
+                    if (item.State == WindowState.Normal && child.WindowDecorations != WindowDecorations.Full &&
+                        child.TryGetPlatformHandle()?.HandleDescriptor == "XID")
+                        RestoreX11SizeAfterMapping(child, item.Size);
+                }
+                finally { child.SetCurrentValue(Window.ShowActivatedProperty, showActivated); }
+            });
+        }
+    }
+
+    private static void RestoreWindowSize(Window window, Size size)
+    {
+        if (!window.SizeToContent.HasFlag(SizeToContent.Width))
+            window.SetCurrentValue(Window.WidthProperty, size.Width);
+        if (!window.SizeToContent.HasFlag(SizeToContent.Height))
+            window.SetCurrentValue(Window.HeightProperty, size.Height);
+    }
+
+    private static void RestoreX11SizeAfterMapping(Window window, Size size)
+    {
+        // X11 reports the client-side decoration adjustment after Show has returned.
+        // Correct that first native resize and let subsequent user resizes through.
+        window.Resized += Resized;
+        window.PropertyChanged += VisibilityChanged;
+        window.Closed += Closed;
+
+        void Resized(object? sender, WindowResizedEventArgs args)
+        {
+            Stop();
+            if (args.Reason == WindowResizeReason.Unspecified && window.IsVisible)
+                RestoreWindowSize(window, size);
+        }
+
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Window.IsVisibleProperty && !window.IsVisible)
+                Stop();
+        }
+
+        void Closed(object? sender, EventArgs args) => Stop();
+
+        void Stop()
+        {
+            window.Resized -= Resized;
+            window.PropertyChanged -= VisibilityChanged;
+            window.Closed -= Closed;
         }
     }
 
@@ -327,8 +436,11 @@ internal sealed class DesktopBigModeSession
         return fallbackThemePath;
     }
 
+    private sealed record DesktopWindow(Window Window, Window Owner, PixelPoint Position, Size Size, WindowState State);
+
     private sealed record Presentation(BigModeViewModel ViewModel, BigModeHostView Host,
-        WindowState PreviousWindowState, BigModeThemeSwitcher ThemeSwitcher, long Generation)
+        WindowState PreviousWindowState, BigModeThemeSwitcher ThemeSwitcher, long Generation,
+        IReadOnlyList<DesktopWindow> DesktopWindows)
     {
         internal bool IsClosing { get; set; }
         internal Task CloseTask { get; set; } = Task.CompletedTask;

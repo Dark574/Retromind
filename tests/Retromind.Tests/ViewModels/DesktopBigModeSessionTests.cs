@@ -439,6 +439,122 @@ public sealed class DesktopBigModeSessionTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DesktopWindowsKeepTheirOwnersAndViewModelsAcrossBigMode(bool nested, bool failToOpen)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            using var windows = new ManagedTestWindows(_ => { });
+            using var fixture = CreateNavigation();
+            var main = windows.Owner;
+            var state = new object();
+            var downloads = new Window { DataContext = state, Width = 640, Height = 410 };
+            var archive = new Window { DataContext = state, Width = 725, Height = 520 };
+            var hidden = new Window();
+            downloads.Show(main);
+            hidden.Show(downloads);
+            hidden.Hide();
+            if (nested)
+                archive.Show(downloads);
+            var downloadSize = downloads.ClientSize;
+            var archiveSize = archive.ClientSize;
+            var closed = 0;
+            downloads.Closed += (_, _) => closed++;
+            archive.Closed += (_, _) => closed++;
+
+            var session = new DesktopBigModeSession(fixture.Settings, () => main, _ => Task.FromResult<LaunchResult?>(null),
+                () => Task.FromResult(true));
+            session.ContentChanged += () =>
+            {
+                if (session.Content == null) return;
+                Assert.False(downloads.IsVisible);
+                Assert.False(archive.IsVisible);
+                Assert.False(hidden.IsVisible);
+                if (failToOpen) throw new InvalidOperationException("Failed to mount the BigMode theme.");
+            };
+
+            try
+            {
+                if (failToOpen)
+                    await Assert.ThrowsAsync<InvalidOperationException>(() => session.OpenAsync(_ => fixture.Vm));
+                else
+                {
+                    await session.OpenAsync(_ => fixture.Vm);
+                    await fixture.CallAsync("RequestBigModeCloseAsync");
+                }
+
+                Assert.Null(session.Content);
+                Assert.Equal(WindowState.Normal, main.WindowState);
+                Assert.True(downloads.IsVisible);
+                Assert.Same(main, downloads.Owner);
+                Assert.Same(state, downloads.DataContext);
+                Assert.Equal(downloadSize, downloads.ClientSize);
+                Assert.Equal(nested, archive.IsVisible);
+                if (nested)
+                {
+                    Assert.Same(downloads, archive.Owner);
+                    Assert.Equal(archiveSize, archive.ClientSize);
+                    Assert.Same(state, archive.DataContext);
+                }
+                Assert.False(hidden.IsVisible);
+                Assert.Equal(0, closed);
+            }
+            finally
+            {
+                await session.ShutdownAsync();
+                if (hidden.PlatformImpl != null) hidden.Close();
+                if (archive.PlatformImpl != null) archive.Close();
+            }
+        }).WaitAsync(TestTimeout);
+    }
+
+    [Fact]
+    public async Task ActiveOwnedModalLeavesTheDesktopIntactAndShutdownClosesHiddenWindows()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = UseTestTheme(temp);
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            using var windows = new ManagedTestWindows(_ => { });
+            using var fixture = CreateNavigation();
+            var main = windows.Owner;
+            var downloads = new Window();
+            var archive = new Window();
+            var confirm = new Window();
+            downloads.Show(main);
+            archive.Show(downloads);
+            var confirmation = confirm.ShowDialog<bool>(archive);
+            var session = new DesktopBigModeSession(fixture.Settings, () => main, _ => Task.FromResult<LaunchResult?>(null),
+                () => throw new InvalidOperationException("Shutdown must not restore the desktop."));
+
+            await session.OpenAsync(_ => throw new InvalidOperationException("BigMode started behind a modal dialog."));
+            Assert.False(session.IsOpen);
+            Assert.True(confirm.IsVisible);
+            Assert.Same(archive, confirm.Owner);
+            Assert.False(confirmation.IsCompleted);
+            confirm.Close(true);
+            Assert.True(await confirmation);
+
+            await session.OpenAsync(_ => fixture.Vm);
+            Assert.False(downloads.IsVisible);
+            Assert.False(archive.IsVisible);
+            var lateConfirmation = DesktopDialogs.ShowConfirmAsync(archive, "Late confirmation");
+            Assert.False(lateConfirmation.IsCompleted);
+            await session.ShutdownAsync();
+            Assert.False(await lateConfirmation);
+            Assert.Null(downloads.PlatformImpl);
+            Assert.Null(archive.PlatformImpl);
+            Assert.Null(session.Content);
+        }).WaitAsync(TestTimeout);
+    }
+
     private static EnvironmentVariableScope UseTestTheme(TemporaryDirectory temp)
     {
         temp.CreateFile(Path.Combine("Themes", ThemeDiscovery.DefaultThemePath),
