@@ -2226,6 +2226,15 @@ SQLite to read that profile's key from Butler's pinned schema. SQLite opens read
 workspace lease and observes its WAL. Local sign-out cancels an active transfer and old jobs cannot authenticate
 with a subsequent login. Only the API origin receives the Authorization header.
 
+The package dialog confirms the full game folder before queueing. It suggests a free title-based folder under
+`Library/itchio` and can choose a different parent with the system folder picker. It requires an unused game
+folder and an existing parent, apart from the standard `Library/itchio` parent which it can create under the
+verified library. The plan stores the confirmed path as data-relative when the portable-path preference applies,
+or absolute otherwise. Its parent marker, inode and device identity must still match when the job runs. Extraction
+directories are siblings of the final directory. The kernel's no-replacement rename protects existing
+files even if the destination becomes occupied after confirmation. A missing or replaced parent holds the job for
+that target. Older plans derive their original `Library/itchio/game-ID` path and continue in place.
+
 External uploads stay unavailable in the picker. It shows the provider's display name and explains the rejection.
 Hosted uploads with inconclusive filenames get a bounded read of the authorized artifact prefix. Retromind checks
 for ZIP, 7z and RAR container signatures or a valid TAR header in a raw, gzip, bzip2 or xz stream. Large
@@ -2234,7 +2243,11 @@ endpoint. Native Linux packages are listed before other selectable packages and 
 numerically within each group. All uploads remain visible.
 
 The common Download Manager owns transfer interruption, rate limits, scheduling and the start of the critical
-installation phase. The verified itch.io Cloudflare R2 mirror issues short-lived SigV4 GET URLs for both hosted and
+installation phase. itch.io keeps each download and its resume information under `State/Downloads/Itch/<job ID>`.
+A verified legacy job directory moves atomically on the same mount or is copied into an unpublished directory and
+synced before replacing the legacy location. The space reserve for downloading is checked on the staging volume.
+The extractor checks its own reserve and expanded size on the installation volume. The verified itch.io Cloudflare
+R2 mirror issues short-lived SigV4 GET URLs for both hosted and
 Wharf packages. Only the six observed signature parameters on that mirror are excluded from the resource hash.
 The origin, object path and other query parameters, including version and part selectors, still bind the identity.
 Other URLs keep their full identity. Retromind checks the saved strong ETag and total size before sending `If-Range`
@@ -2249,10 +2262,21 @@ directory on the selected library volume. The archive reader process uses the Ap
 runtime and a bounded address space. It emits data from an already-open file descriptor. Retromind writes only
 regular files and directories through the same bounded, descriptor-relative path checks for all formats. RAR
 also uses the bundled 7-Zip integrity check and requires a complete end record. Multipart and encrypted archives
-are rejected. A validated launch target and credential-free receipt are published with the directory using a no-replacement rename. All launch paths
-remain relative to the library. Restart can recover that exact publication before touching any source package. The
-ordinary store persistence handoff releases temporary downloads after the matching library installation is durable.
-The extractor consumes a verified local file, which can later come from a separately managed offline archive.
+are rejected. Retromind checks the local `.itch.toml` action paths, arguments and working directory, and uses
+Butler's optional `launchTargets` report as a hint only after validating the extracted file's format and path.
+`Launch.GetTargets` needs a Butler-managed cave. The standalone `butler configure` command also fixes file
+permissions. Retromind performs bounded static inspection of its own extraction candidates and writes execute
+permission only during publication. It can recognize straight-line shell wrappers that prepare the environment or
+working directory and invoke a verified local ELF executable. Helper programs rank below game targets. An
+unambiguous target is selected automatically, with an explicit manual-choice option in the package dialog.
+
+The launch target and credential-free receipt are published with the directory using a no-replacement rename.
+The media item uses paths matching the confirmed installation path's portable or absolute form. The media editor
+shows the resolved installation directory. Restart can recover that exact publication before touching any source
+package. The Download Manager persists a cleanup request after the matching library installation has been saved
+or after final cancellation. It releases the staged files after any active transfer has stopped and retries cleanup
+after a restart if necessary. A pause or recoverable failure keeps the staged package. The extractor consumes a
+verified local file, which can later come from a separately managed offline archive.
 
 ## Automated tests
 

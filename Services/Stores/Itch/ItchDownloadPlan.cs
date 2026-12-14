@@ -10,37 +10,151 @@ using Retromind.Services.Stores;
 namespace Retromind.Services.Stores.Itch;
 
 internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long UploadId, long? BuildId,
-    Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId)
+    Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false)
 {
     internal const string RelativeRoot = "Library/itchio";
+    private const string TargetMarkerName = ".retromind-target.json";
     private sealed record TargetMarker(Guid Id);
     internal bool IsValid => AccountId > 0 && Session != Guid.Empty && UploadId > 0 &&
                              (BuildId == null || BuildId > 0) && TargetId != Guid.Empty && TargetInode != 0 &&
-                             (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId));
+                             (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
+                             (InstallPath == null || IsValidStoredPath(InstallPath));
 
-    internal static ItchDownloadPlan Create(string dataRoot, ItchPackageSelection selection, string? runnerId)
+    internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
+
+    internal bool HasSameDestination(ItchDownloadPlan other, string gameId, string otherGameId) =>
+        TargetInode == other.TargetInode && DeviceMajor == other.DeviceMajor && DeviceMinor == other.DeviceMinor &&
+        FileSystemPathIdentity.Equals(Path.GetFileName(GetInstallPath(gameId)), Path.GetFileName(other.GetInstallPath(otherGameId)));
+
+    private static bool IsValidStoredPath(string path) => path.Length is > 0 and <= 4096 &&
+        path.Trim() == path && !path.Any(char.IsControl) && !path.Contains('\\') &&
+        path.Split('/', StringSplitOptions.RemoveEmptyEntries).All(part => part is not ("." or "..")) &&
+        IsInstallName(Path.GetFileName(path));
+
+    private static bool IsInstallName(string name) => !string.IsNullOrWhiteSpace(name) &&
+        !name.StartsWith('.') && !name.EndsWith(' ') && !name.EndsWith('.') && !name.Contains(':');
+
+    internal static string SuggestInstallPath(string parent, string title, string gameId, Func<string, bool>? reserved = null)
     {
-        StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(dataRoot, "Library"));
-        var target = StoreDirectoryDeletionHelper.PrepareDirectory(Path.Combine(dataRoot, RelativeRoot));
-        var path = Path.Combine(target.Path, ".retromind-target.json");
-        var marker = ItchPackageTransfer.ReadRecord<TargetMarker>(target, path);
-        if (marker == null)
+        var name = new string(title.Select(character => char.IsControl(character) || character is '/' or '\\' or ':' or
+            '<' or '>' or '"' or '|' or '?' or '*' ? '_' : character).Take(60).ToArray()).Trim(' ', '.');
+        if (!IsInstallName(name))
+            name = $"game-{gameId}";
+        for (var index = 1; index <= 1000; index++)
         {
-            marker = new TargetMarker(Guid.NewGuid());
-            ItchPackageTransfer.WriteRecord(target, path, marker);
+            var candidate = Path.Combine(parent, index == 1 ? name : $"{name} ({index})");
+            if (LinuxFileSystemHelper.ReadEntryIdentity(candidate) == null && reserved?.Invoke(candidate) != true)
+                return candidate;
         }
-        var root = target.Entry;
+        throw new ItchException(ItchFailure.TargetOccupied);
+    }
+
+    internal static ItchDownloadPlan Create(string dataRoot, ItchPackageSelection selection, string? runnerId,
+        string? installPath = null, bool preferPortablePath = true,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? selectedParent = null)
+    {
+        var defaultRoot = Path.Combine(dataRoot, RelativeRoot);
+        if (installPath != null)
+            installPath = Path.TrimEndingDirectorySeparator(installPath);
+        if (installPath != null && (!Path.IsPathFullyQualified(installPath) || !IsValidStoredPath(installPath)))
+            throw new ItchException(ItchFailure.TargetUnavailable);
+        installPath = installPath == null ? null : Path.GetFullPath(installPath);
+        var parent = installPath == null ? defaultRoot : Path.GetDirectoryName(installPath)!;
+        StoreDirectoryDeletionHelper.DirectoryIdentity target;
+        if (selectedParent is { } previouslySelected && FileSystemPathIdentity.Equals(previouslySelected.Path, parent))
+        {
+            previouslySelected.Verify();
+            target = previouslySelected;
+        }
+        else if (FileSystemPathIdentity.Equals(parent, defaultRoot) && LinuxFileSystemHelper.ReadEntryIdentity(parent) == null)
+        {
+            var library = StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(dataRoot, "Library"));
+            using var handle = new LinuxFileSystemHelper.DirectoryHandle(library.Path, library.Entry);
+            using var child = handle.CreateChildDirectory("itchio");
+            handle.Flush();
+            target = new(parent, child.Identity);
+        }
+        else
+        {
+            target = StoreDirectoryDeletionHelper.CaptureDirectory(parent);
+        }
+
+        using var root = new LinuxFileSystemHelper.DirectoryHandle(target.Path, target.Entry);
+        if (installPath != null && root.ReadEntry(Path.GetFileName(installPath), out _) != null)
+            throw new ItchException(ItchFailure.TargetOccupied);
+        var marker = ReadTargetMarker(root) ?? CreateTargetMarker(root);
+        target.Verify();
+        var entry = target.Entry;
+        var storedPath = installPath == null ? null : StoreInstallPathHelper.ToStoredPath(installPath, preferPortablePath, dataRoot);
         return new(selection.AccountId, selection.Session, selection.Upload.Id, selection.Upload.BuildId,
-            marker.Id, root.Inode, root.DeviceMajor, root.DeviceMinor, runnerId);
+            marker.Id, entry.Inode, entry.DeviceMajor, entry.DeviceMinor, runnerId, storedPath, SharedStagingOnly: true);
+    }
+
+    private static TargetMarker? ReadTargetMarker(LinuxFileSystemHelper.DirectoryHandle parent)
+    {
+        var entry = parent.ReadRegularFile(TargetMarkerName);
+        if (entry == null)
+            return null;
+        using var file = parent.OpenRegularFile(TargetMarkerName, FileMode.Open, FileAccess.Read, entry, out _);
+        if (file.Length is <= 0 or > 1024)
+            throw new ItchException(ItchFailure.Storage);
+        try
+        {
+            var marker = JsonSerializer.Deserialize<TargetMarker>(file);
+            return marker != null && marker.Id != Guid.Empty ? marker : throw new ItchException(ItchFailure.Storage);
+        }
+        catch (JsonException)
+        {
+            throw new ItchException(ItchFailure.Storage);
+        }
+    }
+
+    private static TargetMarker CreateTargetMarker(LinuxFileSystemHelper.DirectoryHandle parent)
+    {
+        var marker = new TargetMarker(Guid.NewGuid());
+        var temporary = $".retromind-target-{Guid.NewGuid():N}.tmp";
+        LinuxFileSystemHelper.EntryIdentity? entry = null;
+        try
+        {
+            using (var file = parent.OpenRegularFile(temporary, FileMode.CreateNew, FileAccess.Write, null, out var created))
+            {
+                entry = created;
+                JsonSerializer.Serialize(file, marker);
+                file.Flush(flushToDisk: true);
+            }
+            try
+            {
+                parent.PublishNew(temporary, entry.Value, TargetMarkerName);
+                entry = null;
+            }
+            catch (IOException) when (parent.ReadRegularFile(TargetMarkerName) != null)
+            {
+                marker = ReadTargetMarker(parent) ?? throw new ItchException(ItchFailure.TargetUnavailable);
+            }
+            parent.Flush();
+            return marker;
+        }
+        finally
+        {
+            if (entry is { } created)
+                parent.RemoveTemporary(temporary, created);
+        }
     }
 
     internal StoreDirectoryDeletionHelper.DirectoryIdentity OpenTarget(string dataRoot)
     {
-        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(dataRoot, RelativeRoot));
-        var entry = directory.Entry;
-        if (entry.Inode != TargetInode || entry.DeviceMajor != DeviceMajor || entry.DeviceMinor != DeviceMinor ||
-            ItchPackageTransfer.ReadRecord<TargetMarker>(directory, Path.Combine(directory.Path, ".retromind-target.json"))?.Id != TargetId)
+        var storedParent = InstallPath == null ? RelativeRoot : Path.GetDirectoryName(InstallPath);
+        if (!StoreInstallPathHelper.TryResolveStoredPath(string.IsNullOrEmpty(storedParent) ? "." : storedParent,
+                out var fullPath, dataRoot))
             throw new ItchException(ItchFailure.TargetUnavailable);
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(fullPath);
+        var entry = directory.Entry;
+        if (entry.Inode != TargetInode || entry.DeviceMajor != DeviceMajor || entry.DeviceMinor != DeviceMinor)
+            throw new ItchException(ItchFailure.TargetUnavailable);
+        using var parent = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, entry);
+        if (ReadTargetMarker(parent)?.Id != TargetId)
+            throw new ItchException(ItchFailure.TargetUnavailable);
+        directory.Verify();
         return directory;
     }
 }
@@ -68,6 +182,7 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
     bool Linux, bool Windows, ItchUploadStatus Status, string? DisplayName = null, string? ChannelName = null,
     string? Host = null, bool Mac = false, bool Android = false)
 {
+    internal ItchLaunchHint[]? LaunchTargets { get; init; }
     internal DateTimeOffset? CreatedAt { get; init; }
     internal Version? VersionOrder { get; init; }
     internal bool Prerelease { get; init; }
@@ -126,6 +241,7 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
             linux, windows, status, ReadLabel(item, "displayName"), ReadLabel(item, "channelName"),
             ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"))
         {
+            LaunchTargets = ItchLaunchHint.Parse(item),
             VersionOrder = versionOrder,
             Prerelease = prerelease,
             CreatedAt = ItchJson.Field(item, "createdAt") is { ValueKind: JsonValueKind.String } created &&

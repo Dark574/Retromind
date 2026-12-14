@@ -14,6 +14,101 @@ namespace Retromind.Tests.Services;
 public sealed partial class DownloadManagerTests
 {
     [Fact]
+    public async Task ItchCancellationWaitsForTheTransferToDrainAndRetryStartsFresh()
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var manager = new DownloadManagerService(temp.GetPath("State", "downloads.json"), new RecordingErrorService(),
+            TimeProvider.System, itchDataRoot: temp.RootPath);
+        var plan = CreateStagedItchPlan(temp);
+        var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var interrupted = Signal();
+        var drain = Signal();
+        manager.Start(new(), async (execution, ct) =>
+        {
+            var install = new ItchInstallation(temp.RootPath, execution.Job);
+            var work = await install.OpenWorkAsync(install.Target(), ct);
+            File.WriteAllBytes(Path.Combine(work.Path, "package"), [1, 2, 3]);
+            entered.TrySetResult(work.Path);
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+            finally
+            {
+                interrupted.TrySetResult();
+                await drain.Task.WaitAsync(timeout.Token);
+            }
+            return new DownloadOutcome(DownloadState.Queued);
+        });
+        try
+        {
+            Assert.True(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation, platform: "linux", storeGameId: "101", itch: plan));
+            var path = await entered.Task.WaitAsync(timeout.Token);
+            var job = Assert.Single(manager.Snapshot()).Job;
+            Assert.True(manager.Change(job.Id, DownloadAction.Cancel));
+            await interrupted.Task.WaitAsync(timeout.Token);
+            Assert.True(File.Exists(Path.Combine(path, "package")));
+            drain.TrySetResult();
+            while (Directory.Exists(path) || manager.GetFinishingInterruption(job.Id) != null)
+                await Task.Delay(10, timeout.Token);
+            Assert.Equal(DownloadState.Cancelled, Assert.Single(manager.Snapshot()).Job.State);
+            Assert.True(manager.Change(job.Id, DownloadAction.Retry));
+            Assert.NotEqual(job.Id, Assert.Single(manager.Snapshot()).Job.Id);
+        }
+        finally
+        {
+            drain.TrySetResult();
+            await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            manager.Release();
+        }
+    }
+
+    [Fact]
+    public async Task ItchCompletionRetainsStagingUntilThePublishedLibraryConfirmsItAfterRestart()
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var path = temp.GetPath("State", "downloads.json");
+        var plan = CreateStagedItchPlan(temp);
+        var id = Guid.NewGuid();
+        var revision = new string('A', 64);
+        var receipt = new StoreInstallationReceipt(id.ToString("N"), revision, StoreInstallationReceipt.Hash(plan.GetInstallPath("101")));
+        var pending = new DownloadJob(id, "game", DownloadStore.Itch, DownloadKind.Installation, revision, false, false, false,
+            DownloadState.Completed, DownloadReason.SavePending, Platform: "linux", StoreGameId: "101", PendingInstallation: receipt, Itch: plan);
+        using (var store = new DownloadQueueStore(path))
+        {
+            store.Load();
+            store.Save([pending]);
+        }
+        var install = new ItchInstallation(temp.RootPath, pending);
+        var work = await install.OpenWorkAsync(install.Target(), timeout.Token);
+        File.WriteAllBytes(Path.Combine(work.Path, "package"), [1, 2, 3]);
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System, itchDataRoot: temp.RootPath);
+        manager.Start(new(), (_, _) => throw new InvalidOperationException("Completed jobs must not run again."));
+        try
+        {
+            Assert.False(manager.Change(id, DownloadAction.Remove));
+            Assert.True(File.Exists(Path.Combine(work.Path, "package")));
+            manager.SetPublishedInstallations([new("game", DownloadStore.Itch, "101", revision, "linux", Receipt: receipt)]);
+            while (Directory.Exists(work.Path))
+                await Task.Delay(10, timeout.Token);
+            Assert.Equal(DownloadReason.None, Assert.Single(manager.Snapshot()).Job.Reason);
+        }
+        finally
+        {
+            await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            manager.Release();
+        }
+        using var saved = new DownloadQueueStore(path);
+        Assert.Empty(saved.Load().PendingItchCleanup!);
+    }
+
+    private static ItchDownloadPlan CreateStagedItchPlan(TemporaryDirectory temp)
+    {
+        var parent = temp.CreateDirectory("installations");
+        var upload = new ItchUpload(201, null, "game.zip", 100, null, true, false, ItchUploadStatus.Ready);
+        return ItchDownloadPlan.Create(temp.RootPath, new(42, Guid.NewGuid(), upload, "linux"), null, Path.Combine(parent, "Game"));
+    }
+
+    [Fact]
     public async Task ItchResumesSignedTransfersAfterManualGameplayAndWindowPausesAndQueueReload()
     {
         using var temp = new TemporaryDirectory();
@@ -93,7 +188,7 @@ public sealed partial class DownloadManagerTests
             manager = MakeManager();
             await WaitFor(DownloadState.Completed);
             Assert.Equal(job.Id, Assert.Single(manager.Snapshot()).Job.Id);
-            var work = Directory.GetDirectories(temp.GetPath(ItchDownloadPlan.RelativeRoot), ".download-*").Single();
+            var work = temp.GetPath("State", "Downloads", "Itch", job.Id.ToString("N"));
             Assert.Equal(payload, await File.ReadAllBytesAsync(Path.Combine(work, "package"), timeout.Token));
             Assert.Equal([8, 16, 24, 32, 40], offsets.ToArray());
             Assert.Equal(6, issuances);
@@ -115,7 +210,7 @@ public sealed partial class DownloadManagerTests
                 try
                 {
                     var install = new ItchInstallation(temp.RootPath, execution.Job);
-                    var work = install.OpenWork(install.Target());
+                    var work = await install.OpenWorkAsync(install.Target(), ct);
                     var proof = await transfer.DownloadAsync(work, install.Plan, null, "test-credential-123", 0, execution.Progress, ct, reports.Enqueue);
                     Assert.Equal(Convert.ToHexString(SHA256.HashData(payload)), proof.Sha256);
                     return new DownloadOutcome(DownloadState.Completed);

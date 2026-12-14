@@ -12,10 +12,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Models.Stores;
 using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.GameSystems;
 using Retromind.Services.RetroAchievements;
+using Retromind.Services.Stores;
 
 namespace Retromind.ViewModels;
 
@@ -882,6 +884,8 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         LoadPlayStatistics();
         MediaType = _originalItem.MediaType;
         InitializeCustomFieldsFromItem();
+        OnPropertyChanged(nameof(InstalledItchDirectory));
+        OnPropertyChanged(nameof(HasInstalledItchDirectory));
         
         // Load launch configuration
         LauncherPath = _originalItem.LauncherPath;
@@ -936,6 +940,13 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(InheritedGameSystemInfo));
     }
+
+    public string? InstalledItchDirectory =>
+        StoreGameIdentityHelper.TryGetIdentity(_originalItem, out var store, out _) && store == StoreProviderIds.Itch &&
+        StoreInstallPathHelper.TryResolveStoredPath(_originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), out var path)
+            ? path : null;
+    public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
+    public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
 
     private void InitializeCustomFieldsFromItem()
     {

@@ -22,7 +22,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
     internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingArchiveJobs = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogArchiveLibraryCompletion>? PendingArchiveInstalls = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogArchiveLibraryCompletion>? PendingArchiveInstalls = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingItchCleanup = null);
 
     internal QueueState Load()
     {
@@ -52,11 +53,15 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
             if (state?.Jobs is not { } jobs || jobs.Count > Capacity || jobs.Any(job => !IsValid(job)) ||
                 jobs.Select(job => job.Id).Distinct().Count() != jobs.Count ||
                 state.PendingArchiveJobs?.Any(job => !IsValid(job) || !job.HasCleanupCompletion) == true ||
+                state.PendingItchCleanup?.Any(job => !IsValid(job) || !job.HasItchStagingCleanup) == true ||
+                state.PendingItchCleanup?.Select(job => job.Id).Distinct().Count() != state.PendingItchCleanup?.Count ||
+                state.PendingItchCleanup?.Any(pending => jobs.Any(job => job.Id == pending.Id && !job.HasItchStagingCleanup)) == true ||
                 state.PendingArchiveInstalls?.Any(proof => proof?.IsValid != true) == true ||
                 state.PendingArchiveInstalls?.Select(proof => proof.Archive).Distinct().Count() != state.PendingArchiveInstalls?.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
-            if (jobs.Any(job => job.HasCleanupCompletion) || state.PendingArchiveJobs?.Count > 0 ||
+            if (jobs.Any(job => job.HasCleanupCompletion || job.HasItchStagingCleanup) || state.PendingArchiveJobs?.Count > 0 ||
+                state.PendingItchCleanup?.Count > 0 ||
                 state.PendingArchiveInstalls?.Count > 0)
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
@@ -73,13 +78,14 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
     }
 
     internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false,
-        IReadOnlyList<DownloadJob>? pendingArchiveJobs = null, IReadOnlyList<GogArchiveLibraryCompletion>? pendingArchiveInstalls = null)
+        IReadOnlyList<DownloadJob>? pendingArchiveJobs = null, IReadOnlyList<GogArchiveLibraryCompletion>? pendingArchiveInstalls = null,
+        IReadOnlyList<DownloadJob>? pendingItchCleanup = null)
     {
         if (_lease == null)
             throw new InvalidOperationException("The download queue is not open.");
 
         VerifyLease();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls, pendingItchCleanup));
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);

@@ -62,6 +62,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Confirming an itch.io import from a game context menu adds the selected titles to the displayed library category.
+- itch.io downloads keep their pause and resume data under `State/Downloads/Itch`. Retromind checks space on the download and installation drives separately and clears temporary packages after a saved installation or final cancellation.
+- Choose the itch.io installation folder before queueing a game, including on an external drive. The media editor shows the installed folder.
+- Retromind automatically selects clear itch.io launch targets, including recognized scripts that prepare the game runtime. When there are several choices, the picker explains its recommendation.
 - Resume paused itch.io downloads from the saved position when itch.io renews the download link for the same package.
 - Install itch.io games from TAR, TAR.BZ2, TAR.XZ, 7z and supported single-volume RAR archives. The picker shows selectable Linux packages first and sorts recognized versions newest first, keeping historical uploads available.
 - The itch.io package picker shows upload display names and explains why an upload is unavailable, including external hosts. Hosted ZIP and TAR.GZ packages with opaque filenames can be recognized by their contents.

@@ -32,7 +32,7 @@ public sealed class ItchArchiveTests
             false, false, DownloadState.Installing, Platform: "linux", StoreGameId: "101", Itch: plan);
         var install = new ItchInstallation(temp.RootPath, job);
         var root = install.Target();
-        var work = install.OpenWork(root);
+        var work = await install.OpenWorkAsync(root, CancellationToken.None);
         var bytes = ReadFixture("valid", format);
         await File.WriteAllBytesAsync(Path.Combine(work.Path, "package"), bytes);
         var proof = new ItchLocalPackage(bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));

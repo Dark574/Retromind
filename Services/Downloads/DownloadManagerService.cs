@@ -23,6 +23,7 @@ public sealed class DownloadManagerService
     private readonly DownloadQueueStore _store;
     private readonly IErrorService _errors;
     private readonly TimeProvider _time;
+    private readonly string? _itchDataRoot;
     private readonly Dictionary<Guid, DateTimeOffset> _blockedUntil = new();
     private readonly Dictionary<Guid, DownloadProgress> _progress = new();
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
@@ -35,6 +36,8 @@ public sealed class DownloadManagerService
     private Func<DownloadSettings, IReadOnlyList<DownloadJob>, IReadOnlyList<GogArchiveLibraryCompletion>, Func<bool>,
         Task<GogArchiveCompletionRun>>? _archiveHandoff;
     private IReadOnlyList<DownloadJob> _pendingArchiveJobs = [];
+    private IReadOnlyList<DownloadJob> _pendingItchCleanup = [];
+    private DateTimeOffset _itchCleanupRetryAt;
     private IReadOnlyList<GogArchiveLibraryCompletion> _pendingArchiveInstalls = [];
     private ILookup<string, InstalledGameVersion>? _publishedDlcs;
     private bool _hasPublishedLibrary;
@@ -52,14 +55,15 @@ public sealed class DownloadManagerService
         new Dictionary<string, InstalledGameVersion>(StringComparer.Ordinal);
 
     public DownloadManagerService(IErrorService errors)
-        : this(Path.Combine(AppPaths.DataRoot, "State", "downloads.json"), errors, TimeProvider.System) { }
+        : this(Path.Combine(AppPaths.DataRoot, "State", "downloads.json"), errors, TimeProvider.System, itchDataRoot: AppPaths.DataRoot) { }
 
     internal DownloadManagerService(string path, IErrorService errors, TimeProvider time,
-        Action<DownloadQueueCheckpoint>? queueCheckpoint = null)
+        Action<DownloadQueueCheckpoint>? queueCheckpoint = null, string? itchDataRoot = null)
     {
         _store = new DownloadQueueStore(path, queueCheckpoint);
         _errors = errors;
         _time = time;
+        _itchDataRoot = itchDataRoot;
     }
 
     internal event Action? Changed;
@@ -343,6 +347,8 @@ public sealed class DownloadManagerService
                     SetJobs(state.Jobs.ToList());
                     _queuePaused = state.IsPaused;
                     _pendingArchiveJobs = state.PendingArchiveJobs ?? state.Jobs.Where(job => job.HasCleanupCompletion).ToArray();
+                    _pendingItchCleanup = state.PendingItchCleanup ?? state.Jobs.Where(job => job.HasItchStagingCleanup).ToArray();
+                    _itchCleanupRetryAt = default;
                     _pendingArchiveInstalls = state.PendingArchiveInstalls ?? [];
                     _loaded = true;
                 }
@@ -508,9 +514,13 @@ public sealed class DownloadManagerService
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
+            if (itch != null && _jobs.Any(existing => existing.Itch is { } other && !CanRemoveHistory(existing) &&
+                    itch.HasSameDestination(other, job.StoreGameId!, existing.StoreGameId!)))
+                return false;
+
             var matches = _jobs.Where(existing => existing.ArchiveDownload == null && existing.ItemId == itemId && existing.Store == store &&
                 existing.Kind == kind && (store == DownloadStore.Itch || existing.Platform == platform)).ToArray();
-            if (matches.Any(existing => !IsHistory(existing.State) ||
+            if (matches.Any(existing => !CanRemoveHistory(existing) ||
                 automatic && existing.Revision == revision))
                 return false;
 
@@ -518,7 +528,7 @@ public sealed class DownloadManagerService
             var next = _jobs.Except(matches).ToList();
             if (next.Count == DownloadQueueStore.Capacity)
             {
-                var oldestHistory = next.FindIndex(existing => IsHistory(existing.State));
+                var oldestHistory = next.FindIndex(CanRemoveHistory);
                 if (oldestHistory < 0)
                     return false;
                 next.RemoveAt(oldestHistory);
@@ -577,7 +587,7 @@ public sealed class DownloadManagerService
                 next.RemoveAll(job => job.ArchiveDownload?.SameVariant(plan) == true && IsHistory(job.State));
                 if (next.Count == DownloadQueueStore.Capacity)
                 {
-                    var history = next.FindIndex(job => IsHistory(job.State));
+                    var history = next.FindIndex(CanRemoveHistory);
                     if (history < 0)
                         break;
                     next.RemoveAt(history);
@@ -652,7 +662,7 @@ public sealed class DownloadManagerService
                 case DownloadAction.Later when index + 1 < next.Count:
                     (next[index + 1], next[index]) = (next[index], next[index + 1]);
                     break;
-                case DownloadAction.Remove when IsHistory(job.State):
+                case DownloadAction.Remove when CanRemoveHistory(job):
                 case DownloadAction.DiscardRepair when job.State == DownloadState.RepairRequired:
                     next.RemoveAt(index);
                     break;
@@ -676,9 +686,13 @@ public sealed class DownloadManagerService
                     State: DownloadState.Failed, Reason: DownloadReason.SharedInstallDirectory or DownloadReason.UnsafeDirectory }:
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None, Automatic = false };
                     break;
+                case DownloadAction.Retry when job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled }:
+                    // A final cancellation owns the old staging directory until cleanup completes.
+                    next[index] = job with { Id = Guid.NewGuid(), Itch = job.Itch! with { SharedStagingOnly = true },
+                        State = DownloadState.Queued, Reason = DownloadReason.None };
+                    break;
                 case DownloadAction.Resume when job.State == DownloadState.Paused && job.Reason != DownloadReason.Excluded:
                 case DownloadAction.Retry when job.State == DownloadState.Failed || IsWaiting(job.State) ||
-                    job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
                     CanRetryCancelledInstaller(job):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None };
                     break;
@@ -772,6 +786,7 @@ public sealed class DownloadManagerService
             {
                 DownloadJob? next = null;
                 DownloadJob[]? completed = null;
+                IReadOnlyList<DownloadJob>? itchCleanup = null;
                 GogArchiveLibraryCompletion[] installs = [];
                 DownloadSettings settings;
                 TimeSpan? wait = null;
@@ -796,7 +811,15 @@ public sealed class DownloadManagerService
                         else
                             wait = _archiveRetryAt - now;
                     }
-                    if (completed == null)
+                    if (completed == null && _itchDataRoot != null && _pendingItchCleanup.Count != 0)
+                    {
+                        var now = _time.GetUtcNow();
+                        if (_itchCleanupRetryAt <= now)
+                            itchCleanup = _pendingItchCleanup;
+                        else
+                            wait = Earlier(wait, _itchCleanupRetryAt - now);
+                    }
+                    if (completed == null && itchCleanup == null)
                     {
                         var selected = SelectJob(settings);
                         next = selected.Item1;
@@ -806,6 +829,8 @@ public sealed class DownloadManagerService
 
                 if (completed != null)
                     await ProcessArchiveCompletionsAsync(settings, completed, installs, probeVolume).ConfigureAwait(false);
+                else if (itchCleanup != null)
+                    ProcessItchCleanup(itchCleanup);
                 else if (next == null)
                     await WaitForWakeAsync(wait).ConfigureAwait(false);
                 else
@@ -834,6 +859,36 @@ public sealed class DownloadManagerService
         {
             lock (_gate)
                 FailPersistence(ex);
+        }
+    }
+
+    private void ProcessItchCleanup(IReadOnlyList<DownloadJob> jobs)
+    {
+        var released = new HashSet<Guid>();
+        foreach (var job in jobs)
+        {
+            lock (_gate)
+            {
+                if (_stopping || _persistenceFailed)
+                    break;
+            }
+            try
+            {
+                new ItchInstallation(_itchDataRoot!, job).ReleaseStaging();
+                released.Add(job.Id);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ItchException)
+            {
+                Report("Itch.StagingCleanupDeferred", exception, job);
+            }
+        }
+        lock (_gate)
+        {
+            var remaining = _pendingItchCleanup.Where(job => !released.Contains(job.Id)).ToArray();
+            if (released.Count != 0 && Persist(_jobs, _queuePaused, itchCleanup: remaining))
+                _pendingItchCleanup = remaining;
+            if (_pendingItchCleanup.All(job => jobs.Contains(job)))
+                _itchCleanupRetryAt = _time.GetUtcNow() + BlockedRetryDelay;
         }
     }
 
@@ -1190,9 +1245,17 @@ public sealed class DownloadManagerService
         var old = _jobs.Where(job => job.HasCleanupCompletion).ToDictionary(job => job.Id);
         var additions = next.Where(job => job.HasCleanupCompletion && old.GetValueOrDefault(job.Id) != job).ToArray();
         var pending = additions.Length == 0 ? _pendingArchiveJobs : [.. _pendingArchiveJobs, .. additions];
-        if (!Persist(next, _queuePaused, pending, installs))
+        var oldItch = _jobs.Where(job => job.HasItchStagingCleanup).Select(job => job.Id).ToHashSet();
+        var pendingItchIds = _pendingItchCleanup.Select(job => job.Id).ToHashSet();
+        var newItch = next.Where(job => job.HasItchStagingCleanup && !oldItch.Contains(job.Id) &&
+            !pendingItchIds.Contains(job.Id)).ToArray();
+        var itchCleanup = newItch.Length == 0 ? _pendingItchCleanup : [.. _pendingItchCleanup, .. newItch];
+        if (!Persist(next, _queuePaused, pending, installs, itchCleanup))
             return false;
 
+        _pendingItchCleanup = itchCleanup;
+        if (newItch.Length != 0)
+            _itchCleanupRetryAt = default;
         if (additions.Length > 0 || installs?.Any(proof => proof.Published && !_pendingArchiveInstalls.Contains(proof)) == true)
             ScheduleArchiveCleanup();
         _pendingArchiveJobs = pending;
@@ -1206,13 +1269,14 @@ public sealed class DownloadManagerService
     }
 
     private bool Persist(List<DownloadJob> jobs, bool isPaused, IReadOnlyList<DownloadJob>? completions = null,
-        IReadOnlyList<GogArchiveLibraryCompletion>? installs = null)
+        IReadOnlyList<GogArchiveLibraryCompletion>? installs = null, IReadOnlyList<DownloadJob>? itchCleanup = null)
     {
         if (!_loaded || _persistenceFailed)
             return false;
         try
         {
-            _store.Save(jobs, isPaused, completions ?? _pendingArchiveJobs, installs ?? _pendingArchiveInstalls);
+            _store.Save(jobs, isPaused, completions ?? _pendingArchiveJobs, installs ?? _pendingArchiveInstalls,
+                itchCleanup ?? _pendingItchCleanup);
             return true;
         }
         catch (Exception ex)
@@ -1305,6 +1369,8 @@ public sealed class DownloadManagerService
 
     private static bool IsWaiting(DownloadState state) =>
         state is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace or DownloadState.WaitingForGame;
+    private static bool CanRemoveHistory(DownloadJob job) => IsHistory(job.State) && !job.HasUnconfirmedItchInstallation;
+
     private static bool IsHistory(DownloadState state) =>
         state is DownloadState.Completed or DownloadState.Cancelled;
 

@@ -52,6 +52,13 @@ internal sealed record DownloadJob(
     internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
         State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;
 
+    internal bool HasUnconfirmedItchInstallation =>
+        this is { Store: DownloadStore.Itch, State: DownloadState.Completed, Reason: DownloadReason.SavePending };
+
+    internal bool HasItchStagingCleanup => Store == DownloadStore.Itch && Itch != null &&
+        (State == DownloadState.Cancelled || this is { State: DownloadState.Completed, Reason: DownloadReason.None,
+            PendingInstallation: null } && ItchPackageTransfer.IsValidHash(Revision));
+
     internal bool HasCleanupCompletion =>
         State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
         (ArchiveDownload?.CleanupConsent != null || ArchiveInstallConsent != null && OriginalScope != null) ||

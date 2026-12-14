@@ -20,6 +20,7 @@ internal enum ItchFailure
     DownloadDenied,
     TargetUnavailable,
     InsufficientSpace,
+    InsufficientDownloadSpace,
     InvalidPackage,
     TargetOccupied
 }

@@ -68,10 +68,11 @@ internal static partial class LinuxFileSystemHelper
             return OpenChildDirectory(name, entry);
         }
 
-        internal void PublishNewDirectory(string temporary, EntryIdentity created, string target)
+        internal void PublishNewDirectory(string temporary, EntryIdentity created, string target, DirectoryHandle? destination = null)
         {
-            if (!created.IsDirectory || ReadEntry(temporary, out _) != created || ReadEntry(target, out _) != null ||
-                RenameAt2(_handle, temporary, _handle, target, 1) != 0)
+            destination ??= this;
+            if (!created.IsDirectory || ReadEntry(temporary, out _) != created || destination.ReadEntry(target, out _) != null ||
+                RenameAt2(_handle, temporary, destination._handle, target, 1) != 0)
                 throw new IOException($"Could not publish archive directory '{target}'.");
         }
 

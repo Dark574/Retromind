@@ -38,9 +38,22 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
         if (operation == null)
             return;
 
-        var selection = await PickAsync(owner);
-        if (selection == null || !RootItems.Any(root => ContainsNode(root, node)))
+        // The media context menu supplies the displayed projection of the library category.
+        var target = ResolveImportTarget(node);
+        if (target == null)
+        {
+            await ShowImportTargetChangedAsync(owner);
             return;
+        }
+
+        var selection = await PickAsync(owner);
+        if (selection == null)
+            return;
+        if (!ReferenceEquals(target, ResolveImportTarget(target)))
+        {
+            await ShowImportTargetChangedAsync(owner);
+            return;
+        }
 
         var existing = BuildStoreUsageCountByGameId(StoreProviderIds.Itch).Keys.ToHashSet(StringComparer.Ordinal);
         var selected = selection.Where(game => existing.Add(game.StoreGameId)).ToArray();
@@ -48,11 +61,11 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
             return;
 
         var items = Array.ConvertAll(selected, CreateItem);
-        await Workspace.PublishImportAsync(node, items);
+        await Workspace.PublishImportAsync(target, items);
         if (assets == null || !selected.Any(game => game.CoverUri != null))
             return;
 
-        var nodePath = PathHelper.GetNodePath(node, RootItems);
+        var nodePath = PathHelper.GetNodePath(target, RootItems);
         using var coverProgress = new FolderImportProgressViewModel(T("Itch.Import.Covers", "Import itch.io covers"),
             T("Itch.Import.CoversHint", "The selected titles have been added to the library."), T("Itch.Import.Covers", "Import itch.io covers"));
         var coverDialog = new FolderImportProgressView { DataContext = coverProgress };
@@ -80,10 +93,18 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
             {
                 Workspace.MarkLibraryDirty();
                 await SaveData();
-                await RefreshItemPresentationAsync(node);
+                await RefreshItemPresentationAsync(target);
             }
         }
     }
+
+    internal MediaNode? ResolveImportTarget(MediaNode node) =>
+        PathHelper.GetNodeChain(node, RootItems, matchById: true).LastOrDefault();
+
+    private static Task ShowImportTargetChangedAsync(Window owner) => owner.IsVisible
+        ? ShowInfoDialog(owner, T("FolderImport.TargetChanged",
+            "The target category changed while the import was running. Select the destination and import again."))
+        : Task.CompletedTask;
 
     internal async Task<bool> LinkAsync(MediaItem item, Window owner)
     {
@@ -221,7 +242,4 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
             fields[CustomFieldKeyHelper.StoreItchAvailability] = game.Availability.ToString();
         return fields;
     }
-
-    private static bool ContainsNode(MediaNode current, MediaNode sought) => ReferenceEquals(current, sought) ||
-        current.Children.Any(child => ContainsNode(child, sought));
 }

@@ -27,7 +27,7 @@ public sealed class ItchInstallationTests
         Assert.True(DownloadQueueStore.IsValid(job));
         var install = new ItchInstallation(original, job);
         var root = install.Target();
-        var work = install.OpenWork(root);
+        var work = await install.OpenWorkAsync(root, CancellationToken.None);
         var source = Path.Combine(work.Path, "package");
 
         if (tar)
@@ -63,7 +63,7 @@ public sealed class ItchInstallationTests
         Assert.Throws<ItchException>(() => install.Target());
         Assert.False(Directory.Exists(original));
 
-        var gameFolder = Path.Combine(moved, recovery.RelativePath);
+        var gameFolder = Path.Combine(moved, recovery.StoredPath);
         var start = new ProcessStartInfo(Path.Combine(gameFolder, recovered.Launch.Path))
         {
             WorkingDirectory = gameFolder,
@@ -83,8 +83,8 @@ public sealed class ItchInstallationTests
         Assert.Equal(ItchFailure.TargetOccupied, occupied.Failure);
         Assert.Equal("keep", File.ReadAllText(foreign));
 
-        recovery.ReleaseAfterLibrarySave();
-        Assert.False(Directory.Exists(Path.Combine(recovery.Target().Path, Path.GetFileName(work.Path))));
+        new ItchInstallation(moved, job with { State = DownloadState.Completed, Revision = package.Sha256 }).ReleaseStaging();
+        Assert.False(Directory.Exists(Path.Combine(moved, "State", "Downloads", "Itch", job.Id.ToString("N"))));
         Assert.Equal("keep", File.ReadAllText(foreign));
     }
 

@@ -3955,6 +3955,23 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System Wine</value></data>
     <data name="Itch.Install.NoRunner" xml:space="preserve"><value>Configure a Wine or Proton runner before installing a Windows package.</value></data>
     <data name="Itch.Install.ChooseRunner" xml:space="preserve"><value>Select a Windows runner</value></data>
+    <data name="Itch.Install.BrowseDestination" xml:space="preserve"><value>Choose parent folder…</value></data>
+    <data name="Itch.Install.ManualLaunch" xml:space="preserve"><value>Choose the start program manually after download</value></data>
+    <data name="Itch.Install.Destination" xml:space="preserve"><value>Installation path</value></data>
+    <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>This path is already in use. Choose a new game folder.</value></data>
+    <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Enter a full path with an available parent folder.</value></data>
+    <data name="Itch.InstalledDirectory" xml:space="preserve"><value>itch.io installation folder</value></data>
+    <data name="Itch.Launch.Elf" xml:space="preserve"><value>Native Linux program (ELF)</value></data>
+    <data name="Itch.Launch.Windows" xml:space="preserve"><value>Windows program</value></data>
+    <data name="Itch.Launch.Script" xml:space="preserve"><value>Start script</value></data>
+    <data name="Itch.Launch.Setup" xml:space="preserve"><value>Installer or uninstaller unavailable as a start program</value></data>
+    <data name="Itch.Launch.Helper" xml:space="preserve"><value>Helper program</value></data>
+    <data name="Itch.Launch.Wrapper" xml:space="preserve"><value>Prepares the runtime and starts {0}</value></data>
+    <data name="Itch.Launch.Manifest" xml:space="preserve"><value>Declared by the game manifest</value></data>
+    <data name="Itch.Launch.Metadata" xml:space="preserve"><value>Listed in the itch.io launch metadata</value></data>
+    <data name="Itch.Launch.ScriptUnverified" xml:space="preserve"><value>Script purpose could not be verified</value></data>
+    <data name="Itch.Launch.Direct" xml:space="preserve"><value>Starts the program directly</value></data>
+    <data name="Itch.Launch.Recommended" xml:space="preserve"><value>Recommended</value></data>
     <data name="Itch.Install.ChooseExecutable" xml:space="preserve"><value>Select the game executable</value></data>
     <data name="Itch.Install.ConfirmExecutable" xml:space="preserve"><value>Use this executable</value></data>
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>The itch.io sign-in changed. Cancel this order and select the package again.</value></data>

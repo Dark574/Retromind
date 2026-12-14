@@ -72,6 +72,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
         Remove = new AsyncRelayCommand(() => RemoveAsync(confirm),
             () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Remove) &&
+                  !selected.Job.HasUnconfirmedItchInstallation &&
                 selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
         _manager.Changed += OnQueueChanged;
         Refresh();

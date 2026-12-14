@@ -9,7 +9,7 @@ namespace Retromind.Services.Stores;
 /// </summary>
 internal static class StoreInstallPathHelper
 {
-    internal static string ToStoredPath(string installPath, bool preferPortablePath)
+    internal static string ToStoredPath(string installPath, bool preferPortablePath, string? dataRoot = null)
     {
         if (string.IsNullOrWhiteSpace(installPath))
             return string.Empty;
@@ -18,11 +18,14 @@ internal static class StoreInstallPathHelper
         if (!preferPortablePath)
             return trimmed;
 
+        if (dataRoot != null)
+            return StoreMutationSafety.Contains(dataRoot, trimmed) ? Path.GetRelativePath(dataRoot, trimmed) : trimmed;
+
         return PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(trimmed)
                ?? trimmed;
     }
 
-    internal static bool TryResolveStoredPath(string? storedPath, out string fullPath)
+    internal static bool TryResolveStoredPath(string? storedPath, out string fullPath, string? dataRoot = null)
     {
         fullPath = string.Empty;
         if (string.IsNullOrWhiteSpace(storedPath))
@@ -37,7 +40,14 @@ internal static class StoreInstallPathHelper
                 return true;
             }
 
-            return AppPaths.TryResolveDataPathInsideRoot(trimmed, out fullPath);
+            if (dataRoot == null)
+                return AppPaths.TryResolveDataPathInsideRoot(trimmed, out fullPath);
+
+            var candidate = Path.GetFullPath(trimmed, dataRoot);
+            if (!StoreMutationSafety.Contains(dataRoot, candidate))
+                return false;
+            fullPath = candidate;
+            return true;
         }
         catch
         {

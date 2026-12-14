@@ -53,7 +53,11 @@ internal sealed partial class ItchProvider
         }, ct);
 
     internal Task<T> WithDownloadCredentialAsync<T>(long gameId, ItchDownloadPlan plan, string platform,
-        Func<string, long?, CancellationToken, Task<T>> transfer, CancellationToken ct)
+        Func<string, long?, CancellationToken, Task<T>> transfer, CancellationToken ct) =>
+        WithDownloadCredentialAsync(gameId, plan, platform, (key, downloadKey, _, token) => transfer(key, downloadKey, token), ct);
+
+    internal Task<T> WithDownloadCredentialAsync<T>(long gameId, ItchDownloadPlan plan, string platform,
+        Func<string, long?, ItchUpload, CancellationToken, Task<T>> transfer, CancellationToken ct)
     {
         return RunAsync(async (workspace, token) =>
         {
@@ -104,7 +108,7 @@ internal sealed partial class ItchProvider
                         });
                 }
                 transferToken.ThrowIfCancellationRequested();
-                return await transfer(credential, downloadKey, transferToken).ConfigureAwait(false);
+                return await transfer(credential, downloadKey, selectedUpload, transferToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && interrupted.IsCancellationRequested)
             {

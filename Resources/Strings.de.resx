@@ -3957,6 +3957,23 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System-Wine</value></data>
     <data name="Itch.Install.NoRunner" xml:space="preserve"><value>Richte vor der Installation eines Windows-Pakets eine Wine- oder Proton-Version ein.</value></data>
     <data name="Itch.Install.ChooseRunner" xml:space="preserve"><value>Windows-Runner auswählen</value></data>
+    <data name="Itch.Install.BrowseDestination" xml:space="preserve"><value>Übergeordneten Ordner auswählen…</value></data>
+    <data name="Itch.Install.ManualLaunch" xml:space="preserve"><value>Startprogramm nach dem Download manuell auswählen</value></data>
+    <data name="Itch.Install.Destination" xml:space="preserve"><value>Installationspfad</value></data>
+    <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>Dieser Pfad ist bereits belegt. Wähle einen neuen Spielordner.</value></data>
+    <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Gib einen vollständigen Pfad mit einem verfügbaren übergeordneten Ordner ein.</value></data>
+    <data name="Itch.InstalledDirectory" xml:space="preserve"><value>itch.io-Installationsordner</value></data>
+    <data name="Itch.Launch.Elf" xml:space="preserve"><value>Natives Linux-Programm (ELF)</value></data>
+    <data name="Itch.Launch.Windows" xml:space="preserve"><value>Windows-Programm</value></data>
+    <data name="Itch.Launch.Script" xml:space="preserve"><value>Startskript</value></data>
+    <data name="Itch.Launch.Setup" xml:space="preserve"><value>Installations- oder Deinstallationsprogramm. Startauswahl gesperrt.</value></data>
+    <data name="Itch.Launch.Helper" xml:space="preserve"><value>Hilfsprogramm</value></data>
+    <data name="Itch.Launch.Wrapper" xml:space="preserve"><value>Bereitet die Laufzeitumgebung vor und startet {0}</value></data>
+    <data name="Itch.Launch.Manifest" xml:space="preserve"><value>Im Spielmanifest als Startprogramm eingetragen</value></data>
+    <data name="Itch.Launch.Metadata" xml:space="preserve"><value>In den itch.io-Metadaten als Startprogramm aufgeführt</value></data>
+    <data name="Itch.Launch.ScriptUnverified" xml:space="preserve"><value>Funktion des Skripts ist nicht eindeutig</value></data>
+    <data name="Itch.Launch.Direct" xml:space="preserve"><value>Startet das Programm direkt</value></data>
+    <data name="Itch.Launch.Recommended" xml:space="preserve"><value>Empfohlen</value></data>
     <data name="Itch.Install.ChooseExecutable" xml:space="preserve"><value>Startprogramm des Spiels auswählen</value></data>
     <data name="Itch.Install.ConfirmExecutable" xml:space="preserve"><value>Dieses Startprogramm verwenden</value></data>
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>Die itch.io-Anmeldung hat sich geändert. Brich den Auftrag ab und wähle das Paket erneut aus.</value></data>

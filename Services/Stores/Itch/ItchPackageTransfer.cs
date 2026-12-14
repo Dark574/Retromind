@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -16,7 +17,8 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Itch;
 
-internal sealed record ItchLocalPackage(long Length, string Sha256);
+internal sealed record ItchLocalPackage(long Length, string Sha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null);
 
 internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 {
@@ -39,7 +41,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
     })
     { Timeout = ReadTimeout }, new Uri("https://api.itch.io/"));
 
-    private sealed record PartialIdentity(string Resource, string Validator, long Length);
+    internal sealed record PartialIdentity(string Resource, string Validator, long Length);
 
     internal async Task<ItchUpload> ProbeHostedArchiveAsync(ItchUpload upload, long? downloadKey, string credential,
         CancellationToken ct)
@@ -108,7 +110,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 
     internal async Task<ItchLocalPackage> DownloadAsync(StoreDirectoryDeletionHelper.DirectoryIdentity workspace,
         ItchDownloadPlan plan, long? downloadKey, string credential, long bytesPerSecond, Action<DownloadProgress> progress,
-        CancellationToken ct, Action<string>? reportRestart = null)
+        CancellationToken ct, Action<string>? reportRestart = null, ItchLaunchHint[]? launchTargets = null)
     {
         var path = Path.Combine(workspace.Path, "package");
         var identityPath = Path.Combine(workspace.Path, "partial.json");
@@ -186,7 +188,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                     workspace.Verify();
                     if (!StoreDiskSpaceHelper.TryGetAvailableBytes(workspace.Path, out var available) ||
                         available < Math.Max(0, remaining) + StoreDiskSpaceHelper.FreeSpaceReserveBytes)
-                        throw new ItchException(ItchFailure.InsufficientSpace);
+                        throw new ItchException(ItchFailure.InsufficientDownloadSpace);
                     file.Position = offset;
                     var limit = expected ?? Math.Min(MaxPackageBytes, available - StoreDiskSpaceHelper.FreeSpaceReserveBytes);
                     await CopyAsync(partial ?? replacement ?? initial, file, offset, expected, limit, bytesPerSecond, progress, ct).ConfigureAwait(false);
@@ -197,7 +199,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                 file.Flush(flushToDisk: true);
                 file.Position = 0;
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
-                var package = new ItchLocalPackage(file.Length, hash);
+                var package = new ItchLocalPackage(file.Length, hash, launchTargets);
                 WriteRecord(workspace, Path.Combine(workspace.Path, "package.json"), package);
                 DeleteRecord(workspace, identityPath);
                 return package;
@@ -404,7 +406,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                     break;
                 if (total + count > limit)
                     throw new ItchException(expected == null && limit < MaxPackageBytes
-                        ? ItchFailure.InsufficientSpace : ItchFailure.InvalidPackage);
+                        ? ItchFailure.InsufficientDownloadSpace : ItchFailure.InvalidPackage);
                 await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
                 if (limiter != null)
                     await limiter.WaitAsync(count, ct).ConfigureAwait(false);
