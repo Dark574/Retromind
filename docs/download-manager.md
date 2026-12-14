@@ -37,7 +37,8 @@ Excluding a game from automatic updates pauses its queued or active automatic do
 Removing the exclusion resumes jobs paused for this reason and queues any known update that
 was skipped. Manually queued downloads and installations already in progress are unaffected.
 
-**Search for updates** also checks installed itch.io games. Its itch.io results are read-only. Retromind
+**Search for updates** also checks installed itch.io games. You can open the package picker for a confirmed change
+from this list or choose **Update or reinstall** from the game's Store menu. Retromind
 checks the originally installed upload for the same platform and channel. For Wharf it compares the
 installed build with the currently published build. For classic packages it uses comparable HTTP
 validators when available and reports catalogue changes separately. Older classic receipts may lack a
@@ -47,7 +48,15 @@ The search identifies unavailable uploads, offline checks and missing access wit
 To skip itch.io update checks for one game, select it before opening the Download Manager and enable
 **Disable update checks for this game**. The exclusion also applies when you run a manual search. A scheduled
 sweep uses the existing **GOG and itch.io update check interval** when automatic updates are enabled. For
-itch.io this setting enables detection and the update badge. It creates no download or installation jobs.
+itch.io this setting enables detection and the update badge. Queueing a replacement requires an explicit package selection.
+
+itch.io replacements use full packages. The picker offers compatible classic uploads and the available authorized
+history for the installed Wharf upload. It also accepts a local archive. Confirm a downgrade or an archive whose
+version cannot be verified before queueing it. Retromind prepares the package beside the game and exchanges the two
+directories after checking for a running game. It carries forward saves, mods and changed files. For conflicting paths
+you can keep the existing files, use the package files or cancel. Older receipts leave all existing files protected as
+user data. The game path, runner, prefix and launch options carry forward. If those launch settings would point to a
+missing file or folder in the replacement, select a compatible package or adjust the settings before retrying.
 
 If other library entries use a GOG game's folder, Retromind blocks its automatic update.
 Choose **Retry** to prepare the update manually, then choose **Install**. Retromind lists the other

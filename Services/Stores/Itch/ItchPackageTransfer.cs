@@ -46,6 +46,41 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
 
     internal sealed record PartialIdentity(string Resource, string Validator, long Length);
 
+    internal async Task<JsonElement[]> ReadBuildsAsync(long uploadId, long? buildId, long? downloadKey, string credential,
+        CancellationToken ct)
+    {
+        var path = buildId is { } id ? $"builds/{id}" : $"uploads/{uploadId}/builds";
+        if (downloadKey is { } key)
+            path += $"?download_key_id={key.ToString(CultureInfo.InvariantCulture)}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(api, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        request.Headers.UserAgent.ParseAdd("Retromind/itch.io");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw new ItchException(response.StatusCode switch
+                {
+                    HttpStatusCode.Unauthorized => ItchFailure.InvalidCredentials,
+                    HttpStatusCode.Forbidden or HttpStatusCode.NotFound => ItchFailure.DownloadDenied,
+                    _ => ItchFailure.Offline
+                });
+            await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, timeout.Token).ConfigureAwait(false);
+            using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false));
+            return buildId == null ? ItchJson.Items(result.RootElement, "builds").Select(build => build.Clone()).ToArray() :
+                [ItchJson.Field(result.RootElement, "build").Clone()];
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ItchException(ItchFailure.Offline);
+        }
+        catch (HttpRequestException exception) { throw ToTransferError(exception); }
+        catch (JsonException) { throw new ItchException(ItchFailure.Catalog); }
+    }
+
     internal async Task<PartialIdentity?> ReadClassicValidatorAsync(long uploadId, long? downloadKey, string credential,
         CancellationToken ct)
     {
@@ -574,13 +609,13 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         }
     }
 
-    internal static T? ReadRecord<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path) where T : class
+    internal static T? ReadRecord<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path, long maxBytes = 16384) where T : class
     {
         var entry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true);
         if (entry == null)
             return null;
         using var file = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
-        if (file.Length > 16384)
+        if (file.Length > maxBytes)
             throw new ItchException(ItchFailure.Storage);
         try { return JsonSerializer.Deserialize<T>(file); }
         catch (JsonException) { throw new ItchException(ItchFailure.Storage); }

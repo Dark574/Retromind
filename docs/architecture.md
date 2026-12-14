@@ -2309,7 +2309,8 @@ The Download Manager's update search uses the same itch.io check as its backgrou
 GOG and itch.io interval applies to successful checks, including after a Retromind restart. The sweep
 is enabled by an active automatic-update mode. The per-game itch.io exclusion applies to manual searches
 and scheduled checks. Manual and externally hosted package receipts are identified locally and do not
-trigger provider requests. Results for itch.io are read-only and use the existing game update badge and list.
+trigger provider requests. Confirmed itch.io changes use the existing game update badge and list. Selecting one
+opens the same package picker as the explicit update or reinstall action on the game.
 
 The installation receipt must match the item's game ID, receipt token, platform and installed package hash.
 Each sweep opens one Butler session and reads fresh upload metadata once per distinct Game ID. A Wharf
@@ -2328,11 +2329,41 @@ does not provide a provider SHA-256 or identify the bytes in an independent offl
 
 The checker treats stale Butler data, missing permissions, temporary errors and removed uploads as separate
 outcomes. Existing classic receipts without the original provider comparison fields remain unverified. The
-check reads existing game directories and updates library metadata. It creates neither update jobs nor
-archive entries and cannot switch platform or channel. No signed URL or credentials are recorded in receipts.
+check reads existing game directories and updates library metadata. Only an explicit package selection queues an
+itch.io replacement. The selected platform and Wharf upload scope stay fixed. Receipts store credential-free evidence.
 
 See the [deferred external filehost investigation](research/itch-external-filehosts/Entscheidungsbericht.txt)
 for the MEGA and Workupload feasibility results.
+
+### itch.io package replacement and recovery
+
+An explicit update or reinstall pins the existing installation receipt, directory, platform and upload. Wharf
+builds are selected from the authorized history of that upload, using the [provider's per-upload build endpoints](https://github.com/itchio/go-itchio/blob/9da9e84dec25/endpoints_uploads.go#L66).
+The common queue stages and verifies the complete
+package before it extracts the replacement into a job directory alongside the existing game. Versioned receipts
+bind the package to the original files, directories, lengths, SHA-256 values and execute bits. File hashes are
+collected while extracting. A legacy receipt supplies package identity only.
+
+The replacement compares the previous originals, the current tree and the new originals. It adds user files and
+modified originals that can be preserved to the candidate. A collision requires an explicit keep-existing,
+use-package or cancel choice. Old originals absent from the incoming package can be dropped only after proving
+that they are unchanged. Entries without an original-file proof are handled as user data. Preparation never writes
+to the current game. Copying is limited to entries carried forward from the old tree, with a reflink where the
+filesystem supports it. Retromind uses its store and launch guard, tracked gameplay sessions and visible executables
+or working directories under the game path during finalization. It preserves the library's launch and runner settings.
+If the saved executable or working directory would disappear, the user must choose a compatible package or adjust the
+configuration. Existing user symbolic links are copied as links without traversing their targets. Archive links remain
+unsupported. Mounted subtrees, hard links, special files and inaccessible entries stop replacement so that these
+entries remain in the original installation.
+
+Before publishing, Retromind flushes the candidate and a transaction record with both directory identities and
+the observed old tree. One Linux `renameat2` exchange replaces the visible directory, then the parent directory
+is flushed. Recovery recognizes the pre-exchange and post-exchange states by the directory and receipt identities.
+It can rebuild a candidate before the exchange or finish the same library commit after it. The previous tree stays
+in the job's temporary directory until the new library receipt is durable. Cleanup checks that the old tree still
+matches its recorded state before removing it. The cleanup inventory permits already removed entries so a partially
+completed cleanup can resume. An unexpected filesystem identity or a changed old tree stops automatic cleanup. A
+filesystem without atomic exchange leaves the existing installation in place.
 
 ## Automated tests
 

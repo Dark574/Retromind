@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Update or reinstall an itch.io game from its Store menu or the Download Manager. Choose available earlier builds or a local archive, and review conflicts with saves, mods and edited files before replacing the game.
 - See available and unverified itch.io versions in the Download Manager's update search. Disable update checks for individual itch.io games.
 - Download and install supported Linux and Windows itch.io games from the shared Download Manager. Package selection shows the available uploads and versions, and installed games use portable library paths.
 - Filter the itch.io import list to show owned and bundle games only, while keeping your selections.

@@ -13,15 +13,18 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long UploadId, long? BuildId,
     Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchReplacement? Replacement = null)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
     private sealed record TargetMarker(Guid Id);
-    internal bool IsValid => AccountId > 0 && Session != Guid.Empty && UploadId > 0 &&
+    internal bool IsValid => (AccountId > 0 && Session != Guid.Empty ||
+                             AccountId == 0 && Session == Guid.Empty && LocalSource != null && Replacement != null) && UploadId > 0 &&
                              (BuildId == null || BuildId > 0) && TargetId != Guid.Empty && TargetInode != 0 &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
                              (InstallPath == null || IsValidStoredPath(InstallPath)) &&
+                             (Replacement == null || InstallPath != null && SharedStagingOnly && Replacement.IsValid(UploadId, BuildId)) &&
                              (!ExternalDownload || BuildId == null && LocalSource == null && SharedStagingOnly) &&
                              (LocalSource == null || SharedStagingOnly && LocalSource.IsValid);
 
@@ -56,7 +59,8 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
 
     internal static ItchDownloadPlan Create(string dataRoot, ItchPackageSelection selection, string? runnerId,
         string? installPath = null, bool preferPortablePath = true,
-        StoreDirectoryDeletionHelper.DirectoryIdentity? selectedParent = null)
+        StoreDirectoryDeletionHelper.DirectoryIdentity? selectedParent = null, ItchReplacement? replacement = null,
+        string? storedReplacementPath = null)
     {
         var defaultRoot = Path.Combine(dataRoot, RelativeRoot);
         if (installPath != null)
@@ -64,6 +68,10 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
         if (installPath != null && (!Path.IsPathFullyQualified(installPath) || !IsValidStoredPath(installPath)))
             throw new ItchException(ItchFailure.TargetUnavailable);
         installPath = installPath == null ? null : Path.GetFullPath(installPath);
+        if (storedReplacementPath != null && (replacement == null || installPath == null ||
+            !StoreInstallPathHelper.TryResolveStoredPath(storedReplacementPath, out var resolved, dataRoot) ||
+            !FileSystemPathIdentity.Equals(resolved, installPath)))
+            throw new ItchException(ItchFailure.TargetUnavailable);
         var parent = installPath == null ? defaultRoot : Path.GetDirectoryName(installPath)!;
         StoreDirectoryDeletionHelper.DirectoryIdentity target;
         if (selectedParent is { } previouslySelected && FileSystemPathIdentity.Equals(previouslySelected.Path, parent))
@@ -85,14 +93,20 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
         }
 
         using var root = new LinuxFileSystemHelper.DirectoryHandle(target.Path, target.Entry);
-        if (installPath != null && root.ReadEntry(Path.GetFileName(installPath), out _) != null)
-            throw new ItchException(ItchFailure.TargetOccupied);
+        if (installPath != null)
+        {
+            var existing = root.ReadEntry(Path.GetFileName(installPath), out _);
+            if (replacement == null ? existing != null : existing is not { IsDirectory: true } ||
+                existing.Value.Inode != replacement.Inode || existing.Value.MountId != root.Identity.MountId)
+                throw new ItchException(ItchFailure.TargetOccupied);
+        }
         var marker = ReadTargetMarker(root) ?? CreateTargetMarker(root);
         target.Verify();
         var entry = target.Entry;
-        var storedPath = installPath == null ? null : StoreInstallPathHelper.ToStoredPath(installPath, preferPortablePath, dataRoot);
+        var storedPath = storedReplacementPath ?? (installPath == null ? null : StoreInstallPathHelper.ToStoredPath(installPath, preferPortablePath, dataRoot));
         return new(selection.AccountId, selection.Session, selection.Upload.Id, selection.Upload.BuildId,
-            marker.Id, entry.Inode, entry.DeviceMajor, entry.DeviceMinor, runnerId, storedPath, SharedStagingOnly: true);
+            marker.Id, entry.Inode, entry.DeviceMajor, entry.DeviceMinor, runnerId, storedPath, SharedStagingOnly: true,
+            Replacement: replacement);
     }
 
     private static TargetMarker? ReadTargetMarker(LinuxFileSystemHelper.DirectoryHandle parent)
@@ -164,6 +178,16 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     }
 }
 
+internal sealed record ItchReplacement(Guid PreviousJob, string PreviousSha256, ulong Inode, long Upload, long? Build,
+    string? Channel, bool ConfirmedOlder = false)
+{
+    internal bool IsValid(long selectedUpload, long? selectedBuild) => PreviousJob != Guid.Empty && Inode != 0 && Upload > 0 &&
+        ItchPackageTransfer.IsValidHash(PreviousSha256) &&
+        (Channel == null || ItchUpload.ReadDisplayLabel(Channel) == Channel) &&
+        (Build is { } old ? old > 0 && Upload == selectedUpload && selectedBuild is { } build &&
+            (build >= old || ConfirmedOlder) : selectedBuild == null && (Upload == selectedUpload || ConfirmedOlder));
+}
+
 internal enum ItchUploadStatus
 {
     Ready,
@@ -204,6 +228,31 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
     internal string? Label => DisplayName ?? (Filename.Contains('.') ? Filename : ChannelName) ??
                               (Filename.Length > 0 ? Filename : null);
 
+    internal ItchUpload? ForHistoricalBuild(JsonElement build)
+    {
+        var id = ItchJson.Number(build, "id");
+        if (Storage != "build" || id <= 0 || ItchJson.Number(build, "uploadId") != Id ||
+            ItchJson.Text(build, "state") != "completed")
+            return null;
+        var files = ItchJson.Items(build, "files");
+        var full = ArchiveFile(files);
+        if (files.Length != 0 && full.ValueKind == JsonValueKind.Undefined)
+            return null;
+        var version = ReadLabel(build, "userVersion");
+        var (number, prerelease) = ParseVersion(version, "");
+        return this with
+        {
+            BuildId = id,
+            Size = ItchJson.Number(full, "size"),
+            Version = version ?? (ItchJson.Number(build, "version") is > 0 and var buildNumber
+                ? buildNumber.ToString(CultureInfo.InvariantCulture) : null),
+            VersionOrder = number,
+            Prerelease = prerelease,
+            LaunchTargets = null,
+            Status = ItchUploadStatus.Ready
+        };
+    }
+
     internal static ItchUpload Parse(JsonElement item)
     {
         var build = ItchJson.Field(item, "build");
@@ -216,10 +265,7 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
         var linux = HasPlatform(platforms, "linux");
         var windows = HasPlatform(platforms, "windows");
         var archiveFiles = ItchJson.Items(build, "files");
-        var completeArchive = archiveFiles.FirstOrDefault(file =>
-            ItchJson.Text(file, "type") == "archive" &&
-            ItchJson.Text(file, "subType") is null or "" or "default" &&
-            ItchJson.Text(file, "state") is null or "" or "uploaded");
+        var completeArchive = ArchiveFile(archiveFiles);
         var size = ItchJson.Number(item, "size");
         if (size <= 0)
             size = ItchJson.Number(completeArchive, "size");
@@ -292,6 +338,10 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
 
     private static string? ReadLabel(JsonElement item, string name) => ReadDisplayLabel(ItchJson.Text(item, name));
 
+    private static JsonElement ArchiveFile(JsonElement[] files) => files.FirstOrDefault(file =>
+        ItchJson.Text(file, "type") == "archive" && ItchJson.Text(file, "subType") is null or "" or "default" &&
+        ItchJson.Text(file, "state") is null or "" or "uploaded");
+
     private static DateTimeOffset? ReadDate(JsonElement item, string name) =>
         ItchJson.Field(item, name) is { ValueKind: JsonValueKind.String } date && date.TryGetDateTimeOffset(out var value)
             ? value : null;
@@ -307,4 +357,5 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
 }
 
 internal sealed record ItchPackageSelection(long AccountId, Guid Session, ItchUpload Upload, string Platform);
-internal sealed record ItchPackageList(long AccountId, Guid Session, bool RequiresClaim, ItchUpload[] Uploads, Uri? StorePage);
+internal sealed record ItchPackageList(long AccountId, Guid Session, bool RequiresClaim, ItchUpload[] Uploads, Uri? StorePage,
+    bool HistoryUnavailable = false);

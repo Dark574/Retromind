@@ -1,0 +1,242 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
+using Retromind.Services.Stores.Itch;
+using Retromind.Views;
+
+namespace Retromind.ViewModels;
+
+internal sealed partial class DesktopItchWorkflow
+{
+    internal static bool CanReplace(MediaItem? item) => item != null && ItchUpdateTarget.Capture(item) != null;
+
+    internal async Task<bool> QueueReplacementAsync(MediaItem item, Window owner, CancellationToken ct = default)
+    {
+        if (ItchUpdateTarget.Capture(item) is not { } target || Workspace.FindParentNode(item) == null)
+            return false;
+        using var operation = TryBeginStoreOperation();
+        if (operation == null)
+            return false;
+        var dataRoot = AppPaths.DataRoot;
+        if (!StoreInstallPathHelper.TryResolveStoredPath(target.StoredPath, out var path, dataRoot) ||
+            await Task.Run(() => target.ReadReceipt(dataRoot), ct) is not { } previous)
+        {
+            await ShowInfoDialog(owner, T("Itch.Replace.MissingReceipt", "The existing installation receipt or drive is unavailable."));
+            return false;
+        }
+
+        try
+        {
+            var directory = await Task.Run(() => StoreDirectoryDeletionHelper.CaptureDirectory(path), ct);
+            var accountRevision = provider?.AccountRevision;
+            ItchPackageList? packages = null;
+            if (provider != null)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(35));
+                try
+                {
+                    using (BeginBusyCursor(owner))
+                        packages = await provider.GetPackagesAsync(target.GameId, timeout.Token, previous);
+                }
+                catch (ItchException exception)
+                {
+                    await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(exception.Failure));
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(ItchFailure.Offline));
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+
+            var choices = packages == null ? [] : UploadChoices(packages).Where(choice => choice.Value.Platform == previous.Platform &&
+                (choice.Value.Upload.CanUseLocalPackage || choice.Value.Upload.CanProbeExternal)).ToArray();
+            var manualUpload = new ItchUpload(previous.Upload, previous.Build, "", 0, null,
+                previous.Platform == "linux", previous.Platform == "windows", ItchUploadStatus.FormatUnverified,
+                T("Itch.Replace.LocalForInstalled", "Local archive for the installed version"), previous.InstalledUpload?.Channel);
+            choices = [.. choices, new(new(packages?.AccountId ?? 0, packages?.Session ?? Guid.Empty, manualUpload, previous.Platform),
+                manualUpload.DisplayName!)];
+            var published = packages?.Uploads.FirstOrDefault(upload => upload.Id == previous.Upload);
+            var initial = choices.FirstOrDefault(choice => published != null && choice.Value.Upload.Id == published.Id &&
+                choice.Value.Upload.BuildId == published.BuildId && choice.Value.Upload.Supported);
+            var hint = new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap };
+            var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var details = new StackPanel { Spacing = 5, Children = { hint, error } };
+            if (packages?.HistoryUnavailable == true)
+                error.Text = T("Itch.Replace.HistoryUnavailable", "Build history is unavailable. You can still use the published build or a local archive.");
+
+            ItchLocalPackageSource? local = null;
+            var external = false;
+            var selected = await ItchChoiceDialog.ChooseAsync(owner,
+                T("Itch.Replace.Title", "Update or reinstall itch.io game"), choices,
+                T("Itch.Replace.Enqueue", "Queue replacement"), initial, details,
+                canConfirm: choice => choice.Upload.Supported,
+                extraActions:
+                [
+                    new(T("Itch.Install.LocalPackage", "Install local package…"), choice => choice.Upload.CanUseLocalPackage,
+                        async (dialog, choice) =>
+                        {
+                            external = false;
+                            local = await ChooseLocalPackageAsync(dialog, item, previous.Game, choice.Value,
+                                Workspace.Settings.PreferPortableLaunchPaths, message => error.Text = message);
+                            return local != null;
+                        }),
+                    new(T("Itch.Install.QueueExternal", "Check and queue external download"), choice => choice.Upload.CanProbeExternal,
+                        async (dialog, choice) =>
+                        {
+                            try
+                            {
+                                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                timeout.CancelAfter(TimeSpan.FromSeconds(25));
+                                external = await provider!.ProbeExternalPackageAsync(target.GameId,
+                                    BuildPlan(choice.Value, confirmedOlder: NeedsDowngradeConfirmation(choice.Value), source: null,
+                                        externalDownload: true), previous.Platform, timeout.Token);
+                                return external;
+                            }
+                            catch (ItchException exception) { error.Text = ItchIntegrationViewModel.TextFor(exception.Failure); }
+                            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                            { error.Text = ItchIntegrationViewModel.TextFor(ItchFailure.Offline); }
+                            return false;
+                        })
+                ]);
+            ct.ThrowIfCancellationRequested();
+            if (selected == null)
+                return false;
+            var selection = selected.Value;
+            var older = NeedsDowngradeConfirmation(selection);
+            if ((older || local != null) && !await ShowConfirmDialog(owner, older
+                    ? T("Itch.Replace.ConfirmDowngrade", "This package is older or from a different classic upload. Install this version?")
+                    : T("Itch.Replace.ConfirmLocalVersion", "Retromind cannot verify the version of this local archive. Install it even if it is older than the installed package?")))
+                return false;
+            ct.ThrowIfCancellationRequested();
+            if (ItchUpdateTarget.Capture(item) != target || Workspace.FindParentNode(item) == null ||
+                local == null && accountRevision != provider?.AccountRevision)
+                throw new ItchException(ItchFailure.AccountChanged);
+            var plan = await Task.Run(() => BuildPlan(selection, older, local, external), ct);
+            if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Update, platform: previous.Platform,
+                    storeGameId: previous.Game, itch: plan))
+                return true;
+            await ShowInfoDialog(owner, T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
+            return false;
+
+            bool NeedsDowngradeConfirmation(ItchPackageSelection choice) => previous.Build is { } installed
+                ? choice.Upload.BuildId < installed : choice.Upload.Id != previous.Upload;
+
+            ItchDownloadPlan BuildPlan(ItchPackageSelection choice, bool confirmedOlder, ItchLocalPackageSource? source,
+                bool externalDownload)
+            {
+                directory.Verify();
+                var replacement = new ItchReplacement(previous.Job, previous.Sha256, directory.Entry.Inode,
+                    previous.Upload, previous.Build, previous.InstalledUpload?.Channel, confirmedOlder);
+                return ItchDownloadPlan.Create(dataRoot, choice, null, path, replacement: replacement,
+                    storedReplacementPath: target.StoredPath) with { LocalSource = source, ExternalDownload = externalDownload };
+            }
+        }
+        catch (ItchException exception)
+        {
+            await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(exception.Failure));
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(ItchFailure.TargetUnavailable));
+            return false;
+        }
+    }
+
+    private async Task<(ItchInstallReceipt? Receipt, DownloadReason Deferred)> ReplaceInstallationAsync(MediaItem item,
+        ItchInstallation operation, StoreDirectoryDeletionHelper.DirectoryIdentity root,
+        StoreDirectoryDeletionHelper.DirectoryIdentity work, ItchExtractedTree candidate,
+        ItchLocalPackage package, ItchPackageFile source, DownloadExecution execution, CancellationToken ct)
+    {
+        var (old, previous) = await Task.Run(() => operation.OpenPrevious(root), ct);
+        var tree = await Task.Run(() => new ItchReplacementTree(old, previous, candidate, ct), ct);
+        var conflicts = tree.Conflicts;
+        var resolution = ItchConflictResolution.KeepExisting;
+        if (conflicts.Count != 0)
+        {
+            if (CurrentWindow is not { IsVisible: true } owner)
+                return (null, DownloadReason.ItchReplacementConflict);
+            var message = T("Itch.Replace.ConflictHint", "These paths contain user files or changes. Pick how to resolve these conflicts.");
+            var list = new ListBox { ItemsSource = conflicts.Select(conflict => string.Join(" / ", conflict.Existing) + " → " + conflict.Incoming).ToArray(), MaxHeight = 260 };
+            var choices = new ItchChoiceDialog.Choice<ItchConflictResolution>[]
+            {
+                new(ItchConflictResolution.KeepExisting, T("Itch.Replace.KeepExisting", "Keep my files")),
+                new(ItchConflictResolution.UsePackage, T("Itch.Replace.UsePackage", "Replace the listed paths with the package files"))
+            };
+            var selected = await ItchChoiceDialog.ChooseAsync(owner,
+                T("Itch.Replace.Conflicts", "Installation conflicts"), choices,
+                T("Itch.Replace.ApplyChoice", "Apply choice"), choices[0],
+                new StackPanel { Spacing = 5, Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, list } });
+            if (selected == null)
+                return (null, DownloadReason.ItchReplacementConflict);
+            resolution = selected.Value;
+            if (resolution == ItchConflictResolution.UsePackage && !await ShowConfirmDialog(owner,
+                T("Itch.Replace.ConfirmOverwrite", "Replace the listed files and folders, including their contents? Changes at those paths will be lost.")))
+                return (null, DownloadReason.ItchReplacementConflict);
+        }
+        await Task.Run(() => tree.Merge(resolution, ct), ct);
+        ct.ThrowIfCancellationRequested();
+        using var guard = TryBeginStoreOperation();
+        if (guard == null || downloads.IsPlaying(item.Id) || await Task.Run(() => ItchInstallation.IsInUse(old.Path), ct))
+            return (null, DownloadReason.GameActive);
+        if (Workspace.FindParentNode(item) == null || !MatchesPreviousItem(item, operation))
+            throw new ItchException(ItchFailure.TargetOccupied);
+        var shared = await FindSharedInstallGamesAsync(old.Path, item);
+        if (shared is not { Count: 0 })
+            return (null, DownloadReason.ItchSharedDirectory);
+        var launch = await Task.Run(() => ValidateReplacementLaunch(item, old, candidate, previous), ct);
+        ct.ThrowIfCancellationRequested();
+        if (Workspace.FindParentNode(item) == null || !MatchesPreviousItem(item, operation))
+            throw new ItchException(ItchFailure.TargetOccupied);
+        if (!execution.BeginInstallation())
+            return (null, DownloadReason.GameActive);
+        return (await Task.Run(() => operation.PublishReplacement(root, work, candidate, tree, package, launch, source)), DownloadReason.None);
+    }
+
+    private static bool MatchesPreviousItem(MediaItem item, ItchInstallation operation) =>
+        ItchUpdateTarget.Capture(item) is { } actual && actual.StoredPath == operation.StoredPath &&
+        actual.Installation.Platform == operation.Platform && actual.GameId == operation.GameId &&
+        actual.Installation.Receipt?.Token == operation.Plan.Replacement?.PreviousJob.ToString("N") &&
+        actual.Installation.Revision == operation.Plan.Replacement?.PreviousSha256;
+
+    private static ItchLaunchTarget ValidateReplacementLaunch(MediaItem item,
+        StoreDirectoryDeletionHelper.DirectoryIdentity old, ItchExtractedTree candidate, ItchInstallReceipt previous)
+    {
+        var launch = previous.Launch;
+        var configuredFile = item.GetPrimaryLaunchPath();
+        if (StoreInstallPathHelper.TryResolveStoredPath(configuredFile, out var full) && StoreMutationSafety.Contains(old.Path, full))
+            launch = launch with { Path = Path.GetRelativePath(old.Path, full) };
+        if (StoreInstallPathHelper.TryResolveStoredPath(item.WorkingDirectory, out var working) && StoreMutationSafety.Contains(old.Path, working))
+            launch = launch with { Directory = Path.GetRelativePath(old.Path, working) is "." ? "" : Path.GetRelativePath(old.Path, working) };
+        if (!ItchLaunchTarget.IsSafe(launch, candidate.Directory, previous.Platform))
+            throw new ItchException(ItchFailure.ItchLaunchChanged);
+        return launch;
+    }
+
+    internal static void ApplyReplacementReceipt(MediaItem item, ItchInstallReceipt receipt)
+    {
+        var fields = new System.Collections.Generic.Dictionary<string, string>(item.CustomFields, item.CustomFields.Comparer)
+        {
+            [CustomFieldKeyHelper.StoreInstalledVersion] = receipt.Sha256
+        };
+        if (receipt.PackageOrigin == ItchPackageOrigin.Provider)
+            fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
+        else
+            fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
+        fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
+        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
+        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
+        item.CustomFields = fields;
+    }
+}

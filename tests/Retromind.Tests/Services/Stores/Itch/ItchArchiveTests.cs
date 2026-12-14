@@ -39,7 +39,7 @@ public sealed class ItchArchiveTests
         using var source = install.OpenPackage(work);
         await source.HashAsync(proof, null, CancellationToken.None);
         var candidate = install.Extract(root, work, source, CancellationToken.None);
-        var target = Assert.Single(ItchLaunchTarget.Find(candidate, "linux"));
+        var target = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
         var finalPath = Path.Combine(root.Path, install.FinalName);
         Assert.False(Directory.Exists(finalPath));
         install.Publish(root, candidate, proof, target);

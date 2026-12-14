@@ -98,9 +98,9 @@ public sealed class ItchDestinationTests
         await source.HashAsync(package, null, CancellationToken.None);
         var candidate = operation.Extract(root, work, source, CancellationToken.None);
         Assert.Equal(temp.GetPath("State", "Downloads", "Itch"), Path.GetDirectoryName(work.Path));
-        Assert.Equal(disk.RootPath, Path.GetDirectoryName(candidate.Path));
+        Assert.Equal(disk.RootPath, Path.GetDirectoryName(candidate.Directory.Path));
         Assert.False(Directory.Exists(target));
-        var choice = Assert.Single(ItchLaunchTarget.Find(candidate, "linux"));
+        var choice = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
         var receipt = operation.Publish(root, candidate, package, choice);
         Assert.Equal(receipt.Job, operation.Recover(root)?.Job);
         var item = new MediaItem();

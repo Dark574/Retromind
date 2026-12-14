@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace Retromind.Helpers;
@@ -76,6 +77,19 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"Could not publish archive directory '{target}'.");
         }
 
+        internal void ExchangeDirectories(string first, EntryIdentity firstIdentity, string second, EntryIdentity secondIdentity)
+        {
+            if (!firstIdentity.IsDirectory || !secondIdentity.IsDirectory || firstIdentity.MountId != Identity.MountId ||
+                secondIdentity.MountId != Identity.MountId || ReadEntry(first, out _) != firstIdentity ||
+                ReadEntry(second, out _) != secondIdentity || RenameAt2(_handle, first, _handle, second, 2) != 0)
+                throw new IOException($"Could not atomically exchange installation directory '{second}'.");
+        }
+
+        internal static bool TryCloneFile(FileStream source, FileStream destination) =>
+            Ioctl(destination.SafeFileHandle, 0x40049409, source.SafeFileHandle.DangerousGetHandle().ToInt32()) == 0;
+
+        internal void SetMode(UnixFileMode mode) => File.SetUnixFileMode(_handle, mode);
+
         internal void RemoveEmptyChildDirectory(string name, EntryIdentity created)
         {
             if (ReadEntry(name, out _) == created && UnlinkAt(_handle, name, 0x200) != 0)
@@ -103,9 +117,35 @@ internal static partial class LinuxFileSystemHelper
         internal FileStamp ObserveDirectory() => Observe(_handle, "", EmptyPath, directory: true) ??
             throw new IOException("The opened archive directory vanished.");
 
-        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, bool directory = false)
+        internal (FileStamp Stamp, string Target) ReadLink(string name)
         {
-            const uint fields = IdentityFields | 0x0200 | 0x0080 | 0x0040; // size, change time, modification time
+            RequireChildName(name);
+            var before = Observe(_handle, name, NoFollowNoAutomount, symbolicLink: true) ??
+                throw new IOException($"The symbolic link disappeared: '{name}'.");
+            Span<byte> bytes = stackalloc byte[4096];
+            var count = ReadLinkAt(_handle, name, bytes, (nuint)bytes.Length);
+            if (count <= 0 || count == bytes.Length || Observe(_handle, name, NoFollowNoAutomount, symbolicLink: true) != before)
+                throw new IOException($"The symbolic link changed or could not be read: '{name}'.");
+            try { return (before, new UTF8Encoding(false, true).GetString(bytes[..(int)count])); }
+            catch (DecoderFallbackException) { throw new IOException($"The symbolic link has an unsupported target: '{name}'."); }
+        }
+
+        internal void CreateLink(string name, string target)
+        {
+            RequireChildName(name);
+            if (SymlinkAt(target, _handle, name) != 0)
+                throw new IOException($"Could not preserve symbolic link '{name}'.");
+        }
+
+        internal bool RemoveVerifiedLink(string name, FileStamp expected)
+        {
+            RequireChildName(name);
+            return Observe(_handle, name, NoFollowNoAutomount, symbolicLink: true) == expected && UnlinkAt(_handle, name, 0) == 0;
+        }
+
+        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, bool directory = false, bool symbolicLink = false)
+        {
+            const uint fields = IdentityFields | 0x0200 | 0x0080 | 0x0040 | 0x0002; // size, change time, modification time, mode
             if (Statx(fd.DangerousGetHandle().ToInt32(), name, flags, fields, out var status) != 0)
             {
                 var error = Marshal.GetLastPInvokeError();
@@ -115,10 +155,10 @@ internal static partial class LinuxFileSystemHelper
             }
             var identity = ReadIdentity(status, fields, name);
             if (identity.MountId != Identity.MountId ||
-                (directory ? identity != Identity : !identity.IsRegularFile || status.NumberOfLinks != 1))
+                (directory ? identity != Identity : !(symbolicLink ? identity.IsLink : identity.IsRegularFile) || status.NumberOfLinks != 1))
                 throw new IOException($"The archive entry is linked, mounted or has an unexpected type: '{name}'.");
             return new FileStamp(identity, checked((long)status.Size), status.ChangeTimeSeconds, status.ChangeTimeNanoseconds,
-                status.WriteTimeSeconds, status.WriteTimeNanoseconds);
+                status.WriteTimeSeconds, status.WriteTimeNanoseconds, (UnixFileMode)(status.Mode & 0x0fff));
         }
 
         internal EntryIdentity? ReadRegularFile(string name)
@@ -262,7 +302,7 @@ internal static partial class LinuxFileSystemHelper
     }
 
     internal readonly record struct FileStamp(EntryIdentity Identity, long Size, long ChangeSeconds, uint ChangeNanoseconds,
-        long WriteSeconds, uint WriteNanoseconds);
+        long WriteSeconds, uint WriteNanoseconds, UnixFileMode Mode = 0);
 
     internal enum VerifiedFileRemoval { Removed, Missing, Changed, AccessDenied, Busy, Failed }
 
@@ -274,6 +314,15 @@ internal static partial class LinuxFileSystemHelper
 
     [LibraryImport("libc", EntryPoint = "renameat2", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int RenameAt2(SafeFileHandle sourceDirectory, string source, SafeFileHandle targetDirectory, string target, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]
+    private static partial int Ioctl(SafeFileHandle file, nuint request, int sourceFd);
+
+    [LibraryImport("libc", EntryPoint = "readlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial nint ReadLinkAt(SafeFileHandle directory, string name, Span<byte> buffer, nuint size);
+
+    [LibraryImport("libc", EntryPoint = "symlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int SymlinkAt(string target, SafeFileHandle directory, string name);
 
     [LibraryImport("libc", EntryPoint = "mkdirat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int MkdirAt(SafeFileHandle directory, string name, uint mode);

@@ -202,8 +202,9 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
-        _manager.GetFinishingInterruption(job.Id) is not { } interruption ||
-        interruption == DownloadState.Paused && action == DownloadAction.Cancel;
+        (!job.ItchCommitStarted || action is not (DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)) &&
+        (_manager.GetFinishingInterruption(job.Id) is not { } interruption ||
+         interruption == DownloadState.Paused && action == DownloadAction.Cancel);
 
     private async Task Enqueue(DownloadKind kind, string? platform = null)
     {

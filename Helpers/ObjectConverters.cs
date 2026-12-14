@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.BigMode;
 using Retromind.Services.Stores.Itch;
 
@@ -153,15 +154,20 @@ public static class ObjectConverters
         });
 
     /// <summary>
-    /// Returns true for linked GOG or Epic items that still require installation.
+    /// Returns true for games with an available install or replacement action.
     /// </summary>
     public static readonly IValueConverter StoreInstallMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>
         {
             return GogMediaItemStateHelper.CanInstallWithRetromind(item) ||
                    EpicMediaItemStateHelper.CanInstallWithRetromind(item) ||
-                   Retromind.ViewModels.DesktopItchWorkflow.ShouldOfferInstall(item);
+                   Retromind.ViewModels.DesktopItchWorkflow.ShouldOfferInstall(item) ||
+                   Retromind.ViewModels.DesktopItchWorkflow.CanReplace(item);
         });
+
+    public static readonly IValueConverter StoreInstallMenuTitle =
+        new FuncValueConverter<MediaItem?, string>(item => Retromind.ViewModels.DesktopItchWorkflow.CanReplace(item)
+            ? DownloadStrings.ItchReplace : Strings.Button_Install);
 
     public static readonly IValueConverter StoreMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>

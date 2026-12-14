@@ -91,7 +91,7 @@ public sealed class ItchManualInstallationTests
         using var source = install.OpenPackage(work);
         var proof = await source.HashAsync(null, null, CancellationToken.None);
         var candidate = install.Extract(target, work, source, CancellationToken.None);
-        var launch = Assert.Single(ItchLaunchTarget.Find(candidate, "linux"));
+        var launch = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
         File.AppendAllText(archive, "change before publish");
         var bytes = File.ReadAllBytes(archive);
         Assert.Equal(ItchFailure.LocalSourceChanged,

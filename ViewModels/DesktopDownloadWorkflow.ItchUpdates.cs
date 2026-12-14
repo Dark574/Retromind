@@ -11,7 +11,10 @@ using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
-internal sealed record ItchUpdateCheckRow(string Title, ItchUpdateResult Result);
+internal sealed record ItchUpdateCheckRow(string Title, ItchUpdateResult Result, MediaItem? Item = null)
+{
+    internal bool CanQueue => Item != null && Result.State is ItchUpdateState.Available or ItchUpdateState.DifferentBuild;
+}
 
 internal sealed partial class DesktopDownloadWorkflow
 {
@@ -101,7 +104,7 @@ internal sealed partial class DesktopDownloadWorkflow
 
                 var result = accountRevision != provider?.AccountRevision ? new(ItchUpdateState.SignInRequired) :
                     results?.GetValueOrDefault(target) ?? new(ItchUpdateState.Failed);
-                rows.Add(new(item.Title, result));
+                rows.Add(new(item.Title, result, item));
                 item.CustomFields = new(item.CustomFields, item.CustomFields.Comparer)
                 {
                     [CustomFieldKeyHelper.StoreUpdateAvailable] = result.State == ItchUpdateState.Available ? "true" : "false",

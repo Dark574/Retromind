@@ -51,7 +51,7 @@ public sealed class ItchInstallationTests
         await packageFile.HashAsync(package, null, CancellationToken.None);
         var candidate = install.Extract(root, work, packageFile, CancellationToken.None);
         Assert.False(Directory.Exists(Path.Combine(root.Path, install.FinalName)));
-        var target = Assert.Single(ItchLaunchTarget.Find(candidate, "linux"));
+        var target = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
         var proof = install.Publish(root, candidate, package, target);
         Assert.Equal(package.Sha256, proof.Sha256);
 

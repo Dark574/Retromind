@@ -3997,6 +3997,26 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Launch.Recommended" xml:space="preserve"><value>Recommended</value></data>
     <data name="Itch.Install.ChooseExecutable" xml:space="preserve"><value>Select the game executable</value></data>
     <data name="Itch.Install.ConfirmExecutable" xml:space="preserve"><value>Use this executable</value></data>
+    <data name="Downloads.ItchReplace" xml:space="preserve"><value>Update or reinstall…</value></data>
+    <data name="Itch.Replace.MissingReceipt" xml:space="preserve"><value>The existing installation receipt or drive is unavailable.</value></data>
+    <data name="Itch.Replace.LocalForInstalled" xml:space="preserve"><value>Local archive for the installed version</value></data>
+    <data name="Itch.Replace.HistoryUnavailable" xml:space="preserve"><value>Build history is unavailable. You can still use the published build or a local archive.</value></data>
+    <data name="Itch.Replace.Title" xml:space="preserve"><value>Update or reinstall itch.io game</value></data>
+    <data name="Itch.Replace.Enqueue" xml:space="preserve"><value>Queue replacement</value></data>
+    <data name="Itch.Replace.ConfirmDowngrade" xml:space="preserve"><value>This package is older or from a different classic upload. Install this version?</value></data>
+    <data name="Itch.Replace.ConfirmLocalVersion" xml:space="preserve"><value>Retromind cannot verify the version of this local archive. Install it even if it is older than the installed package?</value></data>
+    <data name="Itch.Replace.ConflictHint" xml:space="preserve"><value>These paths contain user files or changes. Pick how to resolve these conflicts.</value></data>
+    <data name="Itch.Replace.KeepExisting" xml:space="preserve"><value>Keep my files</value></data>
+    <data name="Itch.Replace.UsePackage" xml:space="preserve"><value>Replace the listed paths with the package files</value></data>
+    <data name="Itch.Replace.Conflicts" xml:space="preserve"><value>Installation conflicts</value></data>
+    <data name="Itch.Replace.ApplyChoice" xml:space="preserve"><value>Apply choice</value></data>
+    <data name="Itch.Replace.ConfirmOverwrite" xml:space="preserve"><value>Replace the listed files and folders, including their contents? Changes at those paths will be lost.</value></data>
+    <data name="Downloads.Reason.ItchReplacementConflict" xml:space="preserve"><value>Resume the order on the desktop to review the file and folder conflicts.</value></data>
+    <data name="Downloads.Reason.ItchTreeUnsupported" xml:space="preserve"><value>The installation contains hard links, mounts, special files, inaccessible directories or unsupported file attributes. The existing game was preserved.</value></data>
+    <data name="Downloads.Reason.ItchTreeChanged" xml:space="preserve"><value>The installation changed during preparation. Close the game or tools using its folder and retry.</value></data>
+    <data name="Downloads.Reason.ItchLaunchChanged" xml:space="preserve"><value>The replacement cannot use the saved executable or working directory. Adjust the configuration or choose a compatible package.</value></data>
+    <data name="Downloads.Reason.ItchCommitPending" xml:space="preserve"><value>Installation recovery is pending. Reconnect the original drive and retry this order to finish saving the library.</value></data>
+    <data name="Downloads.Reason.ItchSharedDirectory" xml:space="preserve"><value>Another library item may use this folder. Check the directory assignments before retrying.</value></data>
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>The itch.io sign-in changed. Cancel this order and select the package again.</value></data>
     <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io denied access or the selected package is no longer available.</value></data>
     <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>The original installation volume is unavailable or has changed.</value></data>

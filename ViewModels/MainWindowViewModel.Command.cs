@@ -422,7 +422,8 @@ public partial class MainWindowViewModel
         !IsLaunchInProgress &&
         !IsMultiSelectModeActive &&
         (GogMediaItemStateHelper.CanInstallWithRetromind(item) ||
-         EpicMediaItemStateHelper.CanInstallWithRetromind(item) || DesktopItchWorkflow.ShouldOfferInstall(item));
+         EpicMediaItemStateHelper.CanInstallWithRetromind(item) || DesktopItchWorkflow.ShouldOfferInstall(item) ||
+         DesktopItchWorkflow.CanReplace(item));
 
     private bool IsMultiSelectModeActive =>
         _desktopContent.MediaArea?.IsMultiSelectMode == true ||
@@ -782,7 +783,10 @@ public partial class MainWindowViewModel
 
         if (DesktopItchWorkflow.GameId(item) != null)
         {
-            await _itchWorkflow.QueueInstallAsync(item, owner);
+            if (DesktopItchWorkflow.CanReplace(item))
+                await _itchWorkflow.QueueReplacementAsync(item, owner);
+            else
+                await _itchWorkflow.QueueInstallAsync(item, owner);
             return;
         }
 

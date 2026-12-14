@@ -95,7 +95,7 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
                 Refresh, game: offer)).Concat(itchChecks.Where(check => check.Result.State != ItchUpdateState.Current)
                 .OrderBy(check => check.Result.State != ItchUpdateState.Available)
                 .ThenBy(check => check.Title, StringComparer.CurrentCultureIgnoreCase)
-                .Select(check => new Row(check.Title, ItchDetails(check.Result), Refresh))).ToArray();
+                .Select(check => new Row(check.Title, ItchDetails(check.Result), Refresh, itch: check))).ToArray();
             if (_result.Archive is { } snapshot)
             {
                 var titles = snapshot.Comparison.AccountProducts.ToDictionary(product => product.Id, product => product.Title);
@@ -166,20 +166,23 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
         private readonly Action _changed;
         private bool _marked;
 
-        internal Row(string title, string details, Action changed, InstalledUpdateOffer? game = null, GogArchiveUpdatePlan? plan = null)
+        internal Row(string title, string details, Action changed, InstalledUpdateOffer? game = null,
+            GogArchiveUpdatePlan? plan = null, ItchUpdateCheckRow? itch = null)
         {
             Title = title;
             Details = details;
             _changed = changed;
             Game = game;
             Plan = plan;
+            Itch = itch;
         }
 
         public string Title { get; }
         public string Details { get; }
-        public bool CanQueue => Game != null || Plan != null;
+        public bool CanQueue => Game != null || Plan != null || Itch?.CanQueue == true;
         internal InstalledUpdateOffer? Game { get; }
         internal GogArchiveUpdatePlan? Plan { get; }
+        internal ItchUpdateCheckRow? Itch { get; }
         public bool Marked { get => _marked; set { if (SetProperty(ref _marked, CanQueue && value)) _changed(); } }
     }
 }

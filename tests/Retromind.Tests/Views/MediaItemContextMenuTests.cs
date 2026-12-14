@@ -167,6 +167,15 @@ public sealed class MediaItemContextMenuTests
             item.CustomFields[CustomFieldKeyHelper.StoreUpdateAvailable] = "false";
             item.NotifyStorePresentationChanged();
             Assert.False(epicUpdate.IsVisible);
+
+            item.CustomFields[CustomFieldKeyHelper.StoreProviderId] = Retromind.Models.Stores.StoreProviderIds.Itch;
+            item.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = Guid.NewGuid().ToString("N");
+            item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = new string('A', 64);
+            item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "linux";
+            item.NotifyStorePresentationChanged();
+            Assert.True(install.IsVisible);
+            Assert.Equal(Retromind.Resources.DownloadStrings.ItchReplace, install.Header);
+            Assert.Single(Items(menu), i => ReferenceEquals(i.Command, commands.InstallStoreItemCommand));
             Assert.Same(menu, controller.Menu);
             controller.Close();
         });

@@ -344,7 +344,7 @@ public partial class App : Application
                 gogCometSessionService,
                 gogPlaytimeSyncService,
                 errorService,
-                provider.GetRequiredService<DownloadManagerService>().BeginGameplaySession);
+                beginItemGameplaySession: provider.GetRequiredService<DownloadManagerService>().BeginGameplaySession);
         });
         services.AddSingleton<ImportService>();
         services.AddSingleton<StoreImportService>();

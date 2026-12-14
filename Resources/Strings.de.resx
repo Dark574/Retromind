@@ -3999,6 +3999,26 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Launch.Recommended" xml:space="preserve"><value>Empfohlen</value></data>
     <data name="Itch.Install.ChooseExecutable" xml:space="preserve"><value>Startprogramm des Spiels auswählen</value></data>
     <data name="Itch.Install.ConfirmExecutable" xml:space="preserve"><value>Dieses Startprogramm verwenden</value></data>
+    <data name="Downloads.ItchReplace" xml:space="preserve"><value>Aktualisieren oder neu installieren…</value></data>
+    <data name="Itch.Replace.MissingReceipt" xml:space="preserve"><value>Der Installationsnachweis oder Datenträger ist nicht verfügbar.</value></data>
+    <data name="Itch.Replace.LocalForInstalled" xml:space="preserve"><value>Lokales Archiv für die installierte Version</value></data>
+    <data name="Itch.Replace.HistoryUnavailable" xml:space="preserve"><value>Der Build-Verlauf ist nicht verfügbar. Verwende den veröffentlichten Build oder ein lokales Archiv.</value></data>
+    <data name="Itch.Replace.Title" xml:space="preserve"><value>itch.io-Spiel aktualisieren oder neu installieren</value></data>
+    <data name="Itch.Replace.Enqueue" xml:space="preserve"><value>Installation einreihen</value></data>
+    <data name="Itch.Replace.ConfirmDowngrade" xml:space="preserve"><value>Dieses Paket ist älter oder stammt aus einem anderen klassischen Upload. Diese Version installieren?</value></data>
+    <data name="Itch.Replace.ConfirmLocalVersion" xml:space="preserve"><value>Die Version dieses lokalen Archivs ist nicht überprüfbar. Auch dann installieren, wenn es älter als das installierte Paket ist?</value></data>
+    <data name="Itch.Replace.ConflictHint" xml:space="preserve"><value>Diese Pfade enthalten Benutzerdateien oder Änderungen. Wähle, wie Retromind die Konflikte behandeln soll.</value></data>
+    <data name="Itch.Replace.KeepExisting" xml:space="preserve"><value>Eigene Dateien behalten</value></data>
+    <data name="Itch.Replace.UsePackage" xml:space="preserve"><value>Aufgeführte Pfade durch Paketdateien ersetzen</value></data>
+    <data name="Itch.Replace.Conflicts" xml:space="preserve"><value>Installationskonflikte</value></data>
+    <data name="Itch.Replace.ApplyChoice" xml:space="preserve"><value>Auswahl anwenden</value></data>
+    <data name="Itch.Replace.ConfirmOverwrite" xml:space="preserve"><value>Die aufgeführten Dateien und Ordner einschließlich ihres Inhalts ersetzen? Änderungen an diesen Pfaden gehen verloren.</value></data>
+    <data name="Downloads.Reason.ItchReplacementConflict" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um Datei- und Ordnerkonflikte zu prüfen.</value></data>
+    <data name="Downloads.Reason.ItchTreeUnsupported" xml:space="preserve"><value>Die Installation enthält harte Links, Einhängepunkte, Sonderdateien, unzugängliche Ordner oder nicht unterstützte Dateiattribute. Das vorhandene Spiel bleibt erhalten.</value></data>
+    <data name="Downloads.Reason.ItchTreeChanged" xml:space="preserve"><value>Die Installation wurde während der Vorbereitung verändert. Schließe das Spiel und Programme, die den Ordner verwenden, und versuche es erneut.</value></data>
+    <data name="Downloads.Reason.ItchLaunchChanged" xml:space="preserve"><value>Das Paket passt nicht zum gespeicherten Startprogramm oder Arbeitsverzeichnis. Passe die Konfiguration an oder wähle ein kompatibles Paket.</value></data>
+    <data name="Downloads.Reason.ItchCommitPending" xml:space="preserve"><value>Die Wiederherstellung steht aus. Verbinde den ursprünglichen Datenträger und wiederhole diesen Auftrag, um die Bibliothek zu speichern.</value></data>
+    <data name="Downloads.Reason.ItchSharedDirectory" xml:space="preserve"><value>Ein anderer Bibliothekseintrag verwendet möglicherweise diesen Ordner. Prüfe die Verzeichniszuordnungen und versuche es erneut.</value></data>
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>Die itch.io-Anmeldung hat sich geändert. Brich den Auftrag ab und wähle das Paket erneut aus.</value></data>
     <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io hat den Zugriff verweigert oder das ausgewählte Paket ist nicht mehr verfügbar.</value></data>
     <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>Das ursprüngliche Installationsmedium ist nicht verfügbar oder wurde geändert.</value></data>

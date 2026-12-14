@@ -29,7 +29,7 @@ public sealed class LauncherService
     private readonly LaunchEnvironmentService _launchEnvironmentService;
     private readonly WinePrefixService _winePrefixService;
     private readonly LaunchProcessService _launchProcessService;
-    private readonly Func<bool, IDisposable>? _beginGameplaySession;
+    private readonly Func<string, bool, IDisposable>? _beginGameplaySession;
     private readonly ProtonPrefixRelocationService _protonPrefixRelocationService;
     private readonly SteamProcessTrackingService _steamProcessTrackingService;
     private readonly IGogCometSessionService? _gogCometSessionService;
@@ -91,7 +91,8 @@ public sealed class LauncherService
         IGogCometSessionService? gogCometSessionService,
         IGogPlaytimeSyncService? gogPlaytimeSyncService,
         IErrorService? errorService = null,
-        Func<bool, IDisposable>? beginGameplaySession = null)
+        Func<bool, IDisposable>? beginGameplaySession = null,
+        Func<string, bool, IDisposable>? beginItemGameplaySession = null)
     {
         _libraryRootPath = libraryRootPath ?? throw new ArgumentNullException(nameof(libraryRootPath));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -107,7 +108,7 @@ public sealed class LauncherService
         _gogCometSessionService = gogCometSessionService;
         _gogPlaytimeSyncService = gogPlaytimeSyncService;
         _errorService = errorService;
-        _beginGameplaySession = beginGameplaySession;
+        _beginGameplaySession = beginItemGameplaySession ?? (beginGameplaySession == null ? null : (_, selected) => beginGameplaySession(selected));
         _gogCometLaunches = new GogCometLaunches(errorService);
     }
 
@@ -531,7 +532,7 @@ public sealed class LauncherService
             if (gameplaySession == null && _beginGameplaySession is { } begin &&
                 !cancellationToken.IsCancellationRequested && !IsShuttingDown)
                 gameplaySession = TryAfterStart<IDisposable?>("BeginGameplaySession",
-                    () => begin(pauseDownloadsForItem), fallback: null);
+                    () => begin(item.Id, pauseDownloadsForItem), fallback: null);
         }
     }
 

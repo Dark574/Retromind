@@ -98,12 +98,14 @@ public sealed class DownloadManagerService
         _ => false
     };
 
-    internal IDisposable BeginGameplaySession(bool selected)
+    internal IDisposable BeginGameplaySession(bool selected) => BeginGameplaySession(null, selected);
+
+    internal IDisposable BeginGameplaySession(string? itemId, bool selected)
     {
         lock (_gate)
         {
             var wasPaused = GameplayPauseApplies;
-            var session = new GameplaySession(this, selected);
+            var session = new GameplaySession(this, selected, itemId);
             _gameplaySessions.Add(session);
             if (!wasPaused && GameplayPauseApplies)
             {
@@ -119,9 +121,22 @@ public sealed class DownloadManagerService
         lock (_gate)
         {
             var wasPaused = GameplayPauseApplies;
-            if (_gameplaySessions.Remove(session) && wasPaused && !GameplayPauseApplies)
+            if (!_gameplaySessions.Remove(session))
+                return;
+            var readyReplacement = false;
+            foreach (var job in _jobs.Where(job => job.Itch?.Replacement != null && job.State == DownloadState.WaitingForGame &&
+                         job.ItemId == session.ItemId && !IsPlayingLocked(job.ItemId)))
+                readyReplacement |= _blockedUntil.Remove(job.Id);
+            if (readyReplacement || wasPaused && !GameplayPauseApplies)
                 Notify();
         }
+    }
+
+    private bool IsPlayingLocked(string itemId) => _gameplaySessions.Any(session => session.ItemId == itemId);
+
+    internal bool IsPlaying(string itemId)
+    {
+        lock (_gate) return IsPlayingLocked(itemId);
     }
 
     private void InterruptForGameplay()
@@ -274,6 +289,7 @@ public sealed class DownloadManagerService
     private static bool CanReconcileInstallation(DownloadJob job, InstalledGameVersion installed)
     {
         if (job.Kind != DownloadKind.Update || IsHistory(job.State) ||
+            job.Store == DownloadStore.Itch && installed.Receipt?.Token != job.Id.ToString("N") ||
             job.ItemId != installed.ItemId || job.Store != installed.Store ||
             (job.Platform ?? installed.PreviousPlatform ?? installed.Platform) != installed.Platform ||
             job.StoreGameId != null && job.StoreGameId != installed.StoreGameId)
@@ -621,6 +637,8 @@ public sealed class DownloadManagerService
             if (index < 0)
                 return false;
             var job = _jobs[index];
+            if (job.ItchCommitStarted && action is DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)
+                return false;
             if (_active is { } active && active.Id == id)
             {
                 if (active.Installing || action is not (DownloadAction.Pause or DownloadAction.Cancel))
@@ -949,6 +967,8 @@ public sealed class DownloadManagerService
             if (!IsWaiting(job.State) || _queuePaused && !CanRunDuringQueuePause(job) ||
                 job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.Disabled)
                 continue;
+            if (job.Itch?.Replacement != null && job.State == DownloadState.WaitingForGame && IsPlayingLocked(job.ItemId))
+                continue;
             var retry = job.RetryAt ?? _blockedUntil.GetValueOrDefault(job.Id);
             if (retry > now)
             {
@@ -984,7 +1004,7 @@ public sealed class DownloadManagerService
     {
         using var cancellation = new CancellationTokenSource();
         var active = _active!;
-        var mayInstall = job.Kind == DownloadKind.Installation || job.InstallRequested ||
+        var mayInstall = job.Kind == DownloadKind.Installation || job.InstallRequested || job.Itch?.Replacement != null ||
                          job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall;
         var execution = new DownloadExecution(job, settings, mayInstall,
             progress => ReportProgress(active, progress), () => BeginInstallation(active, job, cancellation.Token));
@@ -1084,6 +1104,10 @@ public sealed class DownloadManagerService
             if (finished.PreparedDlcs != null && (!finished.InstallRequested ||
                 finished.State is DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled or DownloadState.RepairRequired))
                 finished = finished with { PreparedDlcs = null };
+            if (job.Itch?.Replacement != null)
+                finished = finished with { ItchCommitStarted = finished.State != DownloadState.Completed &&
+                    (job.ItchCommitStarted || active.Installing && outcome.Reason is DownloadReason.ItchCommitPending or DownloadReason.InstallInterrupted) };
+
             if (finished.State is DownloadState.WaitingForSpace or DownloadState.WaitingForGame)
                 _blockedUntil[job.Id] = _time.GetUtcNow() + BlockedRetryDelay;
             else
@@ -1149,7 +1173,9 @@ public sealed class DownloadManagerService
         catch (Exception ex)
         {
             Report("Downloads.JobFailed", ex, execution.Job);
-            return IsInstalling
+            return IsInstalling && execution.Job.Itch?.Replacement != null
+                ? new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchCommitPending)
+                : IsInstalling
                 ? new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.InstallInterrupted)
                 : new DownloadOutcome(DownloadState.Failed, ex is System.Net.Http.HttpRequestException or TimeoutException
                     ? DownloadReason.NetworkFailure : DownloadReason.OperationFailed);
@@ -1160,7 +1186,7 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
         {
-            if (GameplayPauseApplies || active.StopForGameplay)
+            if (GameplayPauseApplies || active.StopForGameplay || job.Itch?.Replacement != null && IsPlayingLocked(job.ItemId))
             {
                 active.InstallationDeferredForGameplay = true;
                 return false;
@@ -1174,7 +1200,8 @@ public sealed class DownloadManagerService
                 return false;
 
             active.Installing = true;
-            if (!Update(job with { State = DownloadState.Installing, Reason = DownloadReason.None }))
+            if (!Update(job with { State = DownloadState.Installing, Reason = DownloadReason.None,
+                    ItchCommitStarted = job.Itch?.Replacement != null }))
             {
                 active.Installing = false;
                 return false;
@@ -1369,7 +1396,7 @@ public sealed class DownloadManagerService
 
     private static bool IsWaiting(DownloadState state) =>
         state is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace or DownloadState.WaitingForGame;
-    private static bool CanRemoveHistory(DownloadJob job) => IsHistory(job.State) && !job.HasUnconfirmedItchInstallation;
+    private static bool CanRemoveHistory(DownloadJob job) => IsHistory(job.State) && !job.HasUnconfirmedItchInstallation && !job.ItchCommitStarted;
 
     private static bool IsHistory(DownloadState state) =>
         state is DownloadState.Completed or DownloadState.Cancelled;
@@ -1429,9 +1456,10 @@ public sealed class DownloadManagerService
         internal DateTimeOffset LastNotification { get; set; } = DateTimeOffset.MinValue;
     }
 
-    private sealed class GameplaySession(DownloadManagerService manager, bool selected) : IDisposable
+    private sealed class GameplaySession(DownloadManagerService manager, bool selected, string? itemId) : IDisposable
     {
         internal bool Selected { get; } = selected;
+        internal string? ItemId { get; } = itemId;
         public void Dispose() => manager.EndGameplaySession(this);
     }
 }

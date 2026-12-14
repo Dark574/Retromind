@@ -184,8 +184,12 @@ internal sealed partial class ItchInstallation
             {
                 // Release the package even if a candidate on an external medium still needs cleanup.
                 DeleteWorkFiles(work, PackageFiles);
+                if (Plan.Replacement != null && ReadExchange(work) != null)
+                    KeepOrReleaseExchangedTree(Target(), work, committedCleanup: true);
                 if (StoreDirectoryDeletionHelper.ReadRegularChild(work, Path.Combine(work.Path, "candidate.json"), true) != null)
                     DeleteCandidate(Target(), work);
+                if (Plan.Replacement != null)
+                    DeleteWorkFiles(work, [RetiredName]);
                 RemoveWorkDirectory(local, work);
             }
             parent.Flush();

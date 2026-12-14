@@ -132,8 +132,10 @@ internal sealed partial class DesktopDownloadWorkflow
                 .Select(item => item.Download).ToArray();
 
         var installed = chosen.Select(row => row.Game).OfType<InstalledUpdateOffer>().ToArray();
+        var itchItems = chosen.Select(row => row.Itch).OfType<ItchUpdateCheckRow>()
+            .Where(offer => offer.CanQueue).Select(offer => offer.Item!).ToArray();
         if (installed.Length + jobs.Length == 0)
-            return 0;
+            return await QueueSelectedItchAsync();
         var archivePaths = string.Join(Environment.NewLine, jobs.Take(8)
             .Select(job => $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}"));
         var prompt = string.Format(GogArchiveStrings.Get("Updates.QueueConfirm", "Queue {0} game updates and {1} installer updates?"),
@@ -161,7 +163,22 @@ internal sealed partial class DesktopDownloadWorkflow
         }
         if (archiveCurrent)
             added += manager.EnqueueArchives(jobs, selectedGameUpdates);
-        return added;
+        return added + await QueueSelectedItchAsync();
+
+        async Task<int> QueueSelectedItchAsync()
+        {
+            if (itch == null)
+                return 0;
+            var count = 0;
+            foreach (var item in itchItems)
+            {
+                if (ct.IsCancellationRequested)
+                    break;
+                if (await itch.QueueReplacementAsync(item, owner, ct))
+                    count++;
+            }
+            return count;
+        }
     }
 
     private void ShowInstallerPicker(Window owner, string? productId, GogArchiveOfferSnapshot? known)

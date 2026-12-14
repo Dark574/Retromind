@@ -118,9 +118,12 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
         (job.Platform is null or "windows" or "linux") &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
+        (!job.ItchCommitStarted || job is { Store: DownloadStore.Itch, Itch.Replacement: not null,
+            State: not (DownloadState.Completed or DownloadState.Cancelled) }) &&
         (job.Store == DownloadStore.Itch
-            ? job is { Kind: DownloadKind.Installation, Automatic: false, Platform: "linux" or "windows", Itch.IsValid: true,
+            ? job is { Automatic: false, Platform: "linux" or "windows", Itch.IsValid: true,
                 ArchiveDownload: null, ArchiveTarget: null, PayloadRevision: null, RepairRequested: false } &&
+              job.Kind == (job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
               long.TryParse(job.StoreGameId, System.Globalization.NumberStyles.None,
                   System.Globalization.CultureInfo.InvariantCulture, out var itchId) && itchId > 0
             : job.Itch == null && job.Kind != DownloadKind.Installation) &&

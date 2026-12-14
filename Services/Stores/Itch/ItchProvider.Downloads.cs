@@ -13,7 +13,7 @@ internal sealed partial class ItchProvider
     private CancellationTokenSource? _activeDownload;
     private int _signingOut;
 
-    internal Task<ItchPackageList> GetPackagesAsync(long gameId, CancellationToken ct) =>
+    internal Task<ItchPackageList> GetPackagesAsync(long gameId, CancellationToken ct, ItchInstallReceipt? replacement = null) =>
         RunAsync(async (workspace, token) =>
         {
             if (!workspace.HasSession())
@@ -28,6 +28,33 @@ internal sealed partial class ItchProvider
                 uploads = access.Accessible ? await ReadUploadsAsync(butler, gameId, token).ConfigureAwait(false) : [];
             }
 
+            var historyUnavailable = false;
+            if (replacement != null)
+            {
+                uploads = uploads.Where(upload => (replacement.Platform == "linux" ? upload.Linux : upload.Windows) &&
+                    (replacement.Build == null ? upload.BuildId == null && upload.Storage is "hosted" or "external" :
+                        upload.Id == replacement.Upload && upload.Storage == "build" &&
+                        (replacement.InstalledUpload?.Channel == null || replacement.InstalledUpload.Channel == upload.ChannelName)))
+                    .ToArray();
+                if (replacement.Build != null && uploads.SingleOrDefault() is { } channel &&
+                    channel.Status is ItchUploadStatus.Ready or ItchUploadStatus.BuildUnavailable)
+                {
+                    try
+                    {
+                        workspace.PrepareSession();
+                        var credential = ItchDownloadCredential.Read(workspace.Database, accountId);
+                        var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
+                            .ReadBuildsAsync(channel.Id, null, access.Key, credential, token).ConfigureAwait(false);
+                        uploads = uploads.Concat(builds.Select(channel.ForHistoricalBuild).OfType<ItchUpload>())
+                            .DistinctBy(upload => upload.BuildId).ToArray();
+                    }
+                    catch (ItchException exception) when (exception.Failure is ItchFailure.DownloadDenied or ItchFailure.Offline or ItchFailure.Catalog)
+                    {
+                        historyUnavailable = true;
+                    }
+                }
+            }
+
             if (uploads.Any(upload => upload.Status == ItchUploadStatus.ProbeRequired))
             {
                 workspace.PrepareSession();
@@ -40,7 +67,7 @@ internal sealed partial class ItchProvider
                         .ProbeHostedArchiveAsync(uploads[index], access.Key, credential, probeToken).ConfigureAwait(false))
                     .ConfigureAwait(false);
             }
-            return new ItchPackageList(accountId, workspace.DownloadSession(), access.Bundle, uploads, access.Page);
+            return new ItchPackageList(accountId, workspace.DownloadSession(), access.Bundle, uploads, access.Page, historyUnavailable);
         }, ct);
 
     internal Task<bool> IsDownloadSessionCurrentAsync(ItchDownloadPlan plan, CancellationToken ct) =>
@@ -104,14 +131,29 @@ internal sealed partial class ItchProvider
                         throw new ItchException(ItchFailure.DownloadDenied);
                     downloadKey = access.Key;
                     var uploads = await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
-                    selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId && upload.BuildId == plan.BuildId &&
-                        (plan.ExternalDownload ? upload.CanProbeExternal : upload.CanTransfer) &&
+                    selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId &&
                         (platform == "linux" ? upload.Linux : upload.Windows))
                         ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }
 
                 workspace.PrepareSession();
                 var credential = ItchDownloadCredential.Read(workspace.Database, plan.AccountId);
+                if (plan.Replacement?.Channel is { } channel && selectedUpload.ChannelName != channel)
+                    throw new ItchException(ItchFailure.DownloadDenied);
+                if (selectedUpload.BuildId != plan.BuildId)
+                {
+                    if (plan.Replacement?.Build is not { } previous || plan.BuildId is not { } wanted ||
+                        plan.Replacement.Upload != selectedUpload.Id || selectedUpload.Storage != "build" ||
+                        selectedUpload.Status is not (ItchUploadStatus.Ready or ItchUploadStatus.BuildUnavailable) ||
+                        wanted < previous && !plan.Replacement.ConfirmedOlder)
+                        throw new ItchException(ItchFailure.DownloadDenied);
+                    var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
+                        .ReadBuildsAsync(selectedUpload.Id, wanted, downloadKey, credential, transferToken).ConfigureAwait(false);
+                    selectedUpload = builds.Select(selectedUpload.ForHistoricalBuild).OfType<ItchUpload>()
+                        .SingleOrDefault(upload => upload.BuildId == wanted) ?? throw new ItchException(ItchFailure.DownloadDenied);
+                }
+                if (!(plan.ExternalDownload ? selectedUpload.CanProbeExternal : selectedUpload.CanTransfer))
+                    throw new ItchException(ItchFailure.DownloadDenied);
                 if (!plan.ExternalDownload && !selectedUpload.Supported)
                 {
                     var transport = packageTransfer ?? ItchPackageTransfer.Shared;

@@ -5,6 +5,7 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Retromind.Helpers;
@@ -54,7 +55,8 @@ internal static class ItchPackageExtractor
     private static bool IsTarHeader(ReadOnlySpan<byte> data) => data.Length >= 512 && data[0] != 0 &&
         data[156] is 0 or (byte)'0' or (byte)'5' or (byte)'x' or (byte)'g' or (byte)'L' && ValidTarChecksum(data[..512]);
 
-    internal static void Extract(FileStream package, StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct)
+    internal static Dictionary<string, ItchOriginalEntry> Extract(FileStream package,
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct)
     {
         if (!StoreDiskSpaceHelper.TryGetAvailableBytes(directory.Path, out var free))
             throw new ItchException(ItchFailure.InsufficientSpace);
@@ -63,9 +65,11 @@ internal static class ItchPackageExtractor
         using var target = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, directory.Entry);
         var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var casing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var originals = new Dictionary<string, ItchOriginalEntry>(StringComparer.Ordinal);
         long nameBytes = 0;
         var buffer = new byte[128 * 1024];
         Span<byte> magic = stackalloc byte[8];
+        package.Position = 0;
         package.ReadExactly(magic);
         package.Position = 0;
         var format = ItchArchiveReader.FromMagic(magic);
@@ -156,6 +160,7 @@ internal static class ItchPackageExtractor
         if (entries.Count == 0)
             throw new ItchException(ItchFailure.InvalidPackage);
         target.Flush();
+        return originals;
 
         void WriteTar(Stream input)
         {
@@ -176,15 +181,18 @@ internal static class ItchPackageExtractor
                 return;
             var parts = PathParts(name.TrimEnd('/'));
             var prefix = "";
-            foreach (var part in parts)
+            for (var index = 0; index < parts.Length; index++)
             {
+                var part = parts[index];
                 prefix = prefix.Length == 0 ? part : $"{prefix}/{part}";
                 if (casing.TryAdd(prefix, prefix))
                     nameBytes += 2 * prefix.Length;
                 if (nameBytes > 32L * 1024 * 1024 || casing[prefix] != prefix)
                     throw new ItchException(ItchFailure.InvalidPackage);
+                if (isDirectory || index < parts.Length - 1)
+                    originals.TryAdd(prefix, new(prefix, 0, null, ItchOriginalFiles.DirectoryMode));
             }
-            if (!entries.Add(string.Join('/', parts)) || entries.Count > MaxEntries ||
+            if (!entries.Add(prefix) || entries.Count > MaxEntries || originals.Count >= ItchOriginalFiles.MaxEntries ||
                 length < 0 || isDirectory && length != 0)
                 throw new ItchException(ItchFailure.InvalidPackage);
             if (length > budget)
@@ -200,6 +208,7 @@ internal static class ItchPackageExtractor
             if (isDirectory)
                 return;
             using var file = parent.OpenRegularFile(parts[^1], FileMode.CreateNew, FileAccess.Write, null, out _);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var accumulator = crc.HasValue ? new Crc32Accumulator() : null;
             var remaining = length;
             while (remaining > 0)
@@ -210,6 +219,7 @@ internal static class ItchPackageExtractor
                 if (read == 0)
                     throw new ItchException(ItchFailure.InvalidPackage);
                 accumulator?.Append(buffer.AsSpan(0, read));
+                hash.AppendData(buffer.AsSpan(0, read));
                 file.Write(buffer, 0, read);
                 remaining -= read;
             }
@@ -217,6 +227,7 @@ internal static class ItchPackageExtractor
                 throw new ItchException(ItchFailure.InvalidPackage);
             if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
                 File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            originals.Add(prefix, new(prefix, length, Convert.ToHexString(hash.GetHashAndReset()), File.GetUnixFileMode(file.SafeFileHandle)));
             file.Flush(flushToDisk: true);
             parent.Flush();
         }
@@ -254,7 +265,8 @@ internal static class ItchPackageExtractor
         if (name.Length > 2048 || parts.Length > 32 || parts.Any(part => part.Length is 0 or > 255 ||
                 part is "." or ".." || part.EndsWith(' ') || part.EndsWith('.') ||
                 part.Any(character => char.IsControl(character) || character is '\\' or ':')) ||
-            parts[0].Equals(ReceiptName, StringComparison.OrdinalIgnoreCase))
+            parts[0].Equals(ReceiptName, StringComparison.OrdinalIgnoreCase) ||
+            parts[0].Equals(ItchOriginalFiles.Name, StringComparison.OrdinalIgnoreCase))
             throw new ItchException(ItchFailure.InvalidPackage);
         return parts;
     }

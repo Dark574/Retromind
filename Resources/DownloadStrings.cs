@@ -2,6 +2,7 @@ namespace Retromind.Resources;
 
 public static class DownloadStrings
 {
+    public static string ItchReplace => Get("ItchReplace", "Update or reinstall…");
     private static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("Downloads." + key, Strings.Culture) ?? fallback;
 
