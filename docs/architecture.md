@@ -2401,6 +2401,31 @@ excludes it from the new original-file inventory. An absent or damaged folder re
 reuse of an occupied folder. Runner settings, custom arguments, store identity and the library entry
 survive removal.
 
+### itch.io offline archive
+
+The itch.io archive reuses Retromind's central queue, package picker, scoped HTTP resume validators,
+descriptor-based package reader, portable path helpers, space checks and atomic filesystem operations.
+The GOG archive informed the separation of volume identity, the manifest and immutable package receipts.
+Its manifests, installer variants, cleanup and backup contracts remain provider-specific.
+
+The selected archive directory has its own marker and versioned manifest. Each archive order pins the
+confirmed volume and publishes an immutable generation with a relative package path and a matching
+receipt. An archive-only order uses a catalogue Game ID without creating a library item. An installation
+can publish the same package before extracting it. Full package validation runs without writing an
+expanded game. Only full Wharf archives enter this pipeline.
+
+Publication uses an unpublished directory on the archive volume. A queue-owned package can move on
+the same mount. Between mounts Retromind verifies a staging copy before publishing it. A user-owned
+source stays in place. Retromind uses a reflink for that source when the filesystem allows it. The receipt and package become visible together. The manifest is updated atomically
+afterwards. A retry can recover a generation already published by the same queue order. It retains all
+published versions. Local SHA-256 values describe the stored bytes. Only available scoped HTTP
+validators and the provider's metadata describe the remote package. A manual association carries no
+provider verification. The manifest and receipts store no account credentials or download URLs.
+The archive view lists recorded generations and package proofs offline. Catalogue selection and fresh
+provider downloads still require access to the relevant itch.io uploads. A final cancellation can leave
+an unpublished directory if the archive copy or move already started. The archive view only reads
+published manifest entries. No retention policy removes old generations.
+
 ## Automated tests
 
 `Retromind.sln` includes the `tests/Retromind.Tests` xUnit project. The main SDK project explicitly excludes

@@ -266,6 +266,8 @@ internal sealed partial class DesktopDownloadWorkflow(
             if (job.ArchiveDownload is { } archive)
                 return await gogDownloads.DownloadAsync(execution, archive.Product.Id, archive.Platform, null, null, ct,
                     archive.Product.Title);
+            if (job.Itch?.Archive?.Only == true && itch != null)
+                return await itch.ExecuteArchiveAsync(execution, ct);
             var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
             if (item == null || workspace.FindParentNode(item) == null)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);

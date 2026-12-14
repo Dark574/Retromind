@@ -30,7 +30,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
         Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null,
-        Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null)
+        Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null,
+        Func<Task>? showItchArchive = null)
     {
         _manager = manager;
         _title = title;
@@ -47,6 +48,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             () => _selectedStore() == DownloadStore.Gog && !QueueUnavailable);
         ToggleQueuePause = new RelayCommand(_manager.ToggleQueuePause, () => !QueueUnavailable);
         ShowGogArchive = new RelayCommand(() => showGogArchive?.Invoke(), () => showGogArchive != null);
+        ShowItchArchive = new AsyncRelayCommand(() => showItchArchive?.Invoke() ?? Task.CompletedTask, () => showItchArchive != null);
         ShowUpdates = new RelayCommand(() => showUpdates?.Invoke(), () => showUpdates != null);
         Start = Create(DownloadAction.Start, DownloadState.Queued, DownloadState.WaitingForWindow, DownloadState.WaitingForSpace,
             DownloadState.WaitingForGame, DownloadState.Paused);
@@ -132,6 +134,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand AddLinuxInstaller { get; }
     public IRelayCommand ToggleQueuePause { get; }
     public IRelayCommand ShowGogArchive { get; }
+    public IAsyncRelayCommand ShowItchArchive { get; }
+    public string ItchArchiveLabel => T("Itch.Archive.Title", "itch.io offline archive");
     public IRelayCommand ShowUpdates { get; }
     public IRelayCommand Start { get; }
     public IRelayCommand Pause { get; }
@@ -288,7 +292,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         internal Entry(DownloadJob job, string title, DownloadProgress progress)
         {
             Job = job;
-            Title = job.ArchiveDownload is { } archive ? $"{archive.Product.Title} · {archive.Language}" : title;
+            Title = job.ArchiveDownload is { } archive ? $"{archive.Product.Title} · {archive.Language}" :
+                job.Itch?.Archive?.Only == true ? job.Itch.Archive.Title : title;
             _progress = progress;
         }
 
@@ -312,7 +317,10 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
-        public string Kind => Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
+        public string Kind => Job.Itch?.Archive is { } archive
+            ? (archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
+                (Job.Platform == "windows" ? " · Windows" : " · Linux")
+            : Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
             : Job.Itch?.ExternalDownload == true ? T("Itch.Install.External", "External download")
             : Job.Kind == DownloadKind.OfflineInstaller
             ? T("Downloads.OfflineInstaller", "Offline installer") + (Job.Platform == "windows" ? " · Windows" : " · Linux")

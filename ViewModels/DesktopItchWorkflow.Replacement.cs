@@ -89,7 +89,7 @@ internal sealed partial class DesktopItchWorkflow
                         async (dialog, choice) =>
                         {
                             external = false;
-                            local = await ChooseLocalPackageAsync(dialog, item, previous.Game, choice.Value,
+                            local = await ChooseLocalPackageAsync(dialog, item.Title, previous.Game, choice.Value,
                                 Workspace.Settings.PreferPortableLaunchPaths, message => error.Text = message);
                             return local != null;
                         }),

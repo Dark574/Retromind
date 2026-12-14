@@ -97,6 +97,20 @@ internal sealed class ItchPackageFile : IDisposable
         throw new ItchException(_manual ? ItchFailure.LocalSourceChanged : ItchFailure.InvalidPackage);
     }
 
+    internal bool MoveStagedTo(LinuxFileSystemHelper.DirectoryHandle destination, string name)
+    {
+        if (_manual || Stamp.Identity.MountId != destination.Identity.MountId)
+            return false;
+        Verify();
+        _directory.MoveEntryTo(_name, destination, name);
+        destination.Flush();
+        _directory.Flush();
+        if (destination.ObserveFile(name) is not { } moved ||
+            (moved with { ChangeSeconds = Stamp.ChangeSeconds, ChangeNanoseconds = Stamp.ChangeNanoseconds }) != Stamp)
+            throw new ItchException(ItchFailure.InvalidPackage);
+        return true;
+    }
+
     public void Dispose()
     {
         Stream.Dispose();

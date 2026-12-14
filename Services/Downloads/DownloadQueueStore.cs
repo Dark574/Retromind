@@ -123,11 +123,13 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.Store == DownloadStore.Itch
             ? job is { Automatic: false, Platform: "linux" or "windows", Itch.IsValid: true,
                 ArchiveDownload: null, ArchiveTarget: null, PayloadRevision: null, RepairRequested: false } &&
-              job.Kind == (job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
+              job.Kind == (job.Itch.Archive?.Only == true ? DownloadKind.OfflineInstaller :
+                  job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
+              (job.Itch.Archive?.Only != true || !job.InstallRequested && job.PendingInstallation == null) &&
               long.TryParse(job.StoreGameId, System.Globalization.NumberStyles.None,
                   System.Globalization.CultureInfo.InvariantCulture, out var itchId) && itchId > 0
             : job.Itch == null && job.Kind != DownloadKind.Installation) &&
-        (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog) &&
+        (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&

@@ -4126,4 +4126,112 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="Itch.Uninstall.PreviewFailed" xml:space="preserve">
     <value>Retromind konnte den ausgewählten Spielordner oder Prefix nicht sicher für die Löschung verifizieren. Alle Dateien bleiben erhalten.</value>
   </data>
+  <data name="Itch.Archive.Title" xml:space="preserve">
+    <value>itch.io-Offline-Archiv</value>
+  </data>
+  <data name="Itch.Archive.Download" xml:space="preserve">
+    <value>Paket herunterladen und archivieren</value>
+  </data>
+  <data name="Itch.Archive.Browse" xml:space="preserve">
+    <value>Archivierte Versionen anzeigen</value>
+  </data>
+  <data name="Itch.Archive.Configure" xml:space="preserve">
+    <value>Archivordner wählen oder erneut verbinden</value>
+  </data>
+  <data name="Itch.Archive.Unconfigured" xml:space="preserve">
+    <value>Wähle einen eigenen Ordner für das itch.io-Archiv.</value>
+  </data>
+  <data name="Itch.Archive.Continue" xml:space="preserve">
+    <value>Weiter</value>
+  </data>
+  <data name="Itch.Archive.FolderOccupied" xml:space="preserve">
+    <value>Wähle einen leeren Ordner oder ein vorhandenes itch.io-Archiv von Retromind.</value>
+  </data>
+  <data name="Itch.Archive.ConfirmFolder" xml:space="preserve">
+    <value>Diesen Ordner als itch.io-Archiv verwenden?
+{0}
+
+Bestehende Aufträge bleiben an ihr bestätigtes Archiv gebunden.</value>
+  </data>
+  <data name="Itch.Archive.Empty" xml:space="preserve">
+    <value>Dieses itch.io-Archiv enthält noch keine veröffentlichten Pakete.</value>
+  </data>
+  <data name="Itch.Archive.Details" xml:space="preserve">
+    <value>Paketdetails anzeigen</value>
+  </data>
+  <data name="Itch.Archive.NoValidator" xml:space="preserve">
+    <value>Es war kein starker HTTP-Validator verfügbar.</value>
+  </data>
+  <data name="Itch.Archive.Validator" xml:space="preserve">
+    <value>Für das Artefakt und die zugehörige HTTP-Ressource ist ein starker Validator hinterlegt.</value>
+  </data>
+  <data name="Itch.Archive.PackageDetails" xml:space="preserve">
+    <value>Spiel-ID {0} · Upload-ID {1} · {2:N0} Byte
+Lokale SHA-256-Prüfsumme
+{3}</value>
+  </data>
+  <data name="Itch.Archive.NoGames" xml:space="preserve">
+    <value>In deinem itch.io-Katalog wurden keine Spiele mit Downloadzugriff gefunden.</value>
+  </data>
+  <data name="Itch.Archive.SelectGame" xml:space="preserve">
+    <value>Paket für dieses Spiel auswählen</value>
+  </data>
+  <data name="Itch.Archive.Enqueue" xml:space="preserve">
+    <value>Archivdownload einreihen</value>
+  </data>
+  <data name="Itch.Archive.QueueExternal" xml:space="preserve">
+    <value>Externen Download prüfen und archivieren</value>
+  </data>
+  <data name="Itch.Archive.Local" xml:space="preserve">
+    <value>Lokales Paket archivieren…</value>
+  </data>
+  <data name="Itch.Archive.ConfirmLocal" xml:space="preserve">
+    <value>„{0}“ für „{1}“ archivieren?
+
+Spiel-ID {2} · Upload-ID {3} · {4}{5}
+
+Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
+  </data>
+  <data name="Itch.Archive.Classic" xml:space="preserve">
+    <value>Klassischer itch.io-Upload</value>
+  </data>
+  <data name="Itch.Archive.Wharf" xml:space="preserve">
+    <value>Vollständiger Wharf-Build</value>
+  </data>
+  <data name="Itch.Archive.External" xml:space="preserve">
+    <value>Externer Download</value>
+  </data>
+  <data name="Itch.Archive.Manual" xml:space="preserve">
+    <value>Manuell zugeordnetes Paket</value>
+  </data>
+  <data name="Itch.Archive.AlsoArchive" xml:space="preserve">
+    <value>Paket zusätzlich im itch.io-Archiv speichern</value>
+  </data>
+  <data name="Itch.Archive.ChooseInDownloads" xml:space="preserve">
+    <value>Wähle zuerst im Download-Manager einen itch.io-Archivordner.</value>
+  </data>
+  <data name="Itch.Archive.Order" xml:space="preserve">
+    <value>Paket archivieren</value>
+  </data>
+  <data name="Itch.Archive.InstallOrder" xml:space="preserve">
+    <value>Installieren und archivieren</value>
+  </data>
+  <data name="Itch.Archive.QueueUnavailable" xml:space="preserve">
+    <value>Der Archivauftrag konnte nicht eingereiht werden. Prüfe, ob im Download-Manager bereits ein Auftrag vorliegt.</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveMissing" xml:space="preserve">
+    <value>Das bestätigte itch.io-Archiv ist nicht erreichbar. Verbinde den Datenträger erneut.</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveChanged" xml:space="preserve">
+    <value>Das itch.io-Archiv oder seine Identität hat sich geändert. Verbinde das bestätigte Archiv erneut oder erstelle einen neuen Auftrag.</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveSpace" xml:space="preserve">
+    <value>Auf dem itch.io-Archivdatenträger ist nicht genug Speicherplatz frei.</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveBusy" xml:space="preserve">
+    <value>Das itch.io-Archiv wird gerade von einem anderen Vorgang verwendet.</value>
+  </data>
+  <data name="Itch.Archive.FolderInUse" xml:space="preserve">
+    <value>Eine Installation, eine Mediendatei oder ein Prefix der Bibliothek verwendet diesen Ordner bereits.</value>
+  </data>
 </root>

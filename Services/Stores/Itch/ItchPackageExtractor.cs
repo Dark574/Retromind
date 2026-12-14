@@ -56,13 +56,24 @@ internal static class ItchPackageExtractor
         data[156] is 0 or (byte)'0' or (byte)'5' or (byte)'x' or (byte)'g' or (byte)'L' && ValidTarChecksum(data[..512]);
 
     internal static Dictionary<string, ItchOriginalEntry> Extract(FileStream package,
-        StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct)
+        StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct) =>
+        Process(package, directory, ct).Originals;
+
+    internal static ItchArchiveFormat Validate(FileStream package, CancellationToken ct) =>
+        Process(package, null, ct).Format;
+
+    private static (Dictionary<string, ItchOriginalEntry> Originals, ItchArchiveFormat Format) Process(FileStream package,
+        StoreDirectoryDeletionHelper.DirectoryIdentity? directory, CancellationToken ct)
     {
-        if (!StoreDiskSpaceHelper.TryGetAvailableBytes(directory.Path, out var free))
-            throw new ItchException(ItchFailure.InsufficientSpace);
-        var budget = free - StoreDiskSpaceHelper.FreeSpaceReserveBytes;
+        var budget = MaxExpandedBytes;
+        if (directory is { } destination)
+        {
+            if (!StoreDiskSpaceHelper.TryGetAvailableBytes(destination.Path, out var free))
+                throw new ItchException(ItchFailure.InsufficientSpace);
+            budget = free - StoreDiskSpaceHelper.FreeSpaceReserveBytes;
+        }
         long totalExpanded = 0;
-        using var target = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, directory.Entry);
+        using var target = directory is { } output ? new LinuxFileSystemHelper.DirectoryHandle(output.Path, output.Entry) : null;
         var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var casing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var originals = new Dictionary<string, ItchOriginalEntry>(StringComparer.Ordinal);
@@ -159,8 +170,8 @@ internal static class ItchPackageExtractor
 
         if (entries.Count == 0)
             throw new ItchException(ItchFailure.InvalidPackage);
-        target.Flush();
-        return originals;
+        target?.Flush();
+        return (originals, format == ItchArchiveFormat.Unknown ? ItchArchiveFormat.Tar : format);
 
         void WriteTar(Stream input)
         {
@@ -190,25 +201,29 @@ internal static class ItchPackageExtractor
                 if (nameBytes > 32L * 1024 * 1024 || casing[prefix] != prefix)
                     throw new ItchException(ItchFailure.InvalidPackage);
                 if (isDirectory || index < parts.Length - 1)
+                {
+                    if (originals.TryGetValue(prefix, out var existing) && !existing.Directory)
+                        throw new ItchException(ItchFailure.InvalidPackage);
                     originals.TryAdd(prefix, new(prefix, 0, null, ItchOriginalFiles.DirectoryMode));
+                }
             }
             if (!entries.Add(prefix) || entries.Count > MaxEntries || originals.Count >= ItchOriginalFiles.MaxEntries ||
-                length < 0 || isDirectory && length != 0)
+                length < 0 || isDirectory && length != 0 || !isDirectory && originals.ContainsKey(prefix))
+                throw new ItchException(ItchFailure.InvalidPackage);
+            if (length > MaxExpandedBytes || target == null && length > budget)
                 throw new ItchException(ItchFailure.InvalidPackage);
             if (length > budget)
                 throw new ItchException(ItchFailure.InsufficientSpace);
-            if (length > MaxExpandedBytes)
-                throw new ItchException(ItchFailure.InvalidPackage);
             budget -= length;
             totalExpanded += length;
             if (totalExpanded > MaxExpandedBytes)
                 throw new ItchException(ItchFailure.InvalidPackage);
 
-            using var parent = OpenParents(target, parts, isDirectory ? parts.Length : parts.Length - 1);
+            using var parent = target == null ? null : OpenParents(target, parts, isDirectory ? parts.Length : parts.Length - 1);
             if (isDirectory)
                 return;
-            using var file = parent.OpenRegularFile(parts[^1], FileMode.CreateNew, FileAccess.Write, null, out _);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var file = parent?.OpenRegularFile(parts[^1], FileMode.CreateNew, FileAccess.Write, null, out _);
+            using var hash = file == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var accumulator = crc.HasValue ? new Crc32Accumulator() : null;
             var remaining = length;
             while (remaining > 0)
@@ -219,17 +234,19 @@ internal static class ItchPackageExtractor
                 if (read == 0)
                     throw new ItchException(ItchFailure.InvalidPackage);
                 accumulator?.Append(buffer.AsSpan(0, read));
-                hash.AppendData(buffer.AsSpan(0, read));
-                file.Write(buffer, 0, read);
+                hash?.AppendData(buffer.AsSpan(0, read));
+                file?.Write(buffer, 0, read);
                 remaining -= read;
             }
             if (!framed && stream?.ReadByte() is >= 0 || accumulator != null && accumulator.GetCurrentHash() != crc)
                 throw new ItchException(ItchFailure.InvalidPackage);
-            if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+            if (file != null && (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
                 File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            originals.Add(prefix, new(prefix, length, Convert.ToHexString(hash.GetHashAndReset()), File.GetUnixFileMode(file.SafeFileHandle)));
-            file.Flush(flushToDisk: true);
-            parent.Flush();
+            originals.Add(prefix, file != null
+                ? new(prefix, length, Convert.ToHexString(hash!.GetHashAndReset()), File.GetUnixFileMode(file.SafeFileHandle))
+                : new(prefix, length, "", 0));
+            file?.Flush(flushToDisk: true);
+            parent?.Flush();
         }
     }
 

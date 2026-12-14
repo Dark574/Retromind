@@ -265,15 +265,20 @@ internal sealed partial class DesktopItchWorkflow
 
     private bool TouchesInstallerArchive(string path)
     {
-        if (!StoreInstallPathHelper.TryResolveStoredPath(Workspace.Settings.Downloads.GogArchiveDirectory, out var archive))
-            return false;
-        try
+        return Touches(Workspace.Settings.Downloads.GogArchiveDirectory) ||
+               Touches(Workspace.Settings.Downloads.ItchArchiveDirectory);
+
+        bool Touches(string? configured)
         {
-            var physical = Services.WinePrefixService.ResolvePrefixReferencePath(archive, includeBroken: true) ?? archive;
-            return StoreMutationSafety.Contains(path, physical) || StoreMutationSafety.Contains(physical, path) ||
-                   StoreMutationSafety.Contains(path, archive) || StoreMutationSafety.Contains(archive, path);
+            if (!StoreInstallPathHelper.TryResolveStoredPath(configured, out var archive))
+                return false;
+            try
+            {
+                var physical = Services.WinePrefixService.ResolvePrefixReferencePath(archive, includeBroken: true) ?? archive;
+                return ItchArchiveStore.Overlaps(path, physical) || ItchArchiveStore.Overlaps(path, archive);
+            }
+            catch (Exception ex) when (IsRemovalError(ex)) { return true; }
         }
-        catch (Exception ex) when (IsRemovalError(ex)) { return true; }
     }
 
     internal static void ApplyUninstalledState(MediaItem item, string retainedReceipt, string? revision = null)

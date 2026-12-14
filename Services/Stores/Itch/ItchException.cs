@@ -34,6 +34,10 @@ internal enum ItchFailure
     LocalSourceChanged,
     ExternalUnsafeAddress,
     ExternalBrowserRequired,
+    ArchiveMissing,
+    ArchiveChanged,
+    ArchiveSpace,
+    ArchiveBusy,
     ExternalUnsupportedArchive
 }
 

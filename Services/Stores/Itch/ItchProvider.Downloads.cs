@@ -142,10 +142,13 @@ internal sealed partial class ItchProvider
                     throw new ItchException(ItchFailure.DownloadDenied);
                 if (selectedUpload.BuildId != plan.BuildId)
                 {
-                    if (plan.Replacement?.Build is not { } previous || plan.BuildId is not { } wanted ||
-                        plan.Replacement.Upload != selectedUpload.Id || selectedUpload.Storage != "build" ||
-                        selectedUpload.Status is not (ItchUploadStatus.Ready or ItchUploadStatus.BuildUnavailable) ||
-                        wanted < previous && !plan.Replacement.ConfirmedOlder)
+                    if (plan.BuildId is not { } wanted || selectedUpload.Storage != "build" ||
+                        selectedUpload.Status is not (ItchUploadStatus.Ready or ItchUploadStatus.BuildUnavailable))
+                        throw new ItchException(ItchFailure.DownloadDenied);
+                    var approvedReplacement = plan.Replacement is { Build: { } previous } replacement &&
+                        replacement.Upload == selectedUpload.Id && (wanted >= previous || replacement.ConfirmedOlder);
+                    var pinnedArchive = plan.Archive is { } archive && archive.Offer.Channel == ItchArchiveOffer.From(selectedUpload).Channel;
+                    if (!approvedReplacement && !pinnedArchive)
                         throw new ItchException(ItchFailure.DownloadDenied);
                     var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
                         .ReadBuildsAsync(selectedUpload.Id, wanted, downloadKey, credential, transferToken).ConfigureAwait(false);

@@ -30,7 +30,7 @@ internal sealed partial class StorePrefixUsage(string deletionPath, bool separat
         IsUsed(Capture(roots, excludedItem, settings));
 
     // Capture only effective launch inputs and raw path references. No path is inspected on the UI thread.
-    internal static Snapshot Capture(ObservableCollection<MediaNode> roots, MediaItem excludedItem, AppSettings settings)
+    internal static Snapshot Capture(ObservableCollection<MediaNode> roots, MediaItem? excludedItem, AppSettings settings)
     {
         var items = new List<Reference>();
         var categoryAssets = new List<string>();

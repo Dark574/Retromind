@@ -34,6 +34,14 @@ public sealed record DownloadSettings
     public TimeOnly WindowStart { get; init; } = new(0, 0);
     public TimeOnly WindowEnd { get; init; } = new(6, 0);
     public decimal MegabytesPerSecond { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ItchArchiveDirectory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ItchArchiveIdentity { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong ItchArchiveInode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ItchArchiveFileSystem { get; init; }
     public string? GogArchiveDirectory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveIdentity { get; init; }

@@ -130,6 +130,13 @@ internal sealed partial class DesktopItchWorkflow
             Spacing = 5,
             Children = { new TextBlock { Text = T("Itch.Install.Destination", "Installation path") }, field, browse, manualLaunch, error }
         };
+        var alsoArchive = new CheckBox { Content = T("Itch.Archive.AlsoArchive", "Also save the package in the itch.io archive") };
+        var archivePath = new TextBlock { Text = Workspace.Settings.Downloads.ItchArchiveDirectory ??
+            T("Itch.Archive.ChooseInDownloads", "Choose an itch.io archive folder in the Download Manager first."),
+            TextWrapping = TextWrapping.Wrap };
+        alsoArchive.IsEnabled = Workspace.Settings.Downloads.ItchArchiveIdentity != null;
+        details.Children.Insert(4, alsoArchive);
+        details.Children.Insert(5, archivePath);
         StoreDirectoryDeletionHelper.DirectoryIdentity? pickedParent = null;
         ItchDownloadPlan? destination = null;
         string Occupied() => T("Itch.Install.DestinationOccupied", "This path is already in use. Choose a new game folder.");
@@ -199,7 +206,7 @@ internal sealed partial class DesktopItchWorkflow
                     async (dialog, choice) =>
                     {
                         error.IsVisible = false;
-                        var source = await ChooseLocalPackageAsync(dialog, item, gameId, choice.Value, preferPortable, ShowError);
+                        var source = await ChooseLocalPackageAsync(dialog, item.Title, gameId, choice.Value, preferPortable, ShowError);
                         return source != null && await ConfirmDestinationAsync(choice, source);
                     })
             ]);
@@ -221,7 +228,6 @@ internal sealed partial class DesktopItchWorkflow
                     ShowError(Occupied());
                     return false;
                 }
-                var manually = manualLaunch.IsChecked == true;
                 path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
                 var reopening = retainedPath != null && FileSystemPathIdentity.Equals(path, retainedPath) &&
                                 LinuxFileSystemHelper.ReadEntryIdentity(path) != null;
@@ -230,17 +236,38 @@ internal sealed partial class DesktopItchWorkflow
                     ShowError(Occupied());
                     return false;
                 }
+                var manually = manualLaunch.IsChecked == true;
+                var archiveSettings = Workspace.Settings.Downloads;
+                if (StoreInstallPathHelper.TryResolveStoredPath(archiveSettings.ItchArchiveDirectory, out var archiveFolder, dataRoot) &&
+                    ItchArchiveStore.Overlaps(archiveFolder, path))
+                    throw new ItchException(ItchFailure.ArchiveChanged);
+                var archiveRequested = alsoArchive.IsChecked == true;
+                var archiveTitle = ItchArchiveMetadata.Label(item.Title) ?? $"itch.io {gameId}";
                 destination = await Task.Run(() =>
                 {
-                    (StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchInstallReceipt Receipt)? previous = reopening ? ReadRetainedInstallation(item, path, choice.Value.Platform) : null;
+                    (StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchInstallReceipt Receipt)? previous =
+                        reopening ? ReadRetainedInstallation(item, path, choice.Value.Platform) : null;
                     var replacement = previous == null ? null : new ItchReplacement(previous.Value.Receipt.Job,
                         previous.Value.Receipt.Sha256, previous.Value.Directory.Entry.Inode, previous.Value.Receipt.Upload,
                         previous.Value.Receipt.Build, previous.Value.Receipt.InstalledUpload?.Channel, RetainedFiles: true);
+                    ItchArchiveOrder? archive = null;
+                    if (archiveRequested)
+                    {
+                        var store = new ItchArchiveStore(dataRoot);
+                        var volume = store.Current(archiveSettings);
+                        if (ItchArchiveStore.Overlaps(store.Open(volume, archiveSettings).Path, path))
+                            throw new ItchException(ItchFailure.ArchiveChanged);
+                        archive = new(volume, archiveTitle, ItchArchiveOffer.From(choice.Value.Upload), Only: false);
+                    }
                     return ItchDownloadPlan.Create(dataRoot, choice.Value, null, path, preferPortable, pickedParent, replacement,
                         replacement != null ? storedRetainedPath : null) with
-                        { ChooseLaunchTarget = manually, LocalSource = local, ExternalDownload = external };
+                        { ChooseLaunchTarget = manually, LocalSource = local, ExternalDownload = external, Archive = archive };
                 });
                 return true;
+            }
+            catch (ItchException exception) when (ArchiveOutcome(exception.Failure) is { } problem)
+            {
+                ShowError(ArchiveError(problem.Reason));
             }
             catch (ItchException exception) when (exception.Failure == ItchFailure.TargetOccupied)
             {
@@ -254,8 +281,8 @@ internal sealed partial class DesktopItchWorkflow
         }
     }
 
-    private async Task<ItchLocalPackageSource?> ChooseLocalPackageAsync(Window dialog, MediaItem item, string gameId,
-        ItchPackageSelection selection, bool preferPortable, Action<string> showError)
+    private async Task<ItchLocalPackageSource?> ChooseLocalPackageAsync(Window dialog, string title, string gameId,
+        ItchPackageSelection selection, bool preferPortable, Action<string> showError, bool archiveOnly = false)
     {
         try
         {
@@ -277,9 +304,12 @@ internal sealed partial class DesktopItchWorkflow
             var platform = selection.Platform == "linux" ? "Linux" : "Windows";
             var build = upload.BuildId is { } id ? "\n" + string.Format(CultureInfo.CurrentCulture,
                 T("Itch.Install.LocalBuild", "Build ID {0}"), id) : "";
-            var message = string.Format(CultureInfo.CurrentCulture, T("Itch.Install.ConfirmLocalPackage",
-                "Install the local archive ‘{0}’ for ‘{1}’?\n\nGame ID {2} · Upload ID {3} · {4}{5}\n\nYou confirm this association. itch.io has not verified that the file matches the selected upload."),
-                Path.GetFileName(path), item.Title, gameId, upload.Id, platform, build);
+            var template = archiveOnly
+                ? T("Itch.Archive.ConfirmLocal", "Archive ‘{0}’ for ‘{1}’?\n\nGame ID {2} · Upload ID {3} · {4}{5}\n\nYou confirm the association. itch.io has not verified the package.")
+                : T("Itch.Install.ConfirmLocalPackage",
+                    "Install the local archive ‘{0}’ for ‘{1}’?\n\nGame ID {2} · Upload ID {3} · {4}{5}\n\nYou confirm this association. itch.io has not verified that the file matches the selected upload.");
+            var message = string.Format(CultureInfo.CurrentCulture, template,
+                Path.GetFileName(path), title, gameId, upload.Id, platform, build);
             return await ShowConfirmDialog(dialog, message) ? source : null;
         }
         catch (ItchException exception)
@@ -407,6 +437,10 @@ internal sealed partial class DesktopItchWorkflow
 
             if (receipt == null)
             {
+                if (operation.Plan.Archive is { } archive &&
+                    ItchArchiveStore.Overlaps(new ItchArchiveStore(AppPaths.DataRoot).Open(archive.Target, execution.Settings).Path,
+                        Path.Combine(root.Path, operation.FinalName)))
+                    throw new ItchException(ItchFailure.ArchiveChanged);
                 var result = await PrepareAndPublishAsync(item, operation, root, execution, ct);
                 if (result.Deferred is { } reason)
                     return new DownloadOutcome(reason switch
@@ -456,6 +490,8 @@ internal sealed partial class DesktopItchWorkflow
         {
             if (replacing && published)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchCommitPending);
+            if (ArchiveOutcome(exception.Failure) is { } archive)
+                return archive;
             return exception.Failure switch
             {
                 ItchFailure.AccountChanged or ItchFailure.SignedOut => new(DownloadState.Failed, DownloadReason.ItchAccountChanged),
@@ -491,41 +527,12 @@ internal sealed partial class DesktopItchWorkflow
     {
         var work = await Task.Run(() => operation.OpenWorkAsync(root, ct), ct);
         var local = operation.Plan.LocalSource != null;
-        ItchLocalPackage? downloaded = null;
-        if (!local)
-        {
-            if (provider == null)
-                throw new ItchException(ItchFailure.Unavailable);
-            downloaded = await Task.Run(() => ItchInstallation.ReadPackage(work), ct) ??
-                await provider.DownloadPackageAsync(operation.GameId, operation.Plan, execution.Job.Platform!, work,
-                    execution.Settings.BytesPerSecond, execution.Progress, reason =>
-                    {
-                        try
-                        {
-                            errors.Report(new ErrorReport("Itch.DownloadRestarted", ErrorSeverity.Diagnostic,
-                                nameof(ItchPackageTransfer), $"The itch.io download restarted from byte zero. {reason}",
-                                CorrelationId: execution.Job.Id.ToString("N")));
-                        }
-                        catch { /* Diagnostics must not interrupt a download. */ }
-                    }, ct);
-        }
-
-        using var input = await Task.Run(() =>
-        {
-            try { return operation.OpenPackage(work); }
-            catch (ItchException exception) when (!local && exception.Failure == ItchFailure.InvalidPackage)
-            {
-                operation.InvalidatePackage(work);
-                throw;
-            }
-        }, ct);
+        var prepared = await PreparePackageAsync(operation, work, execution, ct);
+        using var input = prepared.Input;
+        var package = prepared.Package;
         ItchExtractedTree candidate;
-        ItchLocalPackage package;
         try
         {
-            package = await Task.Run(() => input.HashAsync(downloaded, local ? execution.Progress : null, ct), ct);
-            if (!local && !await provider!.IsDownloadSessionCurrentAsync(operation.Plan, ct))
-                throw new ItchException(ItchFailure.AccountChanged);
             ct.ThrowIfCancellationRequested();
             if (operation.Plan.Replacement == null && !execution.BeginInstallation())
                 return (null, DownloadReason.None);
@@ -535,7 +542,7 @@ internal sealed partial class DesktopItchWorkflow
         catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException ||
                                           exception is ItchException { Failure: ItchFailure.InvalidPackage })
         {
-            if (!local)
+            if (!local && operation.Plan.Archive == null)
                 await Task.Run(() => operation.InvalidatePackage(work));
             throw new ItchException(ItchFailure.InvalidPackage);
         }
@@ -556,6 +563,88 @@ internal sealed partial class DesktopItchWorkflow
         finally
         {
             await Task.Run(() => operation.DiscardCandidate(root, work));
+        }
+    }
+
+    private async Task<(ItchPackageFile Input, ItchLocalPackage Package)> PreparePackageAsync(ItchInstallation operation,
+        StoreDirectoryDeletionHelper.DirectoryIdentity work, DownloadExecution execution, CancellationToken ct)
+    {
+        var archive = operation.Plan.Archive == null ? null : new ItchArchiveStore(AppPaths.DataRoot);
+        if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct), ct) is { } recovered)
+        {
+            var proof = await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
+            var expected = recovered.Receipt.Package;
+            var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
+            return (await OpenArchivedInputAsync(recovered, metadata), metadata);
+        }
+        var local = operation.Plan.LocalSource != null;
+        ItchLocalPackage? downloaded = null;
+        if (!local)
+        {
+            if (provider == null)
+                throw new ItchException(ItchFailure.Unavailable);
+            downloaded = await Task.Run(() => ItchInstallation.ReadPackage(work), ct) ??
+                await provider.DownloadPackageAsync(operation.GameId, operation.Plan, execution.Job.Platform!, work,
+                    execution.Settings.BytesPerSecond, execution.Progress, reason =>
+                    {
+                        try
+                        {
+                            errors.Report(new ErrorReport("Itch.DownloadRestarted", ErrorSeverity.Diagnostic,
+                                nameof(ItchPackageTransfer), $"The itch.io download restarted from byte zero. {reason}",
+                                CorrelationId: execution.Job.Id.ToString("N")));
+                        }
+                        catch { /* Diagnostics must not interrupt a download. */ }
+                    }, ct);
+        }
+
+        var input = await Task.Run(() =>
+        {
+            try { return operation.OpenPackage(work); }
+            catch (ItchException exception) when (!local && exception.Failure == ItchFailure.InvalidPackage)
+            {
+                operation.InvalidatePackage(work);
+                throw;
+            }
+        }, ct);
+        try
+        {
+            var package = await Task.Run(() => input.HashAsync(downloaded, local ? execution.Progress : null, ct), ct);
+            if (!local && !await provider!.IsDownloadSessionCurrentAsync(operation.Plan, ct))
+                throw new ItchException(ItchFailure.AccountChanged);
+            if (archive == null)
+                return (input, package);
+            var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
+            input.Dispose();
+            return (await OpenArchivedInputAsync(published, package), package);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException ||
+                                          exception is ItchException { Failure: ItchFailure.InvalidPackage })
+        {
+            input.Dispose();
+            if (!local)
+                operation.InvalidatePackage(work);
+            throw new ItchException(ItchFailure.InvalidPackage);
+        }
+        catch
+        {
+            input.Dispose();
+            throw;
+        }
+
+        async Task<ItchPackageFile> OpenArchivedInputAsync(ItchArchiveStore.Published publication, ItchLocalPackage expected)
+        {
+            var archivedInput = await Task.Run(publication.OpenPackage, ct);
+            try
+            {
+                if (execution.Job.Itch?.Archive?.Only == false)
+                    await Task.Run(() => archivedInput.HashAsync(expected, null, ct), ct);
+                return archivedInput;
+            }
+            catch
+            {
+                archivedInput.Dispose();
+                throw;
+            }
         }
     }
 

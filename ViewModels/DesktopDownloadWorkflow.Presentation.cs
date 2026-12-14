@@ -37,7 +37,8 @@ internal sealed partial class DesktopDownloadWorkflow
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
             () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
-            () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null);
+            () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null,
+            itch == null ? null : () => itch.ShowArchiveAsync(dialog));
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>

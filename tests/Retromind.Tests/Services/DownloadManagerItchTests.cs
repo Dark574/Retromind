@@ -14,6 +14,55 @@ namespace Retromind.Tests.Services;
 public sealed partial class DownloadManagerTests
 {
     [Fact]
+    public async Task PausedItchArchiveOrderKeepsItsVolumeAndGenerationAcrossRestart()
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var (_, settings, target) = ItchArchiveStoreTests.Configure(temp);
+        var plan = ItchArchiveStoreTests.Plan(target, 501);
+        var statePath = temp.GetPath("State", "downloads.json");
+        var first = new DownloadManagerService(statePath, new RecordingErrorService(), TimeProvider.System, itchDataRoot: temp.RootPath);
+        first.Start(settings, (_, _) => throw new InvalidOperationException("The paused queue must not run."));
+        Guid id;
+        try
+        {
+            first.ToggleQueuePause();
+            Assert.True(first.Enqueue("itch_archive_2", DownloadStore.Itch, DownloadKind.OfflineInstaller,
+                platform: "linux", storeGameId: "2", itch: plan));
+            id = Assert.Single(first.Snapshot()).Job.Id;
+        }
+        finally
+        {
+            await first.StopAsync().WaitAsync(timeout.Token);
+            first.Release();
+        }
+        var started = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new DownloadManagerService(statePath, new RecordingErrorService(), TimeProvider.System, itchDataRoot: temp.RootPath);
+        next.Start(settings, (execution, _) =>
+        {
+            started.TrySetResult(execution.Job);
+            return Task.FromResult(new DownloadOutcome(DownloadState.Completed, ResolvedRevision: new string('A', 64)));
+        });
+        try
+        {
+            Assert.True(next.IsQueuePaused);
+            Assert.False(started.Task.IsCompleted);
+            next.ToggleQueuePause();
+            var job = await started.Task.WaitAsync(timeout.Token);
+            Assert.Equal(id, job.Id);
+            Assert.Equal(target, job.Itch!.Archive!.Target);
+            Assert.Equal(501L, job.Itch.BuildId);
+            Assert.Equal(DownloadKind.OfflineInstaller, job.Kind);
+            Assert.False(DownloadManagerService.CanRequestInstallation(job, queuePaused: false));
+        }
+        finally
+        {
+            await next.StopAsync().WaitAsync(timeout.Token);
+            next.Release();
+        }
+    }
+
+    [Fact]
     public async Task ItchRemovalExcludesTheGameSessionAndItsInstallationOrder()
     {
         using var temp = new TemporaryDirectory();

@@ -62,9 +62,10 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
     public string SelectAllFilteredText => _isItch ? T("Itch.Picker.SelectAllShown", "Select all shown") : T("Gog.Picker.SelectAllFiltered", "Select all filtered");
     public string ClearFilteredSelectionText => T("Gog.Picker.ClearSelection", "Clear selection");
     public string EmptyStateText => T("Gog.Picker.EmptyState", "No matches for the current filter.");
-    public string AddSelectionText => _singleSelection
+    private readonly string? _selectionText;
+    public string AddSelectionText => _selectionText ?? (_singleSelection
         ? T("Gog.Link.Apply", "Link game")
-        : T("Gog.Picker.AddSelection", "Add selection");
+        : T("Gog.Picker.AddSelection", "Add selection"));
     public string CancelText => Strings.Button_Cancel;
     public string CatalogNotice { get; }
     public bool HasCatalogNotice => CatalogNotice.Length > 0;
@@ -97,13 +98,14 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         string? initialSearchText = null,
         string providerId = StoreProviderIds.Gog,
         string providerDisplayName = "GOG",
-        string? catalogNotice = null)
+        string? catalogNotice = null, string? selectionText = null)
     {
         if (games == null) throw new ArgumentNullException(nameof(games));
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(providerDisplayName);
 
         _singleSelection = singleSelection;
+        _selectionText = selectionText;
         _isItch = providerId == StoreProviderIds.Itch;
         CatalogNotice = catalogNotice ?? "";
         _providerDisplayName = providerDisplayName.Trim();

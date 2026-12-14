@@ -20,7 +20,8 @@ namespace Retromind.Services.Stores.Itch;
 
 internal sealed record ItchLocalPackage(long Length, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveEvidence? ArchiveEvidence = null);
 
 internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient? externalClient = null)
 {
@@ -324,7 +325,9 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
                 var installedUpload = !external && providerUpload != null
                     ? ItchInstalledUpload.Capture(providerUpload, file.Length, observed) : null;
-                var package = new ItchLocalPackage(file.Length, hash, launchTargets, installedUpload);
+                var archiveEvidence = plan.Archive == null || providerUpload == null ? null :
+                    new ItchArchiveEvidence(ItchArchiveOffer.From(providerUpload), observed?.Length == file.Length ? observed : null);
+                var package = new ItchLocalPackage(file.Length, hash, launchTargets, installedUpload, archiveEvidence);
                 WriteRecord(workspace, Path.Combine(workspace.Path, "package.json"), package);
                 DeleteRecord(workspace, identityPath);
                 return package;

@@ -40,6 +40,7 @@
             <WrapPanel ItemSpacing="8" LineSpacing="6">
                 <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding ShowUpdates}" />
                 <Button Content="{x:Static p:DownloadStrings.Archive}" Command="{Binding ShowGogArchive}" />
+                <Button Content="{Binding ItchArchiveLabel}" Command="{Binding ShowItchArchive}" />
                 <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
                         ToolTip.Tip="{x:Static p:DownloadStrings.QueuePauseHint}" />
             </WrapPanel>

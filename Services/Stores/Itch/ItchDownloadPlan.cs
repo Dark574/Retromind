@@ -14,14 +14,18 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchReplacement? Replacement = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchReplacement? Replacement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOrder? Archive = null)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
     private sealed record TargetMarker(Guid Id);
     internal bool IsValid => (AccountId > 0 && Session != Guid.Empty ||
-                             AccountId == 0 && Session == Guid.Empty && LocalSource != null && Replacement != null) && UploadId > 0 &&
-                             (BuildId == null || BuildId > 0) && TargetId != Guid.Empty && TargetInode != 0 &&
+                             AccountId == 0 && Session == Guid.Empty && LocalSource != null && (Replacement != null || Archive?.Only == true)) && UploadId > 0 &&
+                             (BuildId == null || BuildId > 0) &&
+                             (Archive?.Only == true ? SharedStagingOnly && TargetId == Guid.Empty && TargetInode == 0 &&
+                                InstallPath == null && Replacement == null && RunnerId == null : TargetId != Guid.Empty && TargetInode != 0) &&
+                             (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles)) &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
                              (InstallPath == null || IsValidStoredPath(InstallPath)) &&
                              (Replacement == null || InstallPath != null && SharedStagingOnly && Replacement.IsValid(UploadId, BuildId)) &&
@@ -31,8 +35,13 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
 
     internal bool HasSameDestination(ItchDownloadPlan other, string gameId, string otherGameId) =>
+        Archive?.Only != true && other.Archive?.Only != true &&
         TargetInode == other.TargetInode && DeviceMajor == other.DeviceMajor && DeviceMinor == other.DeviceMinor &&
         FileSystemPathIdentity.Equals(Path.GetFileName(GetInstallPath(gameId)), Path.GetFileName(other.GetInstallPath(otherGameId)));
+
+    internal static ItchDownloadPlan ForArchive(ItchPackageSelection selection, ItchArchiveOrder archive) =>
+        new(selection.AccountId, selection.Session, selection.Upload.Id, selection.Upload.BuildId,
+            Guid.Empty, 0, 0, 0, null, SharedStagingOnly: true, Archive: archive);
 
     private static bool IsValidStoredPath(string path) => path.Length is > 0 and <= 4096 &&
         path.Trim() == path && !path.Any(char.IsControl) && !path.Contains('\\') &&
@@ -44,10 +53,7 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
 
     internal static string SuggestInstallPath(string parent, string title, string gameId, Func<string, bool>? reserved = null)
     {
-        var name = new string(title.Select(character => char.IsControl(character) || character is '/' or '\\' or ':' or
-            '<' or '>' or '"' or '|' or '?' or '*' ? '_' : character).Take(60).ToArray()).Trim(' ', '.');
-        if (!IsInstallName(name))
-            name = $"game-{gameId}";
+        var name = SanitizeInstallName(title, gameId);
         for (var index = 1; index <= 1000; index++)
         {
             var candidate = Path.Combine(parent, index == 1 ? name : $"{name} ({index})");
@@ -55,6 +61,13 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
                 return candidate;
         }
         throw new ItchException(ItchFailure.TargetOccupied);
+    }
+
+    internal static string SanitizeInstallName(string title, string gameId)
+    {
+        var name = new string(title.Select(character => char.IsControl(character) || character is '/' or '\\' or ':' or
+            '<' or '>' or '"' or '|' or '?' or '*' ? '_' : character).Take(60).ToArray()).Trim(' ', '.');
+        return IsInstallName(name) ? name : $"game-{gameId}";
     }
 
     internal static ItchDownloadPlan Create(string dataRoot, ItchPackageSelection selection, string? runnerId,

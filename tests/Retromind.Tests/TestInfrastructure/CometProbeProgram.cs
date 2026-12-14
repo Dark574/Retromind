@@ -45,6 +45,8 @@ internal static class CometProbeProgram
                     return await GogArchiveCleanupTests.RunCleanupProbeAsync(args);
                 case "--gog-archive-desktop-completion-probe":
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunDesktopArchiveCompletionProbeAsync(args);
+                case "--itch-archive-probe":
+                    return await Services.Stores.Itch.ItchArchiveStoreTests.RunArchiveProbeAsync(args[1], args[2]);
                 case "--itch-removal-probe":
                     return Services.Stores.Itch.ItchUninstallTests.RunRemovalProbe(args[1], args[2]);
                 case "--itch-replacement-probe":

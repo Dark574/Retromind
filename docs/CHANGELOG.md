@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Keep complete itch.io packages in a separate offline archive. Download packages directly from the itch.io catalogue or keep a package while installing the game, and browse saved versions without an account connection.
 - Uninstall itch.io games from the Store menu, the media editor or BigMode. Keep saves, mods and modified files by default, or confirm permanent removal of the entire game folder, including from older managed installations. An exclusively owned Wine or Proton prefix can be removed separately.
 - Update or reinstall an itch.io game from its Store menu or the Download Manager. Choose available earlier builds or a local archive, and review conflicts with saves, mods and edited files before replacing the game.
 - See available and unverified itch.io versions in the Download Manager's update search. Disable update checks for individual itch.io games.
