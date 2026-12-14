@@ -49,7 +49,7 @@ internal static class ItchChoiceDialog
             layout.Children.Add(details);
         if (actions.Length > 0)
         {
-            var alternatives = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var alternatives = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 6 };
             foreach (var (_, button) in actions)
                 alternatives.Children.Add(button);
             layout.Children.Add(alternatives);

@@ -943,7 +943,7 @@
                         <StackPanel IsVisible="{Binding HasInstalledItchDirectory}" Spacing="4">
                             <TextBlock Text="{Binding InstalledItchDirectoryLabel}" FontWeight="Bold" />
                             <TextBox Text="{Binding InstalledItchDirectory, Mode=OneWay}" IsReadOnly="True" />
-                            <TextBlock Text="{Binding ManualItchPackageLabel}" IsVisible="{Binding HasManualItchPackage}" />
+                            <TextBlock Text="{Binding ItchPackageSourceLabel}" IsVisible="{Binding HasItchPackageSource}" />
                         </StackPanel>
 
                         <!-- Custom fields -->

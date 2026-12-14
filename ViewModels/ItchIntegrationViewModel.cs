@@ -172,6 +172,9 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         ItchFailure.InvalidPackage => T("Downloads.Reason.ItchInvalidPackage", "The archive has an unsupported format, is damaged, or contains no supported game executable."),
         ItchFailure.LocalSourceUnavailable => T("Downloads.Reason.ItchLocalSourceUnavailable", "The selected local archive is unavailable. Reconnect its drive or queue the installation with an accessible file."),
         ItchFailure.LocalSourceChanged => T("Downloads.Reason.ItchLocalSourceChanged", "The selected local archive changed. Select the file again and queue a new installation."),
+        ItchFailure.ExternalUnsafeAddress => T("Downloads.Reason.ItchExternalUnsafeAddress", "The external download address or a redirect was rejected. Open the itch.io page or use a local archive."),
+        ItchFailure.ExternalBrowserRequired => T("Downloads.Reason.ItchExternalBrowserRequired", "The external provider requires a browser or separate access. Open the itch.io page and then use the downloaded archive."),
+        ItchFailure.ExternalUnsupportedArchive => T("Downloads.Reason.ItchExternalUnsupportedArchive", "The external response could not be verified as a supported archive. Open the itch.io page or use a local archive."),
         _ => T("Itch.Error.Catalog", "The itch.io operation could not be completed.")
     };
 }

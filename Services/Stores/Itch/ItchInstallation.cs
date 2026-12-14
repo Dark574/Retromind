@@ -11,7 +11,7 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Itch;
 
-internal enum ItchPackageOrigin { Provider, ManualFile }
+internal enum ItchPackageOrigin { Provider, ManualFile, ExternalDownload }
 
 internal sealed record ItchInstallReceipt(Guid Job, string Item, string Game, long Upload, long? Build, string Platform,
     string Sha256, ItchLaunchTarget Launch,
@@ -23,7 +23,8 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
     internal string StoredPath => Plan.GetInstallPath(GameId.ToString(CultureInfo.InvariantCulture));
     internal long GameId { get; } = long.Parse(job.StoreGameId!, CultureInfo.InvariantCulture);
     internal ItchDownloadPlan Plan => job.Itch!;
-    private ItchPackageOrigin PackageOrigin => Plan.LocalSource == null ? ItchPackageOrigin.Provider : ItchPackageOrigin.ManualFile;
+    private ItchPackageOrigin PackageOrigin => Plan.ExternalDownload ? ItchPackageOrigin.ExternalDownload :
+        Plan.LocalSource == null ? ItchPackageOrigin.Provider : ItchPackageOrigin.ManualFile;
     private sealed record Candidate(string Name, ulong Inode);
 
     internal StoreDirectoryDeletionHelper.DirectoryIdentity Target()

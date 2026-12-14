@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -20,7 +21,7 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed record ItchLocalPackage(long Length, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null);
 
-internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
+internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient? externalClient = null)
 {
     internal const long MaxPackageBytes = 128L * 1024 * 1024 * 1024;
     private const int ProbeBytes = 16 * 1024;
@@ -30,6 +31,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         "X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders"
     ];
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(45);
+    private static readonly HttpClient PublicClient = ItchExternalHttp.CreateClient();
 
     internal static ItchPackageTransfer Shared { get; } = new(new HttpClient(new SocketsHttpHandler
     {
@@ -56,33 +58,12 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             using var response = await OpenAsync(ArtifactAddress(upload.Id, null, downloadKey), credential,
                 new RangeHeaderValue(0, ProbeBytes - 1), null, timeout.Token).ConfigureAwait(false);
             var headers = response.Content.Headers;
-            var length = response.StatusCode switch
-            {
-                HttpStatusCode.OK when headers.ContentRange == null => headers.ContentLength,
-                HttpStatusCode.PartialContent when headers.ContentRange is { Unit: "bytes", From: 0, To: >= 0 } range &&
-                                                  range.To < ProbeBytes && range.Length > range.To &&
-                                                  (headers.ContentLength == null || headers.ContentLength == range.To + 1) => range.Length,
-                _ => -1
-            };
-            if (length is <= 0 or > MaxPackageBytes || HasNonIdentityEncoding(headers))
+            var length = GetProbeLength(response);
+            if (length is <= 0 or > MaxPackageBytes)
                 return upload with { Status = ItchUploadStatus.FormatUnverified };
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            var prefix = new byte[ProbeBytes];
-            const int signatureLength = 8;
-            var count = await stream.ReadAtLeastAsync(prefix.AsMemory(0, signatureLength), signatureLength,
-                throwOnEndOfStream: false, cancellationToken: timeout.Token).ConfigureAwait(false);
-            var format = ItchArchiveReader.FromMagic(prefix.AsSpan(0, count));
-            // Self-identifying containers need only their signature. TAR needs a real header.
-            var wanted = format switch
-            {
-                ItchArchiveFormat.TarGzip or ItchArchiveFormat.TarBzip2 or ItchArchiveFormat.TarXz => ProbeBytes,
-                ItchArchiveFormat.Unknown when !prefix.AsSpan(0, count).StartsWith("MZ"u8) => 512,
-                _ => count
-            };
-            if (count < wanted)
-                count += await stream.ReadAtLeastAsync(prefix.AsMemory(count, wanted - count), wanted - count,
-                    throwOnEndOfStream: false, cancellationToken: timeout.Token).ConfigureAwait(false);
+            var (prefix, count, format) = await ReadArchivePrefixAsync(stream, timeout.Token).ConfigureAwait(false);
             var name = headers.ContentDisposition?.FileNameStar ?? headers.ContentDisposition?.FileName;
             var suggestedName = ItchUpload.ReadDisplayLabel(name?.Trim('"'));
             if (suggestedName?.IndexOfAny(['/', '\\', '?', '#']) >= 0)
@@ -108,6 +89,84 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         }
     }
 
+    internal async Task ProbeExternalArchiveAsync(ItchDownloadPlan plan, long? downloadKey, string credential, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            using var response = await OpenAsync(ArtifactAddress(plan.UploadId, null, downloadKey), credential,
+                new RangeHeaderValue(0, ProbeBytes - 1), null, timeout.Token, external: true).ConfigureAwait(false);
+            if (GetProbeLength(response) is <= 0 or > MaxPackageBytes)
+                throw new ItchException(ItchFailure.ExternalUnsupportedArchive);
+            await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            await VerifyExternalPrefixAsync(input, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ItchException(ItchFailure.Offline);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw ToTransferError(exception);
+        }
+        catch (IOException)
+        {
+            throw new ItchException(ItchFailure.Offline);
+        }
+    }
+
+    private static long? GetProbeLength(HttpResponseMessage response)
+    {
+        var headers = response.Content.Headers;
+        if (HasNonIdentityEncoding(headers))
+            return -1;
+        return response.StatusCode switch
+        {
+            HttpStatusCode.OK when headers.ContentRange == null => headers.ContentLength,
+            HttpStatusCode.PartialContent when headers.ContentRange is { Unit: "bytes", From: 0, To: >= 0 } range &&
+                                              range.To < ProbeBytes && range.Length > range.To &&
+                                              (headers.ContentLength == null || headers.ContentLength == range.To + 1) => range.Length,
+            _ => -1
+        };
+    }
+
+    private static async Task<(byte[] Bytes, int Count, ItchArchiveFormat Format)> ReadArchivePrefixAsync(Stream stream, CancellationToken ct)
+    {
+        var prefix = new byte[ProbeBytes];
+        const int signatureLength = 8;
+        var count = await stream.ReadAtLeastAsync(prefix.AsMemory(0, signatureLength), signatureLength,
+            throwOnEndOfStream: false, cancellationToken: ct).ConfigureAwait(false);
+        var format = ItchArchiveReader.FromMagic(prefix.AsSpan(0, count));
+        var wanted = format switch
+        {
+            ItchArchiveFormat.TarGzip or ItchArchiveFormat.TarBzip2 or ItchArchiveFormat.TarXz => ProbeBytes,
+            ItchArchiveFormat.Unknown when !prefix.AsSpan(0, count).StartsWith("MZ"u8) => 512,
+            _ => count
+        };
+        if (count < wanted)
+            count += await stream.ReadAtLeastAsync(prefix.AsMemory(count, wanted - count), wanted - count,
+                throwOnEndOfStream: false, cancellationToken: ct).ConfigureAwait(false);
+        return (prefix, count, format);
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> VerifyExternalPrefixAsync(Stream stream, CancellationToken ct)
+    {
+        var (bytes, count, _) = await ReadArchivePrefixAsync(stream, ct).ConfigureAwait(false);
+        if (!ItchPackageExtractor.IsSupportedPrefix(bytes, count, ct))
+        {
+            var start = bytes.AsSpan(0, count);
+            if (start.StartsWith("\ufeff"u8))
+                start = start[3..];
+            var text = Encoding.ASCII.GetString(start).TrimStart();
+            throw new ItchException(text.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("<html", StringComparison.OrdinalIgnoreCase) || text.StartsWith("<head", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("<body", StringComparison.OrdinalIgnoreCase) || text.StartsWith("<script", StringComparison.OrdinalIgnoreCase)
+                    ? ItchFailure.ExternalBrowserRequired : ItchFailure.ExternalUnsupportedArchive);
+        }
+        return bytes.AsMemory(0, count);
+    }
+
     internal async Task<ItchLocalPackage> DownloadAsync(StoreDirectoryDeletionHelper.DirectoryIdentity workspace,
         ItchDownloadPlan plan, long? downloadKey, string credential, long bytesPerSecond, Action<DownloadProgress> progress,
         CancellationToken ct, Action<string>? reportRestart = null, ItchLaunchHint[]? launchTargets = null)
@@ -117,11 +176,12 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         try
         {
             var address = ArtifactAddress(plan.UploadId, plan.BuildId, downloadKey);
-            using var initial = await OpenAsync(address, credential, null, null, ct)
+            var external = plan.ExternalDownload;
+            using var initial = await OpenAsync(address, credential, null, null, ct, external)
                 .ConfigureAwait(false);
             var expected = GetFullLength(initial);
 
-            var observed = GetIdentity(initial, expected);
+            var observed = GetIdentity(initial, expected, external);
             var prior = ReadRecord<PartialIdentity>(workspace, identityPath);
             var priorFile = StoreDirectoryDeletionHelper.ReadRegularChild(workspace, path, singleLink: true);
             using var file = LinuxFileSystemHelper.OpenRegularFile(path,
@@ -145,25 +205,25 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                             var range = new RangeHeaderValue(offset, null);
                             try
                             {
-                                partial = await OpenAsync(initial.RequestMessage!.RequestUri!, credential, range, tag, ct)
+                                partial = await OpenAsync(initial.RequestMessage!.RequestUri!, credential, range, tag, ct, external)
                                     .ConfigureAwait(false);
                             }
                             catch (ItchException exception) when (exception.Failure == ItchFailure.DownloadDenied &&
                                 !IsApiOrigin(initial.RequestMessage!.RequestUri!))
                             {
                                 // The CDN link can expire between reading the headers and requesting the range.
-                                partial = await OpenAsync(address, credential, range, tag, ct).ConfigureAwait(false);
+                                partial = await OpenAsync(address, credential, range, tag, ct, external).ConfigureAwait(false);
                             }
-                            restart = GetRangeRestartReason(partial, observed, offset);
+                            restart = GetRangeRestartReason(partial, observed, offset, external);
                             if (restart != null)
                             {
                                 partial.Dispose();
                                 partial = null;
                                 offset = 0;
                                 initial.Dispose();
-                                replacement = await OpenAsync(address, credential, null, null, ct).ConfigureAwait(false);
+                                replacement = await OpenAsync(address, credential, null, null, ct, external).ConfigureAwait(false);
                                 expected = GetFullLength(replacement);
-                                observed = GetIdentity(replacement, expected);
+                                observed = GetIdentity(replacement, expected, external);
                             }
                         }
                     }
@@ -191,7 +251,8 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                         throw new ItchException(ItchFailure.InsufficientDownloadSpace);
                     file.Position = offset;
                     var limit = expected ?? Math.Min(MaxPackageBytes, available - StoreDiskSpaceHelper.FreeSpaceReserveBytes);
-                    await CopyAsync(partial ?? replacement ?? initial, file, offset, expected, limit, bytesPerSecond, progress, ct).ConfigureAwait(false);
+                    await CopyAsync(partial ?? replacement ?? initial, file, offset, expected, limit, bytesPerSecond, progress,
+                        verifyPrefix: external && offset == 0, ct).ConfigureAwait(false);
                 }
 
                 if (file.Length <= 0 || expected != null && file.Length != expected)
@@ -214,10 +275,18 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         {
             throw new ItchException(ItchFailure.Offline);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            throw new ItchException(ItchFailure.Offline);
+            throw ToTransferError(exception);
         }
+    }
+
+    private static ItchException ToTransferError(HttpRequestException exception)
+    {
+        for (var cause = exception.InnerException; cause != null; cause = cause.InnerException)
+            if (cause is ItchException itch)
+                return itch;
+        return new ItchException(ItchFailure.Offline);
     }
 
     private Uri ArtifactAddress(long uploadId, long? buildId, long? downloadKey)
@@ -229,27 +298,39 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
     }
 
     private async Task<HttpResponseMessage> OpenAsync(Uri address, string credential, RangeHeaderValue? range,
-        EntityTagHeaderValue? validator, CancellationToken ct)
+        EntityTagHeaderValue? validator, CancellationToken ct, bool external = false)
     {
+        var allowResolver = IsApiOrigin(address);
         for (var hop = 0; hop <= 5; hop++)
         {
-            if (address.Scheme != "https" || address.Port != 443 || !string.IsNullOrEmpty(address.UserInfo) ||
-                !string.IsNullOrEmpty(address.Fragment))
+            var isApi = IsApiOrigin(address);
+            if (external && !isApi)
+                ItchExternalHttp.RequirePublicHttps(address);
+            else if (address.Scheme != "https" || address.Port != 443 || address.UserInfo.Length != 0 || address.Fragment.Length != 0)
                 throw new ItchException(ItchFailure.DownloadDenied);
 
+            if (isApi && external && !allowResolver)
+                throw new ItchException(ItchFailure.ExternalUnsafeAddress);
+            if (external)
+                allowResolver = false; // An external redirect chain never re-enters the authenticated API.
+
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            if (external && !isApi)
+                request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
             request.Headers.AcceptEncoding.ParseAdd("identity");
             request.Headers.UserAgent.ParseAdd("Retromind/itch.io");
-            if (IsApiOrigin(address))
+            if (isApi)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-            else if (Uri.UnescapeDataString(address.PathAndQuery).Contains(credential, StringComparison.Ordinal))
-                throw new ItchException(ItchFailure.DownloadDenied);
+            else if (external ? CarriesResolverCredential(address, credential) :
+                     Uri.UnescapeDataString(address.PathAndQuery).Contains(credential, StringComparison.Ordinal))
+                throw new ItchException(external ? ItchFailure.ExternalUnsafeAddress : ItchFailure.DownloadDenied);
 
             request.Headers.Range = range;
             if (validator != null)
                 request.Headers.IfRange = new RangeConditionHeaderValue(validator);
 
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var transport = external && !isApi ? externalClient ?? PublicClient : client;
+            var response = await transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             try
             {
                 // Capture the URI on custom handlers as well as on the application HTTP transport.
@@ -260,8 +341,8 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                     continue;
                 }
 
-                if (response.StatusCode == HttpStatusCode.OK &&
-                    response.Content.Headers.ContentType?.MediaType == "application/json")
+                if ((!external || isApi) && response.StatusCode == HttpStatusCode.OK &&
+                    string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(ReadTimeout);
@@ -277,6 +358,8 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 
                 if ((int)response.StatusCode is 200 or 206 or 416)
                 {
+                    if (external && (isApi || IsBrowserContent(response)))
+                        throw new ItchException(ItchFailure.ExternalBrowserRequired);
                     var result = response;
                     response = null!;
                     return result;
@@ -284,6 +367,8 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                 throw new ItchException(response.StatusCode switch
                 {
                     HttpStatusCode.Unauthorized when request.Headers.Authorization != null => ItchFailure.InvalidCredentials,
+                    HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests or
+                        HttpStatusCode.UnavailableForLegalReasons when external && !isApi => ItchFailure.ExternalBrowserRequired,
                     HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Unauthorized => ItchFailure.DownloadDenied,
                     _ => ItchFailure.Offline
                 });
@@ -295,7 +380,28 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             finally { response?.Dispose(); }
         }
 
-        throw new ItchException(ItchFailure.DownloadDenied);
+        throw new ItchException(external ? ItchFailure.ExternalUnsafeAddress : ItchFailure.DownloadDenied);
+    }
+
+    private static bool IsBrowserContent(HttpResponseMessage response) =>
+        response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() is "text/html" or "application/xhtml+xml" or "application/json";
+
+    private static bool CarriesResolverCredential(Uri address, string credential)
+    {
+        if (address.Query.TrimStart('?').Split('&').Any(parameter =>
+                Uri.UnescapeDataString(parameter.Split('=', 2)[0]).ToLowerInvariant() is "download_key_id" or "api_key"))
+            return true;
+        var target = address.PathAndQuery;
+        for (var depth = 0; depth < 8; depth++)
+        {
+            if (target.Contains(credential, StringComparison.Ordinal))
+                return true;
+            var decoded = Uri.UnescapeDataString(target);
+            if (decoded == target)
+                return false;
+            target = decoded;
+        }
+        return true;
     }
 
     private static long? GetFullLength(HttpResponseMessage response)
@@ -310,11 +416,12 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
     private bool IsApiOrigin(Uri address) => Uri.Compare(address, api, UriComponents.SchemeAndServer,
         UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
 
-    private static PartialIdentity? GetIdentity(HttpResponseMessage response, long? length)
+    private static PartialIdentity? GetIdentity(HttpResponseMessage response, long? length, bool external)
     {
         return response.Headers.ETag is { IsWeak: false, Tag: not "*" } etag && length is > 0 &&
                response.RequestMessage?.RequestUri is { } uri
-            ? new PartialIdentity(GetResourceHash(uri), StoreInstallationReceipt.Hash(etag.ToString()), length.Value)
+            ? new PartialIdentity(external ? StoreInstallationReceipt.Hash(uri.AbsoluteUri) : GetResourceHash(uri),
+                StoreInstallationReceipt.Hash(etag.ToString()), length.Value)
             : null;
     }
 
@@ -362,7 +469,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         return offset > current.Length ? "The saved bytes exceed the package size." : null;
     }
 
-    private static string? GetRangeRestartReason(HttpResponseMessage response, PartialIdentity identity, long start)
+    private static string? GetRangeRestartReason(HttpResponseMessage response, PartialIdentity identity, long start, bool external)
     {
         if (response.StatusCode == HttpStatusCode.OK)
             return "The server returned a full response instead of the requested byte range (HTTP 200).";
@@ -373,7 +480,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             headers.ContentRange is not { Unit: "bytes" } range || range.From != start || range.To != identity.Length - 1 ||
             range.Length != identity.Length || headers.ContentLength != identity.Length - start)
             return "The range response did not confirm the requested byte offset and package size.";
-        var current = GetIdentity(response, range.Length);
+        var current = GetIdentity(response, range.Length, external);
         if (current == null || current.Validator != identity.Validator)
             return "The range response did not confirm the original strong ETag.";
         return current.Resource != identity.Resource ? "The range response came from a different artifact resource." : null;
@@ -383,7 +490,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase));
 
     private static async Task CopyAsync(HttpResponseMessage response, FileStream output, long offset, long? expected,
-        long limit, long bytesPerSecond, Action<DownloadProgress> progress, CancellationToken ct)
+        long limit, long bytesPerSecond, Action<DownloadProgress> progress, bool verifyPrefix, CancellationToken ct)
     {
         var timer = Stopwatch.StartNew();
         var lastUpdate = TimeSpan.Zero;
@@ -395,6 +502,15 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         progress(new DownloadProgress(total, expected));
         try
         {
+            if (verifyPrefix)
+            {
+                idle.CancelAfter(ReadTimeout);
+                ReadOnlyMemory<byte> prefix;
+                try { prefix = await VerifyExternalPrefixAsync(input, idle.Token).ConfigureAwait(false); }
+                catch (IOException) { throw new ItchException(ItchFailure.Offline); }
+                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                await WriteAsync(prefix).ConfigureAwait(false);
+            }
             while (true)
             {
                 idle.CancelAfter(ReadTimeout);
@@ -404,13 +520,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                 idle.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (count == 0)
                     break;
-                if (total + count > limit)
-                    throw new ItchException(expected == null && limit < MaxPackageBytes
-                        ? ItchFailure.InsufficientDownloadSpace : ItchFailure.InvalidPackage);
-                await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
-                if (limiter != null)
-                    await limiter.WaitAsync(count, ct).ConfigureAwait(false);
-                total += count;
+                await WriteAsync(buffer.AsMemory(0, count)).ConfigureAwait(false);
                 if (timer.Elapsed - lastUpdate < TimeSpan.FromMilliseconds(250))
                     continue;
                 lastUpdate = timer.Elapsed;
@@ -422,6 +532,17 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             output.Flush(flushToDisk: true);
         }
         progress(new DownloadProgress(total, expected ?? total));
+
+        async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes)
+        {
+            if (total + bytes.Length > limit)
+                throw new ItchException(expected == null && limit < MaxPackageBytes
+                    ? ItchFailure.InsufficientDownloadSpace : ItchFailure.InvalidPackage);
+            await output.WriteAsync(bytes, ct).ConfigureAwait(false);
+            if (limiter != null)
+                await limiter.WaitAsync(bytes.Length, ct).ConfigureAwait(false);
+            total += bytes.Length;
+        }
     }
 
     internal static T? ReadRecord<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path) where T : class

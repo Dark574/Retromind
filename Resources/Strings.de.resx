@@ -3942,8 +3942,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>Die Installation konnte nicht eingereiht werden. Prüfe im Download-Manager, ob bereits ein Auftrag besteht.</value></data>
     <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
     <data name="Itch.Install.Extra" xml:space="preserve"><value>Zusatzdatei</value></data>
-    <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>Externer Download über {0}. Lade die Datei selbst über die itch.io-Seite herunter.</value></data>
-    <data name="Itch.Install.External" xml:space="preserve"><value>Externer Download. Lade die Datei selbst über die itch.io-Seite herunter.</value></data>
+    <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>Externer Download über {0}</value></data>
+    <data name="Itch.Install.External" xml:space="preserve"><value>Externer Download</value></data>
     <data name="Itch.Install.UnknownStorage" xml:space="preserve"><value>Nicht unterstützte Downloadquelle</value></data>
     <data name="Itch.Install.MissingBuild" xml:space="preserve"><value>Wharf-Build-ID fehlt</value></data>
     <data name="Itch.Install.InconsistentBuild" xml:space="preserve"><value>Der Build passt nicht zum Upload</value></data>
@@ -3965,6 +3965,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.Archives" xml:space="preserve"><value>Unterstützte Archive</value></data>
     <data name="Itch.Install.SelectLocalArchive" xml:space="preserve"><value>Heruntergeladenes Archiv auswählen</value></data>
     <data name="Itch.Install.LocalPackage" xml:space="preserve"><value>Lokales Paket installieren …</value></data>
+    <data name="Itch.Install.QueueExternal" xml:space="preserve"><value>Externen Download prüfen und einreihen</value></data>
     <data name="Itch.Install.Destination" xml:space="preserve"><value>Installationspfad</value></data>
     <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>Dieser Pfad ist bereits belegt. Wähle einen neuen Spielordner.</value></data>
     <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Gib einen vollständigen Pfad mit einem verfügbaren übergeordneten Ordner ein.</value></data>
@@ -3988,6 +3989,9 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>Das Archivformat wird nicht unterstützt, das Archiv ist beschädigt oder es enthält kein unterstütztes Startprogramm.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceChanged" xml:space="preserve"><value>Das ausgewählte lokale Archiv wurde geändert. Wähle die Datei erneut aus und reihe die Installation neu ein.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceUnavailable" xml:space="preserve"><value>Das ausgewählte lokale Archiv ist nicht verfügbar. Verbinde den Datenträger erneut oder reihe die Installation mit einer erreichbaren Datei neu ein.</value></data>
+    <data name="Downloads.Reason.ItchExternalUnsupportedArchive" xml:space="preserve"><value>Die externe Antwort konnte nicht als unterstütztes Archiv bestätigt werden. Öffne die itch.io-Seite oder verwende ein lokales Archiv.</value></data>
+    <data name="Downloads.Reason.ItchExternalBrowserRequired" xml:space="preserve"><value>Der externe Anbieter erfordert einen Browser oder einen eigenen Zugang. Öffne die itch.io-Seite und verwende anschließend das heruntergeladene Archiv.</value></data>
+    <data name="Downloads.Reason.ItchExternalUnsafeAddress" xml:space="preserve"><value>Die externe Downloadadresse oder eine Weiterleitung wurde abgelehnt. Öffne die itch.io-Seite oder verwende ein lokales Archiv.</value></data>
     <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>Der ausgewählte Windows-Runner ist nicht verfügbar.</value></data>
     <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um ein Startprogramm auszuwählen.</value></data>
 </root>

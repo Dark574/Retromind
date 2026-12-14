@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Itch;
 
@@ -56,6 +57,21 @@ internal sealed partial class ItchProvider
         Func<string, long?, CancellationToken, Task<T>> transfer, CancellationToken ct) =>
         WithDownloadCredentialAsync(gameId, plan, platform, (key, downloadKey, _, token) => transfer(key, downloadKey, token), ct);
 
+    internal Task<bool> ProbeExternalPackageAsync(long gameId, ItchDownloadPlan plan, string platform, CancellationToken ct) =>
+        WithDownloadCredentialAsync(gameId, plan, platform, async (credential, key, token) =>
+        {
+            await (packageTransfer ?? ItchPackageTransfer.Shared).ProbeExternalArchiveAsync(plan, key, credential, token)
+                .ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    internal Task<ItchLocalPackage> DownloadPackageAsync(long gameId, ItchDownloadPlan plan, string platform,
+        StoreDirectoryDeletionHelper.DirectoryIdentity workspace, long bytesPerSecond, Action<DownloadProgress> progress,
+        Action<string> reportRestart, CancellationToken ct) =>
+        WithDownloadCredentialAsync(gameId, plan, platform, (credential, key, upload, token) =>
+            (packageTransfer ?? ItchPackageTransfer.Shared).DownloadAsync(workspace, plan, key, credential,
+                bytesPerSecond, progress, token, reportRestart, plan.ExternalDownload ? null : upload.LaunchTargets), ct);
+
     internal Task<T> WithDownloadCredentialAsync<T>(long gameId, ItchDownloadPlan plan, string platform,
         Func<string, long?, ItchUpload, CancellationToken, Task<T>> transfer, CancellationToken ct)
     {
@@ -88,13 +104,14 @@ internal sealed partial class ItchProvider
                     downloadKey = access.Key;
                     var uploads = await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
                     selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId && upload.BuildId == plan.BuildId &&
-                        upload.CanTransfer && (platform == "linux" ? upload.Linux : upload.Windows))
+                        (plan.ExternalDownload ? upload.CanProbeExternal : upload.CanTransfer) &&
+                        (platform == "linux" ? upload.Linux : upload.Windows))
                         ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }
 
                 workspace.PrepareSession();
                 var credential = ItchDownloadCredential.Read(workspace.Database, plan.AccountId);
-                if (!selectedUpload.Supported)
+                if (!plan.ExternalDownload && !selectedUpload.Supported)
                 {
                     var transport = packageTransfer ?? ItchPackageTransfer.Shared;
                     var checkedUpload = await transport.ProbeHostedArchiveAsync(selectedUpload, downloadKey, credential, transferToken)

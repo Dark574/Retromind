@@ -12,7 +12,8 @@ namespace Retromind.Services.Stores.Itch;
 
 internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long UploadId, long? BuildId,
     Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
@@ -21,6 +22,7 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
                              (BuildId == null || BuildId > 0) && TargetId != Guid.Empty && TargetInode != 0 &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
                              (InstallPath == null || IsValidStoredPath(InstallPath)) &&
+                             (!ExternalDownload || BuildId == null && LocalSource == null && SharedStagingOnly) &&
                              (LocalSource == null || SharedStagingOnly && LocalSource.IsValid);
 
     internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
@@ -191,6 +193,8 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
     internal bool Prerelease { get; init; }
     internal bool Supported => Status == ItchUploadStatus.Ready;
     internal bool CanTransfer => Status is ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired;
+    internal bool CanProbeExternal => Status == ItchUploadStatus.External && (Linux || Windows) && BuildId == null &&
+                                     !ItchExternalHttp.RequiresBrowser(Host);
     internal bool CanUseLocalPackage => (Linux || Windows) && Status is
         ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired or ItchUploadStatus.External or
         ItchUploadStatus.BuildUnavailable or ItchUploadStatus.UnsupportedFormat or

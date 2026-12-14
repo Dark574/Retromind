@@ -26,7 +26,8 @@ internal enum DownloadReason
     NetworkFailure, ArchiveVolumeMissing, ArchiveVolumeDifferent, ArchiveVolumeUnverified, ArchiveTransferFailed, ArchiveSpace, ProviderCheckFailed,
     UpdatePendingAfterRepair, SharedInstallDirectory, ArchiveTargetChanged, GogOfferChanged, GogRateLimited,
     ArchiveAssignmentRequired, ArchiveBusy, ItchAccountChanged, ItchDownloadDenied, ItchTargetUnavailable, ItchInvalidPackage,
-    ItchRunnerUnavailable, ItchLaunchChoice, ItchLocalSourceUnavailable, ItchLocalSourceChanged
+    ItchRunnerUnavailable, ItchLaunchChoice, ItchLocalSourceUnavailable, ItchLocalSourceChanged,
+    ItchExternalUnsafeAddress, ItchExternalBrowserRequired, ItchExternalUnsupportedArchive
 }
 
 internal sealed record DownloadJob(

@@ -306,6 +306,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
         public string Kind => Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
+            : Job.Itch?.ExternalDownload == true ? T("Itch.Install.External", "External download")
             : Job.Kind == DownloadKind.OfflineInstaller
             ? T("Downloads.OfflineInstaller", "Offline installer") + (Job.Platform == "windows" ? " · Windows" : " · Linux")
             : Job.RepairRequested ? Retromind.Resources.DownloadStrings.Repair

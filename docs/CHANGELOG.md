@@ -38,6 +38,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Check and queue direct external HTTPS archives from the itch.io package picker. The browser and local archive options are still available for downloads that require interaction.
 - Install a previously downloaded itch.io archive from the package picker, including packages from external hosts. The queue and media editor identify manually supplied packages.
 - Choose between browser and personal API key sign-in for itch.io. Integrations explains which method can import collections and what account permissions it needs.
 - Browse compact emulator profiles and adjust launch programs, Windows compatibility, disc playlists, and advanced options in separate settings sections. See the appropriate Wine or Proton version label and clearer guidance on launch arguments and portable folders.

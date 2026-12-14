@@ -948,9 +948,13 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             ? path : null;
     public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
     public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
-    public bool HasManualItchPackage =>
-        _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchPackageOrigin) == nameof(ItchPackageOrigin.ManualFile);
-    public string ManualItchPackageLabel => T("Itch.Install.ManualSource", "Manually supplied package");
+    public bool HasItchPackageSource => ItchPackageSourceLabel != null;
+    public string? ItchPackageSourceLabel => _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchPackageOrigin) switch
+    {
+        nameof(ItchPackageOrigin.ManualFile) => T("Itch.Install.ManualSource", "Manually supplied package"),
+        nameof(ItchPackageOrigin.ExternalDownload) => T("Itch.Install.External", "External download"),
+        _ => null
+    };
 
     private void InitializeCustomFieldsFromItem()
     {

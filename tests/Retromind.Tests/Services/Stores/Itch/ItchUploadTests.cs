@@ -25,6 +25,7 @@ public sealed class ItchUploadTests
             Assert.Equal("mega.nz", upload.Host);
             Assert.Null(upload.BuildId);
             Assert.False(upload.CanTransfer);
+            Assert.False(upload.CanProbeExternal);
         });
 
         var choices = DesktopItchWorkflow.UploadChoices(new(42, Guid.NewGuid(), false, uploads,
@@ -107,6 +108,7 @@ public sealed class ItchUploadTests
         Assert.All(choices.Take(6), choice => Assert.Equal("linux", choice.Value.Platform));
         Assert.All(choices.Skip(6).Take(3), choice => Assert.Equal("windows", choice.Value.Platform));
         Assert.True(choices[^1].Available);
+        Assert.True(choices[^1].Value.Upload.CanProbeExternal);
         Assert.Equal(ItchUploadStatus.External, choices[^1].Value.Upload.Status);
     }
 

@@ -2235,7 +2235,21 @@ directories are siblings of the final directory. The kernel's no-replacement ren
 files even if the destination becomes occupied after confirmation. A missing or replaced parent holds the job for
 that target. Older plans derive their original `Library/itchio/game-ID` path and continue in place.
 
-The picker identifies external uploads by host and offers to open the itch.io page in the system browser.
+The picker identifies external uploads by host and lets the user check a direct download or open the itch.io page.
+Butler lists the host in the upload metadata. The pinned [itch.io Go client](https://github.com/itchio/go-itchio/blob/9da9e84dec25/endpoints_uploads.go)
+resolves `uploads/{id}/download` separately from that metadata. Retromind authenticates only that API request for
+the external download and accepts the API's JSON `url` or an HTTP redirect. After that handoff, the public
+transport follows only HTTPS redirects and never returns to the authenticated API. Every new connection resolves
+the destination and connects directly to a checked public address with normal TLS hostname verification.
+Private, local and special-use addresses are rejected for IPv4 and IPv6. The external client uses no proxy,
+cookies, authentication or referrer. HTML, login responses and unsupported payloads leave the browser and local
+archive actions available. MEGA and Workupload remain browser flows.
+
+A bounded prefix read checks the external archive before queueing. The transfer resolves the address again when it
+runs and checks the actual response before writing new bytes. The queue stores the delivery mode and upload ID.
+The install receipt and media editor record external provenance. Only a hash of the full final URL, including its
+query, may enter a resume record. Renewed query parameters on an external host therefore force a fresh transfer.
+
 For eligible Linux and Windows uploads, including hosted uploads, the user can choose an existing local archive
 and explicitly confirm the game, upload, optional build and platform. The picker uses the same ownership checks
 for access to the upload metadata. The queued local job runs without contacting Butler, itch.io or the file host.

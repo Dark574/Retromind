@@ -162,6 +162,30 @@ internal sealed partial class DesktopItchWorkflow
                             await ShowInfoDialog(dialog, T("Itch.Auth.BrowserFailed", "Could not open the system browser."));
                         return false;
                     }, ClosesOnSuccess: false),
+                new(T("Itch.Install.QueueExternal", "Check and queue external download"), choice => choice.Upload.CanProbeExternal,
+                    async (dialog, choice) =>
+                    {
+                        if (provider == null || !await ConfirmDestinationAsync(choice, null, external: true))
+                            return false;
+                        try
+                        {
+                            using var busy = BeginBusyCursor(dialog);
+                            using var check = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                            await provider.ProbeExternalPackageAsync(long.Parse(gameId, CultureInfo.InvariantCulture),
+                                destination!, choice.Value.Platform, check.Token);
+                            return true;
+                        }
+                        catch (ItchException exception)
+                        {
+                            ShowError(ItchIntegrationViewModel.TextFor(exception.Failure));
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            ShowError(ItchIntegrationViewModel.TextFor(ItchFailure.Offline));
+                        }
+                        destination = null;
+                        return false;
+                    }),
                 new(T("Itch.Install.LocalPackage", "Install local package…"), choice => choice.Upload.CanUseLocalPackage,
                     async (dialog, choice) =>
                     {
@@ -172,7 +196,8 @@ internal sealed partial class DesktopItchWorkflow
             ]);
         return (selected, destination);
 
-        async Task<bool> ConfirmDestinationAsync(ItchChoiceDialog.Choice<ItchPackageSelection> choice, ItchLocalPackageSource? local)
+        async Task<bool> ConfirmDestinationAsync(ItchChoiceDialog.Choice<ItchPackageSelection> choice, ItchLocalPackageSource? local,
+            bool external = false)
         {
             try
             {
@@ -189,7 +214,7 @@ internal sealed partial class DesktopItchWorkflow
                 }
                 var manually = manualLaunch.IsChecked == true;
                 destination = await Task.Run(() => ItchDownloadPlan.Create(dataRoot, choice.Value, null, path,
-                    preferPortable, pickedParent) with { ChooseLaunchTarget = manually, LocalSource = local });
+                    preferPortable, pickedParent) with { ChooseLaunchTarget = manually, LocalSource = local, ExternalDownload = external });
                 return true;
             }
             catch (ItchException exception) when (exception.Failure == ItchFailure.TargetOccupied)
@@ -279,8 +304,8 @@ internal sealed partial class DesktopItchWorkflow
     {
         ItchUploadStatus.Ready => "",
         ItchUploadStatus.External when upload.Host is { } host => string.Format(CultureInfo.CurrentCulture,
-            T("Itch.Install.ExternalHost", "External download via {0}. Download it yourself from the itch.io page."), host),
-        ItchUploadStatus.External => T("Itch.Install.External", "External download. Download it yourself from the itch.io page."),
+            T("Itch.Install.ExternalHost", "External download via {0}"), host),
+        ItchUploadStatus.External => T("Itch.Install.External", "External download"),
         ItchUploadStatus.UnknownStorage => T("Itch.Install.UnknownStorage", "Unsupported download source"),
         ItchUploadStatus.MissingBuild => T("Itch.Install.MissingBuild", "Wharf build ID is missing"),
         ItchUploadStatus.InconsistentBuild => T("Itch.Install.InconsistentBuild", "The build does not match the upload"),
@@ -393,6 +418,9 @@ internal sealed partial class DesktopItchWorkflow
                 ItchFailure.InvalidPackage => new(DownloadState.Failed, DownloadReason.ItchInvalidPackage),
                 ItchFailure.LocalSourceUnavailable => new(DownloadState.Failed, DownloadReason.ItchLocalSourceUnavailable),
                 ItchFailure.LocalSourceChanged => new(DownloadState.Failed, DownloadReason.ItchLocalSourceChanged),
+                ItchFailure.ExternalUnsafeAddress => new(DownloadState.Failed, DownloadReason.ItchExternalUnsafeAddress),
+                ItchFailure.ExternalBrowserRequired => new(DownloadState.Failed, DownloadReason.ItchExternalBrowserRequired),
+                ItchFailure.ExternalUnsupportedArchive => new(DownloadState.Failed, DownloadReason.ItchExternalUnsupportedArchive),
                 ItchFailure.TargetOccupied => new(DownloadState.Failed, DownloadReason.UnsafeDirectory),
                 _ => new(DownloadState.Failed, DownloadReason.OperationFailed)
             };
@@ -414,9 +442,8 @@ internal sealed partial class DesktopItchWorkflow
             if (provider == null)
                 throw new ItchException(ItchFailure.Unavailable);
             downloaded = await Task.Run(() => ItchInstallation.ReadPackage(work), ct) ??
-                await provider.WithDownloadCredentialAsync(operation.GameId, operation.Plan, execution.Job.Platform!,
-                (key, downloadKey, upload, token) => ItchPackageTransfer.Shared.DownloadAsync(work, operation.Plan, downloadKey, key,
-                    execution.Settings.BytesPerSecond, execution.Progress, token, reason =>
+                await provider.DownloadPackageAsync(operation.GameId, operation.Plan, execution.Job.Platform!, work,
+                    execution.Settings.BytesPerSecond, execution.Progress, reason =>
                     {
                         try
                         {
@@ -425,7 +452,7 @@ internal sealed partial class DesktopItchWorkflow
                                 CorrelationId: execution.Job.Id.ToString("N")));
                         }
                         catch { /* Diagnostics must not interrupt a download. */ }
-                    }, upload.LaunchTargets), ct);
+                    }, ct);
         }
 
         using var input = await Task.Run(() =>
@@ -516,8 +543,8 @@ internal sealed partial class DesktopItchWorkflow
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = operation.StoredPath;
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = receipt.Platform;
         item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = receipt.Sha256;
-        if (receipt.PackageOrigin == ItchPackageOrigin.ManualFile)
-            item.CustomFields[CustomFieldKeyHelper.StoreItchPackageOrigin] = nameof(ItchPackageOrigin.ManualFile);
+        if (receipt.PackageOrigin != ItchPackageOrigin.Provider)
+            item.CustomFields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
         else
             item.CustomFields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         item.Files = [new MediaFileRef
