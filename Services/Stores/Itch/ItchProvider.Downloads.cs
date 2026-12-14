@@ -17,10 +17,28 @@ internal sealed partial class ItchProvider
         {
             if (!workspace.HasSession())
                 throw new ItchException(ItchFailure.SignedOut);
-            await using var butler = await StartAsync(workspace, token).ConfigureAwait(false);
-            var accountId = await RequireOnlineAccountAsync(butler, token).ConfigureAwait(false);
-            var access = await ReadPackageAccessAsync(butler, gameId, accountId, token).ConfigureAwait(false);
-            var uploads = access.Accessible ? await ReadUploadsAsync(butler, gameId, token).ConfigureAwait(false) : [];
+            long accountId;
+            (bool Accessible, bool Bundle, long? Key, Uri? Page) access;
+            ItchUpload[] uploads;
+            await using (var butler = await StartAsync(workspace, token).ConfigureAwait(false))
+            {
+                accountId = await RequireOnlineAccountAsync(butler, token).ConfigureAwait(false);
+                access = await ReadPackageAccessAsync(butler, gameId, accountId, token).ConfigureAwait(false);
+                uploads = access.Accessible ? await ReadUploadsAsync(butler, gameId, token).ConfigureAwait(false) : [];
+            }
+
+            if (uploads.Any(upload => upload.Status == ItchUploadStatus.ProbeRequired))
+            {
+                workspace.PrepareSession();
+                var credential = ItchDownloadCredential.Read(workspace.Database, accountId);
+                var transfer = packageTransfer ?? ItchPackageTransfer.Shared;
+                var ambiguous = Enumerable.Range(0, uploads.Length)
+                    .Where(index => uploads[index].Status == ItchUploadStatus.ProbeRequired).ToArray();
+                await Parallel.ForEachAsync(ambiguous, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
+                    async (index, probeToken) => uploads[index] = await transfer
+                        .ProbeHostedArchiveAsync(uploads[index], access.Key, credential, probeToken).ConfigureAwait(false))
+                    .ConfigureAwait(false);
+            }
             return new ItchPackageList(accountId, workspace.DownloadSession(), access.Bundle, uploads, access.Page);
         }, ct);
 
@@ -54,6 +72,7 @@ internal sealed partial class ItchProvider
                     throw new ItchException(ItchFailure.AccountChanged);
 
                 long? downloadKey;
+                ItchUpload selectedUpload;
                 await using (var butler = await StartAsync(workspace, transferToken).ConfigureAwait(false))
                 {
                     if (await RequireOnlineAccountAsync(butler, transferToken).ConfigureAwait(false) != plan.AccountId)
@@ -64,13 +83,26 @@ internal sealed partial class ItchProvider
                         throw new ItchException(ItchFailure.DownloadDenied);
                     downloadKey = access.Key;
                     var uploads = await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
-                    if (!uploads.Any(upload => upload.Id == plan.UploadId && upload.BuildId == plan.BuildId && upload.Supported &&
-                                               (platform == "linux" ? upload.Linux : upload.Windows)))
-                        throw new ItchException(ItchFailure.DownloadDenied);
+                    selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId && upload.BuildId == plan.BuildId &&
+                        upload.CanTransfer && (platform == "linux" ? upload.Linux : upload.Windows))
+                        ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }
 
                 workspace.PrepareSession();
                 var credential = ItchDownloadCredential.Read(workspace.Database, plan.AccountId);
+                if (!selectedUpload.Supported)
+                {
+                    var transport = packageTransfer ?? ItchPackageTransfer.Shared;
+                    var checkedUpload = await transport.ProbeHostedArchiveAsync(selectedUpload, downloadKey, credential, transferToken)
+                        .ConfigureAwait(false);
+                    if (!checkedUpload.Supported)
+                        throw new ItchException(checkedUpload.Status switch
+                        {
+                            ItchUploadStatus.Unavailable => ItchFailure.DownloadDenied,
+                            ItchUploadStatus.FormatUnverified => ItchFailure.Offline,
+                            _ => ItchFailure.InvalidPackage
+                        });
+                }
                 transferToken.ThrowIfCancellationRequested();
                 return await transfer(credential, downloadKey, transferToken).ConfigureAwait(false);
             }

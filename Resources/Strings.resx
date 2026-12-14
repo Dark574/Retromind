@@ -3940,7 +3940,17 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>The installation could not be queued. Check the Download Manager for an existing order.</value></data>
     <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
     <data name="Itch.Install.Extra" xml:space="preserve"><value>Extra file</value></data>
-    <data name="Itch.Install.Unsupported" xml:space="preserve"><value>Unsupported package</value></data>
+    <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>External download via {0}</value></data>
+    <data name="Itch.Install.External" xml:space="preserve"><value>External download</value></data>
+    <data name="Itch.Install.UnknownStorage" xml:space="preserve"><value>Unsupported download source</value></data>
+    <data name="Itch.Install.MissingBuild" xml:space="preserve"><value>Wharf build ID is missing</value></data>
+    <data name="Itch.Install.InconsistentBuild" xml:space="preserve"><value>The build does not match the upload</value></data>
+    <data name="Itch.Install.BuildUnavailable" xml:space="preserve"><value>Full Wharf archive unavailable</value></data>
+    <data name="Itch.Install.Preorder" xml:space="preserve"><value>Preorder placeholder</value></data>
+    <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>No Linux or Windows package</value></data>
+    <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Archive format unsupported. ZIP or TAR.GZ required.</value></data>
+    <data name="Itch.Install.UploadUnavailable" xml:space="preserve"><value>Download unavailable to this account</value></data>
+    <data name="Itch.Install.FormatUnverified" xml:space="preserve"><value>Archive format could not be verified</value></data>
     <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System Wine</value></data>
     <data name="Itch.Install.NoRunner" xml:space="preserve"><value>Configure a Wine or Proton runner before installing a Windows package.</value></data>
     <data name="Itch.Install.ChooseRunner" xml:space="preserve"><value>Select a Windows runner</value></data>

@@ -1,0 +1,49 @@
+{
+  "gameId": 112210,
+  "uploads": [
+    {
+      "id": 10091850,
+      "storage": "external",
+      "type": "default",
+      "host": "mega.nz",
+      "filename": "JksAQSxQ",
+      "displayName": "Alpha 0.31c - ANDROID (OFFICIAL DEMO)",
+      "channelName": "",
+      "size": 0,
+      "demo": false,
+      "preorder": false,
+      "platforms": {}
+    },
+    {
+      "id": 10091846,
+      "storage": "external",
+      "type": "default",
+      "host": "mega.nz",
+      "filename": "4xlXRIJR",
+      "displayName": "Alpha 0.31c - PC (OFFICIAL DEMO)",
+      "channelName": "",
+      "size": 0,
+      "demo": false,
+      "preorder": false,
+      "platforms": {
+        "linux": "all",
+        "windows": "all"
+      }
+    },
+    {
+      "id": 10091853,
+      "storage": "external",
+      "type": "default",
+      "host": "mega.nz",
+      "filename": "5l1UWD4A",
+      "displayName": "Alpha 0.31c - MAC (OFFICIAL DEMO)",
+      "channelName": "",
+      "size": 0,
+      "demo": false,
+      "preorder": false,
+      "platforms": {
+        "osx": "all"
+      }
+    }
+  ]
+}

@@ -14,7 +14,8 @@ internal enum ItchSignInMethod { Browser, PersonalApiKey }
 internal sealed record ItchAccount(ItchConnection Connection, StoreAccountInfo? Profile = null, ItchSignInMethod? SignInMethod = null);
 
 internal sealed partial class ItchProvider(ItchHostState state, ItchOAuth oauth,
-    Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> startButler) : IStoreAuthProvider, IStoreLibraryProvider
+    Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> startButler,
+    ItchPackageTransfer? packageTransfer = null) : IStoreAuthProvider, IStoreLibraryProvider
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _accountRevision;

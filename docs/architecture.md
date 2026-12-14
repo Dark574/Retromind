@@ -2226,6 +2226,11 @@ SQLite to read that profile's key from Butler's pinned schema. SQLite opens read
 workspace lease and observes its WAL. Local sign-out cancels an active transfer and old jobs cannot authenticate
 with a subsequent login. Only the API origin receives the Authorization header.
 
+External uploads stay unavailable in the picker. It shows the provider's display name and explains the rejection.
+Hosted uploads with inconclusive filenames get a bounded read of the authorized artifact prefix. Retromind checks
+for ZIP or a gzip-compressed TAR header before offering those uploads. Wharf uploads use the declared build and
+the full archive endpoint. The extractor still validates the complete local archive before publication.
+
 The common Download Manager owns transfer interruption, rate limits, scheduling and the start of the critical
 installation phase. Retromind resumes only when the representation URI and strong ETag agree with the partial
 file's record and the ranged response proves its exact offset, length and total. Partial records hold identity hashes,

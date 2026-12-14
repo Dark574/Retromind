@@ -19,8 +19,6 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    private static readonly ItchPackageTransfer Transfer = ItchPackageTransfer.Create();
-
     internal static string? GameId(MediaItem? item) =>
         item != null && StoreGameIdentityHelper.TryGetIdentity(item, out var store, out var game) &&
         store == StoreProviderIds.Itch && long.TryParse(game, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
@@ -100,31 +98,49 @@ internal sealed partial class DesktopItchWorkflow
         }
     }
 
-    private static IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> UploadChoices(ItchPackageList packages)
+    internal static IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> UploadChoices(ItchPackageList packages)
     {
-        foreach (var upload in packages.Uploads.OrderByDescending(upload => upload.Linux).ThenBy(upload => upload.Filename))
+        foreach (var upload in packages.Uploads.OrderByDescending(upload => upload.Linux)
+                     .ThenBy(upload => upload.Label, StringComparer.CurrentCultureIgnoreCase))
         {
-            var platforms = new List<string>(2);
-            if (upload.Linux) platforms.Add("linux");
-            if (upload.Windows) platforms.Add("windows");
-            if (platforms.Count == 0) platforms.Add("");
-            foreach (var platform in platforms)
+            var platforms = new List<(string Id, string Label)>(2);
+            if (upload.Linux) platforms.Add(("linux", "Linux"));
+            if (upload.Windows) platforms.Add(("windows", "Windows"));
+            if (platforms.Count == 0)
+                platforms.Add(("", string.Join(", ", new[] { upload.Mac ? "macOS" : "", upload.Android ? "Android" : "" }
+                    .Where(value => value.Length > 0))));
+            foreach (var (platform, platformLabel) in platforms)
             {
                 var label = string.Join(" · ", new[]
                 {
-                    upload.Filename, platform == "windows" ? "Windows" : platform == "linux" ? "Linux" : "",
+                    upload.Label ?? $"#{upload.Id}", platformLabel,
                     upload.Size > 0 ? StoreDiskSpaceHelper.FormatByteSize(upload.Size) : "", upload.Version ?? "",
-                    upload.Demo ? T("Itch.Install.Demo", "Demo") :
-                    upload.Extra ? T("Itch.Install.Extra", "Extra file") :
-                    !upload.Supported ? T("Itch.Install.Unsupported", "Unsupported package") : ""
+                    UploadStatusText(upload)
                 }.Where(value => value.Length > 0));
-                if (label.Length == 0)
-                    label = $"#{upload.Id}";
                 yield return new ItchChoiceDialog.Choice<ItchPackageSelection>(
                     new(packages.AccountId, packages.Session, upload, platform), label, upload.Supported);
             }
         }
     }
+
+    private static string UploadStatusText(ItchUpload upload) => upload.Status switch
+    {
+        ItchUploadStatus.Ready => "",
+        ItchUploadStatus.External when upload.Host is { } host => string.Format(CultureInfo.CurrentCulture,
+            T("Itch.Install.ExternalHost", "External download via {0}"), host),
+        ItchUploadStatus.External => T("Itch.Install.External", "External download"),
+        ItchUploadStatus.UnknownStorage => T("Itch.Install.UnknownStorage", "Unsupported download source"),
+        ItchUploadStatus.MissingBuild => T("Itch.Install.MissingBuild", "Wharf build ID is missing"),
+        ItchUploadStatus.InconsistentBuild => T("Itch.Install.InconsistentBuild", "The build does not match the upload"),
+        ItchUploadStatus.BuildUnavailable => T("Itch.Install.BuildUnavailable", "Full Wharf archive unavailable"),
+        ItchUploadStatus.Demo => T("Itch.Install.Demo", "Demo"),
+        ItchUploadStatus.Extra => T("Itch.Install.Extra", "Extra file"),
+        ItchUploadStatus.Preorder => T("Itch.Install.Preorder", "Preorder placeholder"),
+        ItchUploadStatus.UnsupportedPlatform => T("Itch.Install.UnsupportedPlatform", "No Linux or Windows package"),
+        ItchUploadStatus.UnsupportedFormat => T("Itch.Install.UnsupportedFormat", "Archive format unsupported. ZIP or TAR.GZ required."),
+        ItchUploadStatus.Unavailable => T("Itch.Install.UploadUnavailable", "Download unavailable to this account"),
+        _ => T("Itch.Install.FormatUnverified", "Archive format could not be verified")
+    };
 
     private async Task<ItchChoiceDialog.Choice<string?>?> ChooseRunnerAsync(Window owner, MediaItem item)
     {
@@ -242,7 +258,7 @@ internal sealed partial class DesktopItchWorkflow
         if (package == null)
         {
             package = await provider.WithDownloadCredentialAsync(operation.GameId, operation.Plan, execution.Job.Platform!,
-                (key, downloadKey, token) => Transfer.DownloadAsync(work, operation.Plan, downloadKey, key,
+                (key, downloadKey, token) => ItchPackageTransfer.Shared.DownloadAsync(work, operation.Plan, downloadKey, key,
                     execution.Settings.BytesPerSecond, execution.Progress, token), ct);
         }
         if (!await provider.IsDownloadSessionCurrentAsync(operation.Plan, ct))

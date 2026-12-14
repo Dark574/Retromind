@@ -62,6 +62,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- The itch.io package picker shows upload display names and explains why an upload is unavailable, including external hosts. Hosted ZIP and TAR.GZ packages with opaque filenames can be recognized by their contents.
 - Import itch.io titles from the media area and game context menu, and switch an existing game's association between itch.io, GOG and Epic Games from the Store menu.
 - The itch.io account status shows your username when your profile has no display name, including when restoring a saved session offline.
 - Hide desktop windows such as the Download Manager and GOG archive while BigMode is open. Downloads and archive checks continue, and returning to the desktop restores the previously visible windows with their current selections.

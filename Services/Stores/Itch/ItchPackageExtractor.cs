@@ -16,6 +16,34 @@ internal static class ItchPackageExtractor
     private const long MaxExpandedBytes = 256L * 1024 * 1024 * 1024;
     internal const string ReceiptName = ".retromind-itch-install.json";
 
+    internal static bool HasGzipHeader(ReadOnlySpan<byte> prefix) =>
+        prefix.Length >= 2 && prefix[0] == 0x1f && prefix[1] == 0x8b;
+
+    internal static bool IsSupportedPrefix(byte[] bytes, int count)
+    {
+        var prefix = bytes.AsSpan(0, count);
+        if (HasZipHeader(prefix))
+            return true;
+        if (!HasGzipHeader(prefix))
+            return false;
+
+        try
+        {
+            using var compressed = new MemoryStream(bytes, 0, count, writable: false);
+            using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
+            Span<byte> header = stackalloc byte[512];
+            return gzip.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length &&
+                   header[0] != 0 && ValidTarChecksum(header) &&
+                   header[156] is 0 or (byte)'0' or (byte)'5' or (byte)'x' or (byte)'g' or (byte)'L';
+        }
+        catch (Exception exception) when (exception is InvalidDataException or ItchException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasZipHeader(ReadOnlySpan<byte> prefix) => prefix.StartsWith("PK\x03\x04"u8);
+
     internal static void Extract(FileStream package, StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct)
     {
         if (!StoreDiskSpaceHelper.TryGetAvailableBytes(directory.Path, out var free))
@@ -30,7 +58,7 @@ internal static class ItchPackageExtractor
         Span<byte> magic = stackalloc byte[4];
         package.ReadExactly(magic);
         package.Position = 0;
-        if (magic[0] == 0x1f && magic[1] == 0x8b)
+        if (HasGzipHeader(magic))
         {
             CheckTar(package, budget, ct);
             using var gzip = new GZipStream(package, CompressionMode.Decompress, leaveOpen: true);
@@ -55,7 +83,7 @@ internal static class ItchPackageExtractor
                     throw new ItchException(ItchFailure.InvalidPackage);
             }
         }
-        else if (magic.SequenceEqual("PK\x03\x04"u8))
+        else if (HasZipHeader(magic))
         {
             CheckZipDirectory(package);
             using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
@@ -209,9 +237,7 @@ internal static class ItchPackageExtractor
                 return;
             }
 
-            var checksum = ReadTarNumber(header.AsSpan(148, 8));
-            Array.Fill(header, (byte)' ', 148, 8);
-            if (header.Sum(value => value) != checksum)
+            if (!ValidTarChecksum(header))
                 break;
             var size = ReadTarNumber(header.AsSpan(124, 12));
             var type = header[156];
@@ -256,6 +282,17 @@ internal static class ItchPackageExtractor
                 throw new ItchException(ItchFailure.InvalidPackage);
             crc.Append(data.AsSpan(0, length));
         }
+    }
+
+    private static bool ValidTarChecksum(ReadOnlySpan<byte> header)
+    {
+        var sum = 8 * (int)' ';
+        for (var index = 0; index < header.Length; index++)
+        {
+            if (index is < 148 or >= 156)
+                sum += header[index];
+        }
+        return sum == ReadTarNumber(header.Slice(148, 8));
     }
 
     private static long ReadTarNumber(ReadOnlySpan<byte> field)

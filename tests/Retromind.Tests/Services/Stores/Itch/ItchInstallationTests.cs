@@ -20,7 +20,7 @@ public sealed class ItchInstallationTests
         var original = temp.CreateDirectory("original");
         Directory.CreateDirectory(Path.Combine(original, "Library"));
         var upload = new ItchUpload(201, tar ? null : 901, tar ? "package.tar.gz" : "package.zip", 0, "test",
-            true, false, true, false, false);
+            true, false, ItchUploadStatus.Ready);
         var plan = ItchDownloadPlan.Create(original, new(42, Guid.NewGuid(), upload, "linux"), null);
         var job = new DownloadJob(Guid.NewGuid(), "item", DownloadStore.Itch, DownloadKind.Installation, "", false, false,
             false, DownloadState.Installing, Platform: "linux", StoreGameId: "101", Itch: plan);
@@ -128,7 +128,7 @@ public sealed class ItchInstallationTests
     {
         using var temp = new TemporaryDirectory();
         temp.CreateDirectory("old", "Library");
-        var upload = new ItchUpload(201, null, "game.zip", 0, null, true, false, true, false, false);
+        var upload = new ItchUpload(201, null, "game.zip", 0, null, true, false, ItchUploadStatus.Ready);
         var plan = ItchDownloadPlan.Create(temp.GetPath("old"), new(42, Guid.NewGuid(), upload, "linux"), null);
         var substitute = temp.CreateDirectory("new", "Library", "itchio");
         Assert.Throws<ItchException>(() => plan.OpenTarget(temp.GetPath("new")));
