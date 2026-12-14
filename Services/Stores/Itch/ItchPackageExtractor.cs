@@ -5,6 +5,7 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Retromind.Helpers;
 
@@ -16,25 +17,33 @@ internal static class ItchPackageExtractor
     private const long MaxExpandedBytes = 256L * 1024 * 1024 * 1024;
     internal const string ReceiptName = ".retromind-itch-install.json";
 
-    internal static bool HasGzipHeader(ReadOnlySpan<byte> prefix) =>
-        prefix.Length >= 2 && prefix[0] == 0x1f && prefix[1] == 0x8b;
-
-    internal static bool IsSupportedPrefix(byte[] bytes, int count)
+    internal static bool IsSupportedPrefix(byte[] bytes, int count, CancellationToken token = default)
     {
         var prefix = bytes.AsSpan(0, count);
-        if (HasZipHeader(prefix))
-            return true;
-        if (!HasGzipHeader(prefix))
-            return false;
-
+        var format = ItchArchiveReader.FromMagic(prefix);
         try
         {
-            using var compressed = new MemoryStream(bytes, 0, count, writable: false);
-            using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
             Span<byte> header = stackalloc byte[512];
-            return gzip.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length &&
-                   header[0] != 0 && ValidTarChecksum(header) &&
-                   header[156] is 0 or (byte)'0' or (byte)'5' or (byte)'x' or (byte)'g' or (byte)'L';
+            switch (format)
+            {
+                case ItchArchiveFormat.Zip:
+                    return true;
+                case ItchArchiveFormat.SevenZip:
+                case ItchArchiveFormat.Rar:
+                    return ItchArchiveReader.IsAvailable(format);
+                case ItchArchiveFormat.TarGzip:
+                    using (var compressed = new MemoryStream(bytes, 0, count, writable: false))
+                    using (var gzip = new GZipStream(compressed, CompressionMode.Decompress))
+                        return gzip.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length &&
+                               IsTarHeader(header);
+                case ItchArchiveFormat.TarBzip2:
+                case ItchArchiveFormat.TarXz:
+                    return ItchArchiveReader.TryReadTarPrefix(format, bytes, count, header, token) && IsTarHeader(header);
+                case ItchArchiveFormat.Unknown:
+                    return IsTarHeader(prefix);
+                default:
+                    return false;
+            }
         }
         catch (Exception exception) when (exception is InvalidDataException or ItchException)
         {
@@ -42,7 +51,8 @@ internal static class ItchPackageExtractor
         }
     }
 
-    private static bool HasZipHeader(ReadOnlySpan<byte> prefix) => prefix.StartsWith("PK\x03\x04"u8);
+    private static bool IsTarHeader(ReadOnlySpan<byte> data) => data.Length >= 512 && data[0] != 0 &&
+        data[156] is 0 or (byte)'0' or (byte)'5' or (byte)'x' or (byte)'g' or (byte)'L' && ValidTarChecksum(data[..512]);
 
     internal static void Extract(FileStream package, StoreDirectoryDeletionHelper.DirectoryIdentity directory, CancellationToken ct)
     {
@@ -55,35 +65,45 @@ internal static class ItchPackageExtractor
         var casing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         long nameBytes = 0;
         var buffer = new byte[128 * 1024];
-        Span<byte> magic = stackalloc byte[4];
+        Span<byte> magic = stackalloc byte[8];
         package.ReadExactly(magic);
         package.Position = 0;
-        if (HasGzipHeader(magic))
+        var format = ItchArchiveReader.FromMagic(magic);
+        if (format is ItchArchiveFormat.TarGzip or ItchArchiveFormat.TarBzip2 or ItchArchiveFormat.TarXz or ItchArchiveFormat.Unknown)
         {
-            CheckTar(package, budget, ct);
-            using var gzip = new GZipStream(package, CompressionMode.Decompress, leaveOpen: true);
-            using var reader = new TarReader(gzip, leaveOpen: true);
-            while (reader.GetNextEntry() is { } entry)
+            if (format == ItchArchiveFormat.Unknown)
             {
-                ct.ThrowIfCancellationRequested();
-                if (entry.EntryType is not (TarEntryType.Directory or TarEntryType.RegularFile or TarEntryType.V7RegularFile))
-                    throw new ItchException(ItchFailure.InvalidPackage);
-                var isDirectory = entry.EntryType == TarEntryType.Directory;
-                WriteEntry(entry.Name, entry.Length, isDirectory, entry.Mode, entry.DataStream, null);
+                CheckTar(package, budget, ct);
+                package.Position = 0;
+                WriteTar(package);
             }
-
-            // Force verification of the gzip trailer, while bounding any padding after the TAR end.
-            var padding = 0L;
-            int count;
-            while ((count = gzip.Read(buffer)) != 0)
+            else if (format == ItchArchiveFormat.TarGzip)
             {
-                ct.ThrowIfCancellationRequested();
-                padding += count;
-                if (padding > 1024 * 1024 || buffer.AsSpan(0, count).ContainsAnyExcept((byte)0))
+                if (package.Length < 18)
                     throw new ItchException(ItchFailure.InvalidPackage);
+                var trailer = new byte[8];
+                package.Position = package.Length - trailer.Length;
+                package.ReadExactly(trailer);
+                package.Position = 0;
+                using (var gzip = new GZipStream(package, CompressionMode.Decompress, leaveOpen: true))
+                    CheckTar(gzip, budget, ct, trailer);
+                package.Position = 0;
+                using var input = new GZipStream(package, CompressionMode.Decompress, leaveOpen: true);
+                WriteTar(input);
+            }
+            else
+            {
+                using (var verifier = ItchArchiveReader.Open(format, package, ct))
+                {
+                    CheckTar(verifier.Output, budget, ct);
+                    verifier.Complete();
+                }
+                using var reader = ItchArchiveReader.Open(format, package, ct);
+                WriteTar(reader.Output);
+                reader.Complete();
             }
         }
-        else if (HasZipHeader(magic))
+        else if (format == ItchArchiveFormat.Zip)
         {
             CheckZipDirectory(package);
             using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
@@ -100,6 +120,34 @@ internal static class ItchPackageExtractor
                 WriteEntry(entry.FullName, entry.Length, directoryEntry, (UnixFileMode)(mode & 0x1ff), input, entry.Crc32);
             }
         }
+        else if (format is ItchArchiveFormat.SevenZip or ItchArchiveFormat.Rar)
+        {
+            if (format == ItchArchiveFormat.SevenZip)
+                CheckSevenZipHeader(package);
+            using var reader = ItchArchiveReader.Open(format, package, ct);
+            Span<byte> entry = stackalloc byte[16];
+            var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            var name = new byte[8192];
+            int length;
+            while ((length = reader.Output.ReadAtLeast(entry, entry.Length, throwOnEndOfStream: false)) != 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (length != entry.Length)
+                    throw new ItchException(ItchFailure.InvalidPackage);
+                var nameLength = BinaryPrimitives.ReadInt32LittleEndian(entry);
+                var mode = BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]);
+                var type = mode & 0xf000;
+                if (nameLength is <= 0 or > 8192 || type is not (0x4000 or 0x8000))
+                    throw new ItchException(ItchFailure.InvalidPackage);
+                reader.Output.ReadExactly(name.AsSpan(0, nameLength));
+                string path;
+                try { path = utf8.GetString(name, 0, nameLength); }
+                catch (DecoderFallbackException) { throw new ItchException(ItchFailure.InvalidPackage); }
+                WriteEntry(path, BinaryPrimitives.ReadInt64LittleEndian(entry[8..]),
+                    type == 0x4000, (UnixFileMode)(mode & 0x1ff), reader.Output, null, framed: true);
+            }
+            reader.Complete();
+        }
         else
         {
             throw new ItchException(ItchFailure.InvalidPackage);
@@ -109,7 +157,20 @@ internal static class ItchPackageExtractor
             throw new ItchException(ItchFailure.InvalidPackage);
         target.Flush();
 
-        void WriteEntry(string name, long length, bool isDirectory, UnixFileMode mode, Stream? stream, uint? crc)
+        void WriteTar(Stream input)
+        {
+            using var reader = new TarReader(input, leaveOpen: true);
+            while (reader.GetNextEntry() is { } entry)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (entry.EntryType is not (TarEntryType.Directory or TarEntryType.RegularFile or TarEntryType.V7RegularFile))
+                    throw new ItchException(ItchFailure.InvalidPackage);
+                WriteEntry(entry.Name, entry.Length, entry.EntryType == TarEntryType.Directory, entry.Mode, entry.DataStream, null);
+            }
+            CheckTarPadding(input, buffer, ct);
+        }
+
+        void WriteEntry(string name, long length, bool isDirectory, UnixFileMode mode, Stream? stream, uint? crc, bool framed = false)
         {
             if (isDirectory && (name is "." or "./") && length == 0)
                 return;
@@ -152,7 +213,7 @@ internal static class ItchPackageExtractor
                 file.Write(buffer, 0, read);
                 remaining -= read;
             }
-            if (stream?.ReadByte() is >= 0 || accumulator != null && accumulator.GetCurrentHash() != crc)
+            if (!framed && stream?.ReadByte() is >= 0 || accumulator != null && accumulator.GetCurrentHash() != crc)
                 throw new ItchException(ItchFailure.InvalidPackage);
             if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
                 File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -198,18 +259,10 @@ internal static class ItchPackageExtractor
         return parts;
     }
 
-    // Validate the physical TAR headers before TarReader processes PAX/GNU metadata, and check
-    // the gzip trailer even on runtimes that return EOF for a truncated compressed stream.
-    private static void CheckTar(Stream source, long budget, CancellationToken ct)
+    // Validate physical TAR headers before TarReader processes PAX/GNU metadata.
+    private static void CheckTar(Stream input, long budget, CancellationToken ct, byte[]? gzipTrailer = null)
     {
-        if (source.Length < 18)
-            throw new ItchException(ItchFailure.InvalidPackage);
-        Span<byte> trailer = stackalloc byte[8];
-        source.Position = source.Length - trailer.Length;
-        source.ReadExactly(trailer);
-        source.Position = 0;
-        using var gzip = new GZipStream(source, CompressionMode.Decompress, leaveOpen: true);
-        var crc = new Crc32Accumulator();
+        var crc = gzipTrailer != null ? new Crc32Accumulator() : null;
         var buffer = new byte[128 * 1024];
         var header = new byte[512];
         long total = 0;
@@ -221,19 +274,10 @@ internal static class ItchPackageExtractor
                 Read(header, header.Length);
                 if (header.AsSpan().ContainsAnyExcept((byte)0))
                     break;
-                int count;
-                var padding = 0;
-                while ((count = gzip.Read(buffer)) != 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if ((padding += count) > 1024 * 1024 || buffer.AsSpan(0, count).ContainsAnyExcept((byte)0))
-                        throw new ItchException(ItchFailure.InvalidPackage);
-                    Record(buffer, count);
-                }
-                if (crc.GetCurrentHash() != BinaryPrimitives.ReadUInt32LittleEndian(trailer) ||
-                    unchecked((uint)total) != BinaryPrimitives.ReadUInt32LittleEndian(trailer[4..]))
+                CheckTarPadding(input, buffer, ct, Record);
+                if (gzipTrailer != null && (crc!.GetCurrentHash() != BinaryPrimitives.ReadUInt32LittleEndian(gzipTrailer) ||
+                    unchecked((uint)total) != BinaryPrimitives.ReadUInt32LittleEndian(gzipTrailer.AsSpan(4))))
                     break;
-                source.Position = 0;
                 return;
             }
 
@@ -271,7 +315,7 @@ internal static class ItchPackageExtractor
         void Read(byte[] data, int length)
         {
             ct.ThrowIfCancellationRequested();
-            gzip.ReadExactly(data.AsSpan(0, length));
+            input.ReadExactly(data.AsSpan(0, length));
             Record(data, length);
         }
 
@@ -280,8 +324,33 @@ internal static class ItchPackageExtractor
             total += length;
             if (total > MaxExpandedBytes + 1024L * 1024 * 1024)
                 throw new ItchException(ItchFailure.InvalidPackage);
-            crc.Append(data.AsSpan(0, length));
+            crc?.Append(data.AsSpan(0, length));
         }
+    }
+
+    private static void CheckTarPadding(Stream input, byte[] buffer, CancellationToken ct, Action<byte[], int>? record = null)
+    {
+        var padding = 0;
+        int count;
+        while ((count = input.Read(buffer)) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            if ((padding += count) > 1024 * 1024 || buffer.AsSpan(0, count).ContainsAnyExcept((byte)0))
+                throw new ItchException(ItchFailure.InvalidPackage);
+            record?.Invoke(buffer, count);
+        }
+    }
+
+    private static void CheckSevenZipHeader(FileStream source)
+    {
+        Span<byte> header = stackalloc byte[32];
+        source.ReadExactly(header);
+        var offset = BinaryPrimitives.ReadUInt64LittleEndian(header[12..]);
+        var length = BinaryPrimitives.ReadUInt64LittleEndian(header[20..]);
+        var remaining = (ulong)(source.Length - header.Length);
+        if (length == 0 || length > 64 * 1024 * 1024 || offset > remaining || length != remaining - offset)
+            throw new ItchException(ItchFailure.InvalidPackage);
+        source.Position = 0;
     }
 
     private static bool ValidTarChecksum(ReadOnlySpan<byte> header)

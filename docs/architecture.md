@@ -2228,8 +2228,10 @@ with a subsequent login. Only the API origin receives the Authorization header.
 
 External uploads stay unavailable in the picker. It shows the provider's display name and explains the rejection.
 Hosted uploads with inconclusive filenames get a bounded read of the authorized artifact prefix. Retromind checks
-for ZIP or a gzip-compressed TAR header before offering those uploads. Wharf uploads use the declared build and
-the full archive endpoint. The extractor still validates the complete local archive before publication.
+for ZIP, 7z and RAR container signatures or a valid TAR header in a raw, gzip, bzip2 or xz stream. Large
+compression blocks can exceed the probe's byte limit. Wharf uploads use the declared build and full archive
+endpoint. Native Linux packages are listed before other selectable packages and recognized versions are sorted
+numerically within each group. All uploads remain visible.
 
 The common Download Manager owns transfer interruption, rate limits, scheduling and the start of the critical
 installation phase. Retromind resumes only when the representation URI and strong ETag agree with the partial
@@ -2237,9 +2239,12 @@ file's record and the ranged response proves its exact offset, length and total.
 never URLs. A missing or changed validator starts a fresh full response. A completed local package has a SHA-256
 receipt. The hash identifies the downloaded bytes and is checked again before extraction.
 
-ZIP and TAR.GZ archives are extracted into a job-owned sibling directory on the selected library volume, with
-bounded archive metadata and output, regular files and directories only, and no path traversal. A validated launch
-target and credential-free receipt are published with the directory using a no-replacement rename. All launch paths
+ZIP, TAR (raw, gzip, bzip2 and xz), 7z and single-volume RAR archives are extracted into a job-owned sibling
+directory on the selected library volume. The archive reader process uses the AppImage's existing libarchive
+runtime and a bounded address space. It emits data from an already-open file descriptor. Retromind writes only
+regular files and directories through the same bounded, descriptor-relative path checks for all formats. RAR
+also uses the bundled 7-Zip integrity check and requires a complete end record. Multipart and encrypted archives
+are rejected. A validated launch target and credential-free receipt are published with the directory using a no-replacement rename. All launch paths
 remain relative to the library. Restart can recover that exact publication before touching any source package. The
 ordinary store persistence handoff releases temporary downloads after the matching library installation is durable.
 The extractor consumes a verified local file, which can later come from a separately managed offline archive.

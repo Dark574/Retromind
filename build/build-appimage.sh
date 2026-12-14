@@ -289,6 +289,10 @@ chmod +x "$APPDIR/AppRun"
 
 cp -a "$WORK_DIR/publish/." "$APPDIR/usr/bin/"
 chmod +x "$APPDIR/usr/bin/Retromind"
+if [ ! -x "$APPDIR/usr/bin/retromind-itch-archive" ]; then
+  echo "ERROR: The itch.io archive reader is missing from the publish output."
+  exit 1
+fi
 
 for helper in sidplayfp ffplay secret-tool legendary comet innoextract 7zz; do
   if [ -f "$WORK_DIR/tools/bin/$helper" ]; then

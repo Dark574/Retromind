@@ -3950,7 +3950,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.BuildUnavailable" xml:space="preserve"><value>Vollständiges Wharf-Archiv nicht verfügbar</value></data>
     <data name="Itch.Install.Preorder" xml:space="preserve"><value>Platzhalter für Vorbestellungen</value></data>
     <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>Kein Linux- oder Windows-Paket</value></data>
-    <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Archivformat nicht unterstützt. ZIP oder TAR.GZ erforderlich.</value></data>
+    <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Archivformat nicht unterstützt. Verwende ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, 7z oder RAR.</value></data>
+    <data name="Itch.Install.ArchiveReaderUnavailable" xml:space="preserve"><value>Das Entpackwerkzeug ist nicht verfügbar</value></data>
     <data name="Itch.Install.UploadUnavailable" xml:space="preserve"><value>Download für dieses Konto nicht verfügbar</value></data>
     <data name="Itch.Install.FormatUnverified" xml:space="preserve"><value>Archivformat konnte nicht geprüft werden</value></data>
     <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System-Wine</value></data>

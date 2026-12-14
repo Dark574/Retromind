@@ -193,6 +193,9 @@ The AppImage is self-contained: a system-wide .NET runtime and LibVLC installati
 
 ### Source builds
 
+Building on Linux requires the libarchive development headers (`libarchive-dev` on Debian or Ubuntu).
+RAR validation in a source build uses a `7zz` or `7z` executable with RAR support. The AppImage bundles both readers.
+
 - .NET SDK 10.0
 - C compiler (`cc`, GCC or Clang) for the bundled rcheevos/libchdr hash library
 - LibVLC runtime

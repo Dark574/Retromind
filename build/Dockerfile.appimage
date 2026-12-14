@@ -179,6 +179,7 @@ RUN configure-bookworm-snapshot "$DEBIAN_SNAPSHOT_MAIN" "$DEBIAN_SNAPSHOT_SECURI
        sidplayfp \
        vlc \
        libvlc-dev \
+       libarchive-dev \
        libavcodec-dev \
        libavformat-dev \
        libavutil-dev \

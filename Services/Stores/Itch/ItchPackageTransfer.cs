@@ -61,21 +61,29 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             var prefix = new byte[ProbeBytes];
-            var count = await stream.ReadAtLeastAsync(prefix.AsMemory(0, 4), 4, throwOnEndOfStream: false,
-                cancellationToken: timeout.Token).ConfigureAwait(false);
-            if (ItchPackageExtractor.HasGzipHeader(prefix.AsSpan(0, count)))
+            const int signatureLength = 8;
+            var count = await stream.ReadAtLeastAsync(prefix.AsMemory(0, signatureLength), signatureLength,
+                throwOnEndOfStream: false, cancellationToken: timeout.Token).ConfigureAwait(false);
+            var format = ItchArchiveReader.FromMagic(prefix.AsSpan(0, count));
+            // Self-identifying containers need only their signature. TAR needs a real header.
+            var wanted = format switch
             {
-                count += await stream.ReadAtLeastAsync(prefix.AsMemory(count), prefix.Length - count,
+                ItchArchiveFormat.TarGzip or ItchArchiveFormat.TarBzip2 or ItchArchiveFormat.TarXz => ProbeBytes,
+                ItchArchiveFormat.Unknown when !prefix.AsSpan(0, count).StartsWith("MZ"u8) => 512,
+                _ => count
+            };
+            if (count < wanted)
+                count += await stream.ReadAtLeastAsync(prefix.AsMemory(count, wanted - count), wanted - count,
                     throwOnEndOfStream: false, cancellationToken: timeout.Token).ConfigureAwait(false);
-            }
             var name = headers.ContentDisposition?.FileNameStar ?? headers.ContentDisposition?.FileName;
             var suggestedName = ItchUpload.ReadDisplayLabel(name?.Trim('"'));
             if (suggestedName?.IndexOfAny(['/', '\\', '?', '#']) >= 0)
                 suggestedName = null;
             return upload with
             {
-                Status = ItchPackageExtractor.IsSupportedPrefix(prefix, count)
-                    ? ItchUploadStatus.Ready : ItchUploadStatus.UnsupportedFormat,
+                Status = ItchPackageExtractor.IsSupportedPrefix(prefix, count, timeout.Token)
+                    ? ItchUploadStatus.Ready : ItchArchiveReader.RequiresReader(format) && !ItchArchiveReader.IsAvailable(format)
+                        ? ItchUploadStatus.ArchiveReaderUnavailable : ItchUploadStatus.UnsupportedFormat,
                 Size = length ?? upload.Size,
                 Filename = suggestedName ?? upload.Filename
             };

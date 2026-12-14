@@ -50,7 +50,7 @@ helper_library_path="$bundle_root/usr/lib:$vlc_library_path"
 while IFS= read -r elf_file; do
   relative_path="${elf_file#"$bundle_root"/}"
   case "$relative_path" in
-    usr/bin/Retromind|usr/lib/vlc/*)
+    usr/bin/Retromind|usr/bin/retromind-itch-archive|usr/lib/vlc/*)
       runtime_profile="vlc"
       library_path="$vlc_library_path"
       ;;

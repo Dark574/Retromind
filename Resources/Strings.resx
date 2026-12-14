@@ -3948,7 +3948,8 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.BuildUnavailable" xml:space="preserve"><value>Full Wharf archive unavailable</value></data>
     <data name="Itch.Install.Preorder" xml:space="preserve"><value>Preorder placeholder</value></data>
     <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>No Linux or Windows package</value></data>
-    <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Archive format unsupported. ZIP or TAR.GZ required.</value></data>
+    <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Unsupported archive format. Use ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, 7z or RAR.</value></data>
+    <data name="Itch.Install.ArchiveReaderUnavailable" xml:space="preserve"><value>The archive reader is unavailable</value></data>
     <data name="Itch.Install.UploadUnavailable" xml:space="preserve"><value>Download unavailable to this account</value></data>
     <data name="Itch.Install.FormatUnverified" xml:space="preserve"><value>Archive format could not be verified</value></data>
     <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System Wine</value></data>

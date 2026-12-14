@@ -67,6 +67,46 @@ public sealed class ItchUploadTests
     }
 
     [Theory]
+    [InlineData("game.tar.bz2")]
+    [InlineData("game.TBZ2")]
+    [InlineData("game.tar.xz")]
+    [InlineData("game.TXZ")]
+    [InlineData("game.tar")]
+    [InlineData("game.7z")]
+    [InlineData("game.RAR")]
+    public void HostedArchiveSuffixesAreSelectable(string filename)
+    {
+        var upload = Parse($$"""
+            {"id":201,"storage":"hosted","type":"default","filename":"{{filename}}","platforms":{"linux":"all"} }
+            """);
+        Assert.True(upload.Supported);
+    }
+
+    [Fact]
+    public void PackageChoicesPreferSupportedNativePackagesAndSortVersionsNumerically()
+    {
+        // Filenames from Dwarf Fortress's public itch.io catalog, with additional sorting cases.
+        var uploads = new[]
+        {
+            Parse(""" {"id":1,"storage":"hosted","filename":"dwarf_fortress_50_09.zip","platforms":{"windows":true}} """),
+            Parse(""" {"id":2,"storage":"hosted","filename":"dwarf_fortress_53_09_linux.tar.bz2","platforms":{"linux":true}} """),
+            Parse(""" {"id":3,"storage":"hosted","filename":"dwarf_fortress_53_17_linux(1).tar.bz2","platforms":{"linux":true,"windows":true}} """),
+            Parse(""" {"id":4,"storage":"hosted","filename":"dwarf_fortress_53_17_windows.zip","platforms":{"windows":true}} """),
+            Parse(""" {"id":5,"storage":"hosted","filename":"dwarf_fortress_53_10_linux.tar.bz2","platforms":{"linux":true}} """),
+            Parse(""" {"id":6,"storage":"external","filename":"dwarf_fortress_53_18_linux.tar.bz2","platforms":{"linux":true}} """),
+            Parse(""" {"id":7,"storage":"build","build":{"id":47,"userVersion":"53.17-beta"},"platforms":{"linux":true}} """),
+            Parse(""" {"id":8,"storage":"hosted","filename":"unknown.zip","createdAt":"2026-02-01T12:00:00Z","platforms":{"linux":true}} """),
+            Parse(""" {"id":9,"storage":"hosted","filename":"older.zip","createdAt":"2025-02-01T12:00:00Z","platforms":{"linux":true}} """)
+        };
+        var choices = DesktopItchWorkflow.UploadChoices(new(42, Guid.NewGuid(), false, uploads, null)).ToArray();
+        Assert.Equal([3L, 7L, 5L, 2L, 8L, 9L, 3L, 4L, 1L, 6L], choices.Select(choice => choice.Value.Upload.Id));
+        Assert.All(choices.Take(6), choice => Assert.Equal("linux", choice.Value.Platform));
+        Assert.All(choices.Skip(6).Take(3), choice => Assert.Equal("windows", choice.Value.Platform));
+        Assert.False(choices[^1].Available);
+        Assert.Equal(ItchUploadStatus.External, choices[^1].Value.Upload.Status);
+    }
+
+    [Theory]
     [InlineData("build", """ "build":{"state":"completed"} """, "MissingBuild")]
     [InlineData("build", """ "buildId":46,"build":{"id":47} """, "InconsistentBuild")]
     [InlineData("build", """ "buildId":46,"build":{"id":46,"uploadId":22} """, "InconsistentBuild")]
@@ -132,7 +172,7 @@ public sealed class ItchUploadTests
         Assert.Equal(supported ? ItchUploadStatus.Ready : ItchUploadStatus.UnsupportedFormat, result.Status);
         Assert.Equal(total, result.Size);
         Assert.Equal("Linux edition", result.Label);
-        Assert.True(inspected.BytesRead <= (format is "zip" or "executable" ? 4 : 16 * 1024));
+        Assert.True(inspected.BytesRead <= (format is "zip" or "executable" ? 8 : 16 * 1024));
     }
 
     private static ItchUpload Parse(string json)

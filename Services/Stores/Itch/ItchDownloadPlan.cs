@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 
@@ -57,14 +59,18 @@ internal enum ItchUploadStatus
     Preorder,
     UnsupportedPlatform,
     UnsupportedFormat,
+    ArchiveReaderUnavailable,
     FormatUnverified,
     Unavailable
 }
 
-internal sealed record ItchUpload(long Id, long? BuildId, string Filename, long Size, string? Version,
+internal sealed partial record ItchUpload(long Id, long? BuildId, string Filename, long Size, string? Version,
     bool Linux, bool Windows, ItchUploadStatus Status, string? DisplayName = null, string? ChannelName = null,
     string? Host = null, bool Mac = false, bool Android = false)
 {
+    internal DateTimeOffset? CreatedAt { get; init; }
+    internal Version? VersionOrder { get; init; }
+    internal bool Prerelease { get; init; }
     internal bool Supported => Status == ItchUploadStatus.Ready;
     internal bool CanTransfer => Status is ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired;
     internal string? Label => DisplayName ?? (Filename.Contains('.') ? Filename : ChannelName) ??
@@ -90,6 +96,9 @@ internal sealed record ItchUpload(long Id, long? BuildId, string Filename, long 
         if (size <= 0)
             size = ItchJson.Number(completeArchive, "size");
 
+        var format = ItchArchiveReader.FromName(filename);
+        var userVersion = ReadLabel(build, "userVersion");
+        var (versionOrder, prerelease) = ParseVersion(userVersion, filename);
         var status = storage switch
         {
             "external" => ItchUploadStatus.External,
@@ -107,20 +116,43 @@ internal sealed record ItchUpload(long Id, long? BuildId, string Filename, long 
                          archiveFiles.Length != 0 && completeArchive.ValueKind == JsonValueKind.Undefined =>
                 ItchUploadStatus.BuildUnavailable,
             "build" => ItchUploadStatus.Ready,
-            _ when HasSupportedExtension(filename) => ItchUploadStatus.Ready,
+            _ when ItchArchiveReader.RequiresReader(format) && !ItchArchiveReader.IsAvailable(format) => ItchUploadStatus.ArchiveReaderUnavailable,
+            _ when format != ItchArchiveFormat.Unknown => ItchUploadStatus.Ready,
             _ => ItchUploadStatus.ProbeRequired
         };
         return new(ItchJson.Number(item, "id"), buildId > 0 ? buildId : null, filename, size,
-            ReadLabel(build, "userVersion") ?? (buildId > 0 && ItchJson.Number(build, "version") is > 0 and var version
-                ? version.ToString(System.Globalization.CultureInfo.InvariantCulture) : null),
+            userVersion ?? (buildId > 0 && ItchJson.Number(build, "version") is > 0 and var version
+                ? version.ToString(CultureInfo.InvariantCulture) : null),
             linux, windows, status, ReadLabel(item, "displayName"), ReadLabel(item, "channelName"),
-            ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"));
+            ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"))
+        {
+            VersionOrder = versionOrder,
+            Prerelease = prerelease,
+            CreatedAt = ItchJson.Field(item, "createdAt") is { ValueKind: JsonValueKind.String } created &&
+                        created.TryGetDateTimeOffset(out var timestamp) ? timestamp : null
+        };
     }
 
-    private static bool HasSupportedExtension(string name) =>
-        name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-        name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ||
-        name.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+    private static (Version? Number, bool Prerelease) ParseVersion(string? userVersion, string filename)
+    {
+        var version = userVersion != null ? PublishedVersion().Match(userVersion) : VersionInFilename().Match(filename);
+        if (!version.Success)
+            return (null, false);
+        var number = version.Groups["number"].Value.Replace('_', '.');
+        if (!number.Contains('.'))
+            number += ".0";
+        return System.Version.TryParse(number, out var parsed)
+            ? (new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0), Math.Max(parsed.Revision, 0)),
+                version.Groups["prerelease"].Success)
+            : (null, false);
+    }
+
+    [GeneratedRegex(@"^[vV]?(?<number>[0-9]{1,6}(?:[._][0-9]{1,6}){0,3})(?<prerelease>-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$")]
+    private static partial Regex PublishedVersion();
+
+    // Compare version-shaped filename tokens with an explicit v marker, a platform suffix or an archive suffix.
+    [GeneratedRegex(@"(?:^|[-_ .])(?<![0-9][._])(?:v(?<number>[0-9]{1,3}(?:[._][0-9]{1,3}){1,3})(?=[._ -])|(?<number>[0-9]{1,3}(?:[._][0-9]{1,3}){1,3})(?=[-_ ](?:linux|windows)(?:[._ (-]|$)|\.(?:zip|tar(?:\.gz|\.xz|\.bz2)?|tgz|tbz2|txz|7z|rar)\z))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionInFilename();
 
     internal static string? ReadDisplayLabel(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 512 && !value.Any(char.IsControl) &&

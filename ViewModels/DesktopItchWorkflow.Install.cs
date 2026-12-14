@@ -100,8 +100,14 @@ internal sealed partial class DesktopItchWorkflow
 
     internal static IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> UploadChoices(ItchPackageList packages)
     {
-        foreach (var upload in packages.Uploads.OrderByDescending(upload => upload.Linux)
-                     .ThenBy(upload => upload.Label, StringComparer.CurrentCultureIgnoreCase))
+        return packages.Uploads.SelectMany(ChoicesForUpload)
+            .OrderBy(choice => choice.Available ? choice.Value.Platform == "linux" ? 0 : 1 : 2)
+            .ThenByDescending(choice => choice.Value.Upload.VersionOrder)
+            .ThenBy(choice => choice.Value.Upload.Prerelease)
+            .ThenByDescending(choice => choice.Value.Upload.CreatedAt)
+            .ThenBy(choice => choice.Value.Upload.Label, MediaSortHelper.NaturalStringComparer);
+
+        IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> ChoicesForUpload(ItchUpload upload)
         {
             var platforms = new List<(string Id, string Label)>(2);
             if (upload.Linux) platforms.Add(("linux", "Linux"));
@@ -137,7 +143,8 @@ internal sealed partial class DesktopItchWorkflow
         ItchUploadStatus.Extra => T("Itch.Install.Extra", "Extra file"),
         ItchUploadStatus.Preorder => T("Itch.Install.Preorder", "Preorder placeholder"),
         ItchUploadStatus.UnsupportedPlatform => T("Itch.Install.UnsupportedPlatform", "No Linux or Windows package"),
-        ItchUploadStatus.UnsupportedFormat => T("Itch.Install.UnsupportedFormat", "Archive format unsupported. ZIP or TAR.GZ required."),
+        ItchUploadStatus.UnsupportedFormat => T("Itch.Install.UnsupportedFormat", "Unsupported archive format. Use ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, 7z or RAR."),
+        ItchUploadStatus.ArchiveReaderUnavailable => T("Itch.Install.ArchiveReaderUnavailable", "The archive reader is unavailable"),
         ItchUploadStatus.Unavailable => T("Itch.Install.UploadUnavailable", "Download unavailable to this account"),
         _ => T("Itch.Install.FormatUnverified", "Archive format could not be verified")
     };

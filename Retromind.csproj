@@ -16,6 +16,7 @@
         <FileVersion>0.2.0.6</FileVersion>
         <InformationalVersion>0.2.6-alpha</InformationalVersion>
 
+        <ItchArchiveReader Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/native/retromind-itch-archive</ItchArchiveReader>
         <RcheevosNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/native/libretromind-rhash.so</RcheevosNativeLibrary>
     </PropertyGroup>
 
@@ -35,6 +36,12 @@
     </ItemGroup>
 
     <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+        <None Include="$(ItchArchiveReader)"
+              Link="retromind-itch-archive"
+              CopyToOutputDirectory="PreserveNewest"
+              CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true"
+              Visible="false" />
         <RcheevosNativeSource Include="$(MSBuildProjectDirectory)/native/rcheevos/**/*.c;$(MSBuildProjectDirectory)/native/rcheevos/**/*.h;$(MSBuildProjectDirectory)/native/rcheevos/**/*.map;$(MSBuildProjectDirectory)/native/rcheevos/build.sh;$(MSBuildProjectDirectory)/native/libchdr/**/*.c;$(MSBuildProjectDirectory)/native/libchdr/**/*.h" />
         <None Include="$(RcheevosNativeLibrary)"
               Link="libretromind-rhash.so"
@@ -42,6 +49,15 @@
               CopyToPublishDirectory="PreserveNewest"
               Visible="false" />
     </ItemGroup>
+
+    <Target Name="BuildItchArchiveReader"
+            BeforeTargets="PrepareForBuild"
+            Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+            Inputs="$(MSBuildProjectDirectory)/native/itch/retromind-itch-archive.c;$(MSBuildProjectFullPath)"
+            Outputs="$(ItchArchiveReader)">
+        <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(ItchArchiveReader)'))" />
+        <Exec Command="cc -std=c11 -O2 -Wall -Wextra -Werror -s &quot;$(MSBuildProjectDirectory)/native/itch/retromind-itch-archive.c&quot; -larchive -o &quot;$(ItchArchiveReader)&quot;" />
+    </Target>
 
     <Target Name="BuildRcheevosNative"
             BeforeTargets="PrepareForBuild"
