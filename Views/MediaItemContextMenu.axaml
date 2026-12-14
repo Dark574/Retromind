@@ -118,6 +118,13 @@
                   IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.EpicUninstallMenuVisible}}"
                   Foreground="Red" />
 
+        <Separator IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.ItchUninstallMenuVisible}}" />
+        <MenuItem Header="{Binding Commands.ItchUninstallMenuText}"
+                  Command="{Binding Commands.UninstallItchCommand}"
+                  CommandParameter="{Binding Item}"
+                  IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.ItchUninstallMenuVisible}}"
+                  Foreground="Red" />
+
         <Separator IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreLinkChangeSeparatorVisible}}" />
         <MenuItem Header="{Binding Commands.GogLinkStoreMenuText}"
                   Command="{Binding Commands.LinkMediaItemToGogCommand}"

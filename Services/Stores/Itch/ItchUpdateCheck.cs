@@ -36,18 +36,20 @@ internal sealed record ItchUpdateTarget(InstalledGameVersion Installation, strin
             if (!StoreInstallPathHelper.TryResolveStoredPath(StoredPath, out var path, dataRoot))
                 return null;
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(path);
-            var receipt = ItchPackageTransfer.ReadRecord<ItchInstallReceipt>(directory,
-                Path.Combine(directory.Path, ItchPackageExtractor.ReceiptName));
-            return receipt != null && receipt.Job.ToString("N") == Installation.Receipt?.Token &&
-                   receipt.Item == Installation.ItemId && receipt.Game == Installation.StoreGameId &&
-                   receipt.Platform == Installation.Platform && receipt.Sha256 == Installation.Revision &&
-                   receipt.Upload > 0 && receipt.Build is null or > 0 && Enum.IsDefined(receipt.PackageOrigin) ? receipt : null;
+            var receipt = ItchInstallation.ReadReceipt(directory);
+            return MatchesReceipt(receipt) ? receipt : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ItchException)
         {
             return null;
         }
     }
+
+    internal bool MatchesReceipt(ItchInstallReceipt? receipt) =>
+        receipt != null && receipt.Job.ToString("N") == Installation.Receipt?.Token &&
+        receipt.Item == Installation.ItemId && receipt.Game == Installation.StoreGameId &&
+        receipt.Platform == Installation.Platform && receipt.Sha256 == Installation.Revision &&
+        receipt.Upload > 0 && receipt.Build is null or > 0 && Enum.IsDefined(receipt.PackageOrigin);
 }
 
 internal sealed record ItchUpdateResult(ItchUpdateState State, long? InstalledBuild = null, long? AvailableBuild = null)

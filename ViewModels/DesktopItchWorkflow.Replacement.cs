@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -17,11 +18,12 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    internal static bool CanReplace(MediaItem? item) => item != null && ItchUpdateTarget.Capture(item) != null;
+    internal static bool CanReplace(MediaItem? item) =>
+        item != null && ItchUpdateTarget.Capture(item) != null && !IsUninstallPending(item);
 
     internal async Task<bool> QueueReplacementAsync(MediaItem item, Window owner, CancellationToken ct = default)
     {
-        if (ItchUpdateTarget.Capture(item) is not { } target || Workspace.FindParentNode(item) == null)
+        if (!CanReplace(item) || ItchUpdateTarget.Capture(item) is not { } target || Workspace.FindParentNode(item) == null)
             return false;
         using var operation = TryBeginStoreOperation();
         if (operation == null)
@@ -160,7 +162,8 @@ internal sealed partial class DesktopItchWorkflow
         ItchLocalPackage package, ItchPackageFile source, DownloadExecution execution, CancellationToken ct)
     {
         var (old, previous) = await Task.Run(() => operation.OpenPrevious(root), ct);
-        var tree = await Task.Run(() => new ItchReplacementTree(old, previous, candidate, ct), ct);
+        var retainedFiles = operation.Plan.Replacement?.RetainedFiles == true;
+        var tree = await Task.Run(() => new ItchReplacementTree(old, previous, candidate, ct, retainedFiles), ct);
         var conflicts = tree.Conflicts;
         var resolution = ItchConflictResolution.KeepExisting;
         if (conflicts.Count != 0)
@@ -187,6 +190,10 @@ internal sealed partial class DesktopItchWorkflow
         }
         await Task.Run(() => tree.Merge(resolution, ct), ct);
         ct.ThrowIfCancellationRequested();
+        var launch = retainedFiles ? await PickLaunchTargetAsync(operation, candidate, package) :
+            await Task.Run(() => ValidateReplacementLaunch(item, old, candidate, previous), ct);
+        if (launch == null)
+            return (null, DownloadReason.ItchLaunchChoice);
         using var guard = TryBeginStoreOperation();
         if (guard == null || downloads.IsPlaying(item.Id) || await Task.Run(() => ItchInstallation.IsInUse(old.Path), ct))
             return (null, DownloadReason.GameActive);
@@ -195,7 +202,6 @@ internal sealed partial class DesktopItchWorkflow
         var shared = await FindSharedInstallGamesAsync(old.Path, item);
         if (shared is not { Count: 0 })
             return (null, DownloadReason.ItchSharedDirectory);
-        var launch = await Task.Run(() => ValidateReplacementLaunch(item, old, candidate, previous), ct);
         ct.ThrowIfCancellationRequested();
         if (Workspace.FindParentNode(item) == null || !MatchesPreviousItem(item, operation))
             throw new ItchException(ItchFailure.TargetOccupied);
@@ -205,7 +211,14 @@ internal sealed partial class DesktopItchWorkflow
     }
 
     private static bool MatchesPreviousItem(MediaItem item, ItchInstallation operation) =>
-        ItchUpdateTarget.Capture(item) is { } actual && actual.StoredPath == operation.StoredPath &&
+        operation.Plan.Replacement?.RetainedFiles == true
+            ? ShouldOfferInstall(item) && HasRetainedConfiguration(item, operation.Platform) &&
+              item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedReceipt) ==
+                  operation.Plan.Replacement.PreviousJob.ToString("N") &&
+              item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedRevision) ==
+                  operation.Plan.Replacement.PreviousSha256 &&
+              item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedPath) == operation.StoredPath
+            : !IsUninstallPending(item) && ItchUpdateTarget.Capture(item) is { } actual && actual.StoredPath == operation.StoredPath &&
         actual.Installation.Platform == operation.Platform && actual.GameId == operation.GameId &&
         actual.Installation.Receipt?.Token == operation.Plan.Replacement?.PreviousJob.ToString("N") &&
         actual.Installation.Revision == operation.Plan.Replacement?.PreviousSha256;
@@ -234,6 +247,9 @@ internal sealed partial class DesktopItchWorkflow
             fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         else
             fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
+        fields.Remove(CustomFieldKeyHelper.StoreItchRetainedReceipt);
+        fields.Remove(CustomFieldKeyHelper.StoreItchRetainedPath);
+        fields.Remove(CustomFieldKeyHelper.StoreItchRetainedRevision);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);

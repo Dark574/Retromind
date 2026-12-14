@@ -19,7 +19,8 @@ public enum BigModeSystemMenuEntryKind
     ExitBigMode,
     ExitApplication,
     Alphabet,
-    Search
+    Search,
+    ItchUninstall
 }
 
 public enum BigModeSystemMenuPage
@@ -102,6 +103,7 @@ public partial class BigModeViewModel
     }
 
     public event Func<Task>? RequestApplicationExit;
+    internal Func<MediaItem?, Task>? RequestItchUninstall { get; init; }
 
     private void InitializeSystemMenu()
     {
@@ -159,6 +161,12 @@ public partial class BigModeViewModel
         for (var i = 0; i < SystemMenuEntries.Count; i++)
             if (SystemMenuEntries[i].Kind == BigModeSystemMenuEntryKind.Alphabet)
                 SystemMenuEntries[i] = SystemMenuEntries[i] with { IsEnabled = !IsHomeActive };
+        var uninstall = SystemMenuEntries.FirstOrDefault(entry => entry.Kind == BigModeSystemMenuEntryKind.ItchUninstall);
+        if (uninstall != null)
+            SystemMenuEntries.Remove(uninstall);
+        if (IsGameListActive && RequestItchUninstall != null && DesktopItchWorkflow.HasUninstallAction(SelectedItem))
+            SystemMenuEntries.Insert(3, new BigModeSystemMenuEntryViewModel(BigModeSystemMenuEntryKind.ItchUninstall,
+                T("Itch.Uninstall.Action", "Uninstall itch.io game"), SelectedItem!.Title));
         SystemMenuPage = BigModeSystemMenuPage.Main;
         SelectedSystemMenuEntry = SystemMenuEntries.Count > 0 ? SystemMenuEntries[0] : null;
         SelectedExitConfirmationIndex = 0;
@@ -253,6 +261,11 @@ public partial class BigModeViewModel
                 break;
             case BigModeSystemMenuEntryKind.Alphabet:
                 OpenAlphabetNavigation();
+                break;
+            case BigModeSystemMenuEntryKind.ItchUninstall:
+                CloseSystemMenu();
+                if (RequestItchUninstall != null)
+                    _ = RequestItchUninstall(SelectedItem);
                 break;
             case BigModeSystemMenuEntryKind.ControllerBindings:
                 SystemMenuPage = BigModeSystemMenuPage.ControllerBindings;

@@ -15,16 +15,19 @@
 
     <StackPanel Margin="20" Spacing="20">
         <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled">
-            <TextBlock Text="{Binding}" FontSize="16" TextWrapping="Wrap" MaxWidth="300" />
+            <TextBlock x:Name="Message" Text="{Binding}" FontSize="16" TextWrapping="Wrap" MaxWidth="300" />
         </ScrollViewer>
 
+        <ListBox x:Name="DetailsList" IsVisible="False" Height="230"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
-            <Button Content="{x:Static p:Strings.Button_Yes}"
+            <Button x:Name="ConfirmButton" Content="{x:Static p:Strings.Button_Yes}"
                     Click="OnOkClick"
                     IsDefault="True"
                     Width="80" />
 
-            <Button Content="{x:Static p:Strings.Button_No}"
+            <Button x:Name="CancelButton" Content="{x:Static p:Strings.Button_No}"
                     Click="OnCancelClick"
                     IsCancel="True"
                     Width="80" />

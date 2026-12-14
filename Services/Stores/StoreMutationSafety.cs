@@ -18,19 +18,14 @@ internal static class StoreMutationSafety
     internal static StoreDirectoryDeletionHelper.DirectoryIdentity? FindOwnedPrefix(MediaItem item, string installPath,
         bool deletePrefix)
     {
-        if (!deletePrefix || string.IsNullOrWhiteSpace(item.PrefixPath))
+        if (!deletePrefix)
             return null;
 
         try
         {
-            var library = AppPaths.LibraryRoot;
-            var root = PrefixPathHelper.ResolveAbsolutePrefixPath(item.PrefixPath, library);
-            if (FileSystemPathIdentity.Equals(Path.GetFileName(root), "pfx"))
-                root = Path.GetDirectoryName(root)!;
-            if (!WinePrefixService.IsManagedPrefixDeletionLocation(root, library) ||
-                Contains(root, installPath) || Contains(installPath, root))
+            var root = ResolveManagedPrefix(item, installPath);
+            if (root == null)
                 return null;
-
             var candidate = CaptureInstallDirectory(root, removeRoot: true);
             return WinePrefixService.ConfirmsPrefixDeletionOwner(root, item.Id) ? candidate : null;
         }
@@ -38,6 +33,18 @@ internal static class StoreMutationSafety
         {
             return null;
         }
+    }
+
+    internal static string? ResolveManagedPrefix(MediaItem item, string installPath)
+    {
+        if (string.IsNullOrWhiteSpace(item.PrefixPath))
+            return null;
+        var library = AppPaths.LibraryRoot;
+        var root = PrefixPathHelper.ResolveAbsolutePrefixPath(item.PrefixPath, library);
+        if (FileSystemPathIdentity.Equals(Path.GetFileName(root), "pfx"))
+            root = Path.GetDirectoryName(root)!;
+        return WinePrefixService.IsManagedPrefixDeletionLocation(root, library) &&
+               !Contains(root, installPath) && !Contains(installPath, root) ? root : null;
     }
 
     internal static bool Contains(string root, string path)

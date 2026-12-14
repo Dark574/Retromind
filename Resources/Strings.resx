@@ -4028,4 +4028,100 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Downloads.Reason.ItchExternalUnsafeAddress" xml:space="preserve"><value>The external download address or a redirect was rejected. Open the itch.io page or use a local archive.</value></data>
     <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>The selected Windows runner is unavailable.</value></data>
     <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Resume the order on the desktop to select a game executable.</value></data>
+  <data name="Itch.Uninstall.Action" xml:space="preserve">
+    <value>Uninstall itch.io game</value>
+  </data>
+  <data name="Itch.Uninstall.Busy" xml:space="preserve">
+    <value>Close the game and finish or cancel its installation before uninstalling.</value>
+  </data>
+  <data name="Itch.Uninstall.FolderBusy" xml:space="preserve">
+    <value>The installation folder is in use, or a game, asset or prefix shares it. Files were kept.</value>
+  </data>
+  <data name="Itch.Uninstall.Resume" xml:space="preserve">
+    <value>Continue the interrupted uninstallation? Files changed since confirmation will be kept.</value>
+  </data>
+  <data name="Itch.Uninstall.StatusOnly" xml:space="preserve">
+    <value>Retromind could not verify which files can be removed safely. Mark the game as not installed and keep all files?</value>
+  </data>
+  <data name="Itch.Uninstall.ConfirmFormat" xml:space="preserve">
+    <value>Uninstall {0}?
+{1}
+
+{2}</value>
+  </data>
+  <data name="Itch.Uninstall.SavePending" xml:space="preserve">
+    <value>Retromind could not save the installation status. Run Uninstall again to finish the operation.</value>
+  </data>
+  <data name="Itch.Uninstall.JournalRemaining" xml:space="preserve">
+    <value>The installation status was saved. Retromind could not clear the completed removal record.</value>
+  </data>
+  <data name="Itch.Uninstall.Interrupted" xml:space="preserve">
+    <value>Uninstallation could not finish. Check the original drive and folder before running Uninstall again. Files that cannot be verified are kept.</value>
+  </data>
+  <data name="Itch.Uninstall.RemoveFormat" xml:space="preserve">
+    <value>Remove {0} verified original files and managed empty folders</value>
+  </data>
+  <data name="Itch.Uninstall.KeepFormat" xml:space="preserve">
+    <value>Keep {0} changed or additional paths (including any contents)</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixKept" xml:space="preserve">
+    <value>Wine and Proton prefixes and manually supplied archives are kept.</value>
+  </data>
+  <data name="Itch.Uninstall.SharedStatusOnly" xml:space="preserve">
+    <value>Another library entry, asset or prefix uses this folder. Mark the game as not installed and keep all files?</value>
+  </data>
+  <data name="Itch.Uninstall.RemovePathFormat" xml:space="preserve">
+    <value>Remove  {0}</value>
+  </data>
+  <data name="Itch.Uninstall.KeepPathFormat" xml:space="preserve">
+    <value>Keep  {0}</value>
+  </data>
+  <data name="Itch.Uninstall.FullWarning" xml:space="preserve">
+    <value>Permanently delete the entire game folder, including saves, mods and configuration? This data loss cannot be undone. Original archives that Retromind can identify are kept.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixWarning" xml:space="preserve">
+    <value>Permanently delete this Wine or Proton prefix and all its data? This data loss cannot be undone.
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixBusy" xml:space="preserve">
+    <value>The selected prefix is in use, shared or no longer belongs to this game. Files were kept.</value>
+  </data>
+  <data name="Itch.Uninstall.GameFilesKeptFormat" xml:space="preserve">
+    <value>Game marked as not installed. Any remaining files were kept at:
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.GameRemoved" xml:space="preserve">
+    <value>Game uninstalled.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixUntouched" xml:space="preserve">
+    <value>Wine and Proton prefixes were kept.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixFilesKeptFormat" xml:space="preserve">
+    <value>Some prefix files were kept at:
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixRemoved" xml:space="preserve">
+    <value>The selected Wine or Proton prefix was removed.</value>
+  </data>
+  <data name="Itch.Uninstall.GameFilesMode" xml:space="preserve">
+    <value>Remove game files (keep saves and mods)</value>
+  </data>
+  <data name="Itch.Uninstall.StatusOnlyMode" xml:space="preserve">
+    <value>Mark as not installed (keep all game files)</value>
+  </data>
+  <data name="Itch.Uninstall.FullMode" xml:space="preserve">
+    <value>Uninstall completely (delete the entire game folder)</value>
+  </data>
+  <data name="Itch.Uninstall.FullUnavailable" xml:space="preserve">
+    <value>Complete uninstall unavailable for this folder</value>
+  </data>
+  <data name="Itch.Uninstall.DeletePrefix" xml:space="preserve">
+    <value>Also remove the Wine or Proton prefix</value>
+  </data>
+  <data name="Itch.Uninstall.Review" xml:space="preserve">
+    <value>Review removal</value>
+  </data>
+  <data name="Itch.Uninstall.PreviewFailed" xml:space="preserve">
+    <value>Retromind could not verify the selected game folder or prefix for removal. No files were removed.</value>
+  </data>
 </root>

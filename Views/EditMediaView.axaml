@@ -945,6 +945,8 @@
                             <TextBox Text="{Binding InstalledItchDirectory, Mode=OneWay}" IsReadOnly="True" />
                             <TextBlock Text="{Binding ItchPackageSourceLabel}" IsVisible="{Binding HasItchPackageSource}" />
                         </StackPanel>
+                        <Button Content="{Binding ItchUninstallText}" Command="{Binding ItchUninstallCommand}"
+                                CommandParameter="{Binding $parent[Window]}" IsVisible="{Binding ShowItchUninstallAction}" />
 
                         <!-- Custom fields -->
                         <StackPanel>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Retromind.Helpers;
@@ -7,13 +8,18 @@ namespace Retromind.Views;
 
 internal static class DesktopDialogs
 {
-    internal static async Task<bool> ShowConfirmAsync(Window owner, string message, string? title = null)
+    internal static async Task<bool> ShowConfirmAsync(Window owner, string message, string? title = null,
+        IReadOnlyList<string>? details = null, bool preferCancel = false)
     {
         if (!await WaitForVisibleOwnerAsync(owner))
             return false;
         var dialog = new ConfirmView { DataContext = message };
         if (title != null)
             dialog.Title = title;
+        if (details is { Count: > 0 })
+            dialog.ShowDetails(details);
+        if (preferCancel)
+            dialog.PreferCancel();
         var result = await dialog.ShowDialog<bool>(owner);
         return result;
     }

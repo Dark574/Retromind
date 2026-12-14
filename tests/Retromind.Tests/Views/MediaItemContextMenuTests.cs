@@ -143,6 +143,8 @@ public sealed class MediaItemContextMenuTests
             var install = Items(menu).Single(i => ReferenceEquals(i.Command, commands.InstallStoreItemCommand));
             var gogUpdate = Items(menu).Single(i => ReferenceEquals(i.Command, commands.UpdateGogCommand));
             var epicUpdate = Items(menu).Single(i => ReferenceEquals(i.Command, commands.UpdateEpicCommand));
+            var uninstallItch = Items(menu).Single(i => ReferenceEquals(i.Command, commands.UninstallItchCommand));
+            Assert.False(uninstallItch.IsVisible);
             var store = menu.Items.OfType<MenuItem>().Single(i => i.Items.Contains(install));
 
             item.CustomFields[CustomFieldKeyHelper.StoreProviderId] = "steam";
@@ -176,6 +178,11 @@ public sealed class MediaItemContextMenuTests
             Assert.True(install.IsVisible);
             Assert.Equal(Retromind.Resources.DownloadStrings.ItchReplace, install.Header);
             Assert.Single(Items(menu), i => ReferenceEquals(i.Command, commands.InstallStoreItemCommand));
+            Assert.True(uninstallItch.IsVisible);
+            Assert.Same(item, uninstallItch.CommandParameter);
+            DesktopItchWorkflow.ApplyUninstalledState(item, "-");
+            Assert.False(uninstallItch.IsVisible);
+            Assert.Equal(Retromind.Resources.Strings.Button_Install, install.Header);
             Assert.Same(menu, controller.Menu);
             controller.Close();
         });
@@ -200,7 +207,7 @@ public sealed class MediaItemContextMenuTests
                 onImportItch?.Invoke(node);
                 return Task.CompletedTask;
             }));
-        foreach (var name in new[] { "InstallStoreItemCommand", "UpdateGogCommand", "UpdateEpicCommand", "LinkMediaItemToItchCommand" })
+        foreach (var name in new[] { "InstallStoreItemCommand", "UpdateGogCommand", "UpdateEpicCommand", "LinkMediaItemToItchCommand", "UninstallItchCommand" })
             typeof(MainWindowViewModel).GetProperty(name)!
                 .SetValue(commands, new AsyncRelayCommand<MediaItem?>(_ => Task.CompletedTask));
         return commands;

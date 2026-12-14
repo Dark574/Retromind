@@ -386,7 +386,7 @@ public sealed class ItchReplacementTests
         Assert.Equal(first.Job, ItchInstallation.ReadReceipt(StoreDirectoryDeletionHelper.CaptureDirectory(game))?.Job);
     }
 
-    private static async Task<ItchInstallReceipt> InitialInstall(TemporaryDirectory root, long? build)
+    internal static async Task<ItchInstallReceipt> InitialInstall(TemporaryDirectory root, long? build)
     {
         var folder = root.CreateDirectory("games");
         var source = CreateArchive(root, "original", new()
@@ -407,7 +407,7 @@ public sealed class ItchReplacementTests
         return install.Publish(target, candidate, package, new("game.sh", "", []), input);
     }
 
-    private static DownloadJob PlanReplacement(TemporaryDirectory root, ItchInstallReceipt previous, long? build, string name,
+    internal static DownloadJob PlanReplacement(TemporaryDirectory root, ItchInstallReceipt previous, long? build, string name,
         Dictionary<string, string> files, bool older = false)
     {
         var path = root.GetPath("games/Game");

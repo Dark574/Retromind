@@ -608,7 +608,8 @@ public partial class MainWindowViewModel
             epicManageDlcs: dialogOwner => _epicWorkflow.ShowEpicDlcManagerAsync(item, dialogOwner),
             viewLastLaunchLog: dialogOwner => ShowLastLaunchLogAsync(item, dialogOwner),
             hasLastLaunchLog: _launchLogService.HasLog(item.Id),
-            itchLink: dialogOwner => _itchWorkflow.LinkAsync(item, dialogOwner))
+            itchLink: dialogOwner => _itchWorkflow.LinkAsync(item, dialogOwner),
+            itchUninstall: dialogOwner => _itchWorkflow.RunUninstallAsync(item, dialogOwner))
         { 
             StorageProvider = StorageProvider ?? owner.StorageProvider 
         };

@@ -61,6 +61,7 @@ public partial class MainWindowViewModel
     public IAsyncRelayCommand<MediaItem?> CheckEpicUpdatesCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> UpdateEpicCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> RepairEpicCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<MediaItem?> UninstallItchCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> UninstallEpicCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> ManageEpicDlcsCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> ManageGogDlcsCommand { get; private set; } = null!;
@@ -123,6 +124,7 @@ public partial class MainWindowViewModel
     public string EpicCheckUpdatesMenuText => T("Epic.Update.CheckNow", "Check for Epic Games updates");
     public string EpicUpdateMenuText => T("Button_Update", "Update");
     public string EpicRepairMenuText => T("Epic.Repair.ContextMenu", "Repair installation");
+    public string ItchUninstallMenuText => T("Itch.Uninstall.Action", "Uninstall itch.io game");
     public string EpicUninstallMenuText => T("Epic.Uninstall.ContextMenu", "Uninstall");
     public string EpicManageDlcsMenuText => T("Epic.Dlc.ContextMenu", "Manage DLCs...");
     public string GogManageDlcsMenuText => T("EditMedia.GogManageDlcs", "Manage DLCs...");
@@ -162,6 +164,7 @@ public partial class MainWindowViewModel
         CheckEpicUpdatesCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.CheckEpicUpdatesNowAsync, _epicWorkflow.CanCheckEpicUpdates);
         UpdateEpicCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.UpdateEpicMediaAsync, _epicWorkflow.CanUpdateEpicMedia);
         RepairEpicCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.RepairEpicMediaAsync, _epicWorkflow.CanRepairEpicMedia);
+        UninstallItchCommand = new AsyncRelayCommand<MediaItem?>(_itchWorkflow.UninstallAsync, _itchWorkflow.CanUninstall);
         UninstallEpicCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.UninstallEpicMediaAsync, _epicWorkflow.CanUninstallEpicMedia);
         ManageEpicDlcsCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.ShowEpicDlcManagerAsync, _epicWorkflow.CanManageEpicDlcs);
         ManageGogDlcsCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.ShowGogDlcManagerAsync, _gogWorkflow.CanManageGogDlcs);
@@ -384,6 +387,7 @@ public partial class MainWindowViewModel
         UpdateEpicCommand.NotifyCanExecuteChanged();
         RepairEpicCommand.NotifyCanExecuteChanged();
         UninstallEpicCommand.NotifyCanExecuteChanged();
+        UninstallItchCommand.NotifyCanExecuteChanged();
         ManageEpicDlcsCommand.NotifyCanExecuteChanged();
         ManageGogDlcsCommand.NotifyCanExecuteChanged();
         LinkMediaItemToGogCommand.NotifyCanExecuteChanged();
@@ -399,7 +403,8 @@ public partial class MainWindowViewModel
         if (_launcherService.IsShuttingDown)
             return false;
         if (IsLaunchInProgress || IsMultiSelectModeActive || item == null ||
-            ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item))
+            ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item) ||
+            DesktopItchWorkflow.IsUninstallPending(item))
             return false;
 
         if (ShouldOfferInstallForItem(item))
@@ -469,7 +474,10 @@ public partial class MainWindowViewModel
             IsParentalFilterActive,
             startOnHome,
             _gogAchievementsProgressService,
-            _storeAchievementImageCacheService),
+            _storeAchievementImageCacheService)
+            {
+                RequestItchUninstall = _itchWorkflow.UninstallAsync
+            },
             prepare: () =>
             {
                 Debug.WriteLine("[CoreApp] EnterBigMode starting.");

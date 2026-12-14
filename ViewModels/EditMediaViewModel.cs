@@ -655,9 +655,20 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         Func<Window, Task>? epicManageDlcs = null,
         Func<Window, Task>? viewLastLaunchLog = null,
         bool hasLastLaunchLog = false,
-        Func<Window, Task<bool>>? itchLink = null)
+        Func<Window, Task<bool>>? itchLink = null,
+        Func<Window, Task<bool>>? itchUninstall = null)
     {
         _originalItem = item;
+        ItchUninstallCommand = new AsyncRelayCommand<Window?>(async owner =>
+        {
+            if (owner != null && itchUninstall != null && await itchUninstall(owner))
+            {
+                OnPropertyChanged(nameof(InstalledItchDirectory));
+                OnPropertyChanged(nameof(HasInstalledItchDirectory));
+                OnPropertyChanged(nameof(ShowItchUninstallAction));
+                ItchUninstallCommand!.NotifyCanExecuteChanged();
+            }
+        }, owner => owner != null && itchUninstall != null && ShowItchUninstallAction);
         _editedFiles = CloneFiles(item.Files);
         ResetEditedAssetsFromOriginal();
         _fileService = fileService;
@@ -887,6 +898,8 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         InitializeCustomFieldsFromItem();
         OnPropertyChanged(nameof(InstalledItchDirectory));
         OnPropertyChanged(nameof(HasInstalledItchDirectory));
+        OnPropertyChanged(nameof(ShowItchUninstallAction));
+        ItchUninstallCommand.NotifyCanExecuteChanged();
         
         // Load launch configuration
         LauncherPath = _originalItem.LauncherPath;
@@ -941,6 +954,10 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(InheritedGameSystemInfo));
     }
+
+    public IAsyncRelayCommand<Window?> ItchUninstallCommand { get; }
+    public bool ShowItchUninstallAction => DesktopItchWorkflow.HasUninstallAction(_originalItem);
+    public string ItchUninstallText => T("Itch.Uninstall.Action", "Uninstall itch.io game");
 
     public string? InstalledItchDirectory =>
         StoreGameIdentityHelper.TryGetIdentity(_originalItem, out var store, out _) && store == StoreProviderIds.Itch &&

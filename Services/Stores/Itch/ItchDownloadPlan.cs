@@ -179,13 +179,14 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
 }
 
 internal sealed record ItchReplacement(Guid PreviousJob, string PreviousSha256, ulong Inode, long Upload, long? Build,
-    string? Channel, bool ConfirmedOlder = false)
+    string? Channel, bool ConfirmedOlder = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RetainedFiles = false)
 {
     internal bool IsValid(long selectedUpload, long? selectedBuild) => PreviousJob != Guid.Empty && Inode != 0 && Upload > 0 &&
         ItchPackageTransfer.IsValidHash(PreviousSha256) &&
         (Channel == null || ItchUpload.ReadDisplayLabel(Channel) == Channel) &&
-        (Build is { } old ? old > 0 && Upload == selectedUpload && selectedBuild is { } build &&
-            (build >= old || ConfirmedOlder) : selectedBuild == null && (Upload == selectedUpload || ConfirmedOlder));
+        (RetainedFiles || (Build is { } old ? old > 0 && Upload == selectedUpload && selectedBuild is { } build &&
+            (build >= old || ConfirmedOlder) : selectedBuild == null && (Upload == selectedUpload || ConfirmedOlder)));
 }
 
 internal enum ItchUploadStatus

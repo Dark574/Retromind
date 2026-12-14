@@ -85,6 +85,14 @@ internal static partial class LinuxFileSystemHelper
                 throw new IOException($"Could not atomically exchange installation directory '{second}'.");
         }
 
+        internal void MoveEntryTo(string name, DirectoryHandle destination, string target)
+        {
+            RequireChildName(name);
+            RequireChildName(target);
+            if (RenameAt2(_handle, name, destination._handle, target, 1) != 0)
+                throw new IOException($"Could not move the verified entry '{name}' (errno {Marshal.GetLastPInvokeError()}).");
+        }
+
         internal static bool TryCloneFile(FileStream source, FileStream destination) =>
             Ioctl(destination.SafeFileHandle, 0x40049409, source.SafeFileHandle.DangerousGetHandle().ToInt32()) == 0;
 

@@ -2365,6 +2365,42 @@ matches its recorded state before removing it. The cleanup inventory permits alr
 completed cleanup can resume. An unexpected filesystem identity or a changed old tree stops automatic cleanup. A
 filesystem without atomic exchange leaves the existing installation in place.
 
+### itch.io uninstallation and retained files
+
+The Store menu, media editor and BigMode system menu use the same removal workflow. **Remove game files**
+is the default. It checks the original SHA-256, length and Linux permissions, and preserves changes and added
+files. **Uninstall completely** requires a matching portable ownership receipt and separate confirmation of
+the full path and permanent loss of game data. A legacy receipt can establish the folder association without
+an original-file inventory. An unavailable or unverified folder can still be marked as not installed while
+keeping its files. The operation guard blocks game launch and the queue's installation phase while removal runs.
+
+Both modes can remove a separate, explicitly selected prefix. That option starts unchecked and requires a
+matching Retromind V2 owner marker and an independent library reference check. Shared paths, mounted subtrees
+and configured installer archive locations are protected. Complete removal and prefix removal only unlink
+confirmed entries within their own trees. Symbolic links are removed as links, including Wine drive mappings.
+Hard links and special files prevent complete removal. External archives remain outside the removal scope, and
+a byte-identical manual source archive found inside the game tree is kept.
+
+Retromind persists the confirmed inventory, ownership and volume identities to a journal under
+`State/Downloads/Itch/` before touching the files. It moves files and empty directories individually into a
+private work directory on the same volume and verifies the moved object before unlinking it. Unexpected or
+changed entries are kept. A changed object is moved back without replacing any file at the original name.
+If that path is already occupied, Retromind keeps both objects and stops. A new copy of the receipt on a
+replacement directory or drive cannot authorize a resumed removal.
+
+After an interruption, choose **Uninstall itch.io game** again to finish the saved plan. Game and prefix removal have separate progress records. A completed file
+phase can be replayed while Retromind retries the library save. The journal is released after the new
+library status is durable. A whole-system restart can resume when Retromind can verify the original
+filesystem binding. If it cannot establish that binding, it leaves the remaining files in place.
+
+A completely cleared installation directory can be removed. When user data stays, Retromind retains the
+installation receipt as proof of the folder's association. The library stores that association separately
+from installed status and offers the same path for a future installation. The replacement workflow treats
+all retained game files as user data, including byte-identical collisions. Keeping the existing file
+excludes it from the new original-file inventory. An absent or damaged folder receipt prevents automatic
+reuse of an occupied folder. Runner settings, custom arguments, store identity and the library entry
+survive removal.
+
 ## Automated tests
 
 `Retromind.sln` includes the `tests/Retromind.Tests` xUnit project. The main SDK project explicitly excludes

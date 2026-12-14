@@ -14,6 +14,46 @@ namespace Retromind.Tests.Services;
 public sealed partial class DownloadManagerTests
 {
     [Fact]
+    public async Task ItchRemovalExcludesTheGameSessionAndItsInstallationOrder()
+    {
+        using var temp = new TemporaryDirectory();
+        var manager = new DownloadManagerService(temp.GetPath("State", "downloads.json"), new RecordingErrorService(),
+            TimeProvider.System, itchDataRoot: temp.RootPath);
+        var plan = CreateStagedItchPlan(temp);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var entered = Signal();
+        var finished = Signal();
+        manager.Start(new(), async (execution, ct) =>
+        {
+            Assert.True(execution.BeginInstallation());
+            entered.TrySetResult();
+            await finished.Task.WaitAsync(ct);
+            return new DownloadOutcome(DownloadState.Completed);
+        });
+        try
+        {
+            using (manager.BeginGameplaySession("game", selected: false))
+                Assert.Null(manager.TryBeginItchRemoval("game"));
+            using (var removal = manager.TryBeginItchRemoval("game"))
+            {
+                Assert.NotNull(removal);
+                Assert.False(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation,
+                    platform: "linux", storeGameId: "101", itch: plan));
+            }
+            Assert.True(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation,
+                platform: "linux", storeGameId: "101", itch: plan));
+            await entered.Task.WaitAsync(timeout.Token);
+            Assert.Null(manager.TryBeginItchRemoval("game"));
+        }
+        finally
+        {
+            finished.TrySetResult();
+            await manager.StopAsync().WaitAsync(timeout.Token);
+            manager.Release();
+        }
+    }
+
+    [Fact]
     public async Task ItchCancellationWaitsForTheTransferToDrainAndRetryStartsFresh()
     {
         using var temp = new TemporaryDirectory();

@@ -27,8 +27,9 @@ internal sealed partial class DesktopItchWorkflow
             ? game : null;
 
     internal static bool ShouldOfferInstall(MediaItem? item) => GameId(item) != null &&
-        string.IsNullOrEmpty(item!.GetPrimaryLaunchPath()) &&
-        !item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallationReceipt);
+        !item!.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallationReceipt) &&
+        (item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt) ||
+            string.IsNullOrEmpty(item.GetPrimaryLaunchPath()));
 
     internal async Task QueueInstallAsync(MediaItem item, Window owner, bool fromPlay = false)
     {
@@ -62,15 +63,18 @@ internal sealed partial class DesktopItchWorkflow
             var choices = UploadChoices(packages).ToArray();
             var hosted = choices.Where(choice => choice.Value.Upload.Supported).ToArray();
             var available = hosted.Length > 0 ? hosted : choices.Where(choice => choice.Value.Upload.CanUseLocalPackage).ToArray();
-            var linux = available.Where(choice => choice.Value.Platform == "linux").ToArray();
+            var platform = item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt)
+                ? item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) : "linux";
+            var preferred = available.Where(choice => choice.Value.Platform == platform).ToArray();
             var (selected, destination) = await ChooseInstallationAsync(owner, item, id, packages.StorePage, choices,
-                linux.Length == 1 ? linux[0] : available.Length == 1 ? available[0] : null);
+                preferred.Length == 1 ? preferred[0] : available.Length == 1 ? available[0] : null);
             if (selected == null || destination == null)
                 return;
 
             var package = selected.Value;
-            string? runnerId = null;
-            if (package.Platform == "windows")
+            var retainedConfiguration = HasRetainedConfiguration(item, package.Platform);
+            string? runnerId = retainedConfiguration ? item.RunnerVersionId : null;
+            if (package.Platform == "windows" && !retainedConfiguration)
             {
                 var runner = await ChooseRunnerAsync(owner, item);
                 if (runner == null)
@@ -112,7 +116,12 @@ internal sealed partial class DesktopItchWorkflow
             .Select(path => StoreInstallPathHelper.TryResolveStoredPath(path, out var full, dataRoot) ? full : null)
             .OfType<string>().ToHashSet(FileSystemPathIdentity.Comparer);
         string Suggest(string parent) => ItchDownloadPlan.SuggestInstallPath(parent, item.Title, gameId, reserved.Contains);
-        var field = new TextBox { Text = await Task.Run(() => Suggest(Path.Combine(dataRoot, ItchDownloadPlan.RelativeRoot))) };
+        var storedRetainedPath = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedPath);
+        var field = new TextBox
+        {
+            Text = StoreInstallPathHelper.TryResolveStoredPath(storedRetainedPath, out var retainedPath, dataRoot)
+                ? retainedPath : await Task.Run(() => Suggest(Path.Combine(dataRoot, ItchDownloadPlan.RelativeRoot)))
+        };
         var browse = new Button { Content = T("Itch.Install.BrowseDestination", "Choose parent folder…") };
         var error = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap };
         var manualLaunch = new CheckBox { Content = T("Itch.Install.ManualLaunch", "Choose the start program manually during installation") };
@@ -213,8 +222,24 @@ internal sealed partial class DesktopItchWorkflow
                     return false;
                 }
                 var manually = manualLaunch.IsChecked == true;
-                destination = await Task.Run(() => ItchDownloadPlan.Create(dataRoot, choice.Value, null, path,
-                    preferPortable, pickedParent) with { ChooseLaunchTarget = manually, LocalSource = local, ExternalDownload = external });
+                path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                var reopening = retainedPath != null && FileSystemPathIdentity.Equals(path, retainedPath) &&
+                                LinuxFileSystemHelper.ReadEntryIdentity(path) != null;
+                if (reopening && await FindSharedInstallGamesAsync(path, item) is not { Count: 0 })
+                {
+                    ShowError(Occupied());
+                    return false;
+                }
+                destination = await Task.Run(() =>
+                {
+                    (StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchInstallReceipt Receipt)? previous = reopening ? ReadRetainedInstallation(item, path, choice.Value.Platform) : null;
+                    var replacement = previous == null ? null : new ItchReplacement(previous.Value.Receipt.Job,
+                        previous.Value.Receipt.Sha256, previous.Value.Directory.Entry.Inode, previous.Value.Receipt.Upload,
+                        previous.Value.Receipt.Build, previous.Value.Receipt.InstalledUpload?.Channel, RetainedFiles: true);
+                    return ItchDownloadPlan.Create(dataRoot, choice.Value, null, path, preferPortable, pickedParent, replacement,
+                        replacement != null ? storedRetainedPath : null) with
+                        { ChooseLaunchTarget = manually, LocalSource = local, ExternalDownload = external };
+                });
                 return true;
             }
             catch (ItchException exception) when (exception.Failure == ItchFailure.TargetOccupied)
@@ -366,17 +391,18 @@ internal sealed partial class DesktopItchWorkflow
             if (replacing && receipt == null)
                 await Task.Run(() => operation.OpenPrevious(root), ct);
 
-            var runner = !replacing && execution.Job.Platform == "windows"
+            var keepConfiguration = HasRetainedConfiguration(item, execution.Job.Platform);
+            var runner = !replacing && !keepConfiguration && execution.Job.Platform == "windows"
                 ? execution.Job.Itch.RunnerId is { } id
                     ? Workspace.Settings.RunnerVersions.FirstOrDefault(config => config.Id == id)
                     : null
                 : null;
-            var launcher = !replacing && execution.Job.Platform == "windows"
+            var launcher = !replacing && !keepConfiguration && execution.Job.Platform == "windows"
                 ? runner != null ? ResolveRunner(runner) :
                   execution.Job.Itch.RunnerId == null && EnvironmentPathHelper.TryFindExecutableInCurrentPath("wine") != null
                     ? "wine" : null
                 : null;
-            if (!replacing && execution.Job.Platform == "windows" && launcher == null)
+            if (!replacing && !keepConfiguration && execution.Job.Platform == "windows" && launcher == null)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchRunnerUnavailable);
 
             if (receipt == null)
@@ -387,7 +413,7 @@ internal sealed partial class DesktopItchWorkflow
                     {
                         DownloadReason.GameActive => DownloadState.WaitingForGame,
                         DownloadReason.ItchSharedDirectory => DownloadState.Failed,
-                        DownloadReason.ItchReplacementConflict => DownloadState.Paused,
+                        DownloadReason.ItchReplacementConflict or DownloadReason.ItchLaunchChoice => DownloadState.Paused,
                         _ => DownloadState.Queued
                     }, reason);
                 receipt = result.Receipt;
@@ -413,7 +439,7 @@ internal sealed partial class DesktopItchWorkflow
                         return new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchCommitPending);
                     return new DownloadOutcome(DownloadState.Failed, DownloadReason.UnsafeDirectory);
                 }
-                if (replacing)
+                if (replacing && operation.Plan.Replacement?.RetainedFiles != true)
                     ApplyReplacementReceipt(item, receipt);
                 else
                     ApplyInstallation(item, operation, receipt, launcher, runner);
@@ -521,22 +547,7 @@ internal sealed partial class DesktopItchWorkflow
                 var (receipt, reason) = await ReplaceInstallationAsync(item, operation, root, work, candidate, package, input, execution, ct);
                 return (receipt, receipt == null ? reason : null);
             }
-            var platform = execution.Job.Platform!;
-            var targets = await Task.Run(() => ItchLaunchTarget.Find(candidate.Directory, platform, package.LaunchTargets));
-            if (targets.All(target => target.Blocked))
-                throw new ItchException(ItchFailure.InvalidPackage);
-            var automatic = ItchLaunchTarget.AutomaticChoice(targets);
-            var target = operation.Plan.ChooseLaunchTarget ? null : automatic;
-            if (target == null && CurrentWindow is { IsVisible: true } owner)
-            {
-                var recommended = automatic ?? targets.FirstOrDefault(option => !option.Helper);
-                var choices = targets.Select(option => new ItchChoiceDialog.Choice<ItchLaunchTarget>(option,
-                    DescribeLaunchTarget(option, ReferenceEquals(option, recommended)), !option.Blocked)).ToArray();
-                target = (await ItchChoiceDialog.ChooseAsync(owner,
-                    T("Itch.Install.ChooseExecutable", "Select the game executable"), choices,
-                    T("Itch.Install.ConfirmExecutable", "Use this executable"),
-                    choices.FirstOrDefault(choice => ReferenceEquals(choice.Value, recommended))))?.Value;
-            }
+            var target = await PickLaunchTargetAsync(operation, candidate, package);
             if (target == null)
                 return (null, null);
 
@@ -546,6 +557,47 @@ internal sealed partial class DesktopItchWorkflow
         {
             await Task.Run(() => operation.DiscardCandidate(root, work));
         }
+    }
+
+    private async Task<ItchLaunchTarget?> PickLaunchTargetAsync(ItchInstallation operation,
+        ItchExtractedTree candidate, ItchLocalPackage package)
+    {
+        var platform = operation.Platform!;
+        var targets = await Task.Run(() => ItchLaunchTarget.Find(candidate.Directory, platform, package.LaunchTargets));
+        if (targets.All(target => target.Blocked))
+            throw new ItchException(ItchFailure.InvalidPackage);
+        var automatic = ItchLaunchTarget.AutomaticChoice(targets);
+        var target = operation.Plan.ChooseLaunchTarget ? null : automatic;
+        if (target == null && CurrentWindow is { IsVisible: true } owner)
+        {
+            var recommended = automatic ?? targets.FirstOrDefault(option => !option.Helper);
+            var choices = targets.Select(option => new ItchChoiceDialog.Choice<ItchLaunchTarget>(option,
+                DescribeLaunchTarget(option, ReferenceEquals(option, recommended)), !option.Blocked)).ToArray();
+            target = (await ItchChoiceDialog.ChooseAsync(owner,
+                T("Itch.Install.ChooseExecutable", "Select the game executable"), choices,
+                T("Itch.Install.ConfirmExecutable", "Use this executable"),
+                choices.FirstOrDefault(choice => ReferenceEquals(choice.Value, recommended))))?.Value;
+        }
+        return target;
+    }
+
+    private static bool HasRetainedConfiguration(MediaItem item, string? platform) =>
+        item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt) &&
+        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) == platform;
+
+    private static (StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchInstallReceipt Receipt)
+        ReadRetainedInstallation(MediaItem item, string path, string platform)
+    {
+        if (!HasRetainedConfiguration(item, platform))
+            throw new ItchException(ItchFailure.TargetOccupied);
+        var directory = StoreMutationSafety.CaptureInstallDirectory(path, removeRoot: true);
+        var receipt = ItchInstallation.ReadReceipt(directory);
+        if (receipt == null || receipt.Job.ToString("N") != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedReceipt) ||
+            receipt.Item != item.Id || receipt.Game != GameId(item) || receipt.Platform != platform ||
+            !ItchPackageTransfer.IsValidHash(receipt.Sha256) ||
+            receipt.Sha256 != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedRevision))
+            throw new ItchException(ItchFailure.TargetOccupied);
+        return (directory, receipt);
     }
 
     internal static string DescribeLaunchTarget(ItchLaunchTarget target, bool recommended)
@@ -575,6 +627,11 @@ internal sealed partial class DesktopItchWorkflow
     internal static void ApplyInstallation(MediaItem item, ItchInstallation operation, ItchInstallReceipt receipt,
         string? launcher, RunnerVersionConfig? runner)
     {
+        var keepConfiguration = HasRetainedConfiguration(item, receipt.Platform);
+        var retainedPath = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedPath);
+        var keepWorkingDirectory = keepConfiguration && (retainedPath == operation.StoredPath ||
+            StoreInstallPathHelper.TryResolveStoredPath(item.WorkingDirectory, out var working) &&
+            (!StoreInstallPathHelper.TryResolveStoredPath(retainedPath, out var old) || !StoreMutationSafety.Contains(old, working)));
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = operation.StoredPath;
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = receipt.Platform;
         ApplyReplacementReceipt(item, receipt);
@@ -584,8 +641,11 @@ internal sealed partial class DesktopItchWorkflow
             Index = 1,
             Path = Path.Combine(operation.StoredPath, receipt.Launch.Path)
         }];
-        item.WorkingDirectory = string.IsNullOrEmpty(receipt.Launch.Directory)
-            ? operation.StoredPath : Path.Combine(operation.StoredPath, receipt.Launch.Directory);
+        if (!keepWorkingDirectory || string.IsNullOrWhiteSpace(item.WorkingDirectory))
+            item.WorkingDirectory = string.IsNullOrEmpty(receipt.Launch.Directory)
+                ? operation.StoredPath : Path.Combine(operation.StoredPath, receipt.Launch.Directory);
+        if (keepConfiguration)
+            return;
         item.MediaType = receipt.Platform == "linux" ? MediaType.Native : MediaType.Emulator;
         item.EmulatorId = null;
         item.LauncherPath = launcher;

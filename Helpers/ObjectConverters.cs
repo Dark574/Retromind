@@ -165,6 +165,9 @@ public static class ObjectConverters
                    Retromind.ViewModels.DesktopItchWorkflow.CanReplace(item);
         });
 
+    public static readonly IValueConverter ItchUninstallMenuVisible =
+        new FuncValueConverter<MediaItem?, bool>(Retromind.ViewModels.DesktopItchWorkflow.HasUninstallAction);
+
     public static readonly IValueConverter StoreInstallMenuTitle =
         new FuncValueConverter<MediaItem?, string>(item => Retromind.ViewModels.DesktopItchWorkflow.CanReplace(item)
             ? DownloadStrings.ItchReplace : Strings.Button_Install);

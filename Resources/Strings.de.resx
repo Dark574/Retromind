@@ -4030,4 +4030,100 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Downloads.Reason.ItchExternalUnsafeAddress" xml:space="preserve"><value>Die externe Downloadadresse oder eine Weiterleitung wurde abgelehnt. Öffne die itch.io-Seite oder verwende ein lokales Archiv.</value></data>
     <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>Der ausgewählte Windows-Runner ist nicht verfügbar.</value></data>
     <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um ein Startprogramm auszuwählen.</value></data>
+  <data name="Itch.Uninstall.Action" xml:space="preserve">
+    <value>itch.io-Spiel deinstallieren</value>
+  </data>
+  <data name="Itch.Uninstall.Busy" xml:space="preserve">
+    <value>Beende das Spiel und schließe die Installation ab oder brich sie ab, bevor du das Spiel deinstallierst.</value>
+  </data>
+  <data name="Itch.Uninstall.FolderBusy" xml:space="preserve">
+    <value>Der Installationsordner wird gerade verwendet oder mit einem Spiel, einer Mediendatei oder einem Prefix geteilt. Die Dateien bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.Resume" xml:space="preserve">
+    <value>Unterbrochene Deinstallation fortsetzen? Seit der Bestätigung veränderte Dateien bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.StatusOnly" xml:space="preserve">
+    <value>Retromind konnte keine sichere Dateilöschung bestätigen. Soll das Spiel als nicht installiert markiert werden und sollen alle Dateien erhalten bleiben?</value>
+  </data>
+  <data name="Itch.Uninstall.ConfirmFormat" xml:space="preserve">
+    <value>{0} deinstallieren?
+{1}
+
+{2}</value>
+  </data>
+  <data name="Itch.Uninstall.SavePending" xml:space="preserve">
+    <value>Retromind konnte den Installationsstatus nicht speichern. Wähle Deinstallieren erneut, um den Vorgang abzuschließen.</value>
+  </data>
+  <data name="Itch.Uninstall.JournalRemaining" xml:space="preserve">
+    <value>Der Installationsstatus wurde gespeichert. Retromind konnte das Protokoll der abgeschlossenen Deinstallation nicht bereinigen.</value>
+  </data>
+  <data name="Itch.Uninstall.Interrupted" xml:space="preserve">
+    <value>Die Deinstallation konnte nicht abgeschlossen werden. Prüfe den ursprünglichen Datenträger und Ordner, bevor du Deinstallieren erneut wählst. Dateien ohne sicheren Nachweis bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.RemoveFormat" xml:space="preserve">
+    <value>{0} nachweislich unveränderte Originaldateien und verwaltete leere Ordner entfernen</value>
+  </data>
+  <data name="Itch.Uninstall.KeepFormat" xml:space="preserve">
+    <value>{0} veränderte oder zusätzliche Pfade samt Inhalt behalten</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixKept" xml:space="preserve">
+    <value>Wine- und Proton-Prefixe sowie manuell bereitgestellte Archive bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.SharedStatusOnly" xml:space="preserve">
+    <value>Ein anderer Bibliothekseintrag, eine Mediendatei oder ein Prefix verwendet diesen Ordner. Soll das Spiel als nicht installiert markiert werden und sollen alle Dateien erhalten bleiben?</value>
+  </data>
+  <data name="Itch.Uninstall.RemovePathFormat" xml:space="preserve">
+    <value>Entfernen  {0}</value>
+  </data>
+  <data name="Itch.Uninstall.KeepPathFormat" xml:space="preserve">
+    <value>Behalten  {0}</value>
+  </data>
+  <data name="Itch.Uninstall.FullWarning" xml:space="preserve">
+    <value>Den gesamten Spielordner einschließlich Spielständen, MODs und Konfigurationen endgültig löschen? Die Löschung kann nicht rückgängig gemacht werden. Erkannte Originalarchive bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixWarning" xml:space="preserve">
+    <value>Diesen Wine- oder Proton-Prefix und alle darin enthaltenen Daten endgültig löschen? Die Löschung kann nicht rückgängig gemacht werden.
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixBusy" xml:space="preserve">
+    <value>Der ausgewählte Prefix wird verwendet oder geteilt oder ist dem Spiel nicht mehr eindeutig zugeordnet. Die Dateien bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.GameFilesKeptFormat" xml:space="preserve">
+    <value>Das Spiel wurde als nicht installiert markiert. Verbleibende Dateien bleiben hier erhalten:
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.GameRemoved" xml:space="preserve">
+    <value>Das Spiel wurde deinstalliert.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixUntouched" xml:space="preserve">
+    <value>Wine- und Proton-Prefixe bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixFilesKeptFormat" xml:space="preserve">
+    <value>Einige Prefix-Dateien wurden hier erhalten:
+{0}</value>
+  </data>
+  <data name="Itch.Uninstall.PrefixRemoved" xml:space="preserve">
+    <value>Der ausgewählte Wine- oder Proton-Prefix wurde entfernt.</value>
+  </data>
+  <data name="Itch.Uninstall.GameFilesMode" xml:space="preserve">
+    <value>Spieldateien entfernen (Spielstände und MODs behalten)</value>
+  </data>
+  <data name="Itch.Uninstall.StatusOnlyMode" xml:space="preserve">
+    <value>Als nicht installiert markieren (alle Spieldateien behalten)</value>
+  </data>
+  <data name="Itch.Uninstall.FullMode" xml:space="preserve">
+    <value>Vollständig deinstallieren (gesamten Spielordner löschen)</value>
+  </data>
+  <data name="Itch.Uninstall.FullUnavailable" xml:space="preserve">
+    <value>Vollständige Deinstallation für diesen Ordner nicht verfügbar</value>
+  </data>
+  <data name="Itch.Uninstall.DeletePrefix" xml:space="preserve">
+    <value>Wine- oder Proton-Prefix ebenfalls entfernen</value>
+  </data>
+  <data name="Itch.Uninstall.Review" xml:space="preserve">
+    <value>Löschung prüfen</value>
+  </data>
+  <data name="Itch.Uninstall.PreviewFailed" xml:space="preserve">
+    <value>Retromind konnte den ausgewählten Spielordner oder Prefix nicht sicher für die Löschung verifizieren. Alle Dateien bleiben erhalten.</value>
+  </data>
 </root>

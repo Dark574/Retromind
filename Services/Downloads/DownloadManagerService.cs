@@ -28,6 +28,7 @@ public sealed class DownloadManagerService
     private readonly Dictionary<Guid, DownloadProgress> _progress = new();
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
     private readonly HashSet<GameplaySession> _gameplaySessions = [];
+    private bool _itchRemovalActive;
     private List<DownloadJob> _jobs = [];
     private ImmutableHashSet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
         ImmutableHashSet<(string, string?)>.Empty;
@@ -69,6 +70,30 @@ public sealed class DownloadManagerService
     internal event Action? Changed;
     internal bool PersistenceFailed { get { lock (_gate) return _persistenceFailed; } }
     internal bool IsInstalling { get { lock (_gate) return _active?.Installing == true; } }
+
+    internal IDisposable? TryBeginItchRemoval(string itemId)
+    {
+        lock (_gate)
+        {
+            if (_itchRemovalActive || _active?.Installing == true || IsPlayingLocked(itemId) ||
+                _jobs.Exists(job => job.ItemId == itemId && !CanRemoveHistory(job)))
+                return null;
+            _itchRemovalActive = true;
+            return new ItchRemoval(this);
+        }
+    }
+
+    private sealed class ItchRemoval(DownloadManagerService owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner._gate)
+            {
+                owner._itchRemovalActive = false;
+                owner.Notify();
+            }
+        }
+    }
     internal bool IsQueuePaused { get { lock (_gate) return _queuePaused; } }
     internal bool IsPausedForGameplay { get { lock (_gate) return GameplayPauseApplies; } }
     internal GogArchiveTarget CurrentGogArchiveTarget { get { lock (_gate) return GogArchiveTarget.Capture(_settings); } }
@@ -516,7 +541,7 @@ public sealed class DownloadManagerService
             ? GogArchiveManifestStore.CaptureOriginalScope(settings, id, [storeGameId]) : null;
         lock (_gate)
         {
-            if (!_loaded || _stopping || _persistenceFailed ||
+            if (!_loaded || _stopping || _persistenceFailed || store == DownloadStore.Itch && _itchRemovalActive ||
                 automatic && (_settings.AutomaticUpdates == AutomaticUpdateMode.Disabled || _automaticUpdateExclusions.Contains(itemId)))
                 return false;
 
@@ -953,7 +978,7 @@ public sealed class DownloadManagerService
 
     private (DownloadJob?, TimeSpan?) SelectJob(DownloadSettings settings)
     {
-        if (GameplayPauseApplies)
+        if (_itchRemovalActive || GameplayPauseApplies)
             return (null, null);
 
         var now = _time.GetUtcNow();
@@ -1191,7 +1216,7 @@ public sealed class DownloadManagerService
                 active.InstallationDeferredForGameplay = true;
                 return false;
             }
-            if (_queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
+            if (_itchRemovalActive || _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
                 job.Automatic && (_settings.AutomaticUpdates != AutomaticUpdateMode.DownloadAndInstall ||

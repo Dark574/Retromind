@@ -37,11 +37,11 @@ internal sealed class ItchReplacementTree
         new ItchReplacementConflict(conflict.Incoming.Path, conflict.Existing.Select(entry => entry.Path).ToArray())).ToArray();
 
     internal ItchReplacementTree(StoreDirectoryDeletionHelper.DirectoryIdentity old, ItchInstallReceipt previous,
-        ItchExtractedTree candidate, CancellationToken ct)
+        ItchExtractedTree candidate, CancellationToken ct, bool retainedFiles = false)
     {
         _old = old;
         _candidate = candidate;
-        var originals = ItchOriginalFiles.Read(old, previous);
+        var originals = retainedFiles ? null : ItchOriginalFiles.Read(old, previous);
         using var root = new LinuxFileSystemHelper.DirectoryHandle(old.Path, old.Entry);
         var rootStamp = root.ObserveDirectory();
         PreviousRootMode = rootStamp.Mode;

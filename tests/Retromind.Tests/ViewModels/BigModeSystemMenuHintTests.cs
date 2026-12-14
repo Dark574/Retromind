@@ -18,6 +18,45 @@ namespace Retromind.Tests.ViewModels;
 public sealed class BigModeSystemMenuHintTests
 {
     [Theory]
+    [InlineData("de", "itch.io-Spiel deinstallieren")]
+    [InlineData("en", "Uninstall itch.io game")]
+    public async Task ItchUninstallActionUsesSelectedInstalledGame(string culture, string title) =>
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var previous = Strings.Culture;
+            try
+            {
+                Strings.Culture = CultureInfo.GetCultureInfo(culture);
+                var game = new MediaItem("Installed game");
+                game.CustomFields[CustomFieldKeyHelper.StoreProviderId] = Retromind.Models.Stores.StoreProviderIds.Itch;
+                game.CustomFields[CustomFieldKeyHelper.StoreGameId] = "123";
+                game.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = Guid.NewGuid().ToString("N");
+                using var fixture = new BigModeNavigationFixture([new MediaNode("Library") { Items = [game] }]);
+                fixture.Session.ActivateSelected();
+                fixture.Call("InitializeSystemMenu");
+                MediaItem? asked = null;
+                fixture.Set("<RequestItchUninstall>k__BackingField", (Func<MediaItem?, Task>)(selected =>
+                {
+                    asked = selected;
+                    return Task.CompletedTask;
+                }));
+
+                fixture.Vm.ToggleSystemMenu();
+                var action = Assert.Single(fixture.Vm.SystemMenuEntries, entry => entry.Kind == BigModeSystemMenuEntryKind.ItchUninstall);
+                Assert.Equal(title, action.Title);
+                fixture.Vm.SelectedSystemMenuEntry = action;
+                fixture.Vm.ActivateSystemMenuSelection();
+                Assert.Same(game, asked);
+                Assert.False(fixture.Vm.IsSystemMenuOpen);
+
+                DesktopItchWorkflow.ApplyUninstalledState(game, "-");
+                fixture.Vm.ToggleSystemMenu();
+                Assert.DoesNotContain(fixture.Vm.SystemMenuEntries, entry => entry.Kind == BigModeSystemMenuEntryKind.ItchUninstall);
+            }
+            finally { Strings.Culture = previous; }
+        });
+
+    [Theory]
     [InlineData("de", "Start / F10 → Systemmenü")]
     [InlineData("en", "Start / F10 → System menu")]
     public async Task DefaultHint_UsesCompactNamesAndLocalizedAction(string culture, string expected) =>
