@@ -1,5 +1,7 @@
 # Retromind Themes (BigMode) — Theme Author Guide
 
+[Documentation index](documentation.md)
+
 Source review: **2026-11-11**, .NET 10 / Avalonia 12.1.4. This is the general theme
 API guide; individual layouts and their graphical checklists belong in each
 theme's `README.md`.

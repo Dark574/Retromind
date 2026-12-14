@@ -1,0 +1,130 @@
+# itch.io
+
+[Documentation index](../documentation.md)
+
+**Upcoming in 0.2.6-alpha.** The experimental itch.io integration is available in development builds. The
+[published 0.2.5-alpha release](https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha) predates the integration.
+
+## Sign in
+
+Open **Settings → Integrations → itch.io** and choose one of the two account sign-in methods.
+
+- **Sign in with browser** opens itch.io in your system browser and returns to Retromind over a temporary local
+  callback. The browser grants limited account permissions. These allow the owned and bundle catalogue to load.
+  itch.io denies access to the contents of both public and private collections with these permissions.
+- **Sign in with a personal API key** enables import from accessible public collections and your own private
+  collections. Create a key in [itch.io API key settings](https://itch.io/user/settings/api-keys). Personal keys
+  grant broad access to your account. Enter the key in the masked field and treat it like a password.
+
+Retromind restores the account and sign-in method after a restart. A cached profile can still identify the account
+offline. Local sign-out removes the account from this computer and lets you switch methods or accounts.
+For server-side revocation, revoke the app authorization or delete the personal API key in
+[itch.io account settings](https://itch.io/user/settings).
+The AppImage bundles the helper. Sign-in data stays in a private host workspace outside the portable library and
+metadata backups. Sign in again after moving to another computer.
+
+## Import or link games
+
+Use **Import itch.io titles…** from the target category or media context menu. To link an existing library item,
+use its **Store** menu. The picker starts on **All games** and merges owned games, bundle titles and accessible
+collection entries by itch.io game ID. It preserves all retrieved collection memberships and your selections
+while you change filters.
+**Owned and bundled games only** excludes results found solely in collections. Choosing all displayed entries selects
+eligible rows in the current view. Confirming imports only marked entries. Removing a game from an itch.io
+collection leaves any imported library item in place.
+
+| Catalogue evidence | What it means |
+| --- | --- |
+| Owned or claimed | The account has a download key or equivalent ownership evidence. |
+| In a bundle, unclaimed | The account has the bundle. Open the title on itch.io to claim it yourself if needed. |
+| Free | A free package can be available without a download key, including for a game found only in a collection. Access still depends on the selected upload. |
+| In a collection | The account saved the listing. A paid game without separate ownership evidence remains unowned. |
+
+Retromind never purchases or claims titles or edits collections. With a personal API key, Retromind follows the
+collection pages that Butler makes available. Butler 15.32.0 limits collection refreshes to 2,000 games per
+collection. The picker reports possible truncation at that limit.
+
+## Install a package
+
+1. Open **Install** on a linked entry and select the Linux or Windows package, platform and version. The picker
+   prefers selectable native Linux packages and sorts recognizable versions newest first within each group. Earlier
+   and unsupported packages remain visible, with a reason when a package cannot be used.
+2. Confirm the full game folder before queueing. Retromind suggests an unused folder below `Library/itchio`.
+   You can choose a different parent, including another drive. With **Prefer portable launch paths** on, destinations
+   inside the data root can move with the library. An unavailable or changed drive holds the job for that target.
+3. The [Download Manager](../download-manager.md) stages the download and checks available space separately on the
+   download and installation drives. The archive is verified and extracted before Retromind publishes the installation.
+   Review the launch target when there are several options. The media editor shows the installed folder.
+   See [Wine and Proton runner versions](../user/launching-games.md#wine-and-proton-runner-versions) for Windows launch setup.
+
+Supported package formats are ZIP, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, 7z and supported single-volume RAR.
+Encrypted archives and multipart RAR packages are rejected. Wharf downloads use complete builds. The queue resumes a partial
+transfer only when it can verify that the source still serves the same package representation.
+
+For an external upload, try the HTTPS download action or open the listing on itch.io. Filehoster pages that require
+login, waiting or interaction use the browser flow. MEGA and Workupload have no dedicated Retromind client. You can
+also select **Install local package** for an archive you already downloaded. Confirm the game, upload, optional build
+and platform. Retromind checks the actual file contents, leaves the original in place, and records the installation
+as manually supplied. The local SHA-256 describes the file used. Your selection provides the association with the
+itch.io upload. See the [deferred filehost investigation](../research/itch-external-filehosts/Entscheidungsbericht.txt).
+
+## Check for updates or reinstall
+
+Use **Search for updates** in the Download Manager. Retromind checks the recorded upload on the same platform and
+release channel. Wharf checks compare build IDs. Classic downloads need a comparable strong HTTP validator on the same
+resource. Catalogue metadata changes are reported separately from confirmed package changes.
+
+Older classic receipts may lack enough evidence. Manually supplied packages and external downloads show an
+unverified provider version. Removed uploads, offline checks and missing access are reported separately.
+Retromind does not download the archive to check for an update. A confirmed change shows an update badge.
+To skip a game in manual and scheduled checks, select it before opening the Download Manager and enable
+**Disable update checks for this game**. When automatic updates are enabled, the shared
+**GOG and itch.io update check interval** also controls the itch.io sweep.
+
+Open **Update or reinstall** from the Store menu or the update results and explicitly choose a complete package.
+The picker offers compatible classic uploads, available authorized history for the installed Wharf upload, and
+local archives. Confirm a downgrade, a different classic upload or an unverified local version in the picker.
+Retromind preserves the game path, runner, prefix and launch options. If the saved executable or working directory
+would be missing, choose a compatible package or adjust those settings.
+
+Retromind prepares the package beside the game and exchanges the directories after checking for a running game.
+It carries forward saves, mods and edited originals. For conflicting paths, you can keep the existing files, use
+the package files or cancel. Older receipts leave all existing files protected as user data. See
+[replacement and recovery](../architecture.md#itchio-package-replacement-and-recovery) for details.
+
+## Uninstall
+
+Use **Uninstall itch.io game** from the Store menu, media editor or BigMode. Wait for the game and competing
+installation operations to finish first.
+
+- **Remove game files** is the default. It removes only unchanged originals that match the installation receipt.
+  Modified and additional files remain. With a legacy or unverified receipt, you can clear the installed status
+  and keep the files.
+- **Uninstall completely** permanently removes the verified game directory, including saves and mods stored inside.
+  Review the full path and explicitly confirm the loss. An older receipt can qualify if it proves the folder
+  belongs to this installation.
+
+Either mode offers prefix removal only for an exclusively owned Wine or Proton prefix. The option starts unchecked.
+The library entry, store link and runner settings remain. Retromind preserves external source archives and offline
+archive packages. When eligible, the same folder can be used again with the remaining files treated as user data.
+If removal was interrupted, choose the uninstall action again to continue the saved plan.
+
+## Offline archive
+
+**Upcoming in 0.2.6-alpha.** Open **Download Manager → itch.io offline archive** and choose or reconnect a
+dedicated empty folder or an existing Retromind itch.io archive. Its identity stays tied to each queued order.
+To archive an accessible catalogue package without installing it, choose **Download a package into the archive**.
+The game can be absent from your Retromind library. For a regular installation, select **Also save the package in
+the itch.io archive** in the package dialog. The archive picker also supports **Archive a local package…**.
+
+Retromind keeps complete, verified local files in separate package generations. The archive records the local SHA-256
+and provenance, such as a classic upload, full Wharf build, external download or manual association. Any available
+strong HTTP validator describes a specific remote representation. It is separate from the local SHA-256.
+A new file under the same itch.io upload ID can have its own archived generation.
+
+**Show archived versions** lists published packages and their details even while the account is offline. Fresh
+downloads still require access to the upload. You can select an existing archive file through the local-package
+installer. The archive browser itself provides browsing and details. Automatic retention and archive-wide update
+management are outside this release's itch.io archive workflow.
+
+For the durable receipts, publication rules and limits, see the [archive architecture](../architecture.md#itchio-offline-archive).

@@ -13,14 +13,13 @@ controller-friendly BigMode and is distributed as a portable **AppImage**.
 
 ## Status
 
-Retromind is still in early alpha, but regular updates are intended to preserve existing libraries and
-settings. In most cases, updating is as simple as replacing the AppImage. Features and data formats may
-still evolve, and exceptional releases can require a migration or manual adjustment. Such changes will be
-documented in the release notes and [changelog](CHANGELOG.md). Keeping a current backup is recommended.
+Retromind is in early alpha. The published release is
+[0.2.5-alpha](https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha). See
+[Getting started](user/getting-started.md) for compatibility, backup and migration guidance.
 
-Retromind is primarily developed and tested on CachyOS. The AppImage is built on Debian 12 and requires
-glibc 2.36 or newer. Other Linux distributions are expected to work, but have not all been tested yet.
-Feedback and bug reports are especially welcome.
+**Upcoming in 0.2.6-alpha:** [itch.io and its offline archive](integrations/itch-io.md) and
+[new GOG archive workflows](integrations/gog.md#offline-installer-archive). See the
+[unreleased changes](CHANGELOG.md#026-alpha---unreleased).
 
 ---
 
@@ -35,7 +34,7 @@ Feedback and bug reports are especially welcome.
 ### Launch everything from one place
 
 - **A flexible Linux launch pipeline.** Start native applications, scripts and emulators, or combine Wine, Proton, UMU, wrappers and environment overrides while preserving portable paths.
-- **Integrated game-library workflows.** Import Steam, Epic and GOG titles, download GE-Proton versions, reuse emulator profiles, and manage Epic and GOG installations directly in Retromind.
+- **Integrated game-library workflows.** Import Steam, Epic and GOG titles, download GE-Proton versions, reuse emulator profiles, and manage installations through the experimental Epic and GOG integrations.
 - **Diagnostics you can actually share.** Retromind records the latest launch command, resolved runner, environment, output, runtime and exit result for easier troubleshooting.
 - **Experimental achievement support.** View Steam achievements for imported games, or identify supported ROM and disc images through RetroAchievements with separate Casual and Hardcore summaries.
 
@@ -56,12 +55,9 @@ game-file, and emulator configurations. Compatibility reports are welcome while 
 
 ### Portability
 
-The directory containing the AppImage acts as Retromind's portable data root. Library files, settings and
-themes stay together, while launch paths inside that directory can be stored relatively. An optional
-portable HOME/XDG mode is available for Retromind itself, with separate overrides for launched programs.
-
-External games, emulators and launchers may still depend on host drivers, packages, accounts or services.
-See the [README](https://github.com/Dark574/Retromind#configuration-portable) for the complete portability model.
+Keep the library, settings and themes together on a portable drive. The
+[portable library guide](user/portable-library.md) covers relative paths, optional portable HOME/XDG and
+the host dependencies of external games, emulators and launchers.
 
 ---
 
@@ -92,77 +88,22 @@ See the [README](https://github.com/Dark574/Retromind#configuration-portable) fo
 
 ## Download
 
-The latest alpha builds are available on GitHub Releases:
-
-- **Releases:**  
-  [https://github.com/Dark574/Retromind/releases](https://github.com/Dark574/Retromind/releases)
-
-Download `Retromind-<version>-x86_64.AppImage`, make it executable and start it:
-
-```bash
-chmod +x Retromind-<version>-x86_64.AppImage
-./Retromind-<version>-x86_64.AppImage
-```
-
-Start directly in BigMode:
-
-```bash
-./Retromind-<version>-x86_64.AppImage --bigmode
-```
-
-Native Wayland support is experimental and must be enabled explicitly:
-
-```bash
-./Retromind-<version>-x86_64.AppImage --avalonia-platform=wayland
-```
-
-Without this option, Retromind keeps the stable X11/XWayland default.
-
-The matching `.AppImage.zsync` asset is metadata for compatible delta-update tools and is not required for
-a normal installation.
+[Download the 0.2.5-alpha AppImage](https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha) or
+[browse all releases](https://github.com/Dark574/Retromind/releases). Follow the
+[first-run guide](user/getting-started.md#first-run) to start Retromind or open BigMode directly.
 
 ### AppImage requirements
 
-- Linux x86_64 with glibc 2.36 or newer
-- X11/XWayland desktop session by default; native Wayland is available as an experimental opt-in
-
-The AppImage bundles .NET, LibVLC and its required helper tools. It does not require the host `libfuse2`
-userspace library; normal mounting still needs Linux kernel FUSE support, while extract-and-run remains
-available as a fallback.
+See [system requirements](user/getting-started.md#version-and-system-requirements) and the
+[FUSE fallback](user/getting-started.md#if-the-appimage-cannot-mount).
 
 ---
 
 ## Build from source
 
-Requirements:
-
-- .NET SDK 10.0
-- C compiler (`cc`, GCC or Clang) for the bundled rcheevos/libchdr hash library
-- Linux with an X11/XWayland or Wayland desktop session
-- VLC / LibVLC runtime
-
-Basic usage:
-
-```bash
-dotnet restore
-dotnet run --project Retromind.csproj
-```
-
-Start directly in BigMode:
-```bash
-dotnet run --project Retromind.csproj -- --bigmode
-```
-
-To opt into native Wayland when running from source:
-
-```bash
-dotnet run --project Retromind.csproj -- --avalonia-platform=wayland
-```
-
-For AppImage build instructions, configuration details, tests and the complete feature documentation, see
-the repository README:
-
-[https://github.com/Dark574/Retromind](https://github.com/Dark574/Retromind)
+See [Build and test](development/build-and-test.md) for the developer setup or
+[AppImage packaging](development/appimage.md) for portable builds. The [documentation index](documentation.md)
+covers the library, BigMode, stores, portability and troubleshooting.
 
 ---
 

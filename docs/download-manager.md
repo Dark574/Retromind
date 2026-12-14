@@ -1,5 +1,7 @@
 # Download manager
 
+[Documentation index](documentation.md)
+
 Open the download manager from the button in the desktop title bar. An animated underline
 shows when a job is active. Select a GOG or
 Epic game before opening the window to add an update. GOG titles can also queue a Windows or
@@ -37,26 +39,15 @@ Excluding a game from automatic updates pauses its queued or active automatic do
 Removing the exclusion resumes jobs paused for this reason and queues any known update that
 was skipped. Manually queued downloads and installations already in progress are unaffected.
 
-**Search for updates** also checks installed itch.io games. You can open the package picker for a confirmed change
-from this list or choose **Update or reinstall** from the game's Store menu. Retromind
-checks the originally installed upload for the same platform and channel. For Wharf it compares the
-installed build with the currently published build. For classic packages it uses comparable HTTP
-validators when available and reports catalogue changes separately. Older classic receipts may lack a
-comparable validator. Manually supplied packages and external downloads have an unverified provider version.
-The search identifies unavailable uploads, offline checks and missing access without downloading an archive.
+**Upcoming in 0.2.6-alpha.** The shared queue handles itch.io downloads, explicit replacements and offline
+archive jobs. **Search for updates** includes installed itch.io games. See the itch.io guide for
+[version evidence and update options](integrations/itch-io.md#check-for-updates-or-reinstall),
+[installation](integrations/itch-io.md#install-a-package) and [archiving](integrations/itch-io.md#offline-archive).
 
-To skip itch.io update checks for one game, select it before opening the Download Manager and enable
-**Disable update checks for this game**. The exclusion also applies when you run a manual search. A scheduled
-sweep uses the existing **GOG and itch.io update check interval** when automatic updates are enabled. For
-itch.io this setting enables detection and the update badge. Queueing a replacement requires an explicit package selection.
-
-itch.io replacements use full packages. The picker offers compatible classic uploads and the available authorized
-history for the installed Wharf upload. It also accepts a local archive. Confirm a downgrade or an archive whose
-version cannot be verified before queueing it. Retromind prepares the package beside the game and exchanges the two
-directories after checking for a running game. It carries forward saves, mods and changed files. For conflicting paths
-you can keep the existing files, use the package files or cancel. Older receipts leave all existing files protected as
-user data. The game path, runner, prefix and launch options carry forward. If those launch settings would point to a
-missing file or folder in the replacement, select a compatible package or adjust the settings before retrying.
+**Upcoming in 0.2.6-alpha.** The Download Manager setting for active gameplay can pause transfers during any
+tracked game or only during games selected in the media editor. Transfers resume when the last eligible game
+exits and the queue can run.
+For upcoming GOG archive management and format compatibility, see the [GOG guide](integrations/gog.md#offline-installer-archive).
 
 If other library entries use a GOG game's folder, Retromind blocks its automatic update.
 Choose **Retry** to prepare the update manually, then choose **Install**. Retromind lists the other

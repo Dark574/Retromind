@@ -1,5 +1,7 @@
 # Comet fork and Retromind integration handoff
 
+[Documentation index](documentation.md)
+
 Last updated: 2026-11-11
 
 This document records the complete state of the Retromind-specific Comet work, the Git/GitHub workflow,

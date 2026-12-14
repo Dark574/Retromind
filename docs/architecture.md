@@ -1,6 +1,11 @@
 # Retromind Architecture (high-level)
 
-This document summarizes how Retromind is structured today and where core behavior lives.
+[Documentation index](documentation.md)
+
+This document describes the current development branch. **Unreleased in 0.2.6-alpha:** the
+[itch.io integration](#itchio-account-and-catalog), [itch.io offline archive](#itchio-offline-archive) and
+[new GOG archive workflows](gog-provider.md#offline-installer-archive). For the published version, see
+[architecture at the 0.2.5-alpha tag](https://github.com/Dark574/Retromind/blob/v0.2.5-alpha/docs/architecture.md).
 
 ## Tech stack
 - UI: Avalonia (`12.x`) with MVVM (`CommunityToolkit.Mvvm`)
@@ -2402,6 +2407,8 @@ reuse of an occupied folder. Runner settings, custom arguments, store identity a
 survive removal.
 
 ### itch.io offline archive
+
+**Upcoming in 0.2.6-alpha.** See the [user workflow](integrations/itch-io.md#offline-archive).
 
 The itch.io archive reuses Retromind's central queue, package picker, scoped HTTP resume validators,
 descriptor-based package reader, portable path helpers, space checks and atomic filesystem operations.

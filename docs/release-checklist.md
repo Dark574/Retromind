@@ -1,5 +1,7 @@
 # Retromind Release Checklist
 
+[Documentation index](documentation.md)
+
 Use this checklist for Linux x86-64 AppImage releases. Record the commit, package SHA-256,
 environment, result, and any outstanding issues for each validation run. Publish the exact
 binary that was tested. If you rebuild the package, repeat the affected checks on the new binary.
@@ -128,4 +130,4 @@ binary that was tested. If you rebuild the package, repeat the affected checks o
   or codec review. Keep results and compact comparison data locally. Consolidate raw
   measurements, test profiles, hooks, and audit builds separately after analysis.
 
-[Build instructions](../README.md#build) · [Architecture](architecture.md) · [Download manager](download-manager.md)
+[Build instructions](development/appimage.md#build) · [Architecture](architecture.md) · [Download manager](download-manager.md)

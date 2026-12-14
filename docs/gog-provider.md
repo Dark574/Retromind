@@ -1,5 +1,7 @@
 # GOG Provider Implementation (Native, no gogdl)
 
+[Documentation index](documentation.md)
+
 Last updated: 2026-12-13
 
 This document tracks the current state and target architecture of Retromind's native GOG integration.
@@ -313,7 +315,7 @@ package for the installed platform from the GOG product, downlink and checksum r
 These fingerprints describe installer metadata. Before publishing a download, the transfer checks the received
 length and whole-file MD5 against the available values. In the absence of
 complete provider checksums, a prepared payload can carry a local SHA-256 receipt. That receipt identifies the
-previously captured local files and supports later reuse after verification. [Fingerprint calculation](../Services/Stores/Gog/GogInstallerFingerprint.cs) · [Expected size and byte checks](../Services/Stores/Gog/GogInstallService.cs#L37) · [Local payload receipt](../Services/Stores/Gog/GogInstallerPayload.cs)
+previously captured local files and supports later reuse after verification. [Fingerprint calculation](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogInstallerFingerprint.cs) · [Expected size and byte checks](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogInstallService.cs#L37) · [Local payload receipt](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogInstallerPayload.cs)
 
 ### 2) Base-game update decisions
 
@@ -328,7 +330,7 @@ The last two results preserve a previously true `Store.UpdateAvailable` and its 
 Without a prior update they publish a false flag and clear the target. An unavailable session, missing installer,
 or failed request records a retry without changing the prior flag or target. A check leaves the installed version
 and signature intact. Installed DLCs are evaluated separately. An unsuccessful catalog check or an ambiguous
-DLC comparison preserves a previous DLC flag. [Base-game rules](../Services/Stores/Gog/GogUpdateCheckService.cs#L217) · [Desktop publication](../ViewModels/DesktopGogWorkflow.Updates.cs#L196) · [DLC comparison](../Services/Stores/Gog/GogDlcUpdateComparer.cs)
+DLC comparison preserves a previous DLC flag. [Base-game rules](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogUpdateCheckService.cs#L217) · [Desktop publication](https://github.com/Dark574/Retromind/blob/main/ViewModels/DesktopGogWorkflow.Updates.cs#L196) · [DLC comparison](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogDlcUpdateComparer.cs)
 
 ### 3) Target revisions, queue and older archives
 
@@ -339,12 +341,12 @@ Automatic queueing requires an enabled automatic-update mode, an eligible manage
 revision. Startup also offers already marked items with saved target revisions to the queue. A known update lacking
 a revision can be checked early to resolve one. The persisted queue suppresses duplicate active requests and
 repeated automatic requests for the same revision. A retained flag alone cannot supply a missing target. The
-worker resolves the package again when it handles a job. [Desktop queue wiring](../ViewModels/DesktopDownloadWorkflow.cs#L89) · [Queue deduplication](../Services/Downloads/DownloadManagerService.cs#L339) · [GOG job processing](../Services/Stores/Gog/GogQueuedDownloadService.cs#L11)
+worker resolves the package again when it handles a job. [Desktop queue wiring](https://github.com/Dark574/Retromind/blob/main/ViewModels/DesktopDownloadWorkflow.cs#L89) · [Queue deduplication](https://github.com/Dark574/Retromind/blob/main/Services/Downloads/DownloadManagerService.cs#L339) · [GOG job processing](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogQueuedDownloadService.cs#L11)
 
 Archive lookup can still locate older product/platform/revision directories and revision-specific conflict folders.
 The legacy revision uses the same version-and-newline calculation with the legacy filename-and-catalog-size
 hash. The located files must still pass the applicable byte checks or match a verified prepared-payload receipt.
-The old archive key serves as a lookup candidate. [Archive key](../Services/Stores/Gog/GogInstallerArchive.cs#L122) · [Archive verification](../Services/Stores/Gog/GogInstallService.cs#L1395)
+The old archive key serves as a lookup candidate. [Archive key](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogInstallerArchive.cs#L122) · [Archive verification](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogInstallService.cs#L1395)
 
 ### 4) Update execution flow
 
@@ -384,11 +386,16 @@ because skipping its installer would not remove the existing payload.
 
 ## Offline installer archive
 
+**Upcoming in 0.2.6-alpha.** This section describes the expanded archive workflow in the development branch.
+The published [0.2.5-alpha release](https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha) has basic
+archiving and installer reuse. See [the user guide](integrations/gog.md#offline-installer-archive) for the
+release boundary and rollback guidance.
+
 The archive uses the signed-in GOG account library and its product and base-product IDs. It works independently
 of Retromind library items, store links, and installation state. The central manifest records folder and
 installer-set assignments against a confirmed archive marker. Base games and DLCs can use the same folder and
 keep their own installer sets and product IDs. Assignments grant no installer verification or removal rights.
-[Manifest and assignment store](../Services/Stores/Gog/GogArchiveManifestStore.cs) · [Archive identity](../Services/Stores/Gog/GogArchiveVolume.cs)
+[Manifest and assignment store](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.cs) · [Archive identity](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveVolume.cs)
 
 The import preview uses local file metadata and catalog names for suggestions. Its targeted review reuses
 catalog results and retains completed suggestions when access is interrupted. Verification works on concrete
@@ -398,7 +405,7 @@ Per-set findings distinguish unexamined paths from examined files and keep findi
 same product. The routine library check reads metadata only. Explicit offline integrity checks compare the
 installer bytes with the local SHA-256 values in their receipts. Current GOG availability and provider evidence
 remain separate from local integrity.
-[Pending verification](../Services/Stores/Gog/GogArchiveInventory.PendingVerification.cs) · [Publication](../Services/Stores/Gog/GogArchiveManifestStore.Packages.cs) · [Offline integrity](architecture.md#library-health-check)
+[Pending verification](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveInventory.PendingVerification.cs) · [Publication](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Packages.cs) · [Offline integrity](architecture.md#library-health-check)
 
 Downloads and game or DLC installations share the archive publication and cleanup rules. The queue retains
 durable completion evidence until it reaches the matching package receipt. Each DLC needs its own successful
@@ -408,7 +415,7 @@ remove an explicitly assigned original with a verified matching replacement, inc
 byte-identical copy. Versions and filenames can help identify candidates for review. They do not grant removal
 rights. The central update view queues game and archive updates. The archive's download dialog queues selected
 installer variants.
-[Completion handoff](../Services/Stores/Gog/GogArchiveManifestStore.InstallCleanup.cs) · [Manual review](../Services/Stores/Gog/GogArchiveManifestStore.ManualCleanup.cs) · [Cleanup execution](../Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
+[Completion handoff](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.InstallCleanup.cs) · [Manual review](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.ManualCleanup.cs) · [Cleanup execution](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
 
 Metadata recovery preserves confirmed removal history, including for generations whose empty folders have
 already been removed. Restoring metadata cannot restore revoked permissions. Current Retromind reads V2
@@ -418,7 +425,7 @@ For a copied archive, an offline SHA-256 check can establish byte equality. Expl
 identities for complete, unshared sets using those observations and invalidates copied approvals. The operation
 retains the original provider evidence and removal history. A missing marker in an existing archive requires
 recovery of its confirmed identity.
-[Backup and recovery](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs) · [Rebinding](../Services/Stores/Gog/GogArchiveManifestStore.Rebinding.cs) · [Release compatibility](CHANGELOG.md#gog-archive-compatibility)
+[Backup and recovery](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs) · [Rebinding](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Rebinding.cs) · [Release compatibility](CHANGELOG.md#gog-archive-compatibility)
 
 ### Archive audit closeout for 0.2.6-alpha
 
@@ -426,18 +433,18 @@ The audit started at `953c3a78`. The final verification used `d9ac4e18`.
 
 | Findings | Disposition and regression evidence |
 | --- | --- |
-| GOG-01, GOG-12 | Manual and automatic cleanup share the original-set checks and file-step journal. The test matrix covers missing parts, shared files, damaged replacements, and interruption. [Manual original tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManualOriginalTests.cs) · [Execution tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
-| GOG-02, GOG-05–07 | The ignore list applies through publication. Findings belong to individual sets, incomplete enumeration stays visible, and additional executables appear separately from recognized multipart installers. [Ignore tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportIgnoreTests.cs) · [Import audit tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportAuditTests.cs) |
-| GOG-03, GOG-14 | Download and installation completion evidence survives restarts, blocked leases and queue-history eviction. End-to-end tests exercise independent base-game and DLC results with controlled HTTP and installer adapters. [Process tests](../tests/Retromind.Tests/ViewModels/DesktopGogArchiveCompletionProcessTests.cs) |
-| GOG-04, GOG-08 | Restore preserves completed removal history and protects newer metadata from older writers. Tests cover missing generation folders, recreated files, and V2/V3 compatibility. [Restore tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
-| GOG-09, GOG-10 | The archive lease coordinates Retromind. An external process can still change a file in the gap between the last check and the name-based deletion. Without a recorded part list, the download picker can miss the loss of the last consecutive BIN part. The picker grants no cleanup rights. [Execution tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) · [Picker tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs) |
-| GOG-11, GOG-13 | Obsolete commands were removed. The transient binding index preserves conflict checks. Grouped publication and cleanup notifications reduce repeated overview loads while keeping the latest state. In the 4,000-product SSD fixture, local precheck median time fell by 23% and cumulative allocations fell by 57% with equal results and filesystem accesses. The speedup varied with archive size. [Archive manager tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManagerTests.cs) · [Index tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveInstallerBindingIndexTests.cs) |
+| GOG-01, GOG-12 | Manual and automatic cleanup share the original-set checks and file-step journal. The test matrix covers missing parts, shared files, damaged replacements, and interruption. [Manual original tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManualOriginalTests.cs) · [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
+| GOG-02, GOG-05–07 | The ignore list applies through publication. Findings belong to individual sets, incomplete enumeration stays visible, and additional executables appear separately from recognized multipart installers. [Ignore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportIgnoreTests.cs) · [Import audit tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportAuditTests.cs) |
+| GOG-03, GOG-14 | Download and installation completion evidence survives restarts, blocked leases and queue-history eviction. End-to-end tests exercise independent base-game and DLC results with controlled HTTP and installer adapters. [Process tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/ViewModels/DesktopGogArchiveCompletionProcessTests.cs) |
+| GOG-04, GOG-08 | Restore preserves completed removal history and protects newer metadata from older writers. Tests cover missing generation folders, recreated files, and V2/V3 compatibility. [Restore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
+| GOG-09, GOG-10 | The archive lease coordinates Retromind. An external process can still change a file in the gap between the last check and the name-based deletion. Without a recorded part list, the download picker can miss the loss of the last consecutive BIN part. The picker grants no cleanup rights. [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) · [Picker tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs) |
+| GOG-11, GOG-13 | Obsolete commands were removed. The transient binding index preserves conflict checks. Grouped publication and cleanup notifications reduce repeated overview loads while keeping the latest state. In the 4,000-product SSD fixture, local precheck median time fell by 23% and cumulative allocations fell by 57% with equal results and filesystem accesses. The speedup varied with archive size. [Archive manager tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManagerTests.cs) · [Index tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveInstallerBindingIndexTests.cs) |
 
 Final validation passed 4,190 regression tests and 23 private GOG mount tests, the Release build, the AppImage
 manifest checks, and native KDE-Wayland FUSE starts in desktop and BigMode. The inode reuse regression ensures
 fully recorded removals cannot block unrelated files that reuse an inode. Active receipts, partial cleanups,
 path conflicts and hardlinks remain protected. The Secret Service tests distinguish an ordinary nonzero exit
-from a prematurely closed input pipe. [Inode regression](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupInodeTests.cs) · [Secret Service tests](../tests/Retromind.Tests/Services/Stores/Security/SecretServiceSecretStoreTests.cs)
+from a prematurely closed input pipe. [Inode regression](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupInodeTests.cs) · [Secret Service tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Security/SecretServiceSecretStoreTests.cs)
 
 ## Update policy for this file
 

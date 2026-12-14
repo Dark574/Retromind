@@ -1,5 +1,7 @@
 # GOG WPE runtime compatibility
 
+[Documentation index](documentation.md)
+
 Analysis date: 2026-11-11. Application baseline: Avalonia 12.1.6 and
 Avalonia.Controls.WebView 12.1.1. The AppImage build baseline remains Debian Bookworm / glibc 2.36.
 

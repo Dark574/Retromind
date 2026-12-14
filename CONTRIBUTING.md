@@ -6,10 +6,14 @@ Thanks for considering a contribution to Retromind!
 - .NET SDK 10.0
 - Rider recommended (Avalonia tooling)
 - Optional: VLC installed (if you work on video playback)
-- Optional: API keys (see README)
+- Optional: [scraper accounts and API keys](docs/integrations/scrapers.md#where-to-get-api-keys)
+
+See [Build and test](docs/development/build-and-test.md) for the full setup and the
+[documentation index](docs/documentation.md) for the other guides.
 
 ## Build
-    dotnet restore dotnet build
+    dotnet restore
+    dotnet build
 
 ## Run
     dotnet run --project Retromind.csproj

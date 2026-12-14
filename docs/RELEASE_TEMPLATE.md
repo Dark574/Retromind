@@ -97,4 +97,4 @@ When opening an issue, please include:
 
 - Project page: https://github.com/<your-account>/Retromind
 - Issue tracker: https://github.com/<your-account>/Retromind/issues
-- (Optional) Documentation: https://github.com/<your-account>/Retromind/wiki
+- [Documentation index](https://dark574.github.io/Retromind/documentation.html)
