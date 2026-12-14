@@ -3940,8 +3940,8 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>The installation could not be queued. Check the Download Manager for an existing order.</value></data>
     <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
     <data name="Itch.Install.Extra" xml:space="preserve"><value>Extra file</value></data>
-    <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>External download via {0}</value></data>
-    <data name="Itch.Install.External" xml:space="preserve"><value>External download</value></data>
+    <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>External download via {0}. Download it yourself from the itch.io page.</value></data>
+    <data name="Itch.Install.External" xml:space="preserve"><value>External download. Download it yourself from the itch.io page.</value></data>
     <data name="Itch.Install.UnknownStorage" xml:space="preserve"><value>Unsupported download source</value></data>
     <data name="Itch.Install.MissingBuild" xml:space="preserve"><value>Wharf build ID is missing</value></data>
     <data name="Itch.Install.InconsistentBuild" xml:space="preserve"><value>The build does not match the upload</value></data>
@@ -3956,7 +3956,13 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.NoRunner" xml:space="preserve"><value>Configure a Wine or Proton runner before installing a Windows package.</value></data>
     <data name="Itch.Install.ChooseRunner" xml:space="preserve"><value>Select a Windows runner</value></data>
     <data name="Itch.Install.BrowseDestination" xml:space="preserve"><value>Choose parent folder…</value></data>
-    <data name="Itch.Install.ManualLaunch" xml:space="preserve"><value>Choose the start program manually after download</value></data>
+    <data name="Itch.Install.ManualLaunch" xml:space="preserve"><value>Choose the start program manually during installation</value></data>
+    <data name="Itch.Install.ConfirmLocalPackage" xml:space="preserve"><value>Install the local archive ‘{0}’ for ‘{1}’?&#10;&#10;Game ID {2} · Upload ID {3} · {4}{5}&#10;&#10;You confirm this association. itch.io has not verified that the file matches the selected upload.</value></data>
+    <data name="Itch.Install.ManualSource" xml:space="preserve"><value>Manually supplied package</value></data>
+    <data name="Itch.Install.LocalBuild" xml:space="preserve"><value>Build ID {0}</value></data>
+    <data name="Itch.Install.Archives" xml:space="preserve"><value>Supported archives</value></data>
+    <data name="Itch.Install.SelectLocalArchive" xml:space="preserve"><value>Select a downloaded archive</value></data>
+    <data name="Itch.Install.LocalPackage" xml:space="preserve"><value>Install local package…</value></data>
     <data name="Itch.Install.Destination" xml:space="preserve"><value>Installation path</value></data>
     <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>This path is already in use. Choose a new game folder.</value></data>
     <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Enter a full path with an available parent folder.</value></data>
@@ -3977,7 +3983,9 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>The itch.io sign-in changed. Cancel this order and select the package again.</value></data>
     <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io denied access or the selected package is no longer available.</value></data>
     <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>The original installation volume is unavailable or has changed.</value></data>
-    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>The package is damaged, incomplete, or does not contain a supported game executable.</value></data>
+    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>The archive has an unsupported format, is damaged, or contains no supported game executable.</value></data>
+    <data name="Downloads.Reason.ItchLocalSourceChanged" xml:space="preserve"><value>The selected local archive changed. Select the file again and queue a new installation.</value></data>
+    <data name="Downloads.Reason.ItchLocalSourceUnavailable" xml:space="preserve"><value>The selected local archive is unavailable. Reconnect its drive or queue the installation with an accessible file.</value></data>
     <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>The selected Windows runner is unavailable.</value></data>
     <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Resume the order on the desktop to select a game executable.</value></data>
 </root>

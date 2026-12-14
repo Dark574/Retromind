@@ -169,6 +169,9 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         ItchFailure.AccountChanged => T("Downloads.Reason.ItchAccountChanged", "The itch.io sign-in changed. Cancel this order and select the package again."),
         ItchFailure.TargetUnavailable => T("Downloads.Reason.ItchTargetUnavailable", "The original installation volume is unavailable or has changed."),
         ItchFailure.DownloadDenied => T("Downloads.Reason.ItchDownloadDenied", "itch.io denied access or the selected package is no longer available."),
+        ItchFailure.InvalidPackage => T("Downloads.Reason.ItchInvalidPackage", "The archive has an unsupported format, is damaged, or contains no supported game executable."),
+        ItchFailure.LocalSourceUnavailable => T("Downloads.Reason.ItchLocalSourceUnavailable", "The selected local archive is unavailable. Reconnect its drive or queue the installation with an accessible file."),
+        ItchFailure.LocalSourceChanged => T("Downloads.Reason.ItchLocalSourceChanged", "The selected local archive changed. Select the file again and queue a new installation."),
         _ => T("Itch.Error.Catalog", "The itch.io operation could not be completed.")
     };
 }

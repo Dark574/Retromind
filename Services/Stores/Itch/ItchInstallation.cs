@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -11,8 +11,11 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Itch;
 
+internal enum ItchPackageOrigin { Provider, ManualFile }
+
 internal sealed record ItchInstallReceipt(Guid Job, string Item, string Game, long Upload, long? Build, string Platform,
-    string Sha256, ItchLaunchTarget Launch);
+    string Sha256, ItchLaunchTarget Launch,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ItchPackageOrigin PackageOrigin = ItchPackageOrigin.Provider);
 
 internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
 {
@@ -20,6 +23,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
     internal string StoredPath => Plan.GetInstallPath(GameId.ToString(CultureInfo.InvariantCulture));
     internal long GameId { get; } = long.Parse(job.StoreGameId!, CultureInfo.InvariantCulture);
     internal ItchDownloadPlan Plan => job.Itch!;
+    private ItchPackageOrigin PackageOrigin => Plan.LocalSource == null ? ItchPackageOrigin.Provider : ItchPackageOrigin.ManualFile;
     private sealed record Candidate(string Name, ulong Inode);
 
     internal StoreDirectoryDeletionHelper.DirectoryIdentity Target()
@@ -40,7 +44,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
         var directory = StoreDirectoryDeletionHelper.CaptureDirectory(path);
         var record = ItchPackageTransfer.ReadRecord<ItchInstallReceipt>(directory, Path.Combine(path, ItchPackageExtractor.ReceiptName));
         if (record == null || record.Job != job.Id || record.Item != job.ItemId || record.Game != job.StoreGameId ||
-            record.Upload != Plan.UploadId || record.Build != Plan.BuildId || record.Platform != job.Platform ||
+            record.Upload != Plan.UploadId || record.Build != Plan.BuildId || record.Platform != job.Platform || record.PackageOrigin != PackageOrigin ||
             !ItchPackageTransfer.IsValidHash(record.Sha256) || record.Launch == null ||
             !ItchLaunchTarget.IsSafe(record.Launch, directory, job.Platform!))
             throw new ItchException(ItchFailure.TargetOccupied);
@@ -53,24 +57,13 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
     internal static ItchLocalPackage? ReadPackage(StoreDirectoryDeletionHelper.DirectoryIdentity directory) =>
         ItchPackageTransfer.ReadRecord<ItchLocalPackage>(directory, Path.Combine(directory.Path, "package.json"));
 
-    internal async Task<StoreDirectoryDeletionHelper.DirectoryIdentity> ExtractAsync(
-        StoreDirectoryDeletionHelper.DirectoryIdentity root, StoreDirectoryDeletionHelper.DirectoryIdentity work,
-        ItchLocalPackage package, CancellationToken ct)
+    internal ItchPackageFile OpenPackage(StoreDirectoryDeletionHelper.DirectoryIdentity work) =>
+        Plan.LocalSource?.Open(dataRoot) ?? ItchPackageFile.Open(work, "package");
+
+    internal StoreDirectoryDeletionHelper.DirectoryIdentity Extract(StoreDirectoryDeletionHelper.DirectoryIdentity root,
+        StoreDirectoryDeletionHelper.DirectoryIdentity work, ItchPackageFile source, CancellationToken ct)
     {
-        var packagePath = Path.Combine(work.Path, "package");
-        if (package.Length is <= 0 or > ItchPackageTransfer.MaxPackageBytes ||
-            !ItchPackageTransfer.IsValidHash(package.Sha256))
-            throw new ItchException(ItchFailure.InvalidPackage);
-
-        using var source = new LinuxFileSystemHelper.DirectoryHandle(work.Path, work.Entry);
-        var initial = source.ObserveFile("package") ?? throw new ItchException(ItchFailure.InvalidPackage);
-        using var file = LinuxFileSystemHelper.OpenRegularFile(packagePath, FileMode.Open, FileAccess.Read, initial.Identity);
-        if (file.Length != package.Length ||
-            !Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)).Equals(package.Sha256, StringComparison.Ordinal) ||
-            source.ObserveOpenedFile(file) != initial)
-            throw new ItchException(ItchFailure.InvalidPackage);
-        file.Position = 0;
-
+        source.Verify();
         DeleteCandidate(root, work);
         root.Verify();
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(root.Path, root.Entry);
@@ -80,20 +73,21 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
         try
         {
             ItchPackageTransfer.WriteRecord(work, Path.Combine(work.Path, "candidate.json"), new Candidate(name, child.Identity.Inode));
-            ItchPackageExtractor.Extract(file, candidate, ct);
-            if (source.ObserveOpenedFile(file) != initial || source.ObserveFile("package") != initial)
-                throw new ItchException(ItchFailure.InvalidPackage);
+            ItchPackageExtractor.Extract(source.Stream, candidate, ct);
+            source.Verify();
             return candidate;
         }
         catch
         {
             StoreDirectoryDeletionHelper.DeleteDirectoryTree(candidate, CancellationToken.None);
+            source.Verify();
             throw;
         }
     }
 
     internal ItchInstallReceipt Publish(StoreDirectoryDeletionHelper.DirectoryIdentity root,
-        StoreDirectoryDeletionHelper.DirectoryIdentity candidate, ItchLocalPackage package, ItchLaunchTarget launch)
+        StoreDirectoryDeletionHelper.DirectoryIdentity candidate, ItchLocalPackage package, ItchLaunchTarget launch,
+        ItchPackageFile? source = null)
     {
         if (!ItchLaunchTarget.IsSafe(launch, candidate, job.Platform!))
             throw new ItchException(ItchFailure.InvalidPackage);
@@ -107,10 +101,11 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             file.Flush(flushToDisk: true);
         }
         var receipt = new ItchInstallReceipt(job.Id, job.ItemId, job.StoreGameId!, Plan.UploadId, Plan.BuildId,
-            job.Platform!, package.Sha256, launch);
+            job.Platform!, package.Sha256, launch, PackageOrigin);
         ItchPackageTransfer.WriteRecord(candidate, Path.Combine(candidate.Path, ItchPackageExtractor.ReceiptName), receipt);
         root.Verify();
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(root.Path, root.Entry);
+        source?.Verify();
         try { parent.PublishNewDirectory(Path.GetFileName(candidate.Path), candidate.Entry, FinalName); }
         catch (IOException) when (parent.ReadEntry(FinalName, out _) != null)
         {

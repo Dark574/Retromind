@@ -3,6 +3,7 @@ using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
@@ -10,7 +11,8 @@ using Retromind.Services.Stores;
 namespace Retromind.Services.Stores.Itch;
 
 internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long UploadId, long? BuildId,
-    Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false)
+    Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
@@ -18,7 +20,8 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     internal bool IsValid => AccountId > 0 && Session != Guid.Empty && UploadId > 0 &&
                              (BuildId == null || BuildId > 0) && TargetId != Guid.Empty && TargetInode != 0 &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
-                             (InstallPath == null || IsValidStoredPath(InstallPath));
+                             (InstallPath == null || IsValidStoredPath(InstallPath)) &&
+                             (LocalSource == null || SharedStagingOnly && LocalSource.IsValid);
 
     internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
 
@@ -188,6 +191,10 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
     internal bool Prerelease { get; init; }
     internal bool Supported => Status == ItchUploadStatus.Ready;
     internal bool CanTransfer => Status is ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired;
+    internal bool CanUseLocalPackage => (Linux || Windows) && Status is
+        ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired or ItchUploadStatus.External or
+        ItchUploadStatus.BuildUnavailable or ItchUploadStatus.UnsupportedFormat or
+        ItchUploadStatus.ArchiveReaderUnavailable or ItchUploadStatus.FormatUnverified;
     internal string? Label => DisplayName ?? (Filename.Contains('.') ? Filename : ChannelName) ??
                               (Filename.Length > 0 ? Filename : null);
 
@@ -216,6 +223,8 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
         var (versionOrder, prerelease) = ParseVersion(userVersion, filename);
         var status = storage switch
         {
+            "external" when ItchJson.Field(item, "preorder").ValueKind == JsonValueKind.True => ItchUploadStatus.Preorder,
+            "external" when ItchJson.Text(item, "type") is not (null or "" or "default") => ItchUploadStatus.Extra,
             "external" => ItchUploadStatus.External,
             not ("hosted" or "build") => ItchUploadStatus.UnknownStorage,
             _ when ItchJson.Field(item, "demo").ValueKind == JsonValueKind.True => ItchUploadStatus.Demo,

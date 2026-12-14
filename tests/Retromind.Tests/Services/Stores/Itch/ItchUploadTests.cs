@@ -27,17 +27,20 @@ public sealed class ItchUploadTests
             Assert.False(upload.CanTransfer);
         });
 
-        var choices = DesktopItchWorkflow.UploadChoices(new(42, Guid.NewGuid(), false, uploads, null)).ToArray();
+        var choices = DesktopItchWorkflow.UploadChoices(new(42, Guid.NewGuid(), false, uploads,
+            new Uri("https://example.itch.io/game"))).ToArray();
         Assert.Equal(4, choices.Length);
         Assert.All(choices, choice =>
         {
-            Assert.False(choice.Available);
+            Assert.True(choice.Available);
             Assert.Contains("OFFICIAL DEMO", choice.Label);
             Assert.Contains("mega.nz", choice.Label);
             Assert.DoesNotContain(choice.Value.Upload.Filename, choice.Label);
         });
         var pc = choices.Where(choice => choice.Value.Upload.Id == 10091846).ToArray();
         Assert.Equal(["linux", "windows"], pc.Select(choice => choice.Value.Platform));
+        Assert.All(pc, choice => Assert.True(choice.Value.Upload.CanUseLocalPackage));
+        Assert.All(choices.Except(pc), choice => Assert.False(choice.Value.Upload.CanUseLocalPackage));
         Assert.Contains("Linux", pc[0].Label);
         Assert.Contains("Windows", pc[1].Label);
         Assert.Contains("macOS", Assert.Single(choices, x => x.Value.Upload.Id == 10091853).Label);
@@ -50,6 +53,7 @@ public sealed class ItchUploadTests
             {"id":20,"storage":"hosted","type":"default","filename":"game.zip","size":120,"platforms":{"linux":"all"}}
             """);
         Assert.True(classic.Supported);
+        Assert.True(classic.CanUseLocalPackage);
         Assert.Null(classic.BuildId);
         Assert.Equal("game.zip", classic.Label);
 
@@ -102,7 +106,7 @@ public sealed class ItchUploadTests
         Assert.Equal([3L, 7L, 5L, 2L, 8L, 9L, 3L, 4L, 1L, 6L], choices.Select(choice => choice.Value.Upload.Id));
         Assert.All(choices.Take(6), choice => Assert.Equal("linux", choice.Value.Platform));
         Assert.All(choices.Skip(6).Take(3), choice => Assert.Equal("windows", choice.Value.Platform));
-        Assert.False(choices[^1].Available);
+        Assert.True(choices[^1].Available);
         Assert.Equal(ItchUploadStatus.External, choices[^1].Value.Upload.Status);
     }
 
@@ -116,6 +120,7 @@ public sealed class ItchUploadTests
     [InlineData("hosted", """ "preorder":true """, "Preorder")]
     [InlineData("hosted", """ "demo":true """, "Demo")]
     [InlineData("mirror", """ "displayName":"Awesome ZIP" """, "UnknownStorage")]
+    [InlineData("external", """ "preorder":true """, "Preorder")]
     public void UnusableMetadataHasSpecificReasons(string storage, string extraFields, string status)
     {
         var upload = Parse($$"""

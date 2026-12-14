@@ -14,10 +14,13 @@ namespace Retromind.Views;
 internal static class ItchChoiceDialog
 {
     internal sealed record Choice<T>(T Value, string Label, bool Available = true);
+    internal sealed record ChoiceAction<T>(string Label, Func<T, bool> IsAvailable,
+        Func<Window, Choice<T>, Task<bool>> Execute, bool ClosesOnSuccess = true);
 
     internal static async Task<Choice<T>?> ChooseAsync<T>(Window owner, string title, IReadOnlyList<Choice<T>> choices,
         string confirm, Choice<T>? initial = null, Control? details = null,
-        Func<Choice<T>, Task<bool>>? confirmChoice = null)
+        Func<Choice<T>, Task<bool>>? confirmChoice = null, Func<T, bool>? canConfirm = null,
+        IReadOnlyList<ChoiceAction<T>>? extraActions = null)
     {
         if (!owner.IsVisible)
             return null;
@@ -32,6 +35,10 @@ internal static class ItchChoiceDialog
         AutomationProperties.SetName(list, title);
         var apply = new Button { Content = confirm, Classes = { "accent" }, IsEnabled = false, IsDefault = true };
         var cancel = new Button { Content = Strings.Button_Cancel, IsCancel = true };
+        var actions = (extraActions ?? []).Select(action => (Action: action, Button: new Button
+        {
+            Content = action.Label, IsEnabled = false, IsVisible = false
+        })).ToArray();
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -40,6 +47,13 @@ internal static class ItchChoiceDialog
         var layout = new StackPanel { Margin = new Thickness(18), Spacing = 12, Children = { list } };
         if (details != null)
             layout.Children.Add(details);
+        if (actions.Length > 0)
+        {
+            var alternatives = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            foreach (var (_, button) in actions)
+                alternatives.Children.Add(button);
+            layout.Children.Add(alternatives);
+        }
         layout.Children.Add(buttons);
         var dialog = new Window
         {
@@ -52,23 +66,39 @@ internal static class ItchChoiceDialog
             Content = layout
         };
         var confirming = false;
-        list.SelectionChanged += (_, _) => UpdateApplyState();
-        void UpdateApplyState() => apply.IsEnabled = !confirming &&
-            list.SelectedItem is ListBoxItem { Tag: Choice<T> { Available: true } };
+        list.SelectionChanged += (_, _) => UpdateActions();
+        Choice<T>? Selected() => (list.SelectedItem as ListBoxItem)?.Tag as Choice<T>;
+        void UpdateActions()
+        {
+            var picked = Selected();
+            var selectable = picked is { Available: true };
+            apply.IsVisible = canConfirm == null || !selectable || canConfirm(picked!.Value);
+            apply.IsEnabled = !confirming && selectable && apply.IsVisible;
+            foreach (var (action, button) in actions)
+            {
+                button.IsVisible = selectable && action.IsAvailable(picked!.Value);
+                button.IsEnabled = !confirming && button.IsVisible;
+            }
+        }
         if (initial != null)
             list.SelectedItem = rows.SingleOrDefault(row => ReferenceEquals(row.Tag, initial));
-        apply.Click += async (_, _) =>
+        apply.Click += async (_, _) => await RunActionAsync(apply,
+            (_, choice) => confirmChoice?.Invoke(choice) ?? Task.FromResult(true), closesOnSuccess: true);
+        foreach (var (action, button) in actions)
+            button.Click += async (_, _) => await RunActionAsync(button, action.Execute, action.ClosesOnSuccess);
+
+        async Task RunActionAsync(Button button, Func<Window, Choice<T>, Task<bool>> execute, bool closesOnSuccess)
         {
-            if (confirming || list.SelectedItem is not ListBoxItem { Tag: Choice<T> { Available: true } result })
+            if (confirming || !button.IsEnabled || Selected() is not { Available: true } result)
                 return;
             confirming = true;
             list.IsEnabled = false;
             if (details != null)
                 details.IsEnabled = false;
-            UpdateApplyState();
+            UpdateActions();
             try
             {
-                if ((confirmChoice == null || await confirmChoice(result)) && dialog.IsVisible)
+                if (await execute(dialog, result) && closesOnSuccess && dialog.IsVisible)
                     dialog.Close(result);
             }
             finally
@@ -77,9 +107,9 @@ internal static class ItchChoiceDialog
                 list.IsEnabled = true;
                 if (details != null)
                     details.IsEnabled = true;
-                UpdateApplyState();
+                UpdateActions();
             }
-        };
+        }
         cancel.Click += (_, _) => dialog.Close();
         return await dialog.ShowDialog<Choice<T>?>(owner);
     }

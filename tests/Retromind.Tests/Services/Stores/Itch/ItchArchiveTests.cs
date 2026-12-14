@@ -36,7 +36,9 @@ public sealed class ItchArchiveTests
         var bytes = ReadFixture("valid", format);
         await File.WriteAllBytesAsync(Path.Combine(work.Path, "package"), bytes);
         var proof = new ItchLocalPackage(bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
-        var candidate = await install.ExtractAsync(root, work, proof, CancellationToken.None);
+        using var source = install.OpenPackage(work);
+        await source.HashAsync(proof, null, CancellationToken.None);
+        var candidate = install.Extract(root, work, source, CancellationToken.None);
         var target = Assert.Single(ItchLaunchTarget.Find(candidate, "linux"));
         var finalPath = Path.Combine(root.Path, install.FinalName);
         Assert.False(Directory.Exists(finalPath));

@@ -18,6 +18,7 @@ using Retromind.Services;
 using Retromind.Services.GameSystems;
 using Retromind.Services.RetroAchievements;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
@@ -947,6 +948,9 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             ? path : null;
     public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
     public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
+    public bool HasManualItchPackage =>
+        _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchPackageOrigin) == nameof(ItchPackageOrigin.ManualFile);
+    public string ManualItchPackageLabel => T("Itch.Install.ManualSource", "Manually supplied package");
 
     private void InitializeCustomFieldsFromItem()
     {

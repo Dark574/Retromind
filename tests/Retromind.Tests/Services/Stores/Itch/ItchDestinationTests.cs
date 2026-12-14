@@ -94,7 +94,9 @@ public sealed class ItchDestinationTests
             writer.Write("#!/bin/sh\ntrue\n");
         var bytes = File.ReadAllBytes(packagePath);
         var package = new ItchLocalPackage(bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
-        var candidate = await operation.ExtractAsync(root, work, package, CancellationToken.None);
+        using var source = operation.OpenPackage(work);
+        await source.HashAsync(package, null, CancellationToken.None);
+        var candidate = operation.Extract(root, work, source, CancellationToken.None);
         Assert.Equal(temp.GetPath("State", "Downloads", "Itch"), Path.GetDirectoryName(work.Path));
         Assert.Equal(disk.RootPath, Path.GetDirectoryName(candidate.Path));
         Assert.False(Directory.Exists(target));

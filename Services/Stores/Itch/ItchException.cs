@@ -22,7 +22,9 @@ internal enum ItchFailure
     InsufficientSpace,
     InsufficientDownloadSpace,
     InvalidPackage,
-    TargetOccupied
+    TargetOccupied,
+    LocalSourceUnavailable,
+    LocalSourceChanged
 }
 
 // RPC errors, URLs and HTTP response bodies can contain credentials. Keep this boundary opaque.

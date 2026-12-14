@@ -2235,7 +2235,10 @@ directories are siblings of the final directory. The kernel's no-replacement ren
 files even if the destination becomes occupied after confirmation. A missing or replaced parent holds the job for
 that target. Older plans derive their original `Library/itchio/game-ID` path and continue in place.
 
-External uploads stay unavailable in the picker. It shows the provider's display name and explains the rejection.
+The picker identifies external uploads by host and offers to open the itch.io page in the system browser.
+For eligible Linux and Windows uploads, including hosted uploads, the user can choose an existing local archive
+and explicitly confirm the game, upload, optional build and platform. The picker uses the same ownership checks
+for access to the upload metadata. The queued local job runs without contacting Butler, itch.io or the file host.
 Hosted uploads with inconclusive filenames get a bounded read of the authorized artifact prefix. Retromind checks
 for ZIP, 7z and RAR container signatures or a valid TAR header in a raw, gzip, bzip2 or xz stream. Large
 compression blocks can exceed the probe's byte limit. Wharf uploads use the declared build and full archive
@@ -2255,7 +2258,15 @@ and validates the returned ETag, resource and exact `Content-Range` before appen
 even with a mismatched `If-Range`. A denied range request to the CDN can resolve a fresh URL once. Any range that
 cannot prove continuity is discarded and the restarted transfer is recorded in diagnostics. Partial records hold
 hashes of resource identity and ETag, plus the total size. A pre-existing partial whose record used a different,
-full signed URL needs a fresh transfer. A completed local package has a SHA-256 receipt and extraction checks it again.
+full signed URL needs a fresh transfer. A completed transfer has a SHA-256 record that the installer verifies.
+
+A local-package job saves the source path and file fingerprint. It hashes and extracts through the same verified
+read-only descriptor, checks the file and path again before publication, and never copies or removes the input.
+A missing or replaced archive stops the job with a specific queue message. Managed job staging holds only the
+installation work record in this case. The installation receipt stores the computed SHA-256 and manual provenance,
+and the media editor identifies the package as manually supplied. The selected upload and build are user-confirmed
+associations. The local SHA-256 verifies the bytes processed by Retromind. The same descriptor-based extractor
+can later also consume packages supplied by an offline archive.
 
 ZIP, TAR (raw, gzip, bzip2 and xz), 7z and single-volume RAR archives are extracted into a job-owned sibling
 directory on the selected library volume. The archive reader process uses the AppImage's existing libarchive
