@@ -70,7 +70,8 @@ internal sealed partial class ItchProvider
         Action<string> reportRestart, CancellationToken ct) =>
         WithDownloadCredentialAsync(gameId, plan, platform, (credential, key, upload, token) =>
             (packageTransfer ?? ItchPackageTransfer.Shared).DownloadAsync(workspace, plan, key, credential,
-                bytesPerSecond, progress, token, reportRestart, plan.ExternalDownload ? null : upload.LaunchTargets), ct);
+                bytesPerSecond, progress, token, reportRestart, plan.ExternalDownload ? null : upload.LaunchTargets,
+                providerUpload: upload), ct);
 
     internal Task<T> WithDownloadCredentialAsync<T>(long gameId, ItchDownloadPlan plan, string platform,
         Func<string, long?, ItchUpload, CancellationToken, Task<T>> transfer, CancellationToken ct)

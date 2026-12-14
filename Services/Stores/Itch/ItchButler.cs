@@ -177,6 +177,8 @@ internal sealed class ItchButler : IItchButler
         {
             401 => ItchFailure.InvalidCredentials,
             403 => ItchFailure.Forbidden,
+            404 => ItchFailure.NotFound,
+            429 => ItchFailure.RateLimited,
             >= 500 and <= 599 => ItchFailure.Offline,
             _ when ItchJson.Number(error, "code") == 9000 => ItchFailure.Offline,
             _ => ItchFailure.Catalog

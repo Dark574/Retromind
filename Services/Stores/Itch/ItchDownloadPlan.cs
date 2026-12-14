@@ -188,7 +188,9 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
     string? Host = null, bool Mac = false, bool Android = false)
 {
     internal ItchLaunchHint[]? LaunchTargets { get; init; }
+    internal string? Storage { get; init; }
     internal DateTimeOffset? CreatedAt { get; init; }
+    internal DateTimeOffset? UpdatedAt { get; init; }
     internal Version? VersionOrder { get; init; }
     internal bool Prerelease { get; init; }
     internal bool Supported => Status == ItchUploadStatus.Ready;
@@ -255,10 +257,11 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
             ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"))
         {
             LaunchTargets = ItchLaunchHint.Parse(item),
+            Storage = storage,
             VersionOrder = versionOrder,
             Prerelease = prerelease,
-            CreatedAt = ItchJson.Field(item, "createdAt") is { ValueKind: JsonValueKind.String } created &&
-                        created.TryGetDateTimeOffset(out var timestamp) ? timestamp : null
+            CreatedAt = ReadDate(item, "createdAt"),
+            UpdatedAt = ReadDate(item, "updatedAt")
         };
     }
 
@@ -288,6 +291,10 @@ internal sealed partial record ItchUpload(long Id, long? BuildId, string Filenam
         !value.Contains("://", StringComparison.Ordinal) ? value.Trim() : null;
 
     private static string? ReadLabel(JsonElement item, string name) => ReadDisplayLabel(ItchJson.Text(item, name));
+
+    private static DateTimeOffset? ReadDate(JsonElement item, string name) =>
+        ItchJson.Field(item, name) is { ValueKind: JsonValueKind.String } date && date.TryGetDateTimeOffset(out var value)
+            ? value : null;
 
     private static string? ReadHost(JsonElement item)
     {

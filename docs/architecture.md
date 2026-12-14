@@ -2303,6 +2303,37 @@ or after final cancellation. It releases the staged files after any active trans
 after a restart if necessary. A pause or recoverable failure keeps the staged package. The extractor consumes a
 verified local file, which can later come from a separately managed offline archive.
 
+### itch.io update detection
+
+The Download Manager's update search uses the same itch.io check as its background sweep. The existing
+GOG and itch.io interval applies to successful checks, including after a Retromind restart. The sweep
+is enabled by an active automatic-update mode. The per-game itch.io exclusion applies to manual searches
+and scheduled checks. Manual and externally hosted package receipts are identified locally and do not
+trigger provider requests. Results for itch.io are read-only and use the existing game update badge and list.
+
+The installation receipt must match the item's game ID, receipt token, platform and installed package hash.
+Each sweep opens one Butler session and reads fresh upload metadata once per distinct Game ID. A Wharf
+comparison uses the exact Upload ID, platform and, where recorded, channel. A completed Build ID different
+from the installed ID indicates a changed channel build. An older Build ID is shown separately. Other
+uploads, including later historical uploads for the same game, never stand in for the installed upload.
+
+New hosted installations retain the original catalogue size, filename hash, optional upload timestamp and
+the hashed strong HTTP validator and resource identity, when available. The [pinned itch.io data model](https://github.com/itchio/go-itchio/blob/9da9e84dec25/types.go)
+describes `updatedAt` as an upload metadata change that can include changes to the order or display name.
+Only a strong ETag and total length on the same verified HTTP resource establish a current or changed
+package representation. The optional probe requests bytes 0–0 to read response headers and closes the body.
+A missing or weak validator, changed resource identity, absent baseline or ignored Range request leaves the
+version unverified. Changed catalogue metadata is reported separately. An ETag is scoped HTTP evidence and
+does not provide a provider SHA-256 or identify the bytes in an independent offline archive.
+
+The checker treats stale Butler data, missing permissions, temporary errors and removed uploads as separate
+outcomes. Existing classic receipts without the original provider comparison fields remain unverified. The
+check reads existing game directories and updates library metadata. It creates neither update jobs nor
+archive entries and cannot switch platform or channel. No signed URL or credentials are recorded in receipts.
+
+See the [deferred external filehost investigation](research/itch-external-filehosts/Entscheidungsbericht.txt)
+for the MEGA and Workupload feasibility results.
+
 ## Automated tests
 
 `Retromind.sln` includes the `tests/Retromind.Tests` xUnit project. The main SDK project explicitly excludes

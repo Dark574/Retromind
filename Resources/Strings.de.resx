@@ -1836,7 +1836,7 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
     <value>Herunterladen und wenn möglich installieren</value>
   </data>
   <data name="Downloads.GogUpdateInterval" xml:space="preserve">
-    <value>GOG-Update-Prüfintervall</value>
+    <value>Prüfintervall für GOG- und itch.io-Updates</value>
   </data>
   <data name="Downloads.GogUpdateEveryHours" xml:space="preserve">
     <value>Alle {0} Stunden</value>
@@ -3935,6 +3935,22 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Library.Empty" xml:space="preserve"><value>Es wurden keine itch.io-Titel gefunden.</value></data>
     <data name="Itch.Library.Offline" xml:space="preserve"><value>Offline · zuvor geladene Titel und Zugriffsinformationen.</value></data>
     <data name="Itch.Library.Partial" xml:space="preserve"><value>Einige Sammlungen oder Bundles konnten nicht gelesen werden.</value></data>
+    <data name="Itch.Update.Available" xml:space="preserve"><value>Neues Paket beim Anbieter verfügbar</value></data>
+    <data name="Itch.Update.AvailableBuild" xml:space="preserve"><value>Neuer Build verfügbar ({0} → {1})</value></data>
+    <data name="Itch.Update.DifferentBuild" xml:space="preserve"><value>Im Kanal wird jetzt ein älterer Build angeboten ({0} → {1})</value></data>
+    <data name="Itch.Update.MetadataChanged" xml:space="preserve"><value>Upload-Daten geändert · Paketversion nicht bestätigt</value></data>
+    <data name="Itch.Update.Unverified" xml:space="preserve"><value>Paketversion nicht zuverlässig bestimmbar</value></data>
+    <data name="Itch.Update.ManualPackage" xml:space="preserve"><value>Manuell bereitgestelltes Paket · Anbieterversion nicht bestätigt</value></data>
+    <data name="Itch.Update.ExternalPackage" xml:space="preserve"><value>Externer Download · Anbieterversion nicht bestätigt</value></data>
+    <data name="Itch.Update.UploadUnavailable" xml:space="preserve"><value>Installierter Upload für diese Plattform oder diesen Kanal nicht verfügbar</value></data>
+    <data name="Itch.Update.ReceiptUnavailable" xml:space="preserve"><value>Installationsnachweis fehlt oder ist nicht lesbar</value></data>
+    <data name="Itch.Update.Disabled" xml:space="preserve"><value>Update-Prüfung für dieses Spiel deaktiviert</value></data>
+    <data name="Itch.Update.Offline" xml:space="preserve"><value>Netzwerkfehler · Update-Prüfung nicht möglich</value></data>
+    <data name="Itch.Update.SignInRequired" xml:space="preserve"><value>Zur Update-Prüfung anmelden</value></data>
+    <data name="Itch.Update.AccessDenied" xml:space="preserve"><value>Zugriff auf den Upload verweigert</value></data>
+    <data name="Itch.Update.RateLimited" xml:space="preserve"><value>Zu viele Anfragen · später erneut prüfen</value></data>
+    <data name="Itch.Update.Failed" xml:space="preserve"><value>Die Anbieterabfrage ist fehlgeschlagen</value></data>
+    <data name="Itch.Update.Exclude" xml:space="preserve"><value>Update-Prüfung für dieses Spiel deaktivieren</value></data>
     <data name="Itch.Install.ClaimOnSite" xml:space="preserve"><value>Beanspruche dieses Bundle-Spiel vor der Installation auf itch.io.</value></data>
     <data name="Itch.Install.NoPackage" xml:space="preserve"><value>Für dieses Konto ist kein herunterladbares Paket verfügbar.</value></data>
     <data name="Itch.Install.ChoosePackage" xml:space="preserve"><value>itch.io-Paket auswählen</value></data>

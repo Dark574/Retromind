@@ -15,6 +15,8 @@ internal enum ItchFailure
     Forbidden,
     CollectionsDenied,
     Offline,
+    RateLimited,
+    NotFound,
     Catalog,
     AccountChanged,
     DownloadDenied,

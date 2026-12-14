@@ -7,10 +7,10 @@
     <Window.Resources>
         <DataTemplate x:Key="UpdateRow" x:DataType="vm:DownloadUpdatesViewModel+Row">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                <CheckBox IsChecked="{Binding Marked, Mode=TwoWay}" AutomationProperties.Name="{Binding Title}" />
+                <CheckBox IsChecked="{Binding Marked, Mode=TwoWay}" IsVisible="{Binding CanQueue}" AutomationProperties.Name="{Binding Title}" />
                 <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            ToolTip.Tip="{Binding Title}" />
-                <TextBlock Grid.Column="2" Text="{Binding Details}" VerticalAlignment="Center" Opacity="0.75" />
+                <TextBlock Grid.Column="2" Text="{Binding Details}" TextWrapping="Wrap" MaxWidth="400" VerticalAlignment="Center" Opacity="0.75" />
             </Grid>
         </DataTemplate>
     </Window.Resources>
@@ -28,7 +28,7 @@
         </StackPanel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsEnabled="{Binding !Busy}">
             <CheckBox Content="{x:Static p:GogArchiveStrings.InstalledUpdates}" FontWeight="SemiBold"
-                      IsChecked="{Binding AllGamesMarked, Mode=TwoWay}" IsEnabled="{Binding HasGames}" />
+                      IsChecked="{Binding AllGamesMarked, Mode=TwoWay}" IsEnabled="{Binding CanSelectGames}" />
             <ListBox Grid.Row="1" ItemsSource="{Binding GameRows}"
                      ItemTemplate="{StaticResource UpdateRow}" />
         </Grid>

@@ -19,6 +19,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     private readonly DownloadManagerService _manager;
     private readonly Func<string, string?> _title;
     private readonly Func<DownloadStore?> _selectedStore;
+    private readonly Func<bool>? _selectedItchInstallation;
     private readonly MediaItem? _game;
     private readonly Action<MediaItem, bool> _setExcluded;
     private readonly Func<MediaItem, bool> _isExcluded;
@@ -29,12 +30,13 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
         Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null,
-        Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null)
+        Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null)
     {
         _manager = manager;
         _title = title;
         _game = game;
         _selectedStore = selectedStore;
+        _selectedItchInstallation = selectedItchInstallation;
         _isExcluded = isExcluded;
         _setExcluded = setExcluded;
 
@@ -99,7 +101,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         (IsPausedForGameplay ? GameplayPauseStatus :
             _manager.IsQueuePaused ? Retromind.Resources.DownloadStrings.QueuePauseHint : null);
 
-    public bool HasSelectedGame => _game != null && _selectedStore() != null;
+    public bool HasSelectedGame => _game != null && (_selectedStore() != null || IsItchSelection);
+    private bool IsItchSelection => _selectedItchInstallation?.Invoke() == true;
+    public bool ShowQueueActions => !IsItchSelection;
+    public string ExclusionLabel => IsItchSelection
+        ? T("Itch.Update.Exclude", "Disable update checks for this game") : Retromind.Resources.DownloadStrings.Exclude;
     public string? SelectedGameTitle => _game?.Title;
     public bool Excluded
     {

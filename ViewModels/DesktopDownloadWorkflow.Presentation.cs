@@ -10,6 +10,7 @@ using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
@@ -35,7 +36,8 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts);
+            () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
+            () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null);
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>
@@ -159,6 +161,22 @@ internal sealed partial class DesktopDownloadWorkflow
     {
         if (workspace.FindParentNode(item) == null)
             return;
+
+        if (ItchUpdateTarget.Capture(item) != null)
+        {
+            var fields = new Dictionary<string, string>(item.CustomFields, item.CustomFields.Comparer);
+            if (excluded)
+                fields[CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded] = "true";
+            else
+                fields.Remove(CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded);
+            fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
+            fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
+            fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
+            item.CustomFields = fields;
+            workspace.MarkLibraryDirtyAndSaveSoon();
+            workspace.RefreshActions();
+            return;
+        }
 
         if (excluded)
             item.CustomFields[CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded] = "true";

@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Retromind.Services.Stores.Itch;
+
+internal sealed partial class ItchProvider
+{
+    internal async Task<IReadOnlyDictionary<ItchUpdateTarget, ItchUpdateResult>> CheckInstalledUploadsAsync(
+        string dataRoot, IReadOnlyCollection<ItchUpdateTarget> targets, CancellationToken ct)
+    {
+        var (results, pending) = await Task.Run(() => ReadUpdateTargets(dataRoot, targets, ct), ct).ConfigureAwait(false);
+        if (pending.Count == 0)
+            return results;
+
+        try
+        {
+            await RunAsync(async (workspace, token) =>
+            {
+                if (!workspace.HasSession())
+                    throw new ItchException(ItchFailure.SignedOut);
+                using var connect = CancellationTokenSource.CreateLinkedTokenSource(token);
+                connect.CancelAfter(TimeSpan.FromSeconds(20));
+                await using var butler = await StartAsync(workspace, connect.Token).ConfigureAwait(false);
+                var accountId = await RequireOnlineAccountAsync(butler, connect.Token).ConfigureAwait(false);
+                connect.CancelAfter(Timeout.InfiniteTimeSpan);
+                foreach (var group in pending.GroupBy(entry => entry.Target.GameId))
+                {
+                    using var game = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    game.CancelAfter(TimeSpan.FromSeconds(30));
+                    try
+                    {
+                        await CheckGameUploadsAsync(workspace, butler, accountId, group.Key, group,
+                            results, game.Token).ConfigureAwait(false);
+                    }
+                    catch (ItchException ex) when (ex.Failure is ItchFailure.Catalog or ItchFailure.NotFound or
+                                                   ItchFailure.Forbidden or ItchFailure.DownloadDenied)
+                    {
+                        foreach (var entry in group)
+                            results.TryAdd(entry.Target, ItchUpdateResult.FromFailure(ex.Failure));
+                    }
+                }
+                return true;
+            }, ct).ConfigureAwait(false);
+        }
+        catch (ItchException ex)
+        {
+            foreach (var entry in pending)
+                results.TryAdd(entry.Target, ItchUpdateResult.FromFailure(ex.Failure));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            foreach (var entry in pending)
+                results.TryAdd(entry.Target, new(ItchUpdateState.Offline));
+        }
+        return results;
+    }
+
+    private static (Dictionary<ItchUpdateTarget, ItchUpdateResult> Results,
+        List<(ItchUpdateTarget Target, ItchInstallReceipt Receipt)> Pending) ReadUpdateTargets(
+        string dataRoot, IEnumerable<ItchUpdateTarget> targets, CancellationToken ct)
+    {
+        var results = new Dictionary<ItchUpdateTarget, ItchUpdateResult>();
+        var pending = new List<(ItchUpdateTarget, ItchInstallReceipt)>();
+        foreach (var target in targets.Distinct())
+        {
+            ct.ThrowIfCancellationRequested();
+            var receipt = target.ReadReceipt(dataRoot);
+            if (receipt == null)
+                results.Add(target, new(ItchUpdateState.ReceiptUnavailable));
+            else if (receipt.PackageOrigin == ItchPackageOrigin.Provider)
+                pending.Add((target, receipt));
+            else
+                results.Add(target, ItchUpdateResult.Compare(receipt, null));
+        }
+        return (results, pending);
+    }
+
+    private async Task CheckGameUploadsAsync(ItchHostState.Workspace workspace, IItchButler butler, long accountId,
+        long gameId, IEnumerable<(ItchUpdateTarget Target, ItchInstallReceipt Receipt)> entries,
+        Dictionary<ItchUpdateTarget, ItchUpdateResult> results, CancellationToken ct)
+    {
+        var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
+        if (ItchJson.Field(reply, "stale").ValueKind == JsonValueKind.True)
+            throw new ItchException(ItchFailure.Offline);
+        // Butler serializes an empty upload slice as null.
+        if (ItchJson.Field(reply, "uploads").ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+            throw new ItchException(ItchFailure.Catalog);
+
+        var uploads = ItchJson.Items(reply, "uploads").Select(ItchUpload.Parse).ToLookup(upload => upload.Id);
+        var probes = new Dictionary<long, (ItchPackageTransfer.PartialIdentity? Identity, ItchFailure? Failure)>();
+        (bool Accessible, bool Bundle, long? Key, Uri? Page)? access = null;
+        string? credential = null;
+        foreach (var (target, receipt) in entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var candidates = uploads[receipt.Upload];
+            var upload = candidates.FirstOrDefault();
+            var ambiguous = candidates.Skip(1).Any();
+            ItchUpdateResult result = ambiguous ? new(ItchUpdateState.Unverified) : ItchUpdateResult.Compare(receipt, upload);
+            if (!ambiguous && ItchUpdateResult.CanReadValidator(receipt, upload, result))
+            {
+                if (!probes.TryGetValue(receipt.Upload, out var verdict))
+                {
+                    try
+                    {
+                        access ??= await ReadPackageAccessAsync(butler, gameId, accountId, ct).ConfigureAwait(false);
+                        if (!access.Value.Accessible)
+                            throw new ItchException(ItchFailure.DownloadDenied);
+                        credential ??= ItchDownloadCredential.Read(workspace.Database, accountId);
+                        var identity = await (packageTransfer ?? ItchPackageTransfer.Shared)
+                            .ReadClassicValidatorAsync(receipt.Upload, access.Value.Key, credential, ct).ConfigureAwait(false);
+                        verdict = (identity, null);
+                    }
+                    catch (ItchException ex) when (ex.Failure is ItchFailure.Forbidden or ItchFailure.DownloadDenied)
+                    {
+                        verdict = (null, ex.Failure);
+                    }
+                    probes.Add(receipt.Upload, verdict);
+                }
+                result = verdict.Failure is { } failure ? ItchUpdateResult.FromFailure(failure) :
+                    ItchUpdateResult.Compare(receipt, upload, verdict.Identity);
+            }
+            results.Add(target, result);
+        }
+    }
+}

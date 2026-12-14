@@ -1834,7 +1834,7 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
     <value>Download and install when safe</value>
   </data>
   <data name="Downloads.GogUpdateInterval" xml:space="preserve">
-    <value>GOG update check interval</value>
+    <value>GOG and itch.io update check interval</value>
   </data>
   <data name="Downloads.GogUpdateEveryHours" xml:space="preserve">
     <value>Every {0} hours</value>
@@ -3933,6 +3933,22 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Library.Empty" xml:space="preserve"><value>No itch.io titles were found.</value></data>
     <data name="Itch.Library.Offline" xml:space="preserve"><value>Offline · showing previously loaded titles and access information.</value></data>
     <data name="Itch.Library.Partial" xml:space="preserve"><value>Some collections or bundles could not be read.</value></data>
+    <data name="Itch.Update.Available" xml:space="preserve"><value>New provider package available</value></data>
+    <data name="Itch.Update.AvailableBuild" xml:space="preserve"><value>New build available ({0} → {1})</value></data>
+    <data name="Itch.Update.DifferentBuild" xml:space="preserve"><value>The channel now offers an older build ({0} → {1})</value></data>
+    <data name="Itch.Update.MetadataChanged" xml:space="preserve"><value>Upload metadata changed · package version unconfirmed</value></data>
+    <data name="Itch.Update.Unverified" xml:space="preserve"><value>Package version could not be verified</value></data>
+    <data name="Itch.Update.ManualPackage" xml:space="preserve"><value>Manually supplied package · provider version unverified</value></data>
+    <data name="Itch.Update.ExternalPackage" xml:space="preserve"><value>External download · provider version unverified</value></data>
+    <data name="Itch.Update.UploadUnavailable" xml:space="preserve"><value>Installed upload unavailable for this platform or channel</value></data>
+    <data name="Itch.Update.ReceiptUnavailable" xml:space="preserve"><value>Installation receipt unavailable</value></data>
+    <data name="Itch.Update.Disabled" xml:space="preserve"><value>Update checks disabled for this game</value></data>
+    <data name="Itch.Update.Offline" xml:space="preserve"><value>Network error · update check unavailable</value></data>
+    <data name="Itch.Update.SignInRequired" xml:space="preserve"><value>Sign in to check for updates</value></data>
+    <data name="Itch.Update.AccessDenied" xml:space="preserve"><value>Access to the upload denied</value></data>
+    <data name="Itch.Update.RateLimited" xml:space="preserve"><value>Request limit reached · check again later</value></data>
+    <data name="Itch.Update.Failed" xml:space="preserve"><value>The provider request failed</value></data>
+    <data name="Itch.Update.Exclude" xml:space="preserve"><value>Disable update checks for this game</value></data>
     <data name="Itch.Install.ClaimOnSite" xml:space="preserve"><value>Claim this bundle game on itch.io before installing it.</value></data>
     <data name="Itch.Install.NoPackage" xml:space="preserve"><value>No downloadable package is available to this account.</value></data>
     <data name="Itch.Install.ChoosePackage" xml:space="preserve"><value>Select an itch.io package</value></data>

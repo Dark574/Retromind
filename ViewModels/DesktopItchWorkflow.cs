@@ -20,6 +20,8 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
     Retromind.Services.Downloads.DownloadManagerService downloads, IErrorService errors)
     : DesktopStoreWorkflow(workspace)
 {
+    internal ItchProvider? UpdateProvider => provider;
+
     internal bool CanLink(MediaItem? item) => item != null && !IsLaunchInProgress && !IsMultiSelectModeActive &&
         StoreLinkChangeService.GetBlockReason(item, StoreProviderIds.Itch) is
             StoreLinkChangeBlockReason.None or StoreLinkChangeBlockReason.ManagedInstallation;

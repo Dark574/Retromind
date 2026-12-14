@@ -15,7 +15,8 @@ internal enum ItchPackageOrigin { Provider, ManualFile, ExternalDownload }
 
 internal sealed record ItchInstallReceipt(Guid Job, string Item, string Game, long Upload, long? Build, string Platform,
     string Sha256, ItchLaunchTarget Launch,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ItchPackageOrigin PackageOrigin = ItchPackageOrigin.Provider);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ItchPackageOrigin PackageOrigin = ItchPackageOrigin.Provider,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null);
 
 internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
 {
@@ -102,7 +103,8 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             file.Flush(flushToDisk: true);
         }
         var receipt = new ItchInstallReceipt(job.Id, job.ItemId, job.StoreGameId!, Plan.UploadId, Plan.BuildId,
-            job.Platform!, package.Sha256, launch, PackageOrigin);
+            job.Platform!, package.Sha256, launch, PackageOrigin,
+            PackageOrigin == ItchPackageOrigin.Provider ? package.InstalledUpload : null);
         ItchPackageTransfer.WriteRecord(candidate, Path.Combine(candidate.Path, ItchPackageExtractor.ReceiptName), receipt);
         root.Verify();
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(root.Path, root.Entry);

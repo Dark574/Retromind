@@ -1,0 +1,5 @@
+Variante	AppImage_Bytes	Differenz_Bytes	Staging_Bytes
+baseline	223762936	0	0
+sdk	228448760	4685824	16785361
+managed	224057848	294912	828739
+megacmd	249309688	25546752	64371047

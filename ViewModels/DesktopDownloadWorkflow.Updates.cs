@@ -87,14 +87,16 @@ internal sealed partial class DesktopDownloadWorkflow
 
         var games = gogs.Concat(epics).Select(InstalledOffer).OfType<InstalledUpdateOffer>()
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var itchChecks = await CheckItchUpdatesAsync(items, force: true, ct);
+        incomplete |= itchChecks.Any(check => check.Result.IsIncomplete);
         if (gogArchive == null || workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
-            return new(games, null, incomplete);
+            return new(games, null, incomplete, ItchChecks: itchChecks);
 
         var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
         if (!overview.CanCompare)
-            return new(games, null, incomplete, GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()));
+            return new(games, null, incomplete, GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()), itchChecks);
         if (overview.Manifest.Assignments.IsEmpty)
-            return new(games, null, incomplete, GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."));
+            return new(games, null, incomplete, GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."), itchChecks);
 
         var resultArchive = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview, ct: ct);
         ct.ThrowIfCancellationRequested();
@@ -106,7 +108,7 @@ internal sealed partial class DesktopDownloadWorkflow
             ReferenceEquals(resultArchive.AccountGeneration, gogArchive.ComparisonAccountGeneration) ?
             new(settings, overview, resultArchive) : null;
         (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.SetKnownArchiveUpdates(_knownArchiveUpdates);
-        return new(games, _knownArchiveUpdates, incomplete, statusText);
+        return new(games, _knownArchiveUpdates, incomplete, statusText, itchChecks);
     }
 
     private static InstalledUpdateOffer? InstalledOffer(MediaItem item)

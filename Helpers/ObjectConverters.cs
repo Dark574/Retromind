@@ -8,6 +8,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Retromind.Models;
 using Retromind.Services.BigMode;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Helpers;
 
@@ -136,7 +137,10 @@ public static class ObjectConverters
         new FuncValueConverter<MediaItem?, bool>(item =>
         {
             return GogMediaItemStateHelper.HasAnyUpdateAvailable(item) ||
-                   EpicMediaItemStateHelper.HasUpdateAvailable(item);
+                   EpicMediaItemStateHelper.HasUpdateAvailable(item) ||
+                   item != null && ItchUpdateTarget.Capture(item) != null &&
+                   !CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields) &&
+                   item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreUpdateAvailable) == "true";
         });
 
     public static readonly IMultiValueConverter GogInstallationReadyBadgeVisible =

@@ -19,7 +19,8 @@ using Retromind.Services.Downloads;
 namespace Retromind.Services.Stores.Itch;
 
 internal sealed record ItchLocalPackage(long Length, string Sha256,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null);
 
 internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient? externalClient = null)
 {
@@ -44,6 +45,31 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
     { Timeout = ReadTimeout }, new Uri("https://api.itch.io/"));
 
     internal sealed record PartialIdentity(string Resource, string Validator, long Length);
+
+    internal async Task<PartialIdentity?> ReadClassicValidatorAsync(long uploadId, long? downloadKey, string credential,
+        CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            using var response = await OpenAsync(ArtifactAddress(uploadId, null, downloadKey), credential,
+                new RangeHeaderValue(0, 0), null, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.PartialContent || IsBrowserContent(response) ||
+                response.Content.Headers.ContentRange is not { Unit: "bytes", From: 0, To: 0 } range)
+                return null;
+            var length = GetProbeLength(response);
+            return length is > 0 and <= MaxPackageBytes ? GetIdentity(response, range.Length, external: false) : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ItchException(ItchFailure.Offline);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw ToTransferError(exception);
+        }
+    }
 
     internal async Task<ItchUpload> ProbeHostedArchiveAsync(ItchUpload upload, long? downloadKey, string credential,
         CancellationToken ct)
@@ -169,7 +195,8 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
 
     internal async Task<ItchLocalPackage> DownloadAsync(StoreDirectoryDeletionHelper.DirectoryIdentity workspace,
         ItchDownloadPlan plan, long? downloadKey, string credential, long bytesPerSecond, Action<DownloadProgress> progress,
-        CancellationToken ct, Action<string>? reportRestart = null, ItchLaunchHint[]? launchTargets = null)
+        CancellationToken ct, Action<string>? reportRestart = null, ItchLaunchHint[]? launchTargets = null,
+        ItchUpload? providerUpload = null)
     {
         var path = Path.Combine(workspace.Path, "package");
         var identityPath = Path.Combine(workspace.Path, "partial.json");
@@ -260,7 +287,9 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                 file.Flush(flushToDisk: true);
                 file.Position = 0;
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
-                var package = new ItchLocalPackage(file.Length, hash, launchTargets);
+                var installedUpload = !external && providerUpload != null
+                    ? ItchInstalledUpload.Capture(providerUpload, file.Length, observed) : null;
+                var package = new ItchLocalPackage(file.Length, hash, launchTargets, installedUpload);
                 WriteRecord(workspace, Path.Combine(workspace.Path, "package.json"), package);
                 DeleteRecord(workspace, identityPath);
                 return package;

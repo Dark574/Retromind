@@ -112,7 +112,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     {
         TransferKnownUpdatesAndStartGogChecks();
         _checkCancellation = new CancellationTokenSource();
-        _checks = CheckEpicUpdatesAsync(_checkCancellation.Token);
+        _checks = Task.WhenAll(CheckEpicUpdatesAsync(_checkCancellation.Token), CheckItchUpdatesInBackgroundAsync(_checkCancellation.Token));
     }
 
     private void TransferKnownUpdatesAndStartGogChecks(bool requestImmediateSweep = false)

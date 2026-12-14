@@ -1,0 +1,16 @@
+test	code	seconds	cpu_seconds	cpu_percent_one_core	pss_peak_mib	rss_peak_mib	pss_after_mib	requests	first_range_start	sha_matches	pss_mib	running
+managed-modern	0	3.34	3.39	101.6	83.6	89.53	83.6	1	0	True	-	-
+managed-legacy	0	3.28	3.35	102.2	83.66	89.6	83.66	1	0	True	-	-
+managed-corrupt	0	3.36	3.44	102.5	83.11	88.91	0.0	1	0	-	-	-
+sdk-normal-modern	0	2.17	0.1	4.6	31.35	42.45	22.92	48	0	True	-	-
+sdk-in-process-legacy	0	2.53	0.11	4.3	33.52	44.71	23.06	51	0	True	-	-
+sdk-pause-modern	0	1.38	0.05	3.6	44.58	44.71	0.0	14	0	-	-	-
+sdk-resume-modern	0	1.25	0.06	4.8	32.47	32.61	32.47	37	22544384	True	-	-
+sdk-normal-modern-crash	-9	0.93	0.04	4.3	44.36	44.5	0.0	14	0	-	-	-
+sdk-resume-modern-crash	0	1.36	0.07	5.2	32.57	32.7	32.44	43	22544384	True	-	-
+sdk-normal-modern-corrupt	1	2.25	0.18	8.0	46.26	46.39	0.0	48	0	-	-	-
+megacmd-idle	-	-	-	-	-	-	-	-	-	-	25.52	True
+megacmd-transfer	0	1.33	0.1	7.5	49.99	55.46	34.68	48	0	True	-	-
+megacmd-shutdown	-	-	-	-	-	-	-	-	-	-	-	False
+sdk-strict-verify	0	0.08	0.06	77.4	25.8	25.94	24.8	0	-	True	-	-
+sdk-strict-verify-damaged	0	0.08	0.06	77.4	25.89	26.03	24.89	0	-	False	-	-

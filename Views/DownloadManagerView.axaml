@@ -31,10 +31,10 @@
             <StackPanel Spacing="6" IsVisible="{Binding HasSelectedGame}">
                 <TextBlock Text="{Binding SelectedGameTitle}" FontWeight="SemiBold" />
                 <WrapPanel ItemSpacing="8" LineSpacing="6">
-                    <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}" />
-                    <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}" />
-                    <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}" />
-                    <CheckBox Content="{x:Static p:DownloadStrings.Exclude}" IsChecked="{Binding Excluded}" />
+                    <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}" IsVisible="{Binding ShowQueueActions}" />
+                    <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}" IsVisible="{Binding ShowQueueActions}" />
+                    <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}" IsVisible="{Binding ShowQueueActions}" />
+                    <CheckBox Content="{Binding ExclusionLabel}" IsChecked="{Binding Excluded}" />
                 </WrapPanel>
             </StackPanel>
             <WrapPanel ItemSpacing="8" LineSpacing="6">

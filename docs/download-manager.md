@@ -37,6 +37,18 @@ Excluding a game from automatic updates pauses its queued or active automatic do
 Removing the exclusion resumes jobs paused for this reason and queues any known update that
 was skipped. Manually queued downloads and installations already in progress are unaffected.
 
+**Search for updates** also checks installed itch.io games. Its itch.io results are read-only. Retromind
+checks the originally installed upload for the same platform and channel. For Wharf it compares the
+installed build with the currently published build. For classic packages it uses comparable HTTP
+validators when available and reports catalogue changes separately. Older classic receipts may lack a
+comparable validator. Manually supplied packages and external downloads have an unverified provider version.
+The search identifies unavailable uploads, offline checks and missing access without downloading an archive.
+
+To skip itch.io update checks for one game, select it before opening the Download Manager and enable
+**Disable update checks for this game**. The exclusion also applies when you run a manual search. A scheduled
+sweep uses the existing **GOG and itch.io update check interval** when automatic updates are enabled. For
+itch.io this setting enables detection and the update badge. It creates no download or installation jobs.
+
 If other library entries use a GOG game's folder, Retromind blocks its automatic update.
 Choose **Retry** to prepare the update manually, then choose **Install**. Retromind lists the other
 entries and asks for confirmation before modifying the folder. The same confirmation is available

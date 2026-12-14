@@ -1,0 +1,94 @@
+Retromind · itch.io · Etappe 2c.3
+Entscheidungsbericht zu MEGA und Workupload · 14. Dezember 2026
+
+Entscheidung
+
+Das offizielle MEGA SDK ist der geeignete Kandidat für einen anschließenden Pilot. Es hat öffentliche Einzeldateien in beiden Linkformaten verarbeitet und konnte einen Teiltransfer nach regulärer Pause und nach einem erzwungenen Prozessabbruch weiterführen. Empfohlen ist ein kurzlebiger Kindprozess für genau einen Retromind-Auftrag, mit einem eigenen privaten SDK-Cache. Die Freigabe für automatische Downloads sollte von einem Live-Nachweis mit einer eigenen Testfreigabe und einer strikten MEGA-Integritätsprüfung abhängen. Bis dahin bleibt die manuelle Paketübernahme der verfügbare Weg. Für Workupload wird die manuelle Übernahme dauerhaft als unterstützter Ablauf empfohlen, solange keine geeignete offizielle Schnittstelle belegt ist.
+
+Vergleich der Kandidaten
+
+Offizielles MEGA SDK v10.21.1 · BSD-2-Clause als Grundlizenz. Ein eigener MEGA-Anwendungsschlüssel und die MEGA-Nutzungsbedingungen sind für die Nutzung des Dienstes zu berücksichtigen. Das SDK bietet getPublicNode und startDownload ohne angemeldetes Benutzerkonto. Der Probelauf las moderne /file/-Links und ältere #!-Einzeldateilinks. Das SDK meldet Fortschritt, unterstützt Pause pro Transfer, ein Downloadlimit in Byte/s und temporäre Quotenfehler. Eine nach Neustart wiederhergestellte Einzelpause muss ausdrücklich aufgehoben werden. Das SDK hält intern Transferzustand und potenziell mehrere Transfers. Eine SDK-Instanz pro aktivem Auftrag und ein Cache pro Auftrag halten diese Zustände der Retromind-Warteschlange untergeordnet. Wartungsaufwand entsteht vor allem durch reproduzierbare native Builds, Bibliotheks- und Lizenzpflege sowie Regressionstests beim SDK-Wechsel.
+Quellen
+https://github.com/meganz/sdk/releases/tag/v10.21.1
+https://github.com/meganz/sdk/blob/v10.21.1/include/megaapi.h
+https://github.com/meganz/sdk/blob/v10.21.1/src/megaclient.cpp#L16063
+https://github.com/meganz/sdk/blob/v10.21.1/LICENSE
+
+MEGAcmd 2.8.1-2.1 · Offizielles Debian-12-amd64-Paket. mega-get verarbeitet öffentliche Links ohne Benutzeranmeldung. Im Test mit modernem Link stimmte der vollständige SHA-256. Ältere Formate sind über die SDK-Linkverarbeitung vorgesehen. Anhand der Dokumentation wurden Transfer-IDs, Abfrage der internen Warteschlange, Pause und Downloadlimit untersucht. Der CLI-Client und mega-cmd-server bilden zwei Prozesse. Der Server bleibt nach Aufrufende verfügbar und besitzt eine eigene Warteschlange und eigene Persistenz. Der dokumentierte Session-Neustart ist keine Garantie für öffentliche Einzeltransfers. Deren Wiederaufnahme über einen MEGAcmd-Neustart wurde nicht nachgewiesen. Externe Prozessverwaltung und Versionsbindung wären aufwändiger. Das normale mega-get übergibt den Link samt Schlüssel als Prozessargument. Die interaktive Shell hat zudem eine eigene Lizenz und löst die Anforderungen an Cache und Diagnose nicht. Grundlizenz BSD-2-Clause, ausdrücklich anders lizenzierte Dateien und die interaktive Shell unter GPL sowie separat lizenzierte Laufzeitbibliotheken anhand des tatsächlich gebündelten Umfangs prüfen. Auch ohne interaktive Shell ist der Platzbedarf deutlich höher.
+Quellen
+https://github.com/meganz/MEGAcmd/blob/master/UserGuide.md
+https://github.com/meganz/MEGAcmd/blob/master/contrib/docs/commands/transfers.md
+https://github.com/meganz/MEGAcmd/blob/master/contrib/docs/commands/speedlimit.md
+https://github.com/meganz/MEGAcmd/blob/master/contrib/docs/commands/exit.md
+https://github.com/meganz/MEGAcmd/blob/master/LICENSE
+
+MegaApiClient 1.10.5 · MIT. Erzeugt per LoginAnonymous eine anonyme API-Sitzung, die kein persönliches Konto verlangt. Download(Uri) entschlüsselte beide Linkformen mit der synthetischen Testantwort. Für die Metadatenmethode GetNodeFromLink ist der ältere Link gegebenenfalls auf das moderne Format zu normalisieren. Die Stream-API prüft den Meta-MAC bei vollständigem Lesen und warf bei veränderten Bytes einen Integritätsfehler. Ein Fortschrittscallback ist vorhanden, Drosselung kann über einen begrenzten Stream-Verbrauch erfolgen. Ohne dokumentierte persistierbare Transfer- oder MAC-Zwischenstände und ohne Seek müsste ein unterbrochener Download neu beginnen. Eine zweite, verschlüsselte Komplettdatei zum Nachrüsten einer Wiederaufnahme wurde verworfen. Fehlertexte oder Diagnoseereignisse der Bibliothek können vollständige Verweise enthalten. Versionspflege, Sicherheitsupdates der JSON-Abhängigkeit, Fehlerbereinigung und Serverkompatibilität blieben eigene Aufgaben. Für die Probe wurde Newtonsoft.Json 13.0.3 verwendet. Der deklarierte Mindeststand 10.0.2 liegt vor dem Fix des verlinkten Advisories.
+Quellen
+https://www.nuget.org/packages/MegaApiClient/1.10.5
+https://github.com/gpailler/MegaApiClient/blob/v1.10.5/MegaApiClient/MegaApiClient.cs
+https://github.com/gpailler/MegaApiClient/blob/v1.10.5/MegaApiClient/Stream/MegaAesCtrStream.cs
+https://github.com/advisories/GHSA-5crp-9r3c-p9vr
+
+Messung im Retromind-Bookworm-Builder
+
+Linux x86_64, glibc 2.36. Unveränderte MEGA-Implementierungen mit 64 MiB synthetischen Daten und lokalem MEGA-Protokoll-Testserver im Docker-Netzraum ohne externe Verbindung. Verglichen wurde die Prozessgruppe des jeweiligen Clients, ohne Testserver und ohne Retromind. CPU in Prozent eines logischen Kerns und PSS/RSS in MiB, nach Ende rund 0,65 s nach dem Abschluss. Beim SDK war 32 MiB/s als Clientlimit gesetzt. Laufzeitwerte sind exemplarisch. Die Kandidaten verwenden unterschiedlich viele Verbindungen und erreichen unterschiedliche Raten. Die Messwerte stellen keine Internet-Durchsatz- oder Akku-Prognose dar.
+
+Kandidat                     Dauer  CPU-Zeit  CPU/Kern  PSS max.  RSS max.  PSS danach
+SDK v10.21.1                  2,17 s   0,10 s     4,6 %    31,35     42,45       22,92
+MEGAcmd 2.8.1-2.1             1,33 s   0,10 s     7,5 %    49,99     55,46       34,68
+MegaApiClient 1.10.5          3,34 s   3,39 s   101,6 %    83,60     89,53       83,60
+
+SDK- und .NET-Probe liefen für die Nachmessung kurz weiter und endeten danach. MEGAcmd lag vor dem Transfer bei 25,52 MiB PSS. Sein Server blieb nach dem Transfer für die Nachmessung am Leben und wurde anschließend vom Test beendet. Die Managed-Messung umfasst den separaten .NET-Host. In einer Einbindung in Retrominds bereits laufenden .NET-Prozess kann der Mehrbedarf abweichen. Bei SDK-Probeläufen lagen die Spitzen je nach Pause und Speicheraufteilung höher, bis rund 45 MiB PSS ohne Integritätsfehler.
+
+Vergleichspaket mit identischem, neu gepacktem Retromind-AppDir aus Etappe 2c.2, gepinntem appimagetool und Type-2-Runtime. Vergleichsbasis 223.762.936 Byte. Unveränderte Desktop-Metadaten wurden für diese reine Größenmessung ohne erneute Online-AppStream-Prüfung gepackt. Das sind zusätzliche Bytes der getesteten Varianten, keine fertigen Distributionspakete. Erforderliche Lizenzbeilagen und Änderungen an einem endgültigen Helfer können den Zuwachs beeinflussen.
+
+Kandidat                    Zusätzlich im AppImage  Größe der Zusatzdateien im AppDir ca.
+SDK v10.21.1                 4.685.824 B /  4,47 MiB    16,0 MiB
+MEGAcmd 2.8.1-2.1          25.546.752 B / 24,36 MiB    61,4 MiB
+MegaApiClient 1.10.5          294.912 B /  0,28 MiB     0,8 MiB
+
+SDK ohne Medien-/Sync-Funktionen und mit benötigten nativen Laufzeitbibliotheken. MEGAcmd mit Server, nichtinteraktiven Befehlen und benötigten Laufzeitbibliotheken. MegaApiClient mit .NET-Assembly und Newtonsoft.Json. Die SDK-Link-Probe ist eine passende Größennäherung für einen kleinen Helfer. Alle drei Varianten liefen unter Bookworm. Ein regulärer FUSE-/KDE-Wayland-Start eines produktiv integrierten Builds gehört zur späteren Abnahme.
+
+SDK-Befunde zu Wiederaufnahme und Integrität
+
+Im Prozess wurde nach Pause weitergeladen. Nach dem regulären Beenden wurde ein pausierter Transfer aus dem SQLite-Cache gefunden. Erst das explizite Aufheben der Pause startete die Übertragung. Die erste Dateianfrage begann nach 22.544.384 Byte. Nach einem separaten erzwungenen Prozessabbruch begann der neue Prozess ebenfalls bei 22.544.384 Byte. Beide vollständigen Klartextdateien stimmten im SHA-256 mit den Ausgangsdaten überein. Das SDK nutzte im Test beim Neustart seine gecachte Transferadresse ohne neue Metadatenanfrage. Ein real abgelaufener Link oder eine zwischenzeitlich entfernte Freigabe bleibt als eigenes Abnahmeszenario erforderlich. Eine manipulierte verschlüsselte Datei führte zu API_EKEY (-14) ohne fertiges Paket.
+
+Der SDK-Quellcode akzeptiert aus Kompatibilitätsgründen bestimmte ältere Meta-MACs mit Lücken in den letzten Einträgen. Der automatische Installationsweg soll den vollständigen Klartext zusätzlich strikt gegen den ursprünglichen Node-Key prüfen. Die bestehende SDK-Routine CompareLocalFileMetaMacWithNodeKey bietet diesen Vergleich und benötigt einen weiteren Lesevorgang über die Datei. Der separate Bookworm-Probelauf bestätigte den Originalinhalt und wies eine Änderung am letzten Byte des Klartexts zurück. Die strikte Prüfung der 64 MiB dauerte in dieser isolierten Stichprobe rund 0,08 s. Die SDK-Routine liegt außerhalb der öffentlichen MegaApi-Oberfläche und bindet den Helfer daher enger an die gepinnte SDK-Version. Falls die strikte Prüfung fehlschlägt, bleibt das Paket ungeprüft und darf nicht an den Installer gehen. Das lokale SHA-256 wird nach erfolgreicher Prüfung für spätere lokale Wiederverwendung erfasst und dokumentiert weder eine itch.io-Freigabe noch eine eigenständige Publisher-Signatur.
+Quellen
+https://github.com/meganz/sdk/blob/v10.21.1/src/transferslot.cpp#L463
+https://github.com/meganz/sdk/blob/v10.21.1/src/utils.cpp#L2841
+https://github.com/meganz/sdk/blob/v10.21.1/src/filefingerprint.cpp#L189
+
+Vorgeschlagene Integration als Paketquelle
+
+1. Retromind löst beim Start oder Wiederaufnehmen die autorisierte externe itch.io-Uploadadresse neu auf. Die erste Ausbaustufe akzeptiert ausschließlich kanonische HTTPS-Links auf ausdrücklich unterstützten MEGA-Domänen für öffentliche Einzeldateien mit Schlüssel. Ordner, Passwortlinks, fehlende Schlüssel, gesperrte und widerrufene Freigaben bleiben beim Browser und der manuellen Übernahme. Die Paketzuordnung behält Game-ID, Upload-ID und gegebenenfalls Build-ID. MEGA-Provenienz bleibt kenntlich.
+2. Retromind übergibt den Link über private Pipes. Es startet höchstens einen Helfer pro aktivem Auftrag, ohne Listener und ohne dauerhaften Dienst. Es behält Progress, Zeitfenster, Spielpause, Bandbreitenbudget und endgültigen Abbruch in der vorhandenen Warteschlange. Der Helfer setzt das vorgegebene Limit mittels SDK und übersetzt SDK-Zustände in strukturierte Meldungen. Bei Quotenfehler bleibt der Transfer pausierbar und kann die vom SDK gelieferte Wartezeit anzeigen. Ohne verlässliche Wartezeit wird keine erfunden. Keine Rotation von Konten, Netzwegen oder neuen anonymen Sitzungen zum Ausweichen vor Limits.
+3. Vor dem Freigeben eines SDK-Caches die neu aufgelöste Freigabe an Job, öffentlichen Node-Handle, Dateigröße und einen lokalen SHA-256 des kanonisch dekodierten Links bzw. Schlüssels binden. Den SDK-Fingerprint, soweit geliefert, zusätzlich abgleichen. Dieser nutzt bei großen Dateien Stichproben mit CRC und reicht allein nicht für Integrität. Die echte Abschlussprüfung bleibt der strikte vollständige MAC. Bei geänderten oder nicht mehr nachweisbaren Merkmalen den alten Transfer verwerfen, keinen neuen Transfer an seine Bytes anhängen. Eine Speicherverlagerung auf einen anderen Rechner ist kein Anlass, einen alten SDK-Cache blind zu übernehmen.
+4. SDK-Datenbank getrennt in einem privaten Host-Verzeichnis pro Auftrag halten. Der anonyme SDK-Cache serialisiert kryptografisches Schlüsselmaterial und benutzt eine aus dem Datenbanknamen abgeleitete Verschlüsselung. Schutz entsteht hier durch die Dateisystemgrenze mit 0700 und 0600. Vollständige Links, Schlüssel, kurzlebige URLs und Anmeldedaten bleiben aus Argumenten, Umgebungsvariablen, Logs, portabler Warteschlange und Backups. Für Fehler und SDK-Callbacks nur bereinigte, feste Felder ausgeben. Die MEGA-Netzverbindung erhält keine itch.io-Cookies oder Authorization-Header. Das SDK bietet useHttpsOnly. Zusätzlich sind aktiver Zertifikatsschutz, eng begrenzte Ziele und die Prüfung von DNS, privaten IPs und Weiterleitungen erforderlich. Die Durchsetzung gilt auch für SDK-gesteuerte Datenverbindungen und muss im Pilot geprüft werden.
+5. Paket und Teilpaket in einem zugriffsgeschützten Auftragsverzeichnis unter State/Downloads/Itch auf demselben Staging-Medium halten. Den SDK-Cache separat verwalten. Bei genau einem Ziel sieht der SDK-Verteiler ein Umbenennen vor. Das spart eine zusätzliche vollständige Kopie im Normalfall. Im Pilot nachweisen, dass temporäre Dateien tatsächlich dort landen und kein Kopierfallback ausgelöst wird. Nach strikter Integritätsprüfung und SHA-256 die vorhandene sichere Archivprüfung nutzen. Extraktion auf dem Zielmedium, atomare Installation, Startprogrammerkennung und spätere Offline-Archivierung bleiben bei Retromind. Speicherplatz getrennt auf beiden Medien prüfen. Die Staging-Bereinigung folgt dem dauerhaft bestätigten Installationsabschluss oder endgültigen Abbruch.
+Quellen
+https://github.com/meganz/sdk/blob/v10.21.1/src/megaclient.cpp#L15923
+https://github.com/meganz/sdk/blob/v10.21.1/src/file.cpp#L109
+https://github.com/meganz/sdk/blob/v10.21.1/src/transfer.cpp#L1225
+
+Workupload
+
+Die öffentlich erreichbaren Dokumentationskandidaten /api und /faq lieferten im Prüfnetz eine Bot-Prüfung. Die Recherche ergab keinen belastbar dokumentierten und für Drittanbieter freigegebenen Downloadpfad. Dadurch bleibt ungewiss, ob Workupload eine gesondert lizenzierte oder privat dokumentierte Schnittstelle anbietet. Keine Browserautomatisierung, kein Scraping interner Endpunkte und keine Umgehung von Prüfungen oder Limits. Den Link auf der itch.io-Seite öffnen und das im Browser beschaffte Archiv über die vorhandene lokale Paketübernahme installieren.
+Quellen
+https://workupload.com/api
+https://workupload.com/faq
+
+Abnahmegrenzen und nächste Etappe
+
+Keine vollständigen produktiven Spieledownloads, keine Live-MEGA-Transfers und keine neuen Retromind-Abhängigkeiten. API-Key-Registrierung, echte anonyme CDN- und Quotenreaktionen, TLS-/Zielgrenzen, Drosselung unter variabler Last, Ablauf oder Widerruf von Links, Wechsel von Paketbytes und die strikte Prüfung in der finalen Helfer-Version sind vor der Produktfreigabe zu prüfen. Ein eigener synthetischer öffentlicher Testlink genügt dafür. Anschließend den einzelnen SDK-Helfer als zusätzliche Paketquelle integrieren und die benötigten Bibliotheken und Lizenztexte aus dem reproduzierbaren Bookworm-Build prüfen. Die Lizenzprüfung muss den vollständigen ausgelieferten Baum einschließlich transitive Bibliotheken und der in das SDK einkompilierten Komponenten abdecken. Die GOG-Archivverwaltung bleibt außerhalb dieser Arbeiten.
+
+Reproduzierbarkeit
+
+Alle größeren Prüfungen liefen mit build/run-local.sh. Der SDK-Teil wurde über CMake/Ninja im Bookworm-Builder erstellt und über einen eigenen C++-Testtreiber gegen den lokalen Protokoll-Testserver geprüft. Der Managed-Test lief mit .NET 10 und MegaApiClient aus dem NuGet-Paket. Die native MEGAcmd-Probe nutzte den unveränderten Server aus dem offiziellen Debian-Paket. Die drei Größenvarianten wurden mit appimagetool neu gepackt. Der MEGAcmd-Server verlangt laut readelf höchstens GLIBC_2.35 unter den referenzierten glibc-Symbolversionen. Maßgebliche Messzeilen stehen in Transfermessungen.tsv und AppImage-Groessen.tsv. Die Prüfsummen identifizieren die verwendeten Eingaben und sind kein Ersatz für die Signatur- oder Herkunftsprüfung bei der späteren Distribution.
+
+SHA-256 der SDK-Quelldistribution v10.21.1
+47f37912dfe86558b5be52b49e5292dec4bd00c551561943b5385723470e432d
+SHA-256 des offiziellen MEGAcmd-Debian-12-Pakets 2.8.1-2.1
+15cf82d28944cc5ae95da566e8d0bcfc03fa34973ad078f74dd2b521cc811d58
+SHA-256 des NuGet-Pakets MegaApiClient 1.10.5
+c4336642cbe346321d4bb14125dfa03ccb29a3465eb6c9829c81d447fab74ae7
