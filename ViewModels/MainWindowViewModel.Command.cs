@@ -422,7 +422,7 @@ public partial class MainWindowViewModel
         !IsLaunchInProgress &&
         !IsMultiSelectModeActive &&
         (GogMediaItemStateHelper.CanInstallWithRetromind(item) ||
-         EpicMediaItemStateHelper.CanInstallWithRetromind(item));
+         EpicMediaItemStateHelper.CanInstallWithRetromind(item) || DesktopItchWorkflow.ShouldOfferInstall(item));
 
     private bool IsMultiSelectModeActive =>
         _desktopContent.MediaArea?.IsMultiSelectMode == true ||
@@ -780,6 +780,12 @@ public partial class MainWindowViewModel
         if (!CanInstallStoreMedia(item) || item == null || CurrentWindow is not { } owner)
             return;
 
+        if (DesktopItchWorkflow.GameId(item) != null)
+        {
+            await _itchWorkflow.QueueInstallAsync(item, owner);
+            return;
+        }
+
         if (EpicMediaItemStateHelper.TryGetGameId(item) != null)
         {
             _ = await _epicWorkflow.RunEpicInstallFromEditorAsync(item, owner);
@@ -794,6 +800,8 @@ public partial class MainWindowViewModel
 
     private Task InstallStoreItemAsync(MediaItem item)
     {
+        if (DesktopItchWorkflow.GameId(item) != null && CurrentWindow is { } owner)
+            return _itchWorkflow.QueueInstallAsync(item, owner, fromPlay: true);
         return EpicMediaItemStateHelper.TryGetGameId(item) != null
             ? _epicWorkflow.InstallEpicItemAsync(item)
             : _gogWorkflow.InstallGogItemAsync(item);

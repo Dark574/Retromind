@@ -26,10 +26,10 @@ public sealed class DesktopStoreWorkflowFactory(
     ScrapedAssetImporter? assetImporter = null)
 {
     internal DesktopItchWorkflow CreateItch(DesktopStoreWorkspace workspace) =>
-        new(workspace, providers.TryGetProvider(StoreProviderIds.Itch, out var itch) ? itch as ItchProvider : null, assetImporter);
+        new(workspace, providers.TryGetProvider(StoreProviderIds.Itch, out var itch) ? itch as ItchProvider : null, assetImporter, downloadManager);
 
     internal (DesktopGogWorkflow Gog, DesktopEpicWorkflow Epic, DesktopDownloadWorkflow Downloads)
-        Create(DesktopStoreWorkspace workspace)
+        Create(DesktopStoreWorkspace workspace, DesktopItchWorkflow? itch = null)
     {
         var gog = new DesktopGogWorkflow(
             workspace,
@@ -45,6 +45,6 @@ public sealed class DesktopStoreWorkflowFactory(
             epicInstallService,
             epicLaunchService);
         return (gog, epic, new DesktopDownloadWorkflow(workspace, gog, epic, downloadManager, gogDownloads, errors, gogArchive,
-            libraryHealth, metadataBackups));
+            libraryHealth, metadataBackups, itch));
     }
 }

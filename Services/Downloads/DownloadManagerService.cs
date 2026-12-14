@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
@@ -483,7 +484,7 @@ public sealed class DownloadManagerService
     }
 
     internal bool Enqueue(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
-        bool automatic = false, string? platform = null, string? storeGameId = null)
+        bool automatic = false, string? platform = null, string? storeGameId = null, ItchDownloadPlan? itch = null)
     {
         DownloadSettings settings;
         lock (_gate) settings = _settings;
@@ -503,12 +504,12 @@ public sealed class DownloadManagerService
             var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
                 ArchiveTarget: target, ArchiveInstallConsent: consent, OriginalScope: consent == null ? null : scope,
-                AwaitingFirstStart: store == DownloadStore.Gog);
+                AwaitingFirstStart: store == DownloadStore.Gog, Itch: itch);
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
             var matches = _jobs.Where(existing => existing.ArchiveDownload == null && existing.ItemId == itemId && existing.Store == store &&
-                existing.Kind == kind && existing.Platform == platform).ToArray();
+                existing.Kind == kind && (store == DownloadStore.Itch || existing.Platform == platform)).ToArray();
             if (matches.Any(existing => !IsHistory(existing.State) ||
                 automatic && existing.Revision == revision))
                 return false;
@@ -677,6 +678,7 @@ public sealed class DownloadManagerService
                     break;
                 case DownloadAction.Resume when job.State == DownloadState.Paused && job.Reason != DownloadReason.Excluded:
                 case DownloadAction.Retry when job.State == DownloadState.Failed || IsWaiting(job.State) ||
+                    job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
                     CanRetryCancelledInstaller(job):
                     next[index] = job with { State = DownloadState.Queued, Reason = DownloadReason.None };
                     break;
@@ -927,7 +929,7 @@ public sealed class DownloadManagerService
     {
         using var cancellation = new CancellationTokenSource();
         var active = _active!;
-        var mayInstall = job.InstallRequested ||
+        var mayInstall = job.Kind == DownloadKind.Installation || job.InstallRequested ||
                          job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall;
         var execution = new DownloadExecution(job, settings, mayInstall,
             progress => ReportProgress(active, progress), () => BeginInstallation(active, job, cancellation.Token));
@@ -1113,7 +1115,7 @@ public sealed class DownloadManagerService
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
                 job.Automatic && (_settings.AutomaticUpdates != AutomaticUpdateMode.DownloadAndInstall ||
                                   _automaticUpdateExclusions.Contains(job.ItemId)) ||
-                job.Store == DownloadStore.Epic && !job.OverrideWindow && !IsWindowOpen(_settings))
+                job.Store is DownloadStore.Epic or DownloadStore.Itch && !job.OverrideWindow && !IsWindowOpen(_settings))
                 return false;
 
             active.Installing = true;
@@ -1339,6 +1341,7 @@ public sealed class DownloadManagerService
 
     private static DownloadJob Recover(DownloadJob job) => job.State switch
     {
+        DownloadState.Installing when job.Store == DownloadStore.Itch => job with { State = DownloadState.Queued },
         DownloadState.Installing => RestoreRepair(job with { Reason = DownloadReason.InstallInterrupted }),
         DownloadState.Completed when job.RepairRequested => job with
             { RepairRequested = false, InstallRequested = false, OverrideWindow = false },

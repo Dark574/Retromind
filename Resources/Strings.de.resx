@@ -3935,4 +3935,23 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Library.Empty" xml:space="preserve"><value>Es wurden keine itch.io-Titel gefunden.</value></data>
     <data name="Itch.Library.Offline" xml:space="preserve"><value>Offline · zuvor geladene Titel und Zugriffsinformationen.</value></data>
     <data name="Itch.Library.Partial" xml:space="preserve"><value>Einige Sammlungen oder Bundles konnten nicht gelesen werden.</value></data>
+    <data name="Itch.Install.ClaimOnSite" xml:space="preserve"><value>Beanspruche dieses Bundle-Spiel vor der Installation auf itch.io.</value></data>
+    <data name="Itch.Install.NoPackage" xml:space="preserve"><value>Für dieses Konto ist kein herunterladbares Paket verfügbar.</value></data>
+    <data name="Itch.Install.ChoosePackage" xml:space="preserve"><value>itch.io-Paket auswählen</value></data>
+    <data name="Itch.Install.Enqueue" xml:space="preserve"><value>Installation einreihen</value></data>
+    <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>Die Installation konnte nicht eingereiht werden. Prüfe im Download-Manager, ob bereits ein Auftrag besteht.</value></data>
+    <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
+    <data name="Itch.Install.Extra" xml:space="preserve"><value>Zusatzdatei</value></data>
+    <data name="Itch.Install.Unsupported" xml:space="preserve"><value>Nicht unterstütztes Paket</value></data>
+    <data name="Itch.Install.SystemWine" xml:space="preserve"><value>System-Wine</value></data>
+    <data name="Itch.Install.NoRunner" xml:space="preserve"><value>Richte vor der Installation eines Windows-Pakets eine Wine- oder Proton-Version ein.</value></data>
+    <data name="Itch.Install.ChooseRunner" xml:space="preserve"><value>Windows-Runner auswählen</value></data>
+    <data name="Itch.Install.ChooseExecutable" xml:space="preserve"><value>Startprogramm des Spiels auswählen</value></data>
+    <data name="Itch.Install.ConfirmExecutable" xml:space="preserve"><value>Dieses Startprogramm verwenden</value></data>
+    <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>Die itch.io-Anmeldung hat sich geändert. Brich den Auftrag ab und wähle das Paket erneut aus.</value></data>
+    <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io hat den Zugriff verweigert oder das ausgewählte Paket ist nicht mehr verfügbar.</value></data>
+    <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>Das ursprüngliche Installationsmedium ist nicht verfügbar oder wurde geändert.</value></data>
+    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>Das Paket ist beschädigt, unvollständig oder enthält kein unterstütztes Startprogramm.</value></data>
+    <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>Der ausgewählte Windows-Runner ist nicht verfügbar.</value></data>
+    <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um ein Startprogramm auszuwählen.</value></data>
 </root>

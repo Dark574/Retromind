@@ -526,8 +526,8 @@ public partial class MainWindowViewModel : ViewModelBase
             GetSettingsVersion: () => _persistence.SettingsVersion,
             SaveStoreMetadataAsync: _persistence.SaveLibraryAsync,
             SaveSettingsOnly: SaveSettingsOnly);
-        (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace);
         _itchWorkflow = storeWorkflowFactory.CreateItch(storeWorkspace);
+        (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace, _itchWorkflow);
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         

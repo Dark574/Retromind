@@ -189,6 +189,7 @@ RUN configure-bookworm-snapshot "$DEBIAN_SNAPSHOT_MAIN" "$DEBIAN_SNAPSHOT_SECURI
        libwayland-egl1 \
        libxkbcommon0 \
        libdecor-0-0 \
+       libsqlite3-0 \
        libsdl2-2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -393,6 +394,7 @@ RUN set -eu; \
     copy_runtime_lib libwayland-egl.so.1; \
     copy_runtime_lib libxkbcommon.so.0; \
     copy_runtime_lib libdecor-0.so.0; \
+    copy_runtime_lib libsqlite3.so.0; \
     copy_runtime_lib libSDL2-2.0.so.0; \
     \
     copy_runtime_lib_with_deps() { \

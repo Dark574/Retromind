@@ -13,7 +13,7 @@ internal enum ItchConnection { SignedOut, Online, Offline, InvalidCredentials }
 internal enum ItchSignInMethod { Browser, PersonalApiKey }
 internal sealed record ItchAccount(ItchConnection Connection, StoreAccountInfo? Profile = null, ItchSignInMethod? SignInMethod = null);
 
-internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
+internal sealed partial class ItchProvider(ItchHostState state, ItchOAuth oauth,
     Func<ItchHostState.Workspace, CancellationToken, Task<IItchButler>> startButler) : IStoreAuthProvider, IStoreLibraryProvider
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -106,15 +106,32 @@ internal sealed class ItchProvider(ItchHostState state, ItchOAuth oauth,
         }
     }, ct);
 
-    public Task SignOutAsync(bool forgetPersistentToken, CancellationToken ct = default) => forgetPersistentToken
-        ? RunAsync((workspace, token) =>
+    public async Task SignOutAsync(bool forgetPersistentToken, CancellationToken ct = default)
+    {
+        if (!forgetPersistentToken)
+            return;
+
+        lock (_downloadsGate)
         {
-            token.ThrowIfCancellationRequested();
-            Interlocked.Increment(ref _accountRevision);
-            workspace.ClearSession();
-            return Task.FromResult(true);
-        }, ct)
-        : Task.CompletedTask;
+            _signingOut++;
+            _activeDownload?.Cancel();
+        }
+        try
+        {
+            await RunAsync((workspace, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref _accountRevision);
+                workspace.ClearSession();
+                return Task.FromResult(true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_downloadsGate)
+                _signingOut--;
+        }
+    }
 
     public async Task<IReadOnlyList<StoreGameRecord>> GetOwnedGamesAsync(CancellationToken ct = default) =>
         (await GetCatalogAsync(null, ct, includeCollections: false).ConfigureAwait(false)).Games.Where(game =>

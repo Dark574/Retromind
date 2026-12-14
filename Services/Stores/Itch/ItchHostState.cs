@@ -83,6 +83,34 @@ internal sealed class ItchHostState(string? stateHome, string portableRoot)
         internal string LogoutMarker => Path.Combine(anchor.Path, "logout-pending");
         private string ApiKeySignInMarker => Path.Combine(PathToSession, "personal-api-key-login");
 
+        internal Guid DownloadSession()
+        {
+            PrepareSession();
+            var session = StoreDirectoryDeletionHelper.CaptureDirectory(PathToSession);
+            var path = Path.Combine(session.Path, "download-session");
+            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(session, path, singleLink: true);
+            if (entry == null)
+            {
+                var id = Guid.NewGuid();
+                StoreDirectoryDeletionHelper.WriteRegularChildAtomically(session, path, stream =>
+                {
+                    stream.Write(id.ToByteArray());
+                    ((FileStream)stream).Flush(flushToDisk: true);
+                }, singleLink: true);
+                LinuxFileSystemHelper.FlushDirectory(session.Path);
+                return id;
+            }
+
+            RequirePrivate(path, FileModePrivate);
+            using var file = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+            if (file.Length != 16)
+                throw new ItchException(ItchFailure.Storage);
+            Span<byte> bytes = stackalloc byte[16];
+            file.ReadExactly(bytes);
+            var existing = new Guid(bytes);
+            return existing != Guid.Empty ? existing : throw new ItchException(ItchFailure.Storage);
+        }
+
         internal void PrepareSession()
         {
             if (!OperatingSystem.IsLinux())

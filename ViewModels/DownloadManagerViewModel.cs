@@ -139,6 +139,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     private bool CanRetry() => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Retry) &&
         (selected.Job.State is DownloadState.Failed or DownloadState.WaitingForSpace or DownloadState.WaitingForGame ||
+            selected.Job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
             DownloadManagerService.CanRetryCancelledInstaller(selected.Job)) &&
         (selected.Job.ArchiveDownload == null ||
             !DownloadManagerService.NeedsArchiveRetryApproval(selected.Job, _manager.CurrentGogArchiveTarget));
@@ -302,11 +303,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
-        public string Store => Job.Store == DownloadStore.Gog ? "GOG" : "Epic Games";
+        public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
         public string Kind => Job.Kind == DownloadKind.OfflineInstaller
             ? T("Downloads.OfflineInstaller", "Offline installer") + (Job.Platform == "windows" ? " · Windows" : " · Linux")
             : Job.RepairRequested ? Retromind.Resources.DownloadStrings.Repair
-                : Job.InstallRequested ? Retromind.Resources.DownloadStrings.Install
+                : Job.InstallRequested || Job.Kind == DownloadKind.Installation ? Retromind.Resources.DownloadStrings.Install
                 : T("Downloads.Update", "Update");
         public string Status => T("Downloads.State." + Job.State, Job.State.ToString());
         public string? Reason

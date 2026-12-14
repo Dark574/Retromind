@@ -4,11 +4,12 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Retromind.Models;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
-internal enum DownloadStore { Gog, Epic }
-internal enum DownloadKind { Update, OfflineInstaller }
+internal enum DownloadStore { Gog, Epic, Itch }
+internal enum DownloadKind { Update, OfflineInstaller, Installation }
 internal enum DownloadState
 {
     Queued, WaitingForWindow, WaitingForSpace, WaitingForGame, Downloading, Paused,
@@ -24,7 +25,8 @@ internal enum DownloadReason
     GogInstallerLinkRejected, GogNetworkInactivity, GogChecksumUnavailable, GogChecksumInvalid,
     NetworkFailure, ArchiveVolumeMissing, ArchiveVolumeDifferent, ArchiveVolumeUnverified, ArchiveTransferFailed, ArchiveSpace, ProviderCheckFailed,
     UpdatePendingAfterRepair, SharedInstallDirectory, ArchiveTargetChanged, GogOfferChanged, GogRateLimited,
-    ArchiveAssignmentRequired, ArchiveBusy
+    ArchiveAssignmentRequired, ArchiveBusy, ItchAccountChanged, ItchDownloadDenied, ItchTargetUnavailable, ItchInvalidPackage,
+    ItchRunnerUnavailable, ItchLaunchChoice
 }
 
 internal sealed record DownloadJob(
@@ -39,7 +41,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedOriginalInstall? PreparedOriginals = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedDlcApprovals? PreparedDlcs = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledArchiveGeneration = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledArchiveGeneration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchDownloadPlan? Itch = null)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target

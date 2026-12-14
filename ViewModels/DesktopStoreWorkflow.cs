@@ -50,9 +50,9 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
     internal event Action<InstalledGameVersion>? InstallationApplied;
 
     protected async Task<bool> SaveInstalledGameAsync(MediaItem item, InstalledGameVersion installed, Action? release = null,
-        Action<InstalledGameVersion>? onApplied = null)
+        Action<InstalledGameVersion>? onApplied = null, Guid? installationToken = null)
     {
-        StampInstallation(item);
+        StampInstallation(item, installationToken);
         var proof = StoreInstallationReceipt.Read(item);
         if (proof != null && release != null)
             Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
@@ -65,9 +65,9 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
         return saved;
     }
 
-    protected void StampInstallation(MediaItem item)
+    protected void StampInstallation(MediaItem item, Guid? installationToken = null)
     {
-        item.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = Guid.NewGuid().ToString("N");
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = (installationToken ?? Guid.NewGuid()).ToString("N");
         Workspace.MarkLibraryDirty();
     }
 
@@ -75,7 +75,8 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
     protected Task RefreshItemPresentationAsync(MediaNode node) => Workspace.RefreshItemAsync(node);
 
     internal static bool ShouldOfferInstallForItem(MediaItem? item) =>
-        GogMediaItemStateHelper.ShouldOfferInstall(item) || EpicMediaItemStateHelper.ShouldOfferInstall(item);
+        GogMediaItemStateHelper.ShouldOfferInstall(item) || EpicMediaItemStateHelper.ShouldOfferInstall(item) ||
+        DesktopItchWorkflow.ShouldOfferInstall(item);
 
     protected static string T(string key, string fallback) => ViewModelBase.T(key, fallback);
     protected static string OperationSavePendingMessage() => DesktopPersistenceCoordinator.OperationSavePendingMessage();

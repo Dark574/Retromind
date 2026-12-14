@@ -19,7 +19,10 @@ internal enum ItchRpcMethod
     Bundles,
     BundleGames,
     Collections,
-    CollectionGames
+    CollectionGames,
+    Game,
+    Ownership,
+    Uploads
 }
 
 internal interface IItchButler : IAsyncDisposable
@@ -130,6 +133,9 @@ internal sealed class ItchButler : IItchButler
             ItchRpcMethod.BundleGames => "Fetch.BundleGames",
             ItchRpcMethod.Collections => "Fetch.ProfileCollections",
             ItchRpcMethod.CollectionGames => "Fetch.Collection.Games",
+            ItchRpcMethod.Game => "Fetch.Game",
+            ItchRpcMethod.Ownership => "Fetch.GameOwnership",
+            ItchRpcMethod.Uploads => "Fetch.GameUploads",
             _ => throw new ArgumentOutOfRangeException(nameof(method))
         };
         var request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method = name, @params = parameters ?? new { } });

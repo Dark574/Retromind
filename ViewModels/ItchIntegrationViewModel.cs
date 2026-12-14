@@ -166,6 +166,9 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
         ItchFailure.CollectionsDenied => T("Itch.Collections.Denied", "itch.io denied this session access to some collection contents."),
         ItchFailure.Offline => T("Itch.Error.Offline", "itch.io is currently unreachable."),
         ItchFailure.Authorization => T("Itch.Error.Authorization", "The browser sign-in did not complete. Try signing in again."),
+        ItchFailure.AccountChanged => T("Downloads.Reason.ItchAccountChanged", "The itch.io sign-in changed. Cancel this order and select the package again."),
+        ItchFailure.TargetUnavailable => T("Downloads.Reason.ItchTargetUnavailable", "The original installation volume is unavailable or has changed."),
+        ItchFailure.DownloadDenied => T("Downloads.Reason.ItchDownloadDenied", "itch.io denied access or the selected package is no longer available."),
         _ => T("Itch.Error.Catalog", "The itch.io operation could not be completed.")
     };
 }

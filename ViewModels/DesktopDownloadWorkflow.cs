@@ -21,7 +21,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     IErrorService errors,
     GogArchiveInventory? gogArchive = null,
     LibraryHealthService? libraryHealth = null,
-    MetadataBackupService? metadataBackups = null)
+    MetadataBackupService? metadataBackups = null,
+    DesktopItchWorkflow? itch = null)
 {
     private CancellationTokenSource? _checkCancellation;
     private Task _enqueueKnown = Task.CompletedTask;
@@ -268,6 +269,9 @@ internal sealed partial class DesktopDownloadWorkflow(
             var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
             if (item == null || workspace.FindParentNode(item) == null)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);
+            if (job.Store == DownloadStore.Itch)
+                return itch != null ? await itch.ExecuteInstallAsync(item, execution, ct)
+                    : new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);
             var gameId = job.Store == DownloadStore.Gog
                 ? GogMediaItemStateHelper.TryGetGameId(item)
                 : EpicMediaItemStateHelper.TryGetGameId(item);

@@ -15,7 +15,13 @@ internal enum ItchFailure
     Forbidden,
     CollectionsDenied,
     Offline,
-    Catalog
+    Catalog,
+    AccountChanged,
+    DownloadDenied,
+    TargetUnavailable,
+    InsufficientSpace,
+    InvalidPackage,
+    TargetOccupied
 }
 
 // RPC errors, URLs and HTTP response bodies can contain credentials. Keep this boundary opaque.

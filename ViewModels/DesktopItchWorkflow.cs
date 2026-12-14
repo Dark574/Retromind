@@ -15,7 +15,8 @@ using Retromind.Views;
 
 namespace Retromind.ViewModels;
 
-internal sealed class DesktopItchWorkflow(DesktopStoreWorkspace workspace, ItchProvider? provider, ScrapedAssetImporter? assets)
+internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspace, ItchProvider? provider, ScrapedAssetImporter? assets,
+    Retromind.Services.Downloads.DownloadManagerService downloads)
     : DesktopStoreWorkflow(workspace)
 {
     internal bool CanLink(MediaItem? item) => item != null && !IsLaunchInProgress && !IsMultiSelectModeActive &&

@@ -349,6 +349,10 @@ cp -a "$WORK_DIR/vlc/lib" "$APPDIR/usr/lib/vlc/"
 if [ -d "$WORK_DIR/runtime-libs" ]; then
   cp -a "$WORK_DIR/runtime-libs/." "$APPDIR/usr/lib/" || true
 fi
+if [ ! -f "$APPDIR/usr/lib/libsqlite3.so.0" ]; then
+  echo "ERROR: The read-only itch.io SQLite runtime was not exported by the builder image."
+  exit 1
+fi
 
 echo "[6/8] Copy themes and app metadata..."
 THEMES_SOURCE_DIR="$PROJECT_ROOT/Themes"

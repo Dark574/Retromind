@@ -2216,7 +2216,28 @@ preferences are ignored.
 
 Imported or explicitly linked items keep collection IDs and access evidence from that import. Private collection
 titles stay in the host cache and in the picker. Membership changes on itch.io never delete a local library item.
-Later installation must verify the available uploads and access for the current account.
+
+### itch.io package transfers and installation
+
+The package picker uses Butler's read-only game, ownership and upload RPCs. The queue records the exact upload and
+optional Wharf build, OS, account, private login session ID and target directory identity. The persistent session ID
+retires with the account directory. Each transfer checks the active Butler profile and package again before using
+SQLite to read that profile's key from Butler's pinned schema. SQLite opens read-only under the existing private
+workspace lease and observes its WAL. Local sign-out cancels an active transfer and old jobs cannot authenticate
+with a subsequent login. Only the API origin receives the Authorization header.
+
+The common Download Manager owns transfer interruption, rate limits, scheduling and the start of the critical
+installation phase. Retromind resumes only when the representation URI and strong ETag agree with the partial
+file's record and the ranged response proves its exact offset, length and total. Partial records hold identity hashes,
+never URLs. A missing or changed validator starts a fresh full response. A completed local package has a SHA-256
+receipt. The hash identifies the downloaded bytes and is checked again before extraction.
+
+ZIP and TAR.GZ archives are extracted into a job-owned sibling directory on the selected library volume, with
+bounded archive metadata and output, regular files and directories only, and no path traversal. A validated launch
+target and credential-free receipt are published with the directory using a no-replacement rename. All launch paths
+remain relative to the library. Restart can recover that exact publication before touching any source package. The
+ordinary store persistence handoff releases temporary downloads after the matching library installation is durable.
+The extractor consumes a verified local file, which can later come from a separately managed offline archive.
 
 ## Automated tests
 

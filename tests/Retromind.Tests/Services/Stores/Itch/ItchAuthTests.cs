@@ -299,6 +299,72 @@ public sealed class ItchAuthTests : IDisposable
         Assert.False(Directory.Exists(portable));
     }
 
+    [Fact]
+    public async Task BundleWithoutClaimNeverListsUploadsOrAuthorizesTransfer()
+    {
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
+        using (var workspace = state.Open())
+            workspace.PrepareSession();
+        using var http = new HttpClient(new TokenEndpoint(_ => throw new InvalidOperationException()));
+        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException()),
+            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) =>
+                Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+                {
+                    ItchRpcMethod.Profiles => new { profiles = new[] { new { id = 42, lastConnected = "before" } } },
+                    ItchRpcMethod.UseSavedLogin => new { profile = new { id = 42, lastConnected = "after" } },
+                    ItchRpcMethod.Ownership => new { owned = true, bundleId = 12L, source = "bundle" },
+                    ItchRpcMethod.Game => new { game = new { id = 101, type = "default", url = "https://example.itch.io/local" } },
+                    _ => throw new InvalidOperationException("Unexpected RPC in unclaimed bundle fixture.")
+                })))));
+        var packages = await provider.GetPackagesAsync(101, default);
+        Assert.True(packages.RequiresClaim);
+        Assert.Empty(packages.Uploads);
+        Assert.Equal("https://example.itch.io/local", packages.StorePage?.AbsoluteUri);
+        var plan = new ItchDownloadPlan(42, packages.Session, 201, null, Guid.NewGuid(), 1, 0, 0, null);
+        var failure = await Assert.ThrowsAsync<ItchException>(() => provider.WithDownloadCredentialAsync<bool>(101, plan,
+            "linux", (_, _, _) => throw new InvalidOperationException("A bundle must never transfer."), default));
+        Assert.Equal(ItchFailure.DownloadDenied, failure.Failure);
+    }
+
+    [Fact]
+    public async Task LogoutCancelsAnActiveTransferAndBlocksAnOrderFromTheRetiredSession()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
+        Guid session;
+        using (var workspace = state.Open())
+        {
+            session = workspace.DownloadSession();
+            ItchDownloadCredentialTests.CreateProfile(workspace.Database);
+        }
+        using var http = new HttpClient(new TokenEndpoint(_ => throw new InvalidOperationException()));
+        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException()),
+            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) =>
+                Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+                {
+                    ItchRpcMethod.Profiles => new { profiles = new[] { new { id = 42, lastConnected = "before" } } },
+                    ItchRpcMethod.UseSavedLogin => new { profile = new { id = 42, lastConnected = "after" } },
+                    ItchRpcMethod.Ownership => new { downloadKeyId = 300L, source = "download_key" },
+                    ItchRpcMethod.Game => new { game = new { id = 101, type = "default" } },
+                    ItchRpcMethod.Uploads => new { uploads = new[] { new { id = 201, filename = "sample.zip", storage = "hosted", platforms = new { linux = "amd64" } } } },
+                    _ => throw new InvalidOperationException("Unexpected RPC in transfer fixture.")
+                })))));
+        var plan = new ItchDownloadPlan(42, session, 201, null, Guid.NewGuid(), 1, 0, 0, null);
+        var transferring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = provider.WithDownloadCredentialAsync<bool>(101, plan, "linux", async (credential, key, token) =>
+        {
+            Assert.Equal("fixture-transfer-key", credential);
+            Assert.Equal(300L, key);
+            transferring.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return true;
+        }, timeout.Token);
+        await transferring.Task.WaitAsync(timeout.Token);
+        await provider.SignOutAsync(true, timeout.Token);
+        Assert.Equal(ItchFailure.AccountChanged, (await Assert.ThrowsAsync<ItchException>(() => active)).Failure);
+        Assert.False(await provider.IsDownloadSessionCurrentAsync(plan, timeout.Token));
+    }
+
     [Theory]
     [InlineData((int)ItchFailure.InvalidCredentials)]
     [InlineData((int)ItchFailure.Forbidden)]

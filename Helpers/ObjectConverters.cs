@@ -155,7 +155,8 @@ public static class ObjectConverters
         new FuncValueConverter<MediaItem?, bool>(item =>
         {
             return GogMediaItemStateHelper.CanInstallWithRetromind(item) ||
-                   EpicMediaItemStateHelper.CanInstallWithRetromind(item);
+                   EpicMediaItemStateHelper.CanInstallWithRetromind(item) ||
+                   Retromind.ViewModels.DesktopItchWorkflow.ShouldOfferInstall(item);
         });
 
     public static readonly IValueConverter StoreMenuVisible =
