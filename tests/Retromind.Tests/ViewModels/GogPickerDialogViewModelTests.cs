@@ -78,6 +78,50 @@ public sealed class GogPickerDialogViewModelTests
     }
 
     [Fact]
+    public void ItchOwnedAndBundlesFilterUsesAvailabilityAndKeepsHiddenSelections()
+    {
+        var collection = new StoreGameCollection(10, "Collection", false);
+        StoreGameRecord[] games =
+        [
+            new("itch", "1", "A owned", null, null) { Availability = StoreGameAvailability.Owned },
+            new("itch", "2", "B owned in collection", null, null)
+            {
+                Availability = StoreGameAvailability.Owned | StoreGameAvailability.InCollection,
+                Collections = [collection]
+            },
+            new("itch", "3", "C unclaimed bundle title", null, null) { Availability = StoreGameAvailability.UnclaimedBundle },
+            new("itch", "4", "D free in collection", null, null)
+            {
+                Availability = StoreGameAvailability.Free | StoreGameAvailability.InCollection,
+                Collections = [collection]
+            },
+            new("itch", "5", "E paid in collection", null, null)
+            {
+                Availability = StoreGameAvailability.InCollection,
+                Collections = [collection]
+            }
+        ];
+        using var picker = new GogPickerDialogViewModel(games, new HashSet<string>(), new Dictionary<string, int>(),
+            providerId: StoreProviderIds.Itch, providerDisplayName: "itch.io");
+        var all = picker.CollectionFilters[0];
+        var ownedAndBundles = picker.CollectionFilters[1];
+        Assert.True(picker.ShowCollectionFilter);
+        Assert.Same(all, picker.SelectedCollectionFilter);
+        Assert.True(ownedAndBundles.OwnedAndBundlesOnly);
+        Assert.Equal(collection.Id, picker.CollectionFilters[2].CollectionId);
+        Assert.Equal(["1", "2", "3", "4", "5"], picker.FilteredGames.Select(game => game.StoreGameId));
+
+        Assert.Single(picker.FilteredGames, game => game.StoreGameId == "4").IsSelected = true;
+        picker.SelectedCollectionFilter = ownedAndBundles;
+        Assert.Equal(["1", "2", "3"], picker.FilteredGames.Select(game => game.StoreGameId));
+        Assert.Equal("4", Assert.Single(picker.GetSelectedGames()).StoreGameId);
+
+        picker.SelectAllFilteredCommand.Execute(null);
+        picker.SelectedCollectionFilter = all;
+        Assert.Equal(["1", "2", "3", "4"], picker.GetSelectedGames().Select(game => game.StoreGameId));
+    }
+
+    [Fact]
     public void SingleSelection_SelectingAnotherGameClearsPreviousSelection()
     {
         StoreGameRecord[] games =

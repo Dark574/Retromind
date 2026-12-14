@@ -33,7 +33,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
 
     public RangeObservableCollection<GogPickerGameEntry> FilteredGames { get; } = new();
     public IReadOnlyList<StoreCollectionFilterOption> CollectionFilters { get; }
-    public bool ShowCollectionFilter => CollectionFilters.Count > 1;
+    public bool ShowCollectionFilter => CollectionFilters.Any(option => option.CollectionId.HasValue);
     public string CollectionFilterLabel => T("Itch.Picker.CollectionFilter", "Filter by collection");
 
     public string DialogTitleText => _singleSelection
@@ -144,6 +144,8 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
 
         CollectionFilters = _isItch
             ? [new StoreCollectionFilterOption(null, T("Itch.Picker.AllGames", "All games")),
+                new StoreCollectionFilterOption(null, T("Itch.Picker.OwnedAndBundles", "Owned and bundled games only"))
+                { OwnedAndBundlesOnly = true },
                 .. _allEntries.SelectMany(entry => entry.Game.Collections)
                     .DistinctBy(collection => collection.Id)
                     .OrderBy(collection => collection.Title, StringComparer.CurrentCultureIgnoreCase)
@@ -255,7 +257,10 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         if (OnlyNewInNode)
             query = query.Where(entry => !entry.ExistsInTargetNode);
 
-        if (SelectedCollectionFilter?.CollectionId is { } collectionId)
+        if (SelectedCollectionFilter is { OwnedAndBundlesOnly: true })
+            query = query.Where(entry => entry.Game.Availability.HasFlag(StoreGameAvailability.Owned) ||
+                                         entry.Game.Availability.HasFlag(StoreGameAvailability.UnclaimedBundle));
+        else if (SelectedCollectionFilter?.CollectionId is { } collectionId)
             query = query.Where(entry => entry.Game.Collections.Any(collection => collection.Id == collectionId));
 
         var filter = SearchText?.Trim();
@@ -291,7 +296,10 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
 
 }
 
-public sealed record StoreCollectionFilterOption(long? CollectionId, string Label);
+public sealed record StoreCollectionFilterOption(long? CollectionId, string Label)
+{
+    internal bool OwnedAndBundlesOnly { get; init; }
+}
 
 public partial class GogPickerGameEntry : ObservableObject
 {

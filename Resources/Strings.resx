@@ -3910,6 +3910,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Availability.Collection" xml:space="preserve"><value>In a collection</value></data>
     <data name="Itch.Picker.CollectionFilter" xml:space="preserve"><value>Filter by collection</value></data>
     <data name="Itch.Picker.AllGames" xml:space="preserve"><value>All games</value></data>
+    <data name="Itch.Picker.OwnedAndBundles" xml:space="preserve"><value>Owned and bundled games only</value></data>
     <data name="Itch.Picker.SelectAllShown" xml:space="preserve"><value>Select all shown</value></data>
     <data name="Itch.Collections.Private" xml:space="preserve"><value>{0} (private)</value></data>
     <data name="Itch.Collections.Denied" xml:space="preserve"><value>itch.io denied this session access to some collection contents.</value></data>

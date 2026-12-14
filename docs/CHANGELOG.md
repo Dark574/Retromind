@@ -10,6 +10,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Filter the itch.io import list to show owned and bundle games only, while keeping your selections.
 - Sign in to itch.io under Integrations to import or link owned and bundle titles. The picker shows ownership, unclaimed bundles, and free listings. When itch.io grants access to collection contents, you can filter by collection while keeping your selections across views.
 - Sign in with a personal itch.io API key to include accessible public and private collections in the import picker. Integrations shows your current sign-in method.
 - Pause Download Manager transfers while playing any tracked title or only titles selected in the media editor. Transfers resume when the last eligible game exits and the queue can run.
