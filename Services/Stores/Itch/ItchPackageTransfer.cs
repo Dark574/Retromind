@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -21,6 +22,11 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 {
     internal const long MaxPackageBytes = 128L * 1024 * 1024 * 1024;
     private const int ProbeBytes = 16 * 1024;
+    private const string ItchMirrorHost = "itchio-mirror.cb031a832f44726753d6267436f3b414.r2.cloudflarestorage.com";
+    private static readonly string[] PresignParameters =
+    [
+        "X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders"
+    ];
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(45);
 
     internal static ItchPackageTransfer Shared { get; } = new(new HttpClient(new SocketsHttpHandler
@@ -102,21 +108,16 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 
     internal async Task<ItchLocalPackage> DownloadAsync(StoreDirectoryDeletionHelper.DirectoryIdentity workspace,
         ItchDownloadPlan plan, long? downloadKey, string credential, long bytesPerSecond, Action<DownloadProgress> progress,
-        CancellationToken ct)
+        CancellationToken ct, Action<string>? reportRestart = null)
     {
         var path = Path.Combine(workspace.Path, "package");
         var identityPath = Path.Combine(workspace.Path, "partial.json");
         try
         {
-            using var initial = await OpenAsync(ArtifactAddress(plan.UploadId, plan.BuildId, downloadKey), credential, null, null, ct)
+            var address = ArtifactAddress(plan.UploadId, plan.BuildId, downloadKey);
+            using var initial = await OpenAsync(address, credential, null, null, ct)
                 .ConfigureAwait(false);
-            if (initial.StatusCode != HttpStatusCode.OK || initial.Content.Headers.ContentRange != null ||
-                HasNonIdentityEncoding(initial.Content.Headers))
-                throw new ItchException(ItchFailure.InvalidPackage);
-
-            var expected = initial.Content.Headers.ContentLength;
-            if (expected is <= 0 or > MaxPackageBytes)
-                throw new ItchException(ItchFailure.InvalidPackage);
+            var expected = GetFullLength(initial);
 
             var observed = GetIdentity(initial, expected);
             var prior = ReadRecord<PartialIdentity>(workspace, identityPath);
@@ -126,30 +127,53 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
 
             long offset = 0;
             HttpResponseMessage? partial = null;
-            if (observed != null && observed == prior && file.Length > 0 && file.Length <= observed.Length)
-            {
-                offset = file.Length;
-                if (offset < observed.Length)
-                {
-                    var tag = initial.Headers.ETag!;
-                    partial = await OpenAsync(initial.RequestMessage!.RequestUri!, credential, new RangeHeaderValue(offset, null), tag, ct)
-                        .ConfigureAwait(false);
-                    if (!IsValidRange(partial, observed, offset))
-                    {
-                        partial.Dispose();
-                        partial = null;
-                        offset = 0;
-                    }
-                }
-            }
-
+            HttpResponseMessage? replacement = null;
+            string? restart = null;
             try
             {
+                if (file.Length > 0)
+                {
+                    restart = GetRestartReason(initial, observed, prior, file.Length);
+                    if (restart == null)
+                    {
+                        offset = file.Length;
+                        if (offset < observed!.Length)
+                        {
+                            var tag = initial.Headers.ETag!;
+                            var range = new RangeHeaderValue(offset, null);
+                            try
+                            {
+                                partial = await OpenAsync(initial.RequestMessage!.RequestUri!, credential, range, tag, ct)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (ItchException exception) when (exception.Failure == ItchFailure.DownloadDenied &&
+                                !IsApiOrigin(initial.RequestMessage!.RequestUri!))
+                            {
+                                // The CDN link can expire between reading the headers and requesting the range.
+                                partial = await OpenAsync(address, credential, range, tag, ct).ConfigureAwait(false);
+                            }
+                            restart = GetRangeRestartReason(partial, observed, offset);
+                            if (restart != null)
+                            {
+                                partial.Dispose();
+                                partial = null;
+                                offset = 0;
+                                initial.Dispose();
+                                replacement = await OpenAsync(address, credential, null, null, ct).ConfigureAwait(false);
+                                expected = GetFullLength(replacement);
+                                observed = GetIdentity(replacement, expected);
+                            }
+                        }
+                    }
+                }
+
                 if (offset == 0)
                 {
                     // Retire the bytes before publishing the identity of a new representation.
                     file.SetLength(0);
                     file.Flush(flushToDisk: true);
+                    if (restart != null)
+                        reportRestart?.Invoke(restart);
                     if (observed != null)
                         WriteRecord(workspace, identityPath, observed);
                     else
@@ -165,7 +189,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
                         throw new ItchException(ItchFailure.InsufficientSpace);
                     file.Position = offset;
                     var limit = expected ?? Math.Min(MaxPackageBytes, available - StoreDiskSpaceHelper.FreeSpaceReserveBytes);
-                    await CopyAsync(partial ?? initial, file, offset, expected, limit, bytesPerSecond, progress, ct).ConfigureAwait(false);
+                    await CopyAsync(partial ?? replacement ?? initial, file, offset, expected, limit, bytesPerSecond, progress, ct).ConfigureAwait(false);
                 }
 
                 if (file.Length <= 0 || expected != null && file.Length != expected)
@@ -181,6 +205,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             finally
             {
                 partial?.Dispose();
+                replacement?.Dispose();
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -213,8 +238,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.AcceptEncoding.ParseAdd("identity");
             request.Headers.UserAgent.ParseAdd("Retromind/itch.io");
-            if (Uri.Compare(address, api, UriComponents.SchemeAndServer, UriFormat.Unescaped,
-                    StringComparison.OrdinalIgnoreCase) == 0)
+            if (IsApiOrigin(address))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
             else if (Uri.UnescapeDataString(address.PathAndQuery).Contains(credential, StringComparison.Ordinal))
                 throw new ItchException(ItchFailure.DownloadDenied);
@@ -272,22 +296,85 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api)
         throw new ItchException(ItchFailure.DownloadDenied);
     }
 
+    private static long? GetFullLength(HttpResponseMessage response)
+    {
+        var headers = response.Content.Headers;
+        if (response.StatusCode != HttpStatusCode.OK || headers.ContentRange != null || HasNonIdentityEncoding(headers) ||
+            headers.ContentLength is <= 0 or > MaxPackageBytes)
+            throw new ItchException(ItchFailure.InvalidPackage);
+        return headers.ContentLength;
+    }
+
+    private bool IsApiOrigin(Uri address) => Uri.Compare(address, api, UriComponents.SchemeAndServer,
+        UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
     private static PartialIdentity? GetIdentity(HttpResponseMessage response, long? length)
     {
         return response.Headers.ETag is { IsWeak: false, Tag: not "*" } etag && length is > 0 &&
                response.RequestMessage?.RequestUri is { } uri
-            ? new PartialIdentity(StoreInstallationReceipt.Hash(uri.AbsoluteUri),
-                StoreInstallationReceipt.Hash(etag.ToString()), length.Value)
+            ? new PartialIdentity(GetResourceHash(uri), StoreInstallationReceipt.Hash(etag.ToString()), length.Value)
             : null;
     }
 
-    private static bool IsValidRange(HttpResponseMessage response, PartialIdentity identity, long start)
+    private static string GetResourceHash(Uri uri)
     {
+        // This is the verified itch.io R2 mirror. Its SigV4 fields authorize a GET on the object
+        // named by the origin and path. Keep every other parameter, including versionId and partNumber.
+        if (uri.IdnHost != ItchMirrorHost || uri.Query.Length == 0)
+            return StoreInstallationReceipt.Hash(uri.AbsoluteUri);
+
+        var resourceParameters = new List<string>();
+        var signature = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var parameter in uri.Query[1..].Split('&'))
+        {
+            var equals = parameter.IndexOf('=');
+            if (equals < 0 || !PresignParameters.Contains(parameter[..equals], StringComparer.Ordinal))
+                resourceParameters.Add(parameter);
+            else if (!signature.TryAdd(parameter[..equals], parameter[(equals + 1)..]) || equals == parameter.Length - 1)
+                return StoreInstallationReceipt.Hash(uri.AbsoluteUri);
+        }
+        if (signature.Count != PresignParameters.Length || signature["X-Amz-Algorithm"] != "AWS4-HMAC-SHA256" ||
+            signature["X-Amz-SignedHeaders"] != "host")
+            return StoreInstallationReceipt.Hash(uri.AbsoluteUri);
+
+        var objectUri = uri.GetLeftPart(UriPartial.Path);
+        if (resourceParameters.Count != 0)
+            objectUri += "?" + string.Join('&', resourceParameters);
+        return StoreInstallationReceipt.Hash(objectUri);
+    }
+
+    private static string? GetRestartReason(HttpResponseMessage response, PartialIdentity? current, PartialIdentity? prior, long offset)
+    {
+        if (response.Content.Headers.ContentLength == null)
+            return "The server did not provide the package size.";
+        if (current == null)
+            return "The server did not provide a strong ETag.";
+        if (prior == null)
+            return "The saved bytes have no verified package identity.";
+        if (prior.Resource != current.Resource)
+            return "The artifact resource changed or its identity could not be verified.";
+        if (prior.Length != current.Length)
+            return "The package size changed.";
+        if (prior.Validator != current.Validator)
+            return "The package ETag changed.";
+        return offset > current.Length ? "The saved bytes exceed the package size." : null;
+    }
+
+    private static string? GetRangeRestartReason(HttpResponseMessage response, PartialIdentity identity, long start)
+    {
+        if (response.StatusCode == HttpStatusCode.OK)
+            return "The server returned a full response instead of the requested byte range (HTTP 200).";
+        if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+            return "The server rejected the requested byte range (HTTP 416).";
         var headers = response.Content.Headers;
-        return response.StatusCode == HttpStatusCode.PartialContent && !HasNonIdentityEncoding(headers) &&
-               headers.ContentRange is { Unit: "bytes" } range && range.From == start && range.To == identity.Length - 1 &&
-               range.Length == identity.Length && headers.ContentLength == identity.Length - start &&
-               GetIdentity(response, range.Length) == identity;
+        if (response.StatusCode != HttpStatusCode.PartialContent || HasNonIdentityEncoding(headers) ||
+            headers.ContentRange is not { Unit: "bytes" } range || range.From != start || range.To != identity.Length - 1 ||
+            range.Length != identity.Length || headers.ContentLength != identity.Length - start)
+            return "The range response did not confirm the requested byte offset and package size.";
+        var current = GetIdentity(response, range.Length);
+        if (current == null || current.Validator != identity.Validator)
+            return "The range response did not confirm the original strong ETag.";
+        return current.Resource != identity.Resource ? "The range response came from a different artifact resource." : null;
     }
 
     private static bool HasNonIdentityEncoding(HttpContentHeaders headers) =>

@@ -266,7 +266,16 @@ internal sealed partial class DesktopItchWorkflow
         {
             package = await provider.WithDownloadCredentialAsync(operation.GameId, operation.Plan, execution.Job.Platform!,
                 (key, downloadKey, token) => ItchPackageTransfer.Shared.DownloadAsync(work, operation.Plan, downloadKey, key,
-                    execution.Settings.BytesPerSecond, execution.Progress, token), ct);
+                    execution.Settings.BytesPerSecond, execution.Progress, token, reason =>
+                    {
+                        try
+                        {
+                            errors.Report(new ErrorReport("Itch.DownloadRestarted", ErrorSeverity.Diagnostic,
+                                nameof(ItchPackageTransfer), $"The itch.io download restarted from byte zero. {reason}",
+                                CorrelationId: execution.Job.Id.ToString("N")));
+                        }
+                        catch { /* Diagnostics must not interrupt a download. */ }
+                    }), ct);
         }
         if (!await provider.IsDownloadSessionCurrentAsync(operation.Plan, ct))
             throw new ItchException(ItchFailure.AccountChanged);

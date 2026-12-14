@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
+using Retromind.Services;
 using Retromind.Services.Scrapers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Itch;
@@ -16,7 +17,7 @@ using Retromind.Views;
 namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspace, ItchProvider? provider, ScrapedAssetImporter? assets,
-    Retromind.Services.Downloads.DownloadManagerService downloads)
+    Retromind.Services.Downloads.DownloadManagerService downloads, IErrorService errors)
     : DesktopStoreWorkflow(workspace)
 {
     internal bool CanLink(MediaItem? item) => item != null && !IsLaunchInProgress && !IsMultiSelectModeActive &&

@@ -26,7 +26,7 @@ public sealed class DesktopStoreWorkflowFactory(
     ScrapedAssetImporter? assetImporter = null)
 {
     internal DesktopItchWorkflow CreateItch(DesktopStoreWorkspace workspace) =>
-        new(workspace, providers.TryGetProvider(StoreProviderIds.Itch, out var itch) ? itch as ItchProvider : null, assetImporter, downloadManager);
+        new(workspace, providers.TryGetProvider(StoreProviderIds.Itch, out var itch) ? itch as ItchProvider : null, assetImporter, downloadManager, errors);
 
     internal (DesktopGogWorkflow Gog, DesktopEpicWorkflow Epic, DesktopDownloadWorkflow Downloads)
         Create(DesktopStoreWorkspace workspace, DesktopItchWorkflow? itch = null)

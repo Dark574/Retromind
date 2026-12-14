@@ -2234,10 +2234,15 @@ endpoint. Native Linux packages are listed before other selectable packages and 
 numerically within each group. All uploads remain visible.
 
 The common Download Manager owns transfer interruption, rate limits, scheduling and the start of the critical
-installation phase. Retromind resumes only when the representation URI and strong ETag agree with the partial
-file's record and the ranged response proves its exact offset, length and total. Partial records hold identity hashes,
-never URLs. A missing or changed validator starts a fresh full response. A completed local package has a SHA-256
-receipt. The hash identifies the downloaded bytes and is checked again before extraction.
+installation phase. The verified itch.io Cloudflare R2 mirror issues short-lived SigV4 GET URLs for both hosted and
+Wharf packages. Only the six observed signature parameters on that mirror are excluded from the resource hash.
+The origin, object path and other query parameters, including version and part selectors, still bind the identity.
+Other URLs keep their full identity. Retromind checks the saved strong ETag and total size before sending `If-Range`
+and validates the returned ETag, resource and exact `Content-Range` before appending. The mirror can return `206`
+even with a mismatched `If-Range`. A denied range request to the CDN can resolve a fresh URL once. Any range that
+cannot prove continuity is discarded and the restarted transfer is recorded in diagnostics. Partial records hold
+hashes of resource identity and ETag, plus the total size. A pre-existing partial whose record used a different,
+full signed URL needs a fresh transfer. A completed local package has a SHA-256 receipt and extraction checks it again.
 
 ZIP, TAR (raw, gzip, bzip2 and xz), 7z and single-volume RAR archives are extracted into a job-owned sibling
 directory on the selected library volume. The archive reader process uses the AppImage's existing libarchive
