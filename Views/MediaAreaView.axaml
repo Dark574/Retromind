@@ -294,6 +294,9 @@
                         <MenuItem Header="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportGogText}"
                                   Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportGogCommand}"
                                   CommandParameter="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectedNode}" />
+                        <MenuItem Header="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportItchText}"
+                                  Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ImportItchCommand}"
+                                  CommandParameter="{Binding Node}" />
                     </MenuItem>
                     <Separator />
                     <MenuItem Header="{x:Static p:Strings.Metadata_SearchMetadataAll}"

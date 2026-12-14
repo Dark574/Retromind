@@ -667,17 +667,22 @@
                                     <TextBlock Text="{Binding SignInMethodText}" IsVisible="{Binding HasSignInMethod}"
                                                TextWrapping="Wrap" Opacity="0.7" />
                                     <ProgressBar IsIndeterminate="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Height="3" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsVisible="{Binding ShowSignInMethods}">
+                                        <StackPanel Spacing="8">
+                                            <Button Content="{Binding SignInText}" Command="{Binding SignInCommand}" />
+                                            <TextBlock Text="{Binding BrowserSignInHint}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Spacing="8">
+                                            <Button Content="{Binding ChooseApiKeyText}" Command="{Binding ToggleApiKeyFormCommand}" />
+                                            <TextBlock Text="{Binding ApiKeyHint}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
                                     <WrapPanel Orientation="Horizontal">
-                                        <Button Content="{Binding SignInText}" Command="{Binding SignInCommand}"
-                                                IsVisible="{Binding ShowSignInMethods}" Margin="0,0,8,4" />
-                                        <Button Content="{Binding ChooseApiKeyText}" Command="{Binding ToggleApiKeyFormCommand}"
-                                                IsVisible="{Binding ShowSignInMethods}" Margin="0,0,8,4" />
                                         <Button Content="{Binding RefreshText}" Command="{Binding RefreshCommand}" Margin="0,0,8,4" />
                                         <Button Content="{Binding SignOutText}" Command="{Binding SignOutCommand}" Margin="0,0,8,4" />
                                         <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
                                     </WrapPanel>
                                     <StackPanel IsVisible="{Binding ShowApiKeyForm}" Spacing="8">
-                                        <TextBlock Text="{Binding ApiKeyHint}" TextWrapping="Wrap" />
                                         <Button Content="{Binding ApiKeySettingsText}" Command="{Binding OpenRevocationSettingsCommand}" />
                                         <TextBox Text="{Binding ApiKey, Mode=TwoWay}" PasswordChar="*" IsUndoEnabled="False"
                                                  IsReadOnly="{Binding IsBusy}" MaxLength="8192" PlaceholderText="{Binding ApiKeyLabel}"

@@ -3871,12 +3871,13 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Set custom folders</value></data>
     <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Keep the existing environment</value></data>
     <data name="Itch.Auth.CheckPrompt" xml:space="preserve"><value>Check for a saved itch.io account.</value></data>
-    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Sign in with your browser (recommended)</value></data>
+    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Sign in with your browser</value></data>
+    <data name="Itch.Auth.BrowserSignInHint" xml:space="preserve"><value>Limited account permissions. Collection import is unavailable with this sign-in method.</value></data>
     <data name="Itch.Auth.ChooseApiKey" xml:space="preserve"><value>Sign in with a personal API key</value></data>
     <data name="Itch.Auth.ApiKey" xml:space="preserve"><value>Personal API key</value></data>
     <data name="Itch.Auth.ApiKeySettings" xml:space="preserve"><value>Open itch.io API key settings</value></data>
     <data name="Itch.Auth.ApiKeySignIn" xml:space="preserve"><value>Sign in</value></data>
-    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>A personal API key grants broad access to your itch.io account. This sign-in method enables Retromind to import public and private collections you can access.</value></data>
+    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>Imports the library, including collections. A personal API key grants broad access to your itch.io account.</value></data>
     <data name="Itch.Auth.CheckingApiKey" xml:space="preserve"><value>Checking your personal API key…</value></data>
     <data name="Itch.Auth.MethodBrowser" xml:space="preserve"><value>Sign-in method · Browser (OAuth)</value></data>
     <data name="Itch.Auth.MethodApiKey" xml:space="preserve"><value>Sign-in method · Personal API key</value></data>
@@ -3915,6 +3916,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>No download key found</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler can read up to 2,000 titles per collection. A collection may be incomplete.</value></data>
     <data name="Itch.Link.Menu" xml:space="preserve"><value>Link to itch.io title...</value></data>
+    <data name="Itch.Link.SwitchButton" xml:space="preserve"><value>Switch to itch.io...</value></data>
     <data name="Itch.Link.Linked" xml:space="preserve"><value>Linked to itch.io</value></data>
     <data name="Itch.Link.Confirm" xml:space="preserve"><value>Link this item to '{0}' on itch.io? Files, launch settings and existing media will be kept.</value></data>
     <data name="Itch.Link.SaveFailed" xml:space="preserve"><value>The itch.io link could not be saved.</value></data>

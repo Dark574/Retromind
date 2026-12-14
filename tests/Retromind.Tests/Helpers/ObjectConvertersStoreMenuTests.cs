@@ -11,27 +11,36 @@ namespace Retromind.Tests.Helpers;
 public sealed class ObjectConvertersStoreMenuTests
 {
     [Fact]
-    public void StorelessItem_OffersBothStoreLinksWithoutSwitchActions()
+    public void StorelessItem_OffersStoreLinksWithoutSwitchActions()
     {
         var item = new MediaItem("Storeless game");
 
         Assert.True(Convert(RetromindObjectConverters.StoreMenuVisible, item));
         Assert.True(Convert(RetromindObjectConverters.StoreLinkGogMenuVisible, item));
         Assert.True(Convert(RetromindObjectConverters.StoreLinkEpicMenuVisible, item));
+        Assert.True(Convert(RetromindObjectConverters.StoreLinkItchMenuVisible, item));
         Assert.False(Convert(RetromindObjectConverters.StoreSwitchToGogMenuVisible, item));
         Assert.False(Convert(RetromindObjectConverters.StoreSwitchToEpicMenuVisible, item));
+        Assert.False(Convert(RetromindObjectConverters.StoreSwitchToItchMenuVisible, item));
     }
 
     [Fact]
-    public void LinkedItems_OfferOnlyTheOtherStoreAsSwitchTarget()
+    public void LinkedItems_OfferTheOtherStoresAsSwitchTargets()
     {
         var gogItem = CreateStoreItem(StoreProviderIds.Gog, "gog-id");
         var epicItem = CreateStoreItem(StoreProviderIds.Epic, "epic-id");
+        var itchItem = CreateStoreItem(StoreProviderIds.Itch, "123");
 
         Assert.True(Convert(RetromindObjectConverters.StoreSwitchToEpicMenuVisible, gogItem));
         Assert.False(Convert(RetromindObjectConverters.StoreSwitchToGogMenuVisible, gogItem));
         Assert.True(Convert(RetromindObjectConverters.StoreSwitchToGogMenuVisible, epicItem));
         Assert.False(Convert(RetromindObjectConverters.StoreSwitchToEpicMenuVisible, epicItem));
+        Assert.True(Convert(RetromindObjectConverters.StoreSwitchToItchMenuVisible, gogItem));
+        Assert.True(Convert(RetromindObjectConverters.StoreSwitchToItchMenuVisible, epicItem));
+        Assert.True(Convert(RetromindObjectConverters.StoreSwitchToGogMenuVisible, itchItem));
+        Assert.True(Convert(RetromindObjectConverters.StoreSwitchToEpicMenuVisible, itchItem));
+        Assert.False(Convert(RetromindObjectConverters.StoreSwitchToItchMenuVisible, itchItem));
+        Assert.False(Convert(RetromindObjectConverters.StoreLinkItchMenuVisible, gogItem));
     }
 
     [Fact]
@@ -80,6 +89,8 @@ public sealed class ObjectConvertersStoreMenuTests
         var item = CreateStoreItem(StoreProviderIds.Steam, "123");
 
         Assert.False(Convert(RetromindObjectConverters.StoreMenuVisible, item));
+        Assert.False(Convert(RetromindObjectConverters.StoreLinkItchMenuVisible, item));
+        Assert.False(Convert(RetromindObjectConverters.StoreSwitchToItchMenuVisible, item));
     }
 
     [Fact]

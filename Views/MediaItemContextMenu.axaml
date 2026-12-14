@@ -60,6 +60,9 @@
         <MenuItem Header="{Binding Commands.ImportGogText}"
                   Command="{Binding Commands.ImportGogCommand}"
                   CommandParameter="{Binding Commands.SelectedNode}" />
+        <MenuItem Header="{Binding Commands.ImportItchText}"
+                  Command="{Binding Commands.ImportItchCommand}"
+                  CommandParameter="{Binding Node}" />
     </MenuItem>
     <MenuItem Header="{Binding Commands.StoreContextMenuText}"
               IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreMenuVisible}}">
@@ -136,6 +139,10 @@
                   Command="{Binding Commands.LinkMediaItemToItchCommand}"
                   CommandParameter="{Binding Item}"
                   IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreLinkItchMenuVisible}}" />
+        <MenuItem Header="{Binding Commands.ItchSwitchStoreMenuText}"
+                  Command="{Binding Commands.LinkMediaItemToItchCommand}"
+                  CommandParameter="{Binding Item}"
+                  IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreSwitchToItchMenuVisible}}" />
     </MenuItem>
 
     <MenuItem Header="{x:Static p:Strings.Button_Delete}"

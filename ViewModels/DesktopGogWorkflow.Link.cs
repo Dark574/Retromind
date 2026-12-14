@@ -22,8 +22,7 @@ internal sealed partial class DesktopGogWorkflow
         return !IsLaunchInProgress &&
                !IsMultiSelectModeActive &&
                item != null &&
-               (providerId == null ||
-                string.Equals(providerId, StoreProviderIds.Epic, StringComparison.Ordinal));
+               providerId is null or StoreProviderIds.Epic or StoreProviderIds.Itch;
     }
 
     internal async Task LinkMediaItemToGogFromContextAsync(MediaItem? item)

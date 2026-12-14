@@ -20,8 +20,7 @@ internal sealed partial class DesktopEpicWorkflow
         return !IsLaunchInProgress &&
                !IsMultiSelectModeActive &&
                item != null &&
-               (providerId == null ||
-                string.Equals(providerId, StoreProviderIds.Gog, StringComparison.Ordinal) ||
+               (providerId is null or StoreProviderIds.Gog or StoreProviderIds.Itch ||
                 (string.Equals(providerId, StoreProviderIds.Epic, StringComparison.Ordinal) &&
                  !StoreGameIdentityHelper.HasStoredIdentity(item)));
     }

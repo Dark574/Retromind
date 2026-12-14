@@ -28,12 +28,13 @@ public sealed partial class ItchIntegrationViewModel : ViewModelBase
     }
 
     public string Title => "itch.io";
-    public string SignInText => T("Itch.Auth.SignIn", "Sign in with your browser (recommended)");
+    public string SignInText => T("Itch.Auth.SignIn", "Sign in with your browser");
+    public string BrowserSignInHint => T("Itch.Auth.BrowserSignInHint", "Limited account permissions. Collection import is unavailable with this sign-in method.");
     public string ChooseApiKeyText => T("Itch.Auth.ChooseApiKey", "Sign in with a personal API key");
     public string ApiKeyLabel => T("Itch.Auth.ApiKey", "Personal API key");
     public string ApiKeySettingsText => T("Itch.Auth.ApiKeySettings", "Open itch.io API key settings");
     public string ApiKeySignInText => T("Itch.Auth.ApiKeySignIn", "Sign in");
-    public string ApiKeyHint => T("Itch.Auth.ApiKeyHint", "A personal API key grants broad access to your itch.io account. This sign-in method enables Retromind to import public and private collections you can access.");
+    public string ApiKeyHint => T("Itch.Auth.ApiKeyHint", "Imports the library, including collections. A personal API key grants broad access to your itch.io account.");
     public string SignOutText => T("Itch.Auth.SignOut", "Sign out locally");
     public string RefreshText => T("Itch.Auth.Check", "Check account");
     public string CancelText => T("Button.Cancel", "Cancel");

@@ -100,6 +100,7 @@ public partial class MainWindowViewModel
 
     public string ImportItchText => T("Itch.Import.Menu", "Import itch.io titles...");
     public string LinkItchText => T("Itch.Link.Menu", "Link to itch.io title...");
+    public string ItchSwitchStoreMenuText => T("Itch.Link.SwitchButton", "Switch to itch.io...");
     public string ImportGogText => T("Gog.Media.AddMenu", "Import GOG games...");
     public string TestPlayMediaMenuText => T("Ctx.Media.TestLaunch", "Test launch (without tracking)");
     public string ViewLastLaunchLogMenuText => T("Launch.ViewLastLog", "View last launch log");

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using Microsoft.Extensions.DependencyInjection;
+using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Models.Stores;
 using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
@@ -60,5 +62,11 @@ public sealed class DesktopStoreWorkflowFactoryTests
         multiSelect = true;
         Assert.False(gog.CanLinkMediaItemToGog(game));
         Assert.False(epic.CanLinkMediaItemToEpic(game));
+
+        multiSelect = false;
+        game.CustomFields[CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch;
+        game.CustomFields[CustomFieldKeyHelper.StoreGameId] = "123";
+        Assert.True(gog.CanLinkMediaItemToGog(game));
+        Assert.True(epic.CanLinkMediaItemToEpic(game));
     }
 }

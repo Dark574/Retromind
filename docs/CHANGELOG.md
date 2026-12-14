@@ -36,6 +36,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Choose between browser and personal API key sign-in for itch.io. Integrations explains which method can import collections and what account permissions it needs.
 - Browse compact emulator profiles and adjust launch programs, Windows compatibility, disc playlists, and advanced options in separate settings sections. See the appropriate Wine or Proton version label and clearer guidance on launch arguments and portable folders.
 - Optionally hide base games with a complete local installer in the GOG download picker.
 - Keep customized column widths when reopening the GOG archive overview or import assistant.
@@ -59,6 +60,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Import itch.io titles from the media area and game context menu, and switch an existing game's association between itch.io, GOG and Epic Games from the Store menu.
 - The itch.io account status shows your username when your profile has no display name, including when restoring a saved session offline.
 - Hide desktop windows such as the Download Manager and GOG archive while BigMode is open. Downloads and archive checks continue, and returning to the desktop restores the previously visible windows with their current selections.
 - Keep GOG verification findings for each installer set when another set is rechecked. Resume verification for accessible sets and see which paths were skipped. Extra executables beside multipart installers appear separately and can be ignored.

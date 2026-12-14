@@ -40,7 +40,8 @@ public sealed class MediaItemContextMenuTests
             var view = new UserControl();
             var controller = new MediaItemContextMenuController(view, new ListBox());
             MediaItem? edited = null;
-            var commands = Commands(item => edited = item);
+            MediaNode? importTarget = null;
+            var commands = Commands(item => edited = item, node => importTarget = node);
             var first = new MediaItem { Title = "First" };
             var second = new MediaItem { Title = "Second" };
             var node = new MediaNode { Name = "Category" };
@@ -48,12 +49,19 @@ public sealed class MediaItemContextMenuTests
             var menu = controller.Prepare(tile, new MediaItemMenuContext(commands, first, node));
             var edit = Items(menu).Single(i => ReferenceEquals(i.Command, commands.EditMediaCommand));
             var add = Items(menu).Single(i => ReferenceEquals(i.Command, commands.AddMediaCommand));
-            var linkItch = Items(menu).Single(i => ReferenceEquals(i.Command, commands.LinkMediaItemToItchCommand));
+            var itchLinks = Items(menu).Where(i => ReferenceEquals(i.Command, commands.LinkMediaItemToItchCommand)).ToArray();
+            var importItch = Items(menu).Single(i => ReferenceEquals(i.Command, commands.ImportItchCommand));
+            var importMenu = menu.Items.OfType<MenuItem>().Single(i => i.Items.Contains(importItch));
             Assert.Same(first, edit.CommandParameter);
-            Assert.Same(first, linkItch.CommandParameter);
+            Assert.Equal(2, itchLinks.Length);
+            Assert.All(itchLinks, i => Assert.Same(first, i.CommandParameter));
+            Assert.Single(itchLinks, i => i.IsVisible);
             Assert.Same(node, add.CommandParameter);
             Assert.True(add.IsVisible);
-            Assert.Equal(32, Items(menu).Count());
+            Assert.True(importMenu.IsVisible);
+            Assert.Same(node, importItch.CommandParameter);
+            importItch.Command!.Execute(importItch.CommandParameter);
+            Assert.Same(node, importTarget);
 
             controller.Close();
             Assert.Null(menu.DataContext);
@@ -63,8 +71,10 @@ public sealed class MediaItemContextMenuTests
             tile.DataContext = second;
             Assert.Same(menu, controller.Prepare(tile, new MediaItemMenuContext(commands, second, null)));
             Assert.Same(second, edit.CommandParameter);
-            Assert.Same(second, linkItch.CommandParameter);
+            Assert.All(itchLinks, i => Assert.Same(second, i.CommandParameter));
             Assert.False(add.IsVisible); // The search view retains its smaller action set.
+            Assert.False(importMenu.IsVisible);
+            Assert.Null(importItch.CommandParameter);
             edit.Command!.Execute(edit.CommandParameter);
             Assert.Same(second, edited);
             controller.Close();
@@ -162,7 +172,7 @@ public sealed class MediaItemContextMenuTests
         });
     }
 
-    private static MainWindowViewModel Commands(Action<MediaItem?>? onEdit = null)
+    private static MainWindowViewModel Commands(Action<MediaItem?>? onEdit = null, Action<MediaNode?>? onImportItch = null)
     {
         // Commands are explicit properties; no application services or native
         // window are needed to exercise the real XAML bindings and parameters.
@@ -175,6 +185,12 @@ public sealed class MediaItemContextMenuTests
             }));
         typeof(MainWindowViewModel).GetProperty(nameof(MainWindowViewModel.AddMediaCommand))!
             .SetValue(commands, new AsyncRelayCommand<MediaNode?>(_ => Task.CompletedTask));
+        typeof(MainWindowViewModel).GetProperty(nameof(MainWindowViewModel.ImportItchCommand))!
+            .SetValue(commands, new AsyncRelayCommand<MediaNode?>(node =>
+            {
+                onImportItch?.Invoke(node);
+                return Task.CompletedTask;
+            }));
         foreach (var name in new[] { "InstallStoreItemCommand", "UpdateGogCommand", "UpdateEpicCommand", "LinkMediaItemToItchCommand" })
             typeof(MainWindowViewModel).GetProperty(name)!
                 .SetValue(commands, new AsyncRelayCommand<MediaItem?>(_ => Task.CompletedTask));

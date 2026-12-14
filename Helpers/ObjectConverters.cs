@@ -172,9 +172,12 @@ public static class ObjectConverters
         });
 
     public static readonly IValueConverter StoreLinkItchMenuVisible =
-        new FuncValueConverter<MediaItem?, bool>(item => item != null &&
-            StoreProviderBadgeHelper.GetProviderId(item) != StoreProviderBadgeHelper.ItchProviderId &&
-            StoreProviderBadgeHelper.GetProviderId(item) != StoreProviderBadgeHelper.SteamProviderId);
+        new FuncValueConverter<MediaItem?, bool>(item =>
+            item != null && StoreProviderBadgeHelper.GetProviderId(item) == null);
+
+    public static readonly IValueConverter StoreSwitchToItchMenuVisible =
+        new FuncValueConverter<MediaItem?, bool>(item =>
+            StoreProviderBadgeHelper.GetProviderId(item) is StoreProviderBadgeHelper.GogProviderId or StoreProviderBadgeHelper.EpicProviderId);
 
     public static readonly IValueConverter StoreLinkGogMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>
@@ -182,10 +185,7 @@ public static class ObjectConverters
 
     public static readonly IValueConverter StoreSwitchToGogMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>
-            string.Equals(
-                StoreProviderBadgeHelper.GetProviderId(item),
-                StoreProviderBadgeHelper.EpicProviderId,
-                StringComparison.Ordinal));
+            StoreProviderBadgeHelper.GetProviderId(item) is StoreProviderBadgeHelper.EpicProviderId or StoreProviderBadgeHelper.ItchProviderId);
 
     public static readonly IValueConverter StoreLinkEpicMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>
@@ -204,10 +204,7 @@ public static class ObjectConverters
 
     public static readonly IValueConverter StoreSwitchToEpicMenuVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>
-            string.Equals(
-                StoreProviderBadgeHelper.GetProviderId(item),
-                StoreProviderBadgeHelper.GogProviderId,
-                StringComparison.Ordinal));
+            StoreProviderBadgeHelper.GetProviderId(item) is StoreProviderBadgeHelper.GogProviderId or StoreProviderBadgeHelper.ItchProviderId);
 
     public static readonly IValueConverter StoreLinkChangeSeparatorVisible =
         new FuncValueConverter<MediaItem?, bool>(item =>

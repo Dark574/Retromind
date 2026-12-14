@@ -3873,12 +3873,13 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Settings.Emulators.Custom" xml:space="preserve"><value>Eigene Ordner festlegen</value></data>
     <data name="Settings.Emulators.Inherit" xml:space="preserve"><value>Vorhandene Umgebung übernehmen</value></data>
     <data name="Itch.Auth.CheckPrompt" xml:space="preserve"><value>Auf ein gespeichertes itch.io-Konto prüfen.</value></data>
-    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Im Browser anmelden (empfohlen)</value></data>
+    <data name="Itch.Auth.SignIn" xml:space="preserve"><value>Im Browser anmelden</value></data>
+    <data name="Itch.Auth.BrowserSignInHint" xml:space="preserve"><value>Begrenzte Kontoberechtigungen. Mit dieser Anmeldung ist der Import von Sammlungen nicht möglich.</value></data>
     <data name="Itch.Auth.ChooseApiKey" xml:space="preserve"><value>Mit persönlichem API-Key anmelden</value></data>
     <data name="Itch.Auth.ApiKey" xml:space="preserve"><value>Persönlicher API-Key</value></data>
     <data name="Itch.Auth.ApiKeySettings" xml:space="preserve"><value>API-Key-Einstellungen auf itch.io öffnen</value></data>
     <data name="Itch.Auth.ApiKeySignIn" xml:space="preserve"><value>Anmelden</value></data>
-    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>Ein persönlicher API-Key gewährt umfassenden Zugriff auf dein itch.io-Konto. Diese Anmeldung ermöglicht Retromind den Import öffentlicher und privater Sammlungen, auf die du Zugriff hast.</value></data>
+    <data name="Itch.Auth.ApiKeyHint" xml:space="preserve"><value>Importiert die Bibliothek einschließlich Sammlungen. Ein persönlicher API-Key gewährt umfassenden Zugriff auf dein itch.io-Konto.</value></data>
     <data name="Itch.Auth.CheckingApiKey" xml:space="preserve"><value>Persönlicher API-Key wird geprüft …</value></data>
     <data name="Itch.Auth.MethodBrowser" xml:space="preserve"><value>Anmeldemethode · Browser (OAuth)</value></data>
     <data name="Itch.Auth.MethodApiKey" xml:space="preserve"><value>Anmeldemethode · Persönlicher API-Key</value></data>
@@ -3917,6 +3918,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Collections.NoKey" xml:space="preserve"><value>Kein Download-Key gefunden</value></data>
     <data name="Itch.Collections.Limit" xml:space="preserve"><value>Butler kann bis zu 2.000 Titel pro Sammlung lesen. Eine Sammlung ist möglicherweise unvollständig.</value></data>
     <data name="Itch.Link.Menu" xml:space="preserve"><value>Mit itch.io-Titel verknüpfen …</value></data>
+    <data name="Itch.Link.SwitchButton" xml:space="preserve"><value>Zu itch.io wechseln …</value></data>
     <data name="Itch.Link.Linked" xml:space="preserve"><value>Mit itch.io verknüpft</value></data>
     <data name="Itch.Link.Confirm" xml:space="preserve"><value>Diesen Eintrag mit ‚{0}‘ auf itch.io verknüpfen? Dateien, Starteinstellungen und vorhandene Medien bleiben erhalten.</value></data>
     <data name="Itch.Link.SaveFailed" xml:space="preserve"><value>Die itch.io-Verknüpfung konnte nicht gespeichert werden.</value></data>

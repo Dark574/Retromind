@@ -94,8 +94,14 @@ internal sealed class DesktopItchWorkflow(DesktopStoreWorkspace workspace, ItchP
         var selected = (await PickAsync(owner, item))?.SingleOrDefault();
         if (selected == null)
             return false;
-        if (!await ShowConfirmDialog(owner, string.Format(T("Itch.Link.Confirm",
-            "Link this item to '{0}' on itch.io? Files, launch settings and existing media will be kept."), selected.Title)))
+        var currentStore = StoreProviderBadgeHelper.GetToolTip(item);
+        var confirmation = currentStore == null
+            ? string.Format(T("Itch.Link.Confirm",
+                "Link this item to '{0}' on itch.io? Files, launch settings and existing media will be kept."), selected.Title)
+            : string.Format(T("Store.Link.SwitchConfirmFormat",
+                "Change the store association from {0} to {1} title '{2}'?\n\nThe current files and launch settings remain unchanged. The Retromind library item, media and metadata are preserved."),
+                currentStore, "itch.io", selected.Title);
+        if (!await ShowConfirmDialog(owner, confirmation))
             return false;
 
         var node = Workspace.FindParentNode(item);
