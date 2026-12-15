@@ -234,7 +234,9 @@ internal sealed partial class GogArchiveManifestStore
                 void Step(int index, GogArchiveCleanupStepState state, GogArchiveCleanupFailure failure = GogArchiveCleanupFailure.None)
                 {
                     var step = new GogArchiveCleanupStep(index, state, failure, previous == null ? parts[index].Name : null);
-                    if (progress.Block == GogArchiveCleanupBlock.None && progress.Steps.Contains(step)) return;
+                    // A previous attempt can leave the pending intent visible after a failed directory sync.
+                    if (state != GogArchiveCleanupStepState.Pending &&
+                        progress.Block == GogArchiveCleanupBlock.None && progress.Steps.Contains(step)) return;
                     Persist(progress with { Block = GogArchiveCleanupBlock.None,
                         Steps = [.. progress.Steps.Where(s => s.Index != index), step] });
                 }

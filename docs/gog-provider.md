@@ -480,7 +480,8 @@ and blocks further removal of that installer set and its verified replacement.
 **Recheck cleanup status** updates these observations. A file that appears again at
 the same name does not resolve an uncertain outcome or acquire the old file's identity.
 
-Retromind synchronizes the journal before removing a part. After a successful unlink
+Retromind publishes and synchronizes the intent again on every removal attempt, including
+when the same pending step is already visible in the journal. After a successful unlink
 it checks the held file handle, synchronizes the source directory, and then durably
 records the result. A failure at any of these boundaries leaves the existing journal
 and remaining files available for inspection. Metadata restore retains confirmed and
