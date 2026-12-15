@@ -984,7 +984,7 @@
                                 <WrapPanel ItemSpacing="8" LineSpacing="6">
                                     <Button Content="{x:Static p:GogArchiveStrings.CleanupKeep}"
                                             Command="{Binding KeepAllGogInstallerVersionsCommand}" />
-                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupRemove}"
+                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupEnable}"
                                             Command="{Binding AllowGogCleanupCommand}" />
                                 </WrapPanel>
                                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupSafety}" TextWrapping="Wrap" />

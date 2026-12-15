@@ -86,7 +86,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.All(decisions, set => Assert.Equal(GogOriginalDecisionKind.Revoked, set.Decision!.Kind));
         Assert.Equal(revokedRevision, decisions.Single(set => set.Key == before.Key).Decision!.Revision);
         var volume = GogArchiveVolume.Validate(settings);
-        var newConsent = settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+        var newConsent = volume.AllowFutureCleanup(settings);
         Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(newConsent, oldApproval.Operation, ["11"]));
         Assert.All(check.Files.Where(file => file.Finding != GogArchiveIntegrityFinding.Removed), file =>
             Assert.True(File.Exists(Path.Combine(target, file.RelativePath))));
@@ -266,7 +266,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(File.Exists(currentPath));
 
         var volume = GogArchiveVolume.Validate(settings);
-        settings = settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+        settings = volume.AllowFutureCleanup(settings);
         var staged = f.Root.CreateFile("incoming/setup.sh", "new installer");
         var bytes = Encoding.UTF8.GetBytes("new installer");
         var package = new GogInstallerPackage("11", GogInstallPlatform.Linux, "Game 11", "3",

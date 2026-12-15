@@ -113,6 +113,7 @@ internal sealed partial class GogArchiveManifestStore
         if (job is not { State: DownloadState.InstallationPending, StoreGameId: { } product, Revision.Length: 64, PayloadRevision: not null, PayloadReady: true } ||
             job.ArchiveTarget != GogArchiveTarget.Capture(settings) ||
             GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid()) is not { } authorization ||
+            job.ArchiveInstallConsent != authorization.Consent ||
             CaptureOriginalScope(settings, authorization.Operation, [product]) is not { } scope) return default;
 
         var dlcs = job.Kind == DownloadKind.Update ? scope.Claims.Where(c => c.ProductId != product &&

@@ -215,15 +215,7 @@ public class SettingsService
             }
 
             if (!mainFileExists && !backupFileExists && !MetadataFileStorage.HasPreviousData(FilePath))
-            {
-                var settings = new AppSettings();
-                if (IsNewPortableProfile(SettingsFolder))
-                    settings.Downloads = new DownloadSettings
-                    {
-                        GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupNewProfileDefault = true
-                    };
-                return AcceptLoaded(settings);
-            }
+                return AcceptLoaded(new AppSettings());
 
             throw RecordLoadFailure(
                 primaryError ?? (!backupFileExists ? new IOException("Previous settings recovery files exist.") : null),
@@ -245,6 +237,8 @@ public class SettingsService
 
     private AppSettings AcceptLoaded(AppSettings settings, bool fromBackup = false)
     {
+        var downloads = settings.Downloads ?? new DownloadSettings();
+        settings.Downloads = downloads.ConfirmedGogCleanupConsent != null ? downloads : downloads.ProtectExistingInstallers();
         _loaded = true;
         _loadedFromBackup = fromBackup;
         return settings;
@@ -347,11 +341,6 @@ public class SettingsService
         await SaveJsonCoreAsync(ProtectRestoredGogRetention(json), ensureSaveAllowed: null).ConfigureAwait(false);
     }
 
-    private static bool IsNewPortableProfile(string directory) =>
-        Directory.EnumerateFileSystemEntries(directory).All(entry =>
-            Path.GetFileName(entry) == ApplicationInstanceLock.LockFileName ||
-            File.Exists(entry) && entry.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase));
-
     private static string ProtectRestoredGogRetention(string json)
     {
         if (JsonNode.Parse(json) is not JsonObject root || root[nameof(AppSettings.Downloads)] is not JsonObject downloads)
@@ -359,6 +348,7 @@ public class SettingsService
         var changed = false;
         foreach (var name in new[] { nameof(DownloadSettings.GogRetention), nameof(DownloadSettings.GogCleanupConsent),
                      nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupFileSystem),
+                     nameof(DownloadSettings.GogCleanupExplicitConfirmation),
                      nameof(DownloadSettings.GogCleanupNewProfileDefault) })
             changed |= downloads.Remove(name);
         return changed ? root.ToJsonString() : json;

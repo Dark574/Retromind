@@ -634,9 +634,8 @@ public sealed class GogInstallerWorkflowServiceTests
         var item = new MediaItem("Game");
         SetOwnedLaunch(item, installPath, executable);
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
-        var archiveId = GogArchiveVolume.Validate(settings).ArchiveId!;
         if (cleanup)
-            settings = settings.AllowFutureCleanup(archiveId, GogArchiveVolume.Validate(settings).ReadCleanupBinding());
+            settings = GogArchiveVolume.Validate(settings).AllowFutureCleanup(settings);
         temp.CreateDirectory("Offline", "Game");
         var store = new GogArchiveManifestStore();
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings, await store.LoadAsync(settings),
@@ -995,7 +994,7 @@ public sealed class GogInstallerWorkflowServiceTests
         SetOwnedLaunch(item, installPath, executable);
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
         var volume = GogArchiveVolume.Validate(settings);
-        settings = settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+        settings = volume.AllowFutureCleanup(settings);
         var authorization = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
         var store = new GogArchiveManifestStore();
         var service = CreateService(temp.RootPath);

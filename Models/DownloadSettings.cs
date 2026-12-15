@@ -12,6 +12,8 @@ public enum AutomaticUpdateMode
 
 public enum GogInstallerRetention { KeepAll, RemoveSuperseded }
 
+public sealed record GogCleanupConfirmation(Guid Consent, string? Directory, string Identity, string? FileSystem, string Medium);
+
 public enum GameplayDownloadMode { Continue, PauseForAll, PauseForSelected }
 
 public enum GogUpdateInterval
@@ -55,27 +57,46 @@ public sealed record DownloadSettings
     public string? GogCleanupArchiveId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogCleanupFileSystem { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GogCleanupConfirmation? GogCleanupExplicitConfirmation { get; init; }
+    // Older profiles used this flag before the archive folder was confirmed.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GogCleanupNewProfileDefault { get; init; }
 
     internal static GogUpdateInterval NormalizeGogUpdateInterval(GogUpdateInterval interval) =>
         Enum.IsDefined(interval) ? interval : GogUpdateInterval.Hours24;
 
-    internal Guid? CleanupConsentFor(string archiveId) =>
-        GogRetention == GogInstallerRetention.RemoveSuperseded && GogCleanupArchiveId == archiveId &&
-        GogCleanupConsent is { } consent && consent != Guid.Empty ? consent : null;
+    internal Guid? ConfirmedGogCleanupConsent =>
+        GogRetention == GogInstallerRetention.RemoveSuperseded && !GogCleanupNewProfileDefault &&
+        GogCleanupConsent is { } consent && consent != Guid.Empty &&
+        GogCleanupExplicitConfirmation is { Medium.Length: > 0 } confirmed &&
+        confirmed.Consent == consent && confirmed.Directory == GogArchiveDirectory &&
+        confirmed.Identity == GogArchiveIdentity && confirmed.FileSystem == GogCleanupFileSystem &&
+        confirmed.Identity?.Split(':') is ["v1", var marker, var depth] && marker == GogCleanupArchiveId &&
+        Guid.TryParseExact(marker, "N", out _) && int.TryParse(depth, out var boundary) && boundary is >= -1 and <= 1024
+            ? consent : null;
+
+    internal Guid? CleanupConsentFor(string archiveId) => GogCleanupArchiveId == archiveId ? ConfirmedGogCleanupConsent : null;
 
     internal DownloadSettings ProtectExistingInstallers() => this with
     {
         GogRetention = GogInstallerRetention.KeepAll, GogCleanupConsent = null,
-        GogCleanupArchiveId = null, GogCleanupFileSystem = null, GogCleanupNewProfileDefault = false
+        GogCleanupArchiveId = null, GogCleanupFileSystem = null,
+        GogCleanupExplicitConfirmation = null, GogCleanupNewProfileDefault = false
     };
 
-    internal DownloadSettings AllowFutureCleanup(string archiveId, string? fileSystem = null) => this with
+    internal DownloadSettings AllowFutureCleanup(string archiveId, string? fileSystem, string medium)
     {
-        GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = Guid.NewGuid(),
-        GogCleanupArchiveId = archiveId, GogCleanupFileSystem = fileSystem, GogCleanupNewProfileDefault = false
-    };
+        if (GogArchiveIdentity == null)
+            return ProtectExistingInstallers();
+        var consent = Guid.NewGuid();
+        return this with
+        {
+            GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = consent,
+            GogCleanupArchiveId = archiveId, GogCleanupFileSystem = fileSystem, GogCleanupNewProfileDefault = false,
+            GogCleanupExplicitConfirmation = new(consent, GogArchiveDirectory, GogArchiveIdentity, fileSystem, medium)
+        };
+    }
 
     internal long BytesPerSecond => MegabytesPerSecond <= 0
         ? 0

@@ -27,7 +27,7 @@ public sealed class GogArchiveDownloadTests
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
         var volume = GogArchiveVolume.Validate(settings);
         if (cleanup)
-            settings = settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+            settings = volume.AllowFutureCleanup(settings);
         var store = new GogArchiveManifestStore();
         var service = new GogQueuedDownloadService(api.Installer);
         await api.SignInAsync();

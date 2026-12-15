@@ -139,6 +139,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.Paused or DownloadState.Cancelled) &&
         (job.CombinedInstallation == null || job.CombinedInstallation != Guid.Empty && job.CombinedInstallation != job.Id &&
             job.AwaitingFirstStart && job.ArchiveDownload is { CleanupInstallation: null }) &&
+        (job.ArchiveFirstStartConsent == null || job.ArchiveFirstStartConsent != Guid.Empty &&
+            job is { AwaitingFirstStart: true, ArchiveDownload: not null }) &&
         (job.PreparedDlcs is not { } dlcs || job is
             { Store: DownloadStore.Gog, Kind: DownloadKind.Update, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
                 PayloadReady: true, PayloadRevision: not null, Revision.Length: 64, StoreGameId: not null,

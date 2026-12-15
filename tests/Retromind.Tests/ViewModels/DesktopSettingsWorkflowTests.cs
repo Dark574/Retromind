@@ -56,7 +56,14 @@ public sealed class DesktopSettingsWorkflowTests
         viewModel.RetroAchievementsApiKey = "new-achievement-key";
         Assert.Single(viewModel.Scrapers).ApiKey = "new-scraper-key";
         viewModel.UsePortableHomeInAppImage = true;
-        await viewModel.ConfirmAutomaticCleanupAsync(() => Task.FromResult(true));
+        var keepAllLabel = viewModel.GogRetentionStatus;
+        var prompts = 0;
+        await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(false); });
+        Assert.Equal(keepAllLabel, viewModel.GogRetentionStatus);
+        await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(true); });
+        Assert.NotEqual(keepAllLabel, viewModel.GogRetentionStatus);
+        await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(false); });
+        Assert.Equal(2, prompts);
         await viewModel.SaveCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsSaved);
         Assert.NotNull(settings.Downloads!.GogCleanupConsent);

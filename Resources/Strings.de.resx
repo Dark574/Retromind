@@ -2285,7 +2285,10 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <data name="Downloads.ArchiveConfirmed" xml:space="preserve"><value>Archivziel bestätigt.</value></data>
     <data name="Downloads.ArchiveNeedsConfirmation" xml:space="preserve"><value>Bestätige das gewählte Archivziel vor der Verwendung.</value></data>
     <data name="Downloads.ArchiveConfirmFormat" xml:space="preserve"><value>Bestätige diesen Archivordner, wenn der gewünschte Datenträger eingebunden ist. Falls nötig, wird der Ordner angelegt.
-{0}</value></data>
+
+{0}
+
+Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Bereinigung erfordert eine gesonderte Zustimmung.</value></data>
     <data name="Downloads.ArchivePendingFormat" xml:space="preserve"><value>Der geprüfte Installer bleibt im Staging-Ordner verfügbar. {0}</value></data>
     <data name="Downloads.Reason.ArchiveVolumeMissing" xml:space="preserve"><value>Der Datenträger des GOG-Archivs ist nicht erreichbar.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>Das GOG-Archiv liegt auf einem anderen Datenträger als dem bestätigten Ziel.</value></data>
@@ -3604,14 +3607,14 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
     <value>Verifizierter Ersatz</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Möchtest du alte Installer automatisch entfernen, sobald ein neuer Installer als Ersatz vollständig geprüft und im Archiv gespeichert wurde?
+    <value>Bei künftigen Aufträgen kann Retromind ersetzte Installer entfernen, sobald der geprüfte Ersatz im Archiv liegt und der erforderliche Download oder die Installation erfolgreich abgeschlossen ist.
 
-Das gilt für zukünftige Updates. Beim Aktivieren werden keine Dateien gelöscht.
+Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Original-Installer benötigen weiterhin eine gesonderte Freigabe.
 
-Für importierte Original-Installer ist weiterhin eine separate Löschfreigabe erforderlich.</value>
+„Alle Installer-Versionen behalten“ deaktiviert die automatische Bereinigung.</value>
   </data>
   <data name="GogArchive.Cleanup.ConfirmTitle" xml:space="preserve">
-    <value>Alte Installer automatisch löschen?</value>
+    <value>Automatische Archivbereinigung aktivieren?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
     <value>Der erfolgreiche Abschluss der Installation ist noch nicht erfasst.</value>
@@ -3916,7 +3919,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
-  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Das Entfernen setzt eine Freigabe und einen verifizierten Ersatz voraus.</value></data>
+  <data name="GogArchive.Cleanup.Enable" xml:space="preserve"><value>Automatische Bereinigung aktivieren</value></data>
+  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Nach ausdrücklicher Aktivierung gilt die automatische Bereinigung für künftige Aufträge. Für Original-Installer gelten gesonderte Freigaberegeln.</value></data>
   <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>Für diesen Installer liegt ein Problem mit den Archivmetadaten vor.</value></data>
   <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>Der Installer oder ein Dateiteil ist widersprüchlich zugeordnet.</value></data>
   <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>Die Datei ist kein unterstützter Installer.</value></data>

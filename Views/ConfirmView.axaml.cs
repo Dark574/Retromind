@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 
 namespace Retromind.Views;
 
@@ -10,11 +9,6 @@ public partial class ConfirmView : Window
     public ConfirmView()
     {
         InitializeComponent();
-    }
-
-    private void InitializeComponent()
-    {
-        AvaloniaXamlLoader.Load(this);
     }
 
     internal void ShowDetails(IReadOnlyList<string> details)

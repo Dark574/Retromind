@@ -41,11 +41,51 @@ internal sealed class GogArchiveVolume
     internal string? ArchiveId => _token;
     internal ulong MountId => _anchor.Entry.MountId;
 
-    internal string? ReadCleanupBinding()
+    internal bool HasCleanupConsent(DownloadSettings selection)
     {
+        if (ArchiveId == null || selection.CleanupConsentFor(ArchiveId) == null)
+            return false;
         VerifyPath(Root);
         using var root = new LinuxFileSystemHelper.DirectoryHandle(Root, _anchor.Entry);
-        return root.ReadExtFileSystemBinding();
+        return MatchesCleanupMedium(selection, root, root.ReadExtFileSystemBinding());
+    }
+
+    internal DownloadSettings AllowFutureCleanup(DownloadSettings selection)
+    {
+        if (ArchiveId == null)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        VerifyPath(Root);
+        using var root = new LinuxFileSystemHelper.DirectoryHandle(Root, _anchor.Entry);
+        var fileSystem = root.ReadExtFileSystemBinding();
+        var medium = CleanupMedium(root, fileSystem) ??
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        return selection.AllowFutureCleanup(ArchiveId, fileSystem, medium);
+    }
+
+    internal static bool MatchesCleanupMedium(DownloadSettings selection,
+        LinuxFileSystemHelper.DirectoryHandle root, string? fileSystem) =>
+        selection.GogCleanupFileSystem == fileSystem &&
+        selection.GogCleanupExplicitConfirmation?.Medium == CleanupMedium(root, fileSystem);
+
+    private static string? CleanupMedium(LinuxFileSystemHelper.DirectoryHandle root, string? fileSystem)
+    {
+        if (fileSystem != null)
+            return "ext:" + fileSystem;
+        // A regular mount ID can be reused after unmounting. Only persist a unique kernel mount ID.
+        if (root.ReadUniqueMountId() is not { } mount)
+            return null;
+        string bootId;
+        try
+        {
+            bootId = File.ReadAllText("/proc/sys/kernel/random/boot_id");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        var entry = root.Identity;
+        return Guid.TryParse(bootId, out var boot)
+            ? $"{boot:N}:{mount}:{entry.DeviceMajor}:{entry.DeviceMinor}:{entry.Inode}" : null;
     }
 
     internal static GogArchiveVolume Validate(DownloadSettings settings)
@@ -87,17 +127,11 @@ internal sealed class GogArchiveVolume
 
     internal static DownloadSettings ConfirmWithRetention(DownloadSettings settings)
     {
-        var root = GogInstallerArchive.GetArchiveRoot(settings);
-        var fresh = settings.GogCleanupNewProfileDefault &&
-            (!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any());
         var confirmed = Confirm(settings);
         var archiveVolume = Validate(confirmed);
-        var archiveId = archiveVolume.ArchiveId!;
-        if (confirmed.CleanupConsentFor(archiveId) != null)
+        if (archiveVolume.HasCleanupConsent(confirmed))
             return confirmed;
-        // After confirmation the volume marker must still be the only entry for the new-profile default.
-        return fresh && Directory.EnumerateFileSystemEntries(root).All(path => Path.GetFileName(path) == MarkerName)
-            ? confirmed.AllowFutureCleanup(archiveId, archiveVolume.ReadCleanupBinding()) : confirmed.ProtectExistingInstallers();
+        return confirmed.ProtectExistingInstallers();
     }
 
     internal static DownloadSettings Confirm(DownloadSettings settings)

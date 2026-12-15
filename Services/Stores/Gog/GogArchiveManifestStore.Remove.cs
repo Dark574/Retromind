@@ -45,7 +45,7 @@ internal sealed partial class GogArchiveManifestStore
         IReadOnlyList<GogArchiveCleanupApproval>? approvals, GogArchiveManualCleanupRow? reviewed, CancellationToken ct,
         CompletionHandoff? handoff = null)
     {
-        if (!current() || reviewed == null && selection.GogCleanupConsent == null)
+        if (!current() || reviewed == null && selection.ConfirmedGogCleanupConsent == null)
             return GogArchiveCleanupRun.Protected;
 
         try
@@ -54,9 +54,10 @@ internal sealed partial class GogArchiveManifestStore
             var consent = selection.CleanupConsentFor(archive.Id).GetValueOrDefault();
             if (reviewed == null && consent == Guid.Empty)
                 return GogArchiveCleanupRun.Protected;
-            var canRebind = selection.GogCleanupFileSystem != null &&
-                selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
-            if (selection.GogCleanupFileSystem != null && !canRebind)
+            var fileSystem = archive.Directory.ReadExtFileSystemBinding();
+            var canRebind = selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem == fileSystem;
+            if (selection.GogCleanupFileSystem != null && !canRebind ||
+                reviewed == null && !GogArchiveVolume.MatchesCleanupMedium(selection, archive.Directory, fileSystem))
                 return GogArchiveCleanupRun.VolumeUnavailable;
             using var lease = archive.TryExistingLease(exclusive: true, out var exists);
             if (lease == null)

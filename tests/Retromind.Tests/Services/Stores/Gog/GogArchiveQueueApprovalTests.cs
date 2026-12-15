@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Retromind.Models;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
@@ -132,6 +133,85 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReloadingAWaitingOrPausedJobCannotAddNewCleanupConsent(bool archive, bool pauseJob)
+    {
+        using var f = new Fixture();
+        await ApproveParts(f);
+        var path = f.Root.GetPath("queue", "downloads.json");
+        using (var store = new DownloadQueueStore(path))
+        {
+            store.Load();
+            store.Save([], isPaused: true);
+        }
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
+        manager.Start(f.Settings.ProtectExistingInstallers(),
+            (_, _) => throw new InvalidOperationException("The queue is paused."));
+        Guid id;
+        try
+        {
+            if (archive)
+            {
+                var plan = new GogArchiveDownload(GogArchiveTarget.Capture(f.Settings), new string('A', 64),
+                    new("11", "Game 11", null), null, "Game", OriginalVariant.Platform, OriginalVariant.Language!,
+                    OriginalVariant.Group!, new string('B', 64), [], GogArchiveDownloadReason.ArchiveOffer);
+                Assert.Equal(1, manager.EnqueueArchives([plan]));
+            }
+            else
+                Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.Update, storeGameId: "11"));
+            var job = Assert.Single(manager.Snapshot()).Job;
+            id = job.Id;
+            Assert.True(job.AwaitingFirstStart);
+            Assert.Null(job.ArchiveFirstStartConsent);
+            if (pauseJob)
+                Assert.True(manager.Change(id, DownloadAction.Pause));
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+
+        var started = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.Start(f.Settings, (work, _) =>
+        {
+            started.SetResult(work.Job);
+            return Task.FromResult(new DownloadOutcome(DownloadState.InstallationPending));
+        });
+        try
+        {
+            if (pauseJob)
+                Assert.True(manager.Change(id, DownloadAction.Resume));
+            manager.ToggleQueuePause();
+            var job = await started.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.False(job.AwaitingFirstStart);
+            Assert.Null(job.ArchiveInstallConsent);
+            Assert.Null(job.ArchiveDownload?.CleanupConsent);
+            Assert.Null(job.ArchiveDownload?.OriginalScope);
+            Assert.Null(job.OriginalScope);
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingInstallationCannotUseAConsentGrantedAfterEnqueue(bool previousConsent)
+    {
+        using var f = new Fixture();
+        await ApproveParts(f);
+        var replacement = await f.Publish("11", "replacement", "current bytes");
+        var renewed = GogArchiveVolume.Validate(f.Settings).AllowFutureCleanup(f.Settings.ProtectExistingInstallers());
+        var job = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update,
+            replacement.PackageRevision, false, false, false, DownloadState.InstallationPending,
+            PayloadReady: true, StoreGameId: "11", PayloadRevision: replacement.PayloadRevision,
+            ArchiveTarget: GogArchiveTarget.Capture(renewed),
+            ArchiveInstallConsent: previousConsent ? f.Settings.ConfirmedGogCleanupConsent : null);
+        Assert.NotEqual(job.ArchiveInstallConsent, renewed.ConfirmedGogCleanupConsent);
+        Assert.Equal(default, GogArchiveManifestStore.CapturePreparedInstallation(renewed, job, []));
+        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+    }
+
+    [Theory]
     [InlineData("successful")]
     [InlineData("dlc")]
     [InlineData("declined")]
@@ -152,11 +232,11 @@ public sealed partial class GogArchiveCleanupTests
         await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
         var replacement = await f.Publish("11", "replacement", "current bytes", parent: parent);
         var path = f.Root.GetPath("queue", "downloads.json");
-        // Legacy prepared update: no start marker, no planning-time cleanup consent.
+        // An already prepared job may capture a separate original approval under its existing consent.
         var job = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update,
             replacement.PackageRevision, false, false, false, DownloadState.InstallationPending,
             PayloadReady: true, StoreGameId: "11", PayloadRevision: replacement.PayloadRevision,
-            ArchiveTarget: GogArchiveTarget.Capture(f.Settings));
+            ArchiveTarget: GogArchiveTarget.Capture(f.Settings), ArchiveInstallConsent: f.Settings.GogCleanupConsent);
         using (var store = new DownloadQueueStore(path))
         {
             store.Load();
@@ -180,7 +260,7 @@ public sealed partial class GogArchiveCleanupTests
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
             captured = ReadQueueJob(path);
             Assert.Equal(scenario != "revoked before start", captured.PreparedOriginals != null);
-            Assert.Null(captured.ArchiveInstallConsent);
+            Assert.Equal(f.Settings.GogCleanupConsent, captured.ArchiveInstallConsent);
             if (captured.PreparedOriginals is { } prepared)
             {
                 Assert.Equal(replacement.GenerationId, prepared.Generation);

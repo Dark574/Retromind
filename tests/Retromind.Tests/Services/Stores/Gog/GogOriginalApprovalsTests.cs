@@ -324,8 +324,8 @@ public sealed class GogOriginalApprovalsTests
         root.CreateFile("archive/Example Game/" + Primary, "old");
         api.AddProduct("11", "Example Game", [], api.Group("windows", "en", "main", "1", api.Part("setup_replacement.exe", "other")));
         var setup = await GogArchiveAdoptionTests.Prepare(root, api);
-        Assert.True(GogArchiveVolume.TryReadConfirmedIdentity(setup.Settings, out var id, out _));
-        var settings = automatic ? setup.Settings.AllowFutureCleanup(id) : setup.Settings;
+        Assert.True(GogArchiveVolume.TryReadConfirmedIdentity(setup.Settings, out _, out _));
+        var settings = automatic ? GogArchiveVolume.Validate(setup.Settings).AllowFutureCleanup(setup.Settings) : setup.Settings;
         var confirmations = new List<string>();
         using var inventory = new GogArchiveInventoryViewModel(api.Inventory, () => settings, () => Task.FromResult<string?>(null),
             prompt => { confirmations.Add(prompt); return Task.FromResult(true); }, setup.Store);
@@ -431,8 +431,8 @@ public sealed class GogOriginalApprovalsTests
         {
             var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(Primary));
             var volume = GogArchiveVolume.Validate(setup.Settings);
-            Assert.NotNull(volume.ReadCleanupBinding());
-            var settings = setup.Settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
+            var settings = volume.AllowFutureCleanup(setup.Settings);
+            Assert.NotNull(settings.GogCleanupFileSystem);
             var set = Assert.Single(await setup.Store.ReadOriginalsAsync(settings));
             await setup.Store.SaveOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
             var path = Path.Combine(target, GogArchiveManifestStore.OriginalsFile);

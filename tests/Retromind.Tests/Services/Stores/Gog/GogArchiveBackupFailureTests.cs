@@ -247,7 +247,10 @@ public sealed class GogArchiveBackupFailureTests
             var fixture = MakeFixture(root);
             PersistSettings(root, fixture.Settings);
             var volume = GogArchiveVolume.Validate(fixture.Settings);
-            var binding = volume.ReadCleanupBinding();
+            string? binding;
+            using (var archiveDirectory = new LinuxFileSystemHelper.DirectoryHandle(target,
+                LinuxFileSystemHelper.ReadEntryIdentity(target)!.Value))
+                binding = archiveDirectory.ReadExtFileSystemBinding();
             var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
             var markerBytes = File.ReadAllBytes(marker);
             File.Copy(Path.Combine(target, GogArchiveManifest.FileName), Path.Combine(replacement, GogArchiveManifest.FileName));

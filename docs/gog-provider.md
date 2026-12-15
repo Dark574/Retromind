@@ -522,10 +522,32 @@ rights. The central update view queues game and archive updates. The archive's d
 installer variants.
 [Completion handoff](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.InstallCleanup.cs) · [Manual review](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.ManualCleanup.cs) · [Cleanup execution](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
 
+### Automatic cleanup consent
+
+Retromind keeps all installer versions by default. Confirming an empty or existing archive folder only
+confirms the storage location. In **Settings → Downloads**, use **Enable automatic cleanup…** and save
+the settings to give permission for future jobs. Retromind can permanently remove an older version
+only after saving a verified replacement and completing the required download or installation.
+Original installers still require the existing separate approval for each eligible installer set.
+
+The explicit confirmation applies to the selected archive path, its marker and its storage identity.
+An application restart keeps valid consent. A different archive path, mismatched identity or restored
+settings require a new confirmation. On ext filesystems, the filesystem ID and archive directory inode
+identify the storage location. Other filesystems require a kernel-provided unique mount ID. On those
+filesystems, remounting or rebooting requires new consent, and cleanup remains unavailable if the kernel
+cannot provide a unique mount ID. Older settings recorded the same fields for automatic activation and
+explicit approval, so they fall back to **Keep all installer versions** until explicitly confirmed.
+Restoring archive metadata cannot create cleanup authority.
+
+Choose **Keep all installer versions** and save to revoke automatic cleanup, including for running jobs
+whose deletion steps have yet to execute. A new approval never grants cleanup permissions to work that
+was already queued without that consent. A job that has yet to start can still pick up individual
+installer-set approvals under the same global consent it had when queued.
+
 Metadata recovery preserves confirmed removal history, including for generations whose empty folders have
 already been removed. Restoring metadata cannot restore revoked permissions. Current Retromind reads V2
 receipts, writes V3 receipts, and protects unknown schemas from modification. Use a separate installer folder
-for Retromind 0.2.5. After changing the archive path, automatic cleanup stays disabled until explicitly re-enabled.
+for Retromind 0.2.5.
 For a copied archive, an offline SHA-256 check can establish byte equality. Explicit confirmation updates
 identities for complete, unshared sets using those observations and invalidates copied approvals. The operation
 retains the original provider evidence and removal history. A missing marker in an existing archive requires

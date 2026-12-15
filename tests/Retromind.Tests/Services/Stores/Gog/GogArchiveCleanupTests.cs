@@ -380,7 +380,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         var keep = fixture.Settings.ProtectExistingInstallers();
         var keeping = await fixture.Store.PreviewCleanupAsync(keep);
         Assert.Equal(GogArchiveCleanupReason.RetentionDisabled, Find(keeping, current).Reason);
-        var renewed = keep.AllowFutureCleanup(next.ArchiveId);
+        var renewed = GogArchiveVolume.Validate(keep).AllowFutureCleanup(keep);
         var protectedAgain = await fixture.Store.PreviewCleanupAsync(renewed);
         Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(protectedAgain, current).Reason);
         Assert.DoesNotContain(protectedAgain.Rows, row => row.IsCandidate);
@@ -509,33 +509,80 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task NewAndExistingProfilesAndRestoredSettingsUseDifferentRetentionDefaults()
+    public async Task NewAndExistingArchivesKeepAllUntilAnExplicitConfirmationAndRestoresStripIt()
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         var service = new SettingsService();
         var fresh = await service.LoadAsync();
-        Assert.True(fresh.Downloads.GogCleanupNewProfileDefault);
-        Assert.Equal(GogInstallerRetention.RemoveSuperseded, fresh.Downloads.GogRetention);
+        Assert.False(fresh.Downloads.GogCleanupNewProfileDefault);
+        Assert.Equal(GogInstallerRetention.KeepAll, fresh.Downloads.GogRetention);
         var existing = root.CreateFile("Existing/notes.txt", "existing archive");
         var confirmExisting = GogArchiveVolume.ConfirmWithRetention(fresh.Downloads with { GogArchiveDirectory = "Existing" });
         Assert.Equal(GogInstallerRetention.KeepAll, confirmExisting.GogRetention);
         Assert.Null(confirmExisting.GogCleanupConsent);
         Assert.Equal("existing archive", File.ReadAllText(existing));
         var confirmedNew = GogArchiveVolume.ConfirmWithRetention(fresh.Downloads with { GogArchiveDirectory = "New" });
-        Assert.NotNull(confirmedNew.GogCleanupConsent);
-        var existingProfile = await new SettingsService().LoadAsync();
-        Assert.Equal(GogInstallerRetention.KeepAll, existingProfile.Downloads.GogRetention);
+        Assert.Equal(GogInstallerRetention.KeepAll, confirmedNew.GogRetention);
+        Assert.Null(confirmedNew.GogCleanupConsent);
         fresh.Downloads = confirmedNew;
-        await service.RestoreJsonAsync(JsonSerializer.Serialize(fresh));
-        Assert.Equal(GogInstallerRetention.KeepAll, (await new SettingsService().LoadAsync()).Downloads.GogRetention);
         await service.SaveAsync(fresh);
-        Assert.Equal(confirmedNew.GogCleanupConsent, (await new SettingsService().LoadAsync()).Downloads.GogCleanupConsent);
+        Assert.Equal(confirmedNew, (await new SettingsService().LoadAsync()).Downloads);
+        var consented = GogArchiveVolume.Validate(confirmedNew).AllowFutureCleanup(confirmedNew);
+        Assert.NotNull(consented.ConfirmedGogCleanupConsent);
+        Assert.Equal(consented, GogArchiveVolume.ConfirmWithRetention(consented));
+
+        fresh.Downloads = consented;
+        await service.RestoreJsonAsync(JsonSerializer.Serialize(fresh));
+        Assert.Equal(confirmedNew, (await new SettingsService().LoadAsync()).Downloads);
+        await service.SaveAsync(fresh);
+        var restarted = (await new SettingsService().LoadAsync()).Downloads;
+        Assert.Equal(consented, restarted);
+        Assert.True(GogArchiveVolume.Validate(restarted).HasCleanupConsent(restarted));
         await service.SaveAsync(fresh); // The application fallback now contains consent.
         File.WriteAllText(root.GetPath(SettingsService.FileName), "{");
         var recovered = await new SettingsService().LoadAsync();
-        Assert.Null(recovered.Downloads.GogCleanupConsent);
-        Assert.Null((await new SettingsService().LoadAsync()).Downloads.GogCleanupConsent);
+        Assert.Equal(confirmedNew, recovered.Downloads);
+        Assert.Equal(confirmedNew, (await new SettingsService().LoadAsync()).Downloads);
+    }
+
+    [Theory]
+    [InlineData("legacy default")]
+    [InlineData("no explicit confirmation")]
+    [InlineData("no consent")]
+    [InlineData("empty consent")]
+    [InlineData("different consent")]
+    [InlineData("unknown retention")]
+    [InlineData("different path")]
+    [InlineData("different marker")]
+    [InlineData("different filesystem")]
+    [InlineData("missing medium")]
+    public async Task MissingLegacyAndInvalidSettingsAreNormalizedWithoutLosingTheArchiveTarget(string condition)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var confirmed = GogArchiveVolume.ConfirmWithRetention(new DownloadSettings { GogArchiveDirectory = "Archive", KeepGogInstallers = true });
+        var explicitlyAllowed = GogArchiveVolume.Validate(confirmed).AllowFutureCleanup(confirmed);
+        var invalid = condition switch
+        {
+            "legacy default" => explicitlyAllowed with { GogCleanupNewProfileDefault = true },
+            "no explicit confirmation" => explicitlyAllowed with { GogCleanupExplicitConfirmation = null },
+            "no consent" => explicitlyAllowed with { GogCleanupConsent = null },
+            "empty consent" => explicitlyAllowed with { GogCleanupConsent = Guid.Empty },
+            "different consent" => explicitlyAllowed with { GogCleanupConsent = Guid.NewGuid() },
+            "unknown retention" => explicitlyAllowed with { GogRetention = (GogInstallerRetention)99 },
+            "different path" => explicitlyAllowed with { GogArchiveDirectory = "Another" },
+            "different marker" => explicitlyAllowed with { GogArchiveIdentity = $"v1:{Guid.NewGuid():N}:-1" },
+            "different filesystem" => explicitlyAllowed with { GogCleanupFileSystem = "another" },
+            _ => explicitlyAllowed with { GogCleanupExplicitConfirmation = explicitlyAllowed.GogCleanupExplicitConfirmation! with { Medium = "" } }
+        };
+        var settings = new AppSettings { Downloads = invalid };
+        var service = new SettingsService();
+        await service.SaveAsync(settings);
+
+        var diskSettings = File.ReadAllText(root.GetPath(SettingsService.FileName));
+        Assert.Equal(invalid.ProtectExistingInstallers(), (await new SettingsService().LoadAsync()).Downloads);
+        Assert.Equal(diskSettings, File.ReadAllText(root.GetPath(SettingsService.FileName)));
     }
 
     [Fact]
@@ -600,7 +647,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             }
             var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive" });
             var volumeBinding = GogArchiveVolume.Validate(settings);
-            Settings = settings.AllowFutureCleanup(volumeBinding.ArchiveId!, volumeBinding.ReadCleanupBinding());
+            Settings = volumeBinding.AllowFutureCleanup(settings);
         }
 
         internal Task<GogArchiveDestination> Destination(string id, string? parent = null) =>

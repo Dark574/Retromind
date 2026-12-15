@@ -119,12 +119,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
             ProductId = product.Id, Title = product.Title, Platform = "linux", InstalledVersion = "1.0"
         }).ToList();
         var (settings, job, _) = await SeedAsync(root, http, direct ? "staged-archive-update" : "registered-archive-update", false, false,
-            RealRtcw, "RealRTCW", installed);
+            RealRtcw, "RealRTCW", installed, allowCleanupAtEnqueue: true);
         var store = new GogArchiveManifestStore();
         var initial = await store.LoadOverviewAsync(settings.Downloads);
         var prepared = initial.Receipts.SingleOrDefault();
         var folder = prepared?.Assignment.RelativePath ?? "RealRTCW";
-        var volume = GogArchiveVolume.Validate(settings.Downloads);
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (id, title, filename) in RealRtcwProducts)
         {
@@ -136,7 +135,6 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 await store.LoadAsync(settings.Downloads), assignment)).Status);
         }
         Assert.Empty((await store.LoadOverviewAsync(settings.Downloads)).Issues);
-        settings.Downloads = settings.Downloads.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
         var sets = await store.ReadOriginalsAsync(settings.Downloads);
         Assert.Equal(3, sets.Count);
         Assert.All(sets, set => Assert.False(set.Protected));

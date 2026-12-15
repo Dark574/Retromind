@@ -435,11 +435,23 @@ public sealed partial class GogArchiveCleanupTests
         using (GogArchiveManifestStore.HoldArchiveInstallerUse((await fixture.Destination("11")).Volume))
             Assert.Equal(GogArchiveCleanupRun.Busy, await fixture.Store.RunCleanupAsync(fixture.Settings, [proof], () => true));
 
-        var withdrew = false;
-        var store = new GogArchiveManifestStore((phase, _) => withdrew |= phase == GogArchiveManifestCheckpoint.CleanupIntentSaved);
-        Assert.Equal(GogArchiveCleanupRun.Protected, await store.RunCleanupAsync(fixture.Settings, [proof], () => !withdrew));
-        Assert.True(File.Exists(fixture.PartPath(old)));
         var keepAll = fixture.Settings.ProtectExistingInstallers();
+        var manager = new DownloadManagerService(fixture.Root.GetPath("queue", "downloads.json"), new RecordingErrorService(), TimeProvider.System);
+        manager.Start(fixture.Settings, (_, _) => throw new InvalidOperationException("No downloads are queued."));
+        try
+        {
+            Assert.True(manager.CanRunArchiveCleanup(fixture.Settings));
+            var store = new GogArchiveManifestStore((phase, _) =>
+            {
+                if (phase == GogArchiveManifestCheckpoint.CleanupIntentSaved)
+                    manager.UpdateSettings(keepAll);
+            });
+            Assert.Equal(GogArchiveCleanupRun.Protected,
+                await store.RunCleanupAsync(fixture.Settings, [proof], () => manager.CanRunArchiveCleanup(fixture.Settings)));
+            Assert.False(manager.CanRunArchiveCleanup(fixture.Settings));
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+        Assert.True(File.Exists(fixture.PartPath(old)));
         Assert.Equal(GogArchiveCleanupRun.Protected, await fixture.Store.RunCleanupAsync(keepAll, [proof], () => true));
 
         File.WriteAllText(fixture.PartPath(next), "replacement damaged between runs");
@@ -494,6 +506,8 @@ public sealed partial class GogArchiveCleanupTests
         GogArchiveManifestTests.MountCommand("mount", "--bind", copy, fixture.Archive);
         try
         {
+            Assert.False(GogArchiveVolume.Validate(fixture.Settings).HasCleanupConsent(fixture.Settings));
+            Assert.Null(GogArchiveVolume.ConfirmWithRetention(fixture.Settings).ConfirmedGogCleanupConsent);
             Assert.Equal(GogArchiveCleanupRun.VolumeUnavailable,
                 await fixture.Store.RunCleanupAsync(fixture.Settings, [proof], () => true));
             Assert.Equal("preserve", File.ReadAllText(Path.Combine(copy, "user.txt")));
@@ -503,6 +517,7 @@ public sealed partial class GogArchiveCleanupTests
 
         fixture.Remount();
         Assert.NotEqual(originalId, GogArchiveVolume.Validate(fixture.Settings).MountId);
+        Assert.Equal(fixture.Settings, GogArchiveVolume.ConfirmWithRetention(fixture.Settings));
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings, [proof], () => true));
         Assert.False(File.Exists(fixture.PartPath(old)));
     }

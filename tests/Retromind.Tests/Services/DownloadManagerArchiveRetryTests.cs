@@ -17,7 +17,7 @@ public sealed partial class DownloadManagerTests
         var path = root.GetPath("downloads.json");
         var initial = ArchiveSettings("Offline");
         var archiveId = initial.GogArchiveIdentity!.Split(':')[1];
-        var current = initial.AllowFutureCleanup(archiveId, null);
+        var current = initial.AllowFutureCleanup(archiveId, null, "fixture-volume");
         using (var store = new DownloadQueueStore(path))
         {
             store.Load();
@@ -54,7 +54,7 @@ public sealed partial class DownloadManagerTests
         using var root = new TemporaryDirectory();
         var path = root.GetPath("downloads.json");
         var initial = ArchiveSettings("Offline");
-        var settings = initial.AllowFutureCleanup(initial.GogArchiveIdentity!.Split(':')[1]);
+        var settings = initial.AllowFutureCleanup(initial.GogArchiveIdentity!.Split(':')[1], null, "fixture-volume");
         var revision = new string('A', 64);
         var game = FailedArchiveJob(settings, offlineInstaller: false) with
         {
@@ -89,7 +89,7 @@ public sealed partial class DownloadManagerTests
         using var root = new TemporaryDirectory();
         var path = root.GetPath("downloads.json");
         var previous = ArchiveSettings("Offline");
-        previous = previous.AllowFutureCleanup(previous.GogArchiveIdentity!.Split(':')[1]);
+        previous = previous.AllowFutureCleanup(previous.GogArchiveIdentity!.Split(':')[1], null, "fixture-volume");
         var current = ArchiveSettings("Offline");
         var failed = FailedArchiveJob(previous, offlineInstaller) with { ArchiveInstallConsent = previous.GogCleanupConsent };
         var manager = StartPausedArchiveQueue(path, current, failed);

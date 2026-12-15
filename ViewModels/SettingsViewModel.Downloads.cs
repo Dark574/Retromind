@@ -128,10 +128,7 @@ public partial class SettingsViewModel
             var path = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (string.Equals(DownloadOptions.GogArchiveDirectory, path, StringComparison.Ordinal))
                 return;
-            var settings = DownloadOptions;
-            if (!settings.GogCleanupNewProfileDefault)
-                settings = settings.ProtectExistingInstallers();
-            DownloadOptions = settings with { GogArchiveDirectory = path, GogArchiveIdentity = null };
+            DownloadOptions = DownloadOptions.ProtectExistingInstallers() with { GogArchiveDirectory = path, GogArchiveIdentity = null };
             OnPropertyChanged();
             OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
             OnPropertyChanged(nameof(GogRetentionStatus));
@@ -156,7 +153,7 @@ public partial class SettingsViewModel
         {
             var path = GogInstallerArchive.GetArchiveRoot(settings);
             var prompt = T("Downloads.ArchiveConfirmFormat",
-                "Confirm this archive directory when the intended drive is connected. The folder will be created if it does not exist.\n{0}");
+                "Confirm this archive directory when the intended drive is connected. The folder will be created if it does not exist.\n\n{0}\n\nNewly configured archives keep all installer versions. Automatic cleanup requires separate confirmation.");
             if (!await DesktopDialogs.ShowConfirmAsync(owner, string.Format(prompt, path)) ||
                 settings != DownloadOptions)
                 return;
@@ -178,7 +175,7 @@ public partial class SettingsViewModel
         set => DownloadOptions = DownloadOptions with { KeepGogInstallers = value };
     }
 
-    public string GogRetentionStatus => DownloadOptions.GogRetention == GogInstallerRetention.RemoveSuperseded
+    public string GogRetentionStatus => DownloadOptions.ConfirmedGogCleanupConsent != null
         ? GogArchiveStrings.Get("Cleanup.Remove", "Remove superseded installers after successful replacement")
         : GogArchiveStrings.Get("Cleanup.Keep", "Keep all installer versions");
 
@@ -199,12 +196,12 @@ public partial class SettingsViewModel
         try
         {
             await ConfirmAutomaticCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
-                    "Do you want to automatically remove old installers once a replacement has been fully verified and saved in the archive?\n\n" +
-                    "This applies to future updates. Enabling this option does not delete any files.\n\n" +
-                    "Imported original installers still require separate approval before deletion."),
-                    GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Automatically delete old installers?")));
+                    "For future jobs, Retromind can remove superseded installers once a verified replacement is saved and the required download or installation has completed.\n\n" +
+                    "Removal is permanent and cannot be undone. Original installers still require separate approval.\n\n" +
+                    "Keep all installer versions turns off automatic cleanup."),
+                    GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Enable automatic archive cleanup?"), preferCancel: true));
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             await DesktopDialogs.ShowInfoAsync(owner, ex is GogArchiveVolumeException ? ex.Message :
                 GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
@@ -215,14 +212,13 @@ public partial class SettingsViewModel
     {
         var settings = DownloadOptions;
         var volume = GogArchiveVolume.Validate(settings);
-        if (volume.ArchiveId is not { } id)
+        if (volume.ArchiveId == null)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-        if (settings.CleanupConsentFor(id) != null && settings.GogCleanupFileSystem != null)
+        if (volume.HasCleanupConsent(settings))
             return;
         if (!await confirm() || DownloadOptions != settings)
             return;
-        volume.VerifyPath(volume.Root);
-        DownloadOptions = settings.AllowFutureCleanup(id, volume.ReadCleanupBinding());
+        DownloadOptions = volume.AllowFutureCleanup(settings);
         OnPropertyChanged(nameof(GogRetentionStatus));
     }
 

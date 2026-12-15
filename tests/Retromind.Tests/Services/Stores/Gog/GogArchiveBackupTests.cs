@@ -399,8 +399,9 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         using var root = new TemporaryDirectory();
         var fixture = MakeFixture(root);
         var marker = PathInArchive(root, GogArchiveVolume.MarkerName);
-        var archiveId = GogArchiveVolume.Validate(fixture.Settings).ArchiveId!;
-        var cleanup = fixture.Settings.AllowFutureCleanup(archiveId);
+        var volume = GogArchiveVolume.Validate(fixture.Settings);
+        var archiveId = volume.ArchiveId!;
+        var cleanup = volume.AllowFutureCleanup(fixture.Settings);
         PersistSettings(root, cleanup);
         var backup = await fixture.Service.CreateBackupAsync(Content(cleanup), MetadataBackupReason.Manual);
         File.Delete(marker);

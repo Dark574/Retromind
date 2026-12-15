@@ -74,7 +74,7 @@ public sealed partial class GogArchiveInventoryViewModel
             AffectedArchiveProducts, UnassignedInstallerCount, ArchiveProblemCount)
         : string.Empty;
     public string ArchiveFilterTotal => Format("Manager.FilterTotal", "Matching products {0:N0}", MatchingArchiveProducts);
-    public string ArchiveCleanupPolicy => _settings().GogRetention == GogInstallerRetention.RemoveSuperseded
+    public string ArchiveCleanupPolicy => _settings().ConfirmedGogCleanupConsent != null
         ? GogArchiveStrings.CleanupRemove : GogArchiveStrings.CleanupKeep;
     public string ArchiveSetupError => _overview?.Manifest is
         { Status: not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing or GogArchiveManifestStatus.Unconfirmed) } manifest

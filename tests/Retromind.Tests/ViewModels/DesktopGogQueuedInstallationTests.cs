@@ -114,7 +114,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
         using var transport = new GogResponses(temp.GetPath("starts"), "registered-archive-update");
         using var http = new HttpClient(transport);
-        var (settings, job, _) = await SeedAsync(temp, http, staged ? "staged-archive-update" : "registered-archive-update", false, false);
+        var (settings, job, _) = await SeedAsync(temp, http, staged ? "staged-archive-update" : "registered-archive-update", false, false,
+            allowCleanupAtEnqueue: true);
         var store = new GogArchiveManifestStore();
         var overview = await store.LoadOverviewAsync(settings.Downloads);
         var downloaded = overview.Receipts.SingleOrDefault();
@@ -127,7 +128,6 @@ public sealed partial class DesktopGogQueuedInstallationTests
             [new(folder, filename), new(downloaded.SourceDirectory, downloaded.Files[0].RelativePath)]);
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings.Downloads, overview.Manifest, binding)).Status);
         var volume = GogArchiveVolume.Validate(settings.Downloads);
-        settings.Downloads = settings.Downloads.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
         var original = Assert.Single(await store.ReadOriginalsAsync(settings.Downloads), s => s.Key.Installer.FileName == filename);
         await store.SaveOriginalsAsync(settings.Downloads, [new(original, GogOriginalDecisionKind.Approved,
             new(GogInstallPlatform.Linux, "en", "linux-english"))]);
@@ -223,7 +223,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
     private static async Task<(AppSettings Settings, DownloadJob Job, string InstalledRevision)> SeedAsync(
         TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive,
-        string gameId = GameId, string gameTitle = GameTitle, List<GogDlcInstallationState>? dlcs = null)
+        string gameId = GameId, string gameTitle = GameTitle, List<GogDlcInstallationState>? dlcs = null,
+        bool allowCleanupAtEnqueue = false)
     {
         var settings = new AppSettings
         {
@@ -232,6 +233,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var registered = scenario is "registered-archive-update" or "staged-archive-update";
         if (registered)
             settings.Downloads = GogArchiveVolume.Confirm(settings.Downloads with { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        if (allowCleanupAtEnqueue)
+            settings.Downloads = GogArchiveVolume.Validate(settings.Downloads).AllowFutureCleanup(settings.Downloads);
         var item = new MediaItem(gameTitle)
         {
             Id = "fixture",
@@ -267,7 +270,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             repair ? DownloadState.RepairRequired : archive ? DownloadState.Completed : DownloadState.InstallationPending,
             repair ? DownloadReason.InstallInterrupted : archive ? DownloadReason.None : DownloadReason.ManualGogInstallation,
             PayloadReady: !repair, Platform: "linux", StoreGameId: gameId,
-            ArchiveTarget: registered ? GogArchiveTarget.Capture(settings.Downloads) : null);
+            ArchiveTarget: registered ? GogArchiveTarget.Capture(settings.Downloads) : null,
+            ArchiveInstallConsent: settings.Downloads.ConfirmedGogCleanupConsent);
         if (!repair && (archive || registered && scenario != "staged-archive-update"))
         {
             var service = provider.GetRequiredService<GogQueuedDownloadService>();
