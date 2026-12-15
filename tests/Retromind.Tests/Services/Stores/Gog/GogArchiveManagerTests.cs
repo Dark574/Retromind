@@ -273,7 +273,7 @@ public sealed class GogArchiveManagerTests
         Assert.Contains("setup_dlc.exe", Assert.Single(model.SelectedLocalFindings).Label);
         Assert.True(model.SelectedCanVerify);
         Assert.Equal(0, model.KnownArchiveUpdates);
-        Assert.Equal(1, model.ArchiveAttentionCount);
+        Assert.Equal(1, model.AffectedArchiveProducts);
     }
 
     [Theory]
@@ -394,13 +394,13 @@ public sealed class GogArchiveManagerTests
             new("16", "Renamed", "Renamed"));
         using var model = CreateModel();
         await model.LoadAssignments.ExecuteAsync(null);
-        Assert.All(model.OverviewProducts, row => Assert.Equal(GogArchiveUpdateStatus.NoInstallerProven, Assert.Single(row.Variants).Status));
+        Assert.All(model.OverviewProducts, row => Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(row.Variants).Status));
         Assert.All(model.ArchiveRows, row => Assert.Equal(GogArchiveStrings.Get("OverviewUnknownVersion", "Not specified"), row.Version));
         model.OpenLocalImport.Execute(null);
         await model.ResumeImport.ExecuteAsync(null);
         var receipt = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
         Assert.Equal("11", receipt.Assignment.ProductId);
-        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(Product(model, "11").Variants).Status);
+        Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(Product(model, "11").Variants).Status);
         Assert.Contains(receipt.VerifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
             Assert.Single(model.ArchiveRows, row => row.Product.Id == "11").StatusDetails);
 
@@ -408,7 +408,7 @@ public sealed class GogArchiveManagerTests
         using var reopened = CreateModel();
         await reopened.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(requests, api.RequestPaths.Count);
-        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(Product(reopened, "11").Variants).Status);
+        Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(Product(reopened, "11").Variants).Status);
         var missing = Product(reopened, "12").VerificationFindings;
         Assert.Contains("setup-1.bin", missing);
         Assert.Contains(GogArchiveStrings.Get("Part.Missing", "Missing"), missing);
@@ -419,7 +419,7 @@ public sealed class GogArchiveManagerTests
             Product(reopened, "15").VerificationFindings);
         Assert.Contains(GogArchiveStrings.Get("AdoptionIssue.NoMatchingOffer", "No installer set in the current GOG offer matches this assignment."),
             Product(reopened, "16").VerificationFindings);
-        Assert.Equal(5, reopened.ArchiveAttentionCount);
+        Assert.Equal(5, reopened.AffectedArchiveProducts);
 
         api.AddProduct("11", "Current", [], api.Group("linux", "en", "one", "2", api.Part("setup.sh", "replacement")));
         await reopened.CompareProductInstallers.ExecuteAsync(Assert.Single(reopened.ArchiveRows, row => row.Product.Id == "11"));

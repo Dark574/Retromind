@@ -16,6 +16,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_disposed || ConfirmedSelectionFor(Root) == null)
             return;
         _lastComparison = null;
+        InvalidateLocalArchiveCheck();
         ArchiveMetadataChanged();
     }
 

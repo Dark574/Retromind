@@ -13,6 +13,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
 {
     private readonly GogArchiveInventory _inventory;
     private readonly Func<DownloadSettings> _settings;
+    private readonly LibraryHealthService? _libraryHealth;
     private string _root;
     private bool _disposed;
 
@@ -23,10 +24,11 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
         Func<string, CancellationToken, Task<bool>>? openFolder = null,
         MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null,
-        AppSettings? profileSettings = null, Action? saveProfileSettings = null)
+        AppSettings? profileSettings = null, Action? saveProfileSettings = null, LibraryHealthService? libraryHealth = null)
     {
         _inventory = inventory;
         _settings = settings;
+        _libraryHealth = libraryHealth;
         _manifestStore = manifestStore ?? new GogArchiveManifestStore();
         _confirm = confirm;
         _chooseFolder = chooseFolder;
@@ -55,7 +57,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureRecovery(backupService, openBackupRestore);
         ConfigureImport();
         ConfigureCleanup(runCleanup);
-        OpenLocalImport = new RelayCommand(OpenImportFromOverview);
+        OpenLocalImport = new RelayCommand(() => OpenImportFromOverview());
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
@@ -66,13 +68,15 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
-            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || RebindIntegrity.CanBeCanceled || CompareProductInstallers.CanBeCanceled);
+            CheckIntegrity.CanBeCanceled || CheckInstallerIntegrity.CanBeCanceled || RebindIntegrity.CanBeCanceled ||
+            CompareProductInstallers.CanBeCanceled || RunLocalArchiveCheck.CanBeCanceled || VerifySelectedInstaller.CanBeCanceled);
         foreach (var command in new[] { OpenRecovery, LoadAssignments,
                      FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
                      CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily,
-                     CheckIntegrity, CheckInstallerIntegrity, RebindIntegrity, CompareProductInstallers })
+                     CheckIntegrity, CheckInstallerIntegrity, RebindIntegrity, CompareProductInstallers,
+                     RunLocalArchiveCheck, VerifySelectedInstaller })
             command.PropertyChanged += (_, _) =>
             {
                 Cancel.NotifyCanExecuteChanged();

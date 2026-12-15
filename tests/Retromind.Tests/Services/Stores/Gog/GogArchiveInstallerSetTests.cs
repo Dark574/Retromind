@@ -164,10 +164,16 @@ public sealed class GogArchiveInstallerSetTests
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
         await model.LoadAssignments.ExecuteAsync(null);
-        model.OpenLocalImport.Execute(null);
+        model.SetLocalArchiveCheck(setup.Store.CheckLocalInventory(setup.Settings, default));
+        Assert.Equal(1, model.AffectedArchiveProducts);
+        Assert.Equal(2, model.UnassignedInstallerCount);
+        Assert.DoesNotContain(model.SelectedLocalFindings, row => row.Path.EndsWith(part, StringComparison.Ordinal));
+        model.ImportFilter = model.ImportFilters.Single(option => option.Key == nameof(GogArchiveImportStatus.Confirmed));
+        model.SelectedArchiveFinding = Assert.Single(model.UnassignedArchiveFindings, row => row.Path.EndsWith(part, StringComparison.Ordinal));
+        model.ReviewArchiveFinding.Execute(null);
         await model.FindImportSuggestions.ExecuteAsync(null);
         var local = Assert.Single(model.ImportRows, row => row.LocalFileName == part);
-        model.SelectedImportRow = local;
+        Assert.Same(local, model.SelectedImportRow);
         Assert.True(model.OpenImportPicker.CanExecute(null));
         Assert.True(local.CanIgnore);
 

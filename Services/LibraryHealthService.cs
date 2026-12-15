@@ -73,9 +73,15 @@ public sealed class LibraryHealthService
     private readonly string _libraryRoot;
     private readonly StringComparer _pathComparer;
     private readonly GogArchiveManifestStore _archive = new();
-    private GogArchiveLocalCheck? _lastArchiveCheck;
+    private readonly object _archiveCheckLock = new();
+    private (GogArchiveLocalCheck? Latest, GogArchiveLocalCheck? Successful) _archiveChecks;
+    private long _archiveCheckRun;
 
-    internal GogArchiveLocalCheck? LastArchiveCheck => Volatile.Read(ref _lastArchiveCheck);
+    internal GogArchiveLocalCheck? LastArchiveCheck => ArchiveChecks.Latest;
+    internal (GogArchiveLocalCheck? Latest, GogArchiveLocalCheck? Successful) ArchiveChecks
+    {
+        get { lock (_archiveCheckLock) return _archiveChecks; }
+    }
     internal event Action? ArchiveChecked;
 
     public LibraryHealthService()
@@ -102,41 +108,75 @@ public sealed class LibraryHealthService
         // The observable tree belongs to the UI thread. Capture only immutable
         // values here, then perform all filesystem work on a background thread.
         var snapshot = CreateSnapshot(rootNodes, cancellationToken);
-        return Task.Run(() => ScanWithArchive(snapshot, downloadSettings, cancellationToken), cancellationToken);
+        if (downloadSettings == null || !GogArchiveTarget.Capture(downloadSettings).IsConfirmed)
+            return Task.Run(() => ScanCore(snapshot, cancellationToken), cancellationToken);
+        return ScanWithArchiveAsync(snapshot, downloadSettings, cancellationToken);
     }
 
-    private LibraryHealthReport ScanWithArchive(LibrarySnapshot snapshot, DownloadSettings? downloadSettings, CancellationToken ct)
-    {
-        if (downloadSettings == null || !GogArchiveTarget.Capture(downloadSettings).IsConfirmed)
-            return ScanCore(snapshot, ct);
-
-        try
+    private Task<LibraryHealthReport> ScanWithArchiveAsync(LibrarySnapshot snapshot, DownloadSettings settings, CancellationToken ct) =>
+        RunArchiveCheckAsync(settings, ct, () =>
         {
             var report = ScanCore(snapshot, ct);
-            var archive = _archive.CheckLocalInventory(downloadSettings, ct);
-            ct.ThrowIfCancellationRequested();
-            PublishArchiveCheck(archive);
-            return report with
+            var archive = _archive.CheckLocalInventory(settings, ct);
+            return (report with
             {
                 Archive = archive,
                 Issues = report.Issues.Concat(archive.Findings.Select(finding => new LibraryHealthIssue(
                     LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
                     finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
-                    downloadSettings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
+                    settings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
                     { ArchiveFinding = finding })).ToArray()
-            };
+            }, archive);
+        });
+
+    internal Task<GogArchiveLocalCheck> CheckArchiveAsync(DownloadSettings settings, CancellationToken ct) =>
+        RunArchiveCheckAsync(settings, ct, () =>
+        {
+            var result = _archive.CheckLocalInventory(settings, ct);
+            return (result, result);
+        });
+
+    private async Task<T> RunArchiveCheckAsync<T>(DownloadSettings settings, CancellationToken ct,
+        Func<(T Result, GogArchiveLocalCheck Archive)> scan)
+    {
+        var target = GogArchiveTarget.Capture(settings);
+        long run;
+        lock (_archiveCheckLock)
+        {
+            run = ++_archiveCheckRun;
+            _archiveChecks.Latest = new(target, GogArchiveLocalStatus.Running, DateTimeOffset.Now, []);
+        }
+        ArchiveChecked?.Invoke();
+
+        try
+        {
+            var (result, archive) = await Task.Run(scan, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            PublishArchiveCheck(run, archive);
+            return result;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            PublishArchiveCheck(new(GogArchiveTarget.Capture(downloadSettings), GogArchiveLocalStatus.Cancelled,
-                DateTimeOffset.Now, []));
+            PublishArchiveCheck(run, new(target, GogArchiveLocalStatus.Cancelled, DateTimeOffset.Now, []));
+            throw;
+        }
+        catch
+        {
+            PublishArchiveCheck(run, new(target, GogArchiveLocalStatus.Unavailable, DateTimeOffset.Now, []));
             throw;
         }
     }
 
-    private void PublishArchiveCheck(GogArchiveLocalCheck archive)
+    private void PublishArchiveCheck(long run, GogArchiveLocalCheck archive)
     {
-        Volatile.Write(ref _lastArchiveCheck, archive);
+        lock (_archiveCheckLock)
+        {
+            if (run != _archiveCheckRun)
+                return;
+            _archiveChecks.Latest = archive;
+            if (archive.Status == GogArchiveLocalStatus.Complete)
+                _archiveChecks.Successful = archive;
+        }
         ArchiveChecked?.Invoke();
     }
 

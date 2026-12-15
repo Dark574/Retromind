@@ -2508,6 +2508,108 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Local.Status.Cancelled" xml:space="preserve">
     <value>Archivprüfung abgebrochen.</value>
   </data>
+  <data name="GogArchive.Manager.CheckLocal" xml:space="preserve">
+    <value>Archiv lokal prüfen</value>
+  </data>
+  <data name="GogArchive.Manager.VerifySelected" xml:space="preserve">
+    <value>Ausgewählten Installer-Satz verifizieren</value>
+  </data>
+  <data name="GogArchive.Manager.AnyLocal" xml:space="preserve">
+    <value>Alle lokalen Status</value>
+  </data>
+  <data name="GogArchive.Manager.AnyOffer" xml:space="preserve">
+    <value>Alle GOG-Status</value>
+  </data>
+  <data name="GogArchive.Manager.OfferAndLocal" xml:space="preserve">
+    <value>GOG / Lokal</value>
+  </data>
+  <data name="GogArchive.Manager.AssignmentEvidence" xml:space="preserve">
+    <value>Zuordnung und Nachweis</value>
+  </data>
+  <data name="GogArchive.Manager.UnassignedInstallers" xml:space="preserve">
+    <value>Nicht zugeordnete Installer-Sätze und zusätzliche Dateien</value>
+  </data>
+  <data name="GogArchive.Manager.ArchiveIssues" xml:space="preserve">
+    <value>Archivweite Probleme</value>
+  </data>
+  <data name="GogArchive.Manager.ArchiveReview" xml:space="preserve">
+    <value>Archivweite Befunde prüfen</value>
+  </data>
+  <data name="GogArchive.Manager.LocalRunning" xml:space="preserve">
+    <value>Lokale Archivprüfung läuft …</value>
+  </data>
+  <data name="GogArchive.Manager.LocalComplete" xml:space="preserve">
+    <value>Archiv lokal vollständig geprüft</value>
+  </data>
+  <data name="GogArchive.Manager.LocalPartial" xml:space="preserve">
+    <value>Archiv lokal teilweise geprüft</value>
+  </data>
+  <data name="GogArchive.Manager.LocalNotChecked" xml:space="preserve">
+    <value>Archiv lokal noch nicht geprüft</value>
+  </data>
+  <data name="GogArchive.Manager.LocalStale" xml:space="preserve">
+    <value>Das lokale Prüfergebnis ist veraltet. Prüfe das Archiv erneut.</value>
+  </data>
+  <data name="GogArchive.Manager.LastLocalCheck" xml:space="preserve">
+    <value>Letzte vollständige Prüfung {0:g}</value>
+  </data>
+  <data name="GogArchive.Manager.LocalClear" xml:space="preserve">
+    <value>Keine lokalen Befunde</value>
+  </data>
+  <data name="GogArchive.Manager.LocalUnknown" xml:space="preserve">
+    <value>Prüfstatus offen</value>
+  </data>
+  <data name="GogArchive.Manager.ProviderEvidenceAt" xml:space="preserve">
+    <value>Provider-Nachweis vom {0:g}</value>
+  </data>
+  <data name="GogArchive.Manager.RegisteredTotal" xml:space="preserve">
+    <value>Registrierte Produkte {0:N0}</value>
+  </data>
+  <data name="GogArchive.Manager.UpdatesKnown" xml:space="preserve">
+    <value>Bekannte Updates für Installer-Varianten {0:N0}</value>
+  </data>
+  <data name="GogArchive.Manager.UpdatesUnknown" xml:space="preserve">
+    <value>Updates für Installer-Varianten noch nicht geprüft</value>
+  </data>
+  <data name="GogArchive.Manager.FindingTotals" xml:space="preserve">
+    <value>Betroffene Produkte {0:N0} · Nicht zugeordnete Sätze oder Dateien {1:N0} · Archivweite Probleme {2:N0}</value>
+  </data>
+  <data name="GogArchive.Manager.MetadataTotals" xml:space="preserve">
+    <value>Metadatenbefunde · Betroffene Produkte {0:N0} · Archivweite Probleme {2:N0}</value>
+  </data>
+  <data name="GogArchive.Manager.FilterTotal" xml:space="preserve">
+    <value>Passende Produkte {0:N0}</value>
+  </data>
+  <data name="GogArchive.Manager.NoReceipt" xml:space="preserve">
+    <value>Zugeordnet · Kein aktiver Paketbeleg</value>
+  </data>
+  <data name="GogArchive.Manager.SomeReceipts" xml:space="preserve">
+    <value>Zugeordnet · Paketbelege für einen Teil der Sätze</value>
+  </data>
+  <data name="GogArchive.Manager.HasReceipt" xml:space="preserve">
+    <value>Zugeordnet · Paketbeleg vorhanden</value>
+  </data>
+  <data name="GogArchive.Manager.FindingFolder" xml:space="preserve">
+    <value>Prüfe den Archivdatenträger, den Pfad und die Zugriffsrechte. Führe dann die lokale Prüfung erneut aus.</value>
+  </data>
+  <data name="GogArchive.Manager.FindingImport" xml:space="preserve">
+    <value>Prüfe die ausgewählte Datei oder den Satz im Importassistenten.</value>
+  </data>
+  <data name="GogArchive.Manager.FindingParts" xml:space="preserve">
+    <value>Prüfe den Satz auf fehlende oder mehrdeutige nummerierte Teile.</value>
+  </data>
+  <data name="GogArchive.Manager.FindingVerify" xml:space="preserve">
+    <value>Verifiziere diesen Installer-Satz, um seinen Paketnachweis zu ermitteln.</value>
+  </data>
+  <data name="GogArchive.Manager.FindingIntegrity" xml:space="preserve">
+    <value>Führe eine Integritätsprüfung für den betroffenen Paketbeleg aus.</value>
+  </data>
+  <data name="GogArchive.Manager.FindingMissing" xml:space="preserve">
+    <value>Untersuche den Pfad oder führe bei vorhandenem Beleg eine Integritätsprüfung des Pakets aus.</value>
+  </data>
+  <data name="GogArchive.Manager.GroupContext" xml:space="preserve">
+    <value>Produktgruppe</value>
+  </data>
   <data name="GogArchive.Manager.Attention" xml:space="preserve">
     <value>Handlungsbedarf</value>
   </data>

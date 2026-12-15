@@ -27,11 +27,11 @@ public sealed partial class GogArchiveInventoryViewModel
     private string? _preferredImportPath;
     private GogArchiveVerificationCancellation? _verificationCancellation;
 
-    private void OpenImportFromOverview()
+    private void OpenImportFromOverview(string? path = null)
     {
-        _preferredImportPath = (SelectedOverviewProduct is { } current
+        _preferredImportPath = path ?? (SelectedOverviewProduct is { } current
             ? FindingsFor(current).FirstOrDefault(finding => finding.NeedsAssignment)?.Path : null) ??
-            LocalArchive?.Findings.FirstOrDefault(finding => finding.NeedsAssignment)?.Path;
+            SelectedArchiveFinding?.Path;
         SelectedArchiveTab = 2;
         FilterImportRows();
     }
@@ -155,7 +155,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _verificationCancellation?.Record(GogArchiveVerificationCancellationReason.WindowClosing);
         var commands = new[] { FindImportSuggestions, ReviewOpenImports, ContinueImportReview,
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
-            IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers };
+            IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers, VerifySelectedInstaller, RunLocalArchiveCheck };
         if (includeApprovals)
             commands = [.. commands, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily];
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
@@ -325,10 +325,15 @@ public sealed partial class GogArchiveInventoryViewModel
             .Concat(ShowIgnoredImportRows ? _ignoredImportRows : []).ToArray();
         if (SelectedImportRow != null && !ImportRows.Contains(SelectedImportRow))
             SelectedImportRow = null;
-        if (_preferredImportPath is { } path && ImportRows.FirstOrDefault(row =>
-            row.OriginalPath == path || GogArchiveManifestStore.ContainsDirectory(row.SourceFolder, path) &&
-            row.LocalFileName == System.IO.Path.GetFileName(path)) is { } preferred)
+        if (_preferredImportPath is { } path && (_allImportRows.FirstOrDefault(row => row.OriginalPath == path) ??
+            _allImportRows.FirstOrDefault(row => GogArchiveManifestStore.ContainsDirectory(row.SourceFolder, path) &&
+                row.LocalFileName == System.IO.Path.GetFileName(path))) is { } preferred)
         {
+            if (!ImportRows.Contains(preferred))
+            {
+                ImportFilter = ImportFilters.First(filter => filter.Key == null);
+                return;
+            }
             _preferredImportPath = null;
             SelectedImportRow = preferred;
         }
@@ -421,7 +426,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanResumeVerification() => !IsTargetLocked &&
         _manifest is { Status: GogArchiveManifestStatus.Ready, Assignments.Length: > 0 };
 
-    private async Task ResumeImportAsync(CancellationToken ct, string? scopedProduct = null)
+    private async Task ResumeImportAsync(CancellationToken ct, string? scopedProduct = null,
+        GogArchiveInstallerReference? scopedInstaller = null)
     {
         if (!CanResumeVerification() || _manifest is not { } manifest || ConfirmedSelectionFor(Root) is not { } settings)
             return;
@@ -442,7 +448,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var pending = await _inventory.FindPendingVerificationAsync(_manifestStore, settings, manifest, productId, ct);
             if (_disposed || ct.IsCancellationRequested || root != Root)
                 return;
-            if (pending.Status == GogArchiveLocalStatus.Complete && pending.Sets.Count == 0 &&
+            if (scopedInstaller == null && pending.Status == GogArchiveLocalStatus.Complete && pending.Sets.Count == 0 &&
                 scopedProduct != null && _overview?.Receipts.Any(receipt => receipt.Assignment.ProductId == scopedProduct) == true)
             {
                 if (!ReferenceEquals(account, _inventory.ComparisonAccountGeneration))
@@ -473,7 +479,11 @@ public sealed partial class GogArchiveInventoryViewModel
                 unscanned = Format("Import.PendingPartial", "Local check incomplete. Skipped paths ({0})", pending.Unscanned.Count) +
                     Environment.NewLine + string.Join(Environment.NewLine, pending.Unscanned.Select(gap =>
                         gap.Path + " · " + GogArchiveStrings.Get("Import.ScanGap." + gap.Reason, gap.Reason.ToString())));
-            if (pending.Sets.Count == 0)
+            var installers = scopedInstaller == null ? pending.Installers : pending.Installers.SelectMany(group =>
+                group.Where(reference => reference == scopedInstaller).Select(reference => (group.Key, Reference: reference)))
+                .ToLookup(item => item.Key, item => item.Reference, StringComparer.Ordinal);
+            var sets = scopedInstaller == null ? pending.Sets : pending.Sets.Where(reference => reference == scopedInstaller).ToArray();
+            if (sets.Count == 0 || installers.Count == 0)
             {
                 ImportStatus = unscanned ?? GogArchiveStrings.Get("Import.NoPending", "No installer verifications are pending.");
                 return;
@@ -482,8 +492,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             var prompt = Format("Import.ConfirmResume",
                 "Verify pending installer sets ({0}) and take over the sets that pass? Historical sets with matching evidence are recorded under restricted management.",
-                pending.Sets.Count);
-            prompt += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, pending.Sets.Select(reference =>
+                sets.Count);
+            prompt += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, sets.Select(reference =>
                 reference.Directory == "." ? reference.FileName : reference.Directory + "/" + reference.FileName));
             var confirmed = await _confirm(JoinVerificationStatus(unscanned, prompt));
             if (_disposed || ct.IsCancellationRequested || root != Root)
@@ -500,8 +510,8 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             if (!Equals(settings, ConfirmedSelectionFor(root)))
                 return;
-            await VerifyImportAsync(settings, manifest, pending.Installers.Select(group => group.Key).ToHashSet(StringComparer.Ordinal),
-                root, account, ct, pending.Installers, unchanged: pending.Unchanged, unscanned: unscanned);
+            await VerifyImportAsync(settings, manifest, installers.Select(group => group.Key).ToHashSet(StringComparer.Ordinal),
+                root, account, ct, installers, unchanged: scopedInstaller == null ? pending.Unchanged : [], unscanned: unscanned);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

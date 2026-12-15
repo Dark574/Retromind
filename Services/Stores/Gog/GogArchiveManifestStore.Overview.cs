@@ -20,6 +20,17 @@ internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
     internal bool CanCompare => !RequiresRecovery &&
         Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
     internal int ReceiptReads => Directories.Values.Sum(directory => directory.Metadata.Count);
+
+    // Compare observations already obtained by the two reads. This is a presentation
+    // check, separate from the handle-relative checks required for archive operations.
+    internal bool SameObservedMetadata(GogArchiveOverview other, bool includeDirectoryStamps = true) =>
+        Manifest.Status == other.Manifest.Status && Manifest.ArchiveId == other.Manifest.ArchiveId &&
+        Manifest.DirectoryIdentity == other.Manifest.DirectoryIdentity && ManifestStamp == other.ManifestStamp &&
+        RequiresRecovery == other.RequiresRecovery && Directories.Count == other.Directories.Count &&
+        Directories.All(pair => other.Directories.TryGetValue(pair.Key, out var observed) &&
+            (!includeDirectoryStamps || pair.Value.Stamp == observed.Stamp) &&
+            pair.Value.Metadata.OrderBy(entry => entry.Name, StringComparer.Ordinal)
+                .SequenceEqual(observed.Metadata.OrderBy(entry => entry.Name, StringComparer.Ordinal)));
 }
 
 internal sealed partial class GogArchiveManifestStore

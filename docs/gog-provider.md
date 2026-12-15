@@ -450,6 +450,40 @@ are absent from the confirmed archive. A pending or inconsistent journal, or a f
 again, leaves the finding visible. The preview keeps the stored assignment and journal in place.
 [File grouping](../Services/Stores/Gog/GogArchiveInstallerParts.cs) · [Import history](../Services/Stores/Gog/GogArchiveManifestStore.ImportHistory.cs)
 
+### Status, filters and local check results
+
+The archive overview keeps four independent signals. The assignment and the package receipt
+describe which installer set belongs to a product and what evidence exists. The local archive
+check compares filesystem metadata. The GOG comparison evaluates the offer for a product,
+platform and language against its receipts. The cleanup details show eligibility, protection
+and removal history for the selected set. A provider receipt records evidence at verification
+time. Only an offer comparison can establish that a variant was current with GOG at the time
+of comparison. A current offer can coexist with missing or changed local files.
+
+The overview starts with no local check. Run **Check local archive** in the overview or run
+the library check. The overview identifies running, completed, partial, cancelled, unavailable
+and outdated results. It retains the time of the last complete check for the current archive
+in the session. A partial check only reports what was observed and leaves unchecked products
+open. When archive metadata or observed directory entries change, the overview discards the
+old findings from its current totals and actions until the next check. Publication and confirmed
+file removal also invalidate the open overview. Detection uses metadata from the existing
+overview, so external changes outside those observations may require a new explicit check.
+
+The totals use different units. Registered products include DLCs. Known GOG updates count
+compared installer variants with an update. Affected products count each product once across
+its local, receipt and saved verification findings. Unassigned sets or additional files are each
+counted once, including ambiguous installers in shared folders. The unassigned folder is context
+for those sets. Other unowned findings appear under archive-wide issues. Before a local check,
+and after an incomplete attempt without usable findings, the overview only lists independently
+known metadata findings. A missing local count conveys that no result is available.
+
+GOG-offer and local-status filters operate independently. The offer, platform, language and
+cleanup filters must match the applicable variant. A parent title shown to group matching DLCs
+does not contribute to the filter total. Select a finding for its paths and next action.
+Installer candidates can open the import assistant focused on that file or be verified as a
+specific set. Missing or changed files with a package receipt can open the existing integrity
+check for that receipt.
+
 ### Historical removal approvals and revocations
 
 The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256

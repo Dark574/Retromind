@@ -130,6 +130,15 @@ public static class GogArchiveStrings
     public static string ImportSaveAndVerify => Get("Import.SaveAndVerify", "Save and verify");
     public static string ImportMoreActions => Get("Import.MoreActions", "More import actions");
     public static string LocalCheck => Get("Local.Title", "Local archive check");
+    public static string RunLocalCheck => Get("Manager.CheckLocal", "Check local archive");
+    public static string VerifySelectedSet => Get("Manager.VerifySelected", "Verify selected installer set");
+    public static string AnyLocalStatus => Get("Manager.AnyLocal", "All local statuses");
+    public static string AnyOfferStatus => Get("Manager.AnyOffer", "All GOG statuses");
+    public static string OfferAndLocal => Get("Manager.OfferAndLocal", "GOG / Local");
+    public static string AssignmentEvidence => Get("Manager.AssignmentEvidence", "Assignment and evidence");
+    public static string UnassignedInstallers => Get("Manager.UnassignedInstallers", "Unassigned installer sets and additional files");
+    public static string ArchiveWideIssues => Get("Manager.ArchiveIssues", "Archive-wide issues");
+    public static string ArchiveReview => Get("Manager.ArchiveReview", "Review archive-wide findings");
     public static string OpenImport => Get("Local.OpenImport", "Open import assistant");
     public static string VerifyLocalInstallers => Get("Local.Verify", "Verify installers in assigned folders");
 
@@ -149,6 +158,8 @@ public static class GogArchiveStrings
 
     internal static string DescribeLocalCheck(GogArchiveLocalCheck report)
     {
+        if (report.Status == GogArchiveLocalStatus.Running)
+            return Get("Manager.LocalRunning", "Local archive check is running…");
         var status = string.Format(CultureInfo.CurrentCulture, Get("Local.Status." + report.Status, report.Status.ToString()),
             report.ProductCount, report.Findings.Count);
         if (report.ManifestStatus is { } manifest)

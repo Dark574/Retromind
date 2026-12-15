@@ -15,7 +15,39 @@
             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
         <DataTemplate x:Key="ArchiveFinding" x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
-            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" ToolTip.Tip="{Binding Details}" />
+            <StackPanel ToolTip.Tip="{Binding Details}">
+                <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" Opacity="0.8" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="ArchiveReview" x:DataType="vm:GogArchiveInventoryViewModel">
+            <Expander Header="{x:Static p:GogArchiveStrings.ArchiveReview}" IsVisible="{Binding HasUnassignedArchiveFindings}"
+                      IsExpanded="{Binding ShowLocalArchive, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.UnassignedInstallers}" FontWeight="SemiBold"
+                               IsVisible="{Binding HasUnassignedInstallers}" />
+                    <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" SelectedItem="{Binding SelectedArchiveFinding}"
+                             MaxHeight="82" ItemTemplate="{StaticResource ArchiveFinding}" IsVisible="{Binding HasUnassignedInstallers}" />
+                    <ContentControl Content="{Binding SelectedArchiveFinding}" IsVisible="{Binding CanReviewUnassignedArchive}">
+                        <ContentControl.ContentTemplate>
+                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
+                                <TextBlock Text="{Binding Files}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Details}" />
+                            </DataTemplate>
+                        </ContentControl.ContentTemplate>
+                    </ContentControl>
+                    <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding ReviewArchiveFinding}"
+                            IsVisible="{Binding CanReviewUnassignedArchive}" />
+                    <TextBlock Text="{x:Static p:GogArchiveStrings.ArchiveWideIssues}" FontWeight="SemiBold"
+                               IsVisible="{Binding HasArchiveProblems}" />
+                    <ListBox ItemsSource="{Binding ArchiveProblems}" MaxHeight="102" IsVisible="{Binding HasArchiveProblems}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
+                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Details}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Expander>
         </DataTemplate>
         <DataTemplate x:Key="OfflineIntegrityResult" x:DataType="vm:GogArchiveInventoryViewModel+IntegrityPanel">
             <StackPanel Spacing="6">
@@ -97,6 +129,20 @@
                 </Grid>
                 <TextBlock Text="{Binding Root}" TextTrimming="CharacterEllipsis" Opacity="0.75" ToolTip.Tip="{Binding Root}" />
                 <TextBlock Text="{Binding ArchiveTotals}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LocalArchiveSummary}" TextWrapping="Wrap" ToolTip.Tip="{Binding LocalArchiveDetails}" />
+                        <TextBlock Text="{Binding LastSuccessfulLocalCheck}" Opacity="0.75" TextWrapping="Wrap"
+                                   IsVisible="{Binding LastSuccessfulLocalCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <TextBlock Text="{Binding LocalTotals}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   IsVisible="{Binding LocalTotals, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
+                        <Button Content="{x:Static p:GogArchiveStrings.RunLocalCheck}" Command="{Binding RunLocalArchiveCheck}" />
+                        <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding CancelLocalArchiveCheck}"
+                                IsVisible="{Binding RunLocalArchiveCheck.CanBeCanceled}" />
+                    </StackPanel>
+                </Grid>
                 <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" Opacity="0.75" />
                 <TextBlock Text="{Binding OverviewStatus}" TextWrapping="Wrap" FontWeight="SemiBold"
                            IsVisible="{Binding OverviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -127,6 +173,11 @@
                             <TextBlock Text="{Binding ArchiveSetupError}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
                                        IsVisible="{Binding ArchiveSetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <TextBlock Text="{Binding ArchiveSetupNotice}" TextWrapping="Wrap" TextAlignment="Center" />
+                            <StackPanel Spacing="3" IsVisible="{Binding HasLocalArchiveCheck}">
+                                <TextBlock Text="{Binding LocalArchiveSummary}" TextWrapping="Wrap" TextAlignment="Center" />
+                                <TextBlock Text="{Binding LastSuccessfulLocalCheck}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75"
+                                           IsVisible="{Binding LastSuccessfulLocalCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
                             <StackPanel Width="310" HorizontalAlignment="Center" Spacing="8" Margin="0,10,0,0">
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
                                         Content="{x:Static p:GogArchiveStrings.ImportExisting}" Command="{Binding OpenLocalImport}" />
@@ -141,30 +192,33 @@
                             </StackPanel>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}">
-                                <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="125"
-                                         ItemTemplate="{StaticResource ArchiveFinding}" />
-                            </Expander>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                         </StackPanel>
                     </Border>
                 </ScrollViewer>
                 <Grid x:Name="ArchiveOverviewPanel" IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,*" RowSpacing="5">
                     <StackPanel Spacing="5">
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="100" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}" MaxWidth="250"
-                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyStatus}"
+                            <TextBlock Grid.Column="1" Text="{Binding ArchiveFilterTotal}" VerticalAlignment="Center" Opacity="0.8" />
+                        </Grid>
+                        <WrapPanel ItemSpacing="6" LineSpacing="5">
+                            <ComboBox ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}" MaxWidth="180"
+                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyOfferStatus}"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding StatusFilter.Label}" />
-                            <ComboBox Grid.Column="2" ItemsSource="{Binding OverviewPlatformOptions}" SelectedItem="{Binding PlatformFilter}"
+                            <ComboBox ItemsSource="{Binding OverviewLocalOptions}" SelectedItem="{Binding LocalStatusFilter}" MaxWidth="180"
+                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyLocalStatus}"
+                                      ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding LocalStatusFilter.Label}" />
+                            <ComboBox ItemsSource="{Binding OverviewPlatformOptions}" SelectedItem="{Binding PlatformFilter}"
                                       PlaceholderText="{x:Static p:GogArchiveStrings.AnyPlatform}"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                            <ComboBox Grid.Column="3" ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
+                            <ComboBox ItemsSource="{Binding OverviewLanguageOptions}" SelectedItem="{Binding LanguageFilter}"
                                       PlaceholderText="{x:Static p:GogArchiveStrings.AnyLanguage}"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" />
-                            <ComboBox Grid.Column="4" ItemsSource="{Binding OverviewCleanupOptions}" SelectedItem="{Binding CleanupFilter}"
+                            <ComboBox ItemsSource="{Binding OverviewCleanupOptions}" SelectedItem="{Binding CleanupFilter}"
                                       PlaceholderText="{x:Static p:GogArchiveStrings.CleanupAll}" MaxWidth="215"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding CleanupFilter.Label}" />
-                        </Grid>
+                        </WrapPanel>
                         <StackPanel Spacing="4">
                             <TextBlock Text="{Binding ApprovalMessage}" TextWrapping="Wrap" MaxLines="4"
                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ApprovalMessage}"
@@ -175,15 +229,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <Expander Header="{x:Static p:GogArchiveStrings.ArchiveAttention}" IsVisible="{Binding HasUnassignedArchiveFindings}"
-                                  IsExpanded="{Binding ShowLocalArchive, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                            <StackPanel Spacing="6">
-                                <ListBox ItemsSource="{Binding UnassignedArchiveFindings}" MaxHeight="120"
-                                         ItemTemplate="{StaticResource ArchiveFinding}" />
-                                <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding OpenLocalImport}"
-                                        IsVisible="{Binding CanReviewUnassignedArchive}" />
-                            </StackPanel>
-                        </Expander>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                     </StackPanel>
                     <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="16">
                         <Grid RowDefinitions="Auto,*">
@@ -204,7 +250,7 @@
                                 <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
                                 <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.ImportStatusColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.OfferAndLocal}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                             </Grid>
                             <ListBox Grid.Row="1" ItemsSource="{Binding ArchiveRows}" SelectedItem="{Binding SelectedArchiveRow}"
                                      ContextRequested="OnArchiveProductContextRequested"
@@ -239,8 +285,11 @@
                                                        ToolTip.Tip="{Binding Platform}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="5" Text="{Binding Version}" TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding Version}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="7" Text="{Binding Status}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                       ToolTip.Tip="{Binding StatusDetails}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="7" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusDetails}">
+                                                <TextBlock Text="{Binding OfferStatus}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding LocalStatus}" TextTrimming="CharacterEllipsis" Opacity="0.8"
+                                                           IsVisible="{Binding !IsContext}" />
+                                            </StackPanel>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -248,16 +297,39 @@
                         </Grid>
                         <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="{Binding LocalArchiveSummary}" IsVisible="{Binding HasLocalArchiveCheck}" TextWrapping="Wrap" Opacity="0.8" />
                                 <StackPanel Spacing="7" IsVisible="{Binding SelectedOverviewProduct, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <TextBlock Text="{Binding SelectedOverviewProduct.Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding SelectedOverviewProduct.Folder}"
                                                IsVisible="{Binding SelectedOverviewProduct.Registered, FallbackValue=False}"
                                                ToolTip.Tip="{Binding SelectedOverviewProduct.Folder}" TextTrimming="CharacterEllipsis" Opacity="0.8" />
+                                    <TextBlock Text="{x:Static p:GogArchiveStrings.AssignmentEvidence}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding SelectedProof}" TextWrapping="Wrap" />
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.LocalCheck}" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding SelectedLocalStatus}" TextWrapping="Wrap" ToolTip.Tip="{Binding SelectedLocalStatus}" />
                                     <ListBox ItemsSource="{Binding SelectedLocalFindings}" MaxHeight="118"
+                                             SelectedItem="{Binding SelectedProductFinding}"
+                                             IsVisible="{Binding HasSelectedLocalFindings}"
                                              ItemTemplate="{StaticResource ArchiveFinding}" />
+                                    <WrapPanel ItemSpacing="6" LineSpacing="5">
+                                        <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding ReviewProductFinding}"
+                                                IsVisible="{Binding SelectedNeedsImport}" />
+                                        <Button Content="{x:Static p:GogArchiveStrings.VerifySelectedSet}" Command="{Binding VerifySelectedInstaller}"
+                                                IsVisible="{Binding SelectedCanVerify}" />
+                                        <Button Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}" Command="{Binding InvestigateInstaller}"
+                                                IsVisible="{Binding SelectedCanInvestigate}" />
+                                        <Button Content="{x:Static p:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenProductFolder}"
+                                                CommandParameter="{Binding SelectedArchiveRow}" />
+                                    </WrapPanel>
+                                    <ContentControl Content="{Binding SelectedProductFinding}">
+                                        <ContentControl.ContentTemplate>
+                                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ArchiveFindingRow">
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="{Binding Advice}" TextWrapping="Wrap" />
+                                                    <SelectableTextBlock Text="{Binding Files}" TextWrapping="Wrap" MaxLines="4" ToolTip.Tip="{Binding Files}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ContentControl.ContentTemplate>
+                                    </ContentControl>
                                     <StackPanel Spacing="4" IsVisible="{Binding SelectedOverviewProduct.HasVerificationFindings, FallbackValue=False}">
                                         <TextBlock Text="{x:Static p:GogArchiveStrings.VerificationFindings}" FontWeight="SemiBold" />
                                         <SelectableTextBlock Text="{Binding SelectedOverviewProduct.VerificationFindings}" TextWrapping="Wrap" />
@@ -266,12 +338,6 @@
                                               IsVisible="{Binding SelectedOverviewProduct.HasProblems, FallbackValue=False}">
                                         <SelectableTextBlock Text="{Binding SelectedOverviewProduct.Problems}" TextWrapping="Wrap" />
                                     </Expander>
-                                    <WrapPanel ItemSpacing="6" LineSpacing="5">
-                                        <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding OpenLocalImport}"
-                                                IsVisible="{Binding SelectedNeedsImport}" />
-                                        <Button Content="{x:Static p:GogArchiveStrings.VerifyLocalInstallers}" Command="{Binding ResumeImport}"
-                                                IsVisible="{Binding SelectedCanVerify}" />
-                                    </WrapPanel>
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.OfferStatus}" FontWeight="SemiBold" />
                                     <ListBox ItemsSource="{Binding SelectedOverviewProduct.Variants}" SelectedItem="{Binding SelectedOverviewVariant}" MaxHeight="133">
                                         <ListBox.ItemTemplate>

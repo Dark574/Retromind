@@ -18,7 +18,7 @@ public sealed class GogArchiveDownloadTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RegularQueueUpdateLinksItsInstalledPackageAndShowsProviderCheckWithoutAnOfferRefresh(bool cleanup)
+    public async Task RegularQueueUpdateShowsReceiptEvidenceWithoutMarkingTheOfferChecked(bool cleanup)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -48,7 +48,7 @@ public sealed class GogArchiveDownloadTests
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true), store);
         await model.LoadAssignments.ExecuteAsync(null);
         var variant = Assert.Single(Assert.Single(model.ArchiveRows).Product.Variants);
-        Assert.Equal(GogArchiveUpdateStatus.Current, variant.Status);
+        Assert.Equal(GogArchiveUpdateStatus.Unchecked, variant.Status);
         Assert.Contains(current.VerifiedUtc.ToLocalTime().ToString("g"), variant.Details);
         Assert.Equal(requests, api.RequestPaths.Count);
         if (cleanup)

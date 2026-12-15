@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.
 - Keep complete itch.io packages in a separate offline archive. Download packages directly from the itch.io catalogue or keep a package while installing the game, and browse saved versions without an account connection.
 - Import existing itch.io packages while keeping your original files and folders. Install saved versions from the archive while offline, including games you have yet to add to your library.
 - Uninstall itch.io games from the Store menu, the media editor or BigMode. Keep saves, mods and modified files by default, or confirm permanent removal of the entire game folder, including from older managed installations. An exclusively owned Wine or Proton prefix can be removed separately.

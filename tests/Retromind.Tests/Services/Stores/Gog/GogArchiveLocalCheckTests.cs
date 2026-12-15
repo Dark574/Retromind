@@ -203,8 +203,10 @@ public sealed class GogArchiveLocalCheckTests
         Assert.True(archiveView.ShowLocalArchive);
         Assert.True(archiveView.CanReviewUnassignedArchive);
         archiveView.SelectedArchiveRow = Assert.Single(archiveView.ArchiveRows, row => row.Product.Id == "11");
-        Assert.True(archiveView.SelectedCanVerify);
-        Assert.Contains(archiveView.SelectedLocalFindings, row => row.Path == "Box/setup_new.exe");
+        archiveView.SelectedProductFinding = Assert.Single(archiveView.SelectedLocalFindings, row => row.Path == generation + "/setup-2.bin");
+        Assert.True(archiveView.SelectedCanInvestigate);
+        Assert.DoesNotContain(archiveView.SelectedLocalFindings, row => row.Path == "Box/setup_new.exe");
+        Assert.Contains(archiveView.UnassignedArchiveFindings, row => row.Path == "Box/setup_new.exe");
         Assert.Contains(archiveView.UnassignedArchiveFindings, row => row.Path == "Originally named/Edition/setup_other.sh");
         archiveView.OpenLocalImport.Execute(null);
         Assert.Equal(2, archiveView.SelectedArchiveTab);

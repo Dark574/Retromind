@@ -56,7 +56,7 @@ internal sealed partial class DesktopDownloadWorkflow
         if (_gogArchiveWindow is { } existing)
         {
             if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
-                archive.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, show: true);
+                ApplyLocalCheck(archive, true);
             existing.Activate();
             return;
         }
@@ -69,13 +69,13 @@ internal sealed partial class DesktopDownloadWorkflow
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
-            profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly);
-        model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck, showLocalCheck);
+            profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: libraryHealth);
+        ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gogArchiveWindow, dialog))
-                model.SetLocalArchiveCheck(libraryHealth?.LastArchiveCheck);
+                ApplyLocalCheck(model, false);
         });
         if (libraryHealth != null)
             libraryHealth.ArchiveChecked += RefreshLocalCheck;
@@ -126,6 +126,12 @@ internal sealed partial class DesktopDownloadWorkflow
             _gogArchiveWindow = null;
         };
         dialog.Show(owner);
+
+        void ApplyLocalCheck(GogArchiveInventoryViewModel archive, bool show)
+        {
+            var checks = libraryHealth?.ArchiveChecks ?? default;
+            archive.SetLocalArchiveCheck(checks.Latest, show, checks.Successful);
+        }
     }
 
     private static bool CanShowDownloadWindow(Window owner) =>

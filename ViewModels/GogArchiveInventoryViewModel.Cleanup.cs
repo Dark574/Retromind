@@ -102,6 +102,7 @@ public sealed partial class GogArchiveInventoryViewModel
             if (remove && manual != null)
             {
                 var result = await _manifestStore.RemoveReviewedInstallerAsync(settings, preview, manual, Current, ct);
+                if (Current() && result.Removed.Count > 0) InvalidateLocalArchiveCheck();
                 var outcome = Format("Cleanup.ManualRemoved", "{0} files confirmed removed.", result.Removed.Count);
                 if (result.Status != GogArchiveCleanupRun.Finished) outcome += " · " + DescribeCleanupRun(result.Status);
                 if (Current()) SetCleanupFeedback(row.Key, outcome);

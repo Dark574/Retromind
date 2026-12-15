@@ -179,13 +179,13 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         await vm.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(requests, api.MetadataRequests);
         Assert.Equal(3, vm.OverviewProducts.Count);
-        Assert.Equal(GogArchiveUpdateStatus.Historical, Assert.Single(vm.OverviewProducts.Single(row => row.Id == "123").Variants).Status);
-        Assert.Equal(GogArchiveUpdateStatus.NoInstallerProven, Assert.Single(vm.OverviewProducts.Single(row => row.Id == "124").Variants).Status);
+        Assert.All(vm.OverviewProducts.SelectMany(row => row.Variants), row => Assert.Equal(GogArchiveUpdateStatus.Unchecked, row.Status));
         vm.TitleSearch = "manual";
         Assert.Equal(2, vm.OverviewProducts.Count);
         vm.TitleSearch = "old";
         Assert.Equal("123", Assert.Single(vm.OverviewProducts).Id);
         var details = Assert.Single(vm.SelectedOverviewGeneration!.Files);
+        Assert.Equal(GogArchiveReceiptEvidence.Historical, vm.SelectedOverviewGeneration.Receipt!.Evidence);
         Assert.Equal("setup.sh", details.Name);
         Assert.Equal(historicalReceipt.Files[0].Sha256, details.Sha256);
         Assert.Null(vm.SelectedOverviewGeneration.TotalSize);

@@ -1349,9 +1349,11 @@ The check uses the archive manifest, package receipts and installer file metadat
 or possibly changed installers and unrecorded candidates, including directories with no assignment.
 Candidate findings respect the import assistant's file-level exclusions. Explicit installer bindings
 and package receipts take precedence, and the same safety checks apply to excluded filenames.
-The archive overview displays the last check for the same target. Candidate actions use the existing
-import and explicit verification flows. An unavailable medium, an active archive writer or an
-incomplete check is indicated separately. The local check makes no provider requests and hashes no installer files.
+The archive overview can start the same archive-only check on demand. The library health service shares
+the latest attempt and the last complete check with the overview for the session. The overview checks
+result validity against the observations it already loads and uses the existing import and verification
+flows for candidate actions. The local check makes no provider requests and hashes no installer files.
+See [archive status and filters](gog-provider.md#status-filters-and-local-check-results).
 
 The archive overview can run an explicitly started offline integrity check for the selected installer
 generation or the whole registered archive from the Manage menu. It compares current files with the

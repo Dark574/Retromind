@@ -45,7 +45,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanEditFolderAssignments => !_disposed && !IsManifestBusy && !IsPackageBusy &&
         _manifest?.Status == GogArchiveManifestStatus.Ready && ConfirmedSelectionFor(Root) != null;
 
-    private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanEditFolderAssignments && row != null &&
+    private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanEditFolderAssignments && row is { IsContext: false } &&
         ArchiveRows.Contains(row) && _manifest!.Assignments.Any(entry => entry.ProductId == row.Product.Id);
 
     private DownloadSettings? ConfirmedSelectionFor(string path)
@@ -214,6 +214,8 @@ public sealed partial class GogArchiveInventoryViewModel
         ChangeProductFolder.NotifyCanExecuteChanged();
         RemoveProductAssignment.NotifyCanExecuteChanged();
         OpenProductFolder.NotifyCanExecuteChanged();
+        RunLocalArchiveCheck?.NotifyCanExecuteChanged();
+        RefreshFindingActions();
         RefreshPackageCommands();
     }
 

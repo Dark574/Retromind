@@ -8,7 +8,7 @@ using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogArchiveLocalStatus { Complete, Partial, Busy, Changed, Unavailable, Cancelled }
+internal enum GogArchiveLocalStatus { Complete, Partial, Busy, Changed, Unavailable, Cancelled, Running }
 internal enum GogArchiveLocalFindingKind
 {
     MissingDirectory, MissingInstaller, ChangedInstaller, InstallerCandidate, UnassignedDirectory, Unreadable
@@ -21,7 +21,7 @@ internal sealed record GogArchiveLocalSet(IReadOnlyList<string> Parts, bool HasE
 
 internal sealed record GogArchiveLocalCheck(GogArchiveTarget Target, GogArchiveLocalStatus Status,
     DateTimeOffset CheckedAt, IReadOnlyList<GogArchiveLocalFinding> Findings, int ProductCount = 0,
-    GogArchiveManifestStatus? ManifestStatus = null);
+    GogArchiveManifestStatus? ManifestStatus = null, GogArchiveOverview? Overview = null);
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -218,7 +218,7 @@ internal sealed partial class GogArchiveManifestStore
             return Result(unreadable.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
                 findings.DistinctBy(item => (item.Kind, item.Path, item.Assignment?.ProductId))
                     .OrderBy(item => item.Kind).ThenBy(item => item.Path, StringComparer.Ordinal).ToArray(),
-                overview.Manifest.Assignments.Length);
+                overview.Manifest.Assignments.Length, observed: overview);
 
             void CheckPart(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt, GogArchiveReceiptPart part)
             {
@@ -281,8 +281,8 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         GogArchiveLocalCheck Result(GogArchiveLocalStatus status, IReadOnlyList<GogArchiveLocalFinding>? findings = null,
-            int count = 0, GogArchiveManifestStatus? manifest = null) =>
-            new(target, status, DateTimeOffset.Now, findings ?? [], count, manifest);
+            int count = 0, GogArchiveManifestStatus? manifest = null, GogArchiveOverview? observed = null) =>
+            new(target, status, DateTimeOffset.Now, findings ?? [], count, manifest, observed);
     }
 
     private static bool WriterIdle(Archive archive)
