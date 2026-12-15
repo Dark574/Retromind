@@ -223,8 +223,7 @@ internal static class GogInstallerArchive
         Directory.CreateDirectory(parent);
         var parentIdentity = StoreDirectoryDeletionHelper.CaptureDirectory(parent);
         using var parentHandle = new LinuxFileSystemHelper.DirectoryHandle(parent, parentIdentity.Entry);
-        if (parentHandle.IsVolatileFileSystem())
-            throw new GogArchiveDurabilityException(new IOException("The archive filesystem does not survive a restart."));
+        GogArchivePublication.RequirePersistentFileSystem(parentHandle);
         var finalName = Path.GetFileName(finalPath);
         var existingDirectory = parentHandle.ReadEntry(finalName, out _);
         if (existingDirectory != destination.Identity)
@@ -532,13 +531,16 @@ internal static class GogInstallerArchive
             LinuxFileSystemHelper.Unlink(path);
     }
 
-    internal static void WriteMetadata<T>(string path, T metadata)
+    internal static void WriteMetadata<T>(string path, T metadata, bool confirmDurability = false)
     {
         var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(path)!);
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(directory, path, stream =>
         {
             JsonSerializer.Serialize(stream, metadata);
-            ((FileStream)stream).Flush(flushToDisk: true);
+            if (confirmDurability)
+                GogArchivePublication.FlushFile((FileStream)stream, path, null);
+            else
+                ((FileStream)stream).Flush(flushToDisk: true);
         }, singleLink: true);
     }
 

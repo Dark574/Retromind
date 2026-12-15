@@ -338,13 +338,13 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
         byte[] bytes, Action published, Action? verifyAssignment = null,
-        LinuxFileSystemHelper.DirectoryHandle? destination = null) =>
+        LinuxFileSystemHelper.DirectoryHandle? destination = null, bool confirmDurability = false) =>
         WriteMetadata(destination ?? archive.Directory, target, expected, bytes, published, archive.VerifyLease,
-            verifyAssignment, publishNew: destination != null && expected == null);
+            verifyAssignment, publishNew: destination != null && expected == null, confirmDurability: confirmDurability);
 
     private void WriteMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string target,
         LinuxFileSystemHelper.EntryIdentity? expected, byte[] bytes, Action published, Action verifyLease,
-        Action? verifyAssignment = null, bool publishNew = false)
+        Action? verifyAssignment = null, bool publishNew = false, bool confirmDurability = false)
     {
         var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
         LinuxFileSystemHelper.EntryIdentity? created = null;
@@ -357,7 +357,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 created = identity;
                 stream.Write(bytes);
                 checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, target);
-                stream.Flush(flushToDisk: true);
+                if (confirmDurability)
+                    GogArchivePublication.FlushFile(stream, target, null);
+                else
+                    stream.Flush(flushToDisk: true);
             }
 
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);

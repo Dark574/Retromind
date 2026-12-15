@@ -442,6 +442,11 @@ ancestors up to the mount boundary. A verified existing package passes the same 
 check before it can stand in for staging. The managed archive retains its generation and
 receipt workflow.
 
+On Linux, this confirmation requires a successful native `fsync` on the checked file
+and directory handles. Retromind can synchronize already verified files through read-only
+handles, including installer parts and package markers. Any sync error or failure to
+query the archive filesystem type prevents confirmation and keeps staging protected.
+
 An archiving failure keeps the verified installer copy in staging. The retry marker
 protects that directory even when the app restarts, the queue entry is removed, or a later
 installation requests automatic staging cleanup. A retry verifies and reuses matching

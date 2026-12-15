@@ -1,3 +1,5 @@
+using System.IO.Pipes;
+using Microsoft.Win32.SafeHandles;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
@@ -191,12 +193,27 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
+    public void StrictFileSyncReportsFilesystemsThatRejectTheOperation()
+    {
+        using var pipe = new AnonymousPipeServerStream(PipeDirection.In);
+        using var handle = new SafeFileHandle(pipe.SafePipeHandle.DangerousGetHandle(), ownsHandle: false);
+        using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
+
+        var exception = Assert.Throws<GogArchiveDurabilityException>(() =>
+            GogArchivePublication.FlushFile(stream, "isolated pipe", null));
+        Assert.Contains("errno 22", exception.InnerException!.Message); // EINVAL on Linux pipes.
+    }
+
+    [Fact]
     public async Task ExistingVerifiedArchiveIsSynchronizedWithoutCopyingOrReleasingRetryStagingOnFailure()
     {
         using var fixture = await PublicationFixture.CreateAsync(3);
         await GogInstallerArchive.PublishAsync(fixture.Archive, fixture.Package, fixture.Staged, default, fixture.Volume);
-        var files = fixture.Staged.DownloadedFiles.ToDictionary(file => Path.GetFileName(file)!, file =>
-            LinuxFileSystemHelper.ReadEntryIdentity(Path.Combine(fixture.Archive, Path.GetFileName(file))));
+        var files = fixture.Staged.DownloadedFiles.Select(file => Path.Combine(fixture.Archive, Path.GetFileName(file)))
+            .Append(GogInstallerArchive.GetFlatPackageMarker(fixture.Archive, fixture.Package)).ToArray();
+        foreach (var file in files)
+            File.SetUnixFileMode(file, UnixFileMode.UserRead);
+        var identities = files.ToDictionary(file => file, file => LinuxFileSystemHelper.ReadEntryIdentity(file));
         using var http = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("No HTTP expected.")));
         var installer = CreateService(http);
         installer.ArchivePublicationCheckpoint = (step, _) =>
@@ -218,7 +235,11 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         await installer.ReleaseConfirmedQueuedArchiveAsync(fixture.Package, revision);
         Assert.All(fixture.Staged.DownloadedFiles, path => Assert.False(File.Exists(path)));
         Assert.False(GogInstallerPayload.HasArchiveRetry(fixture.Stage));
-        Assert.All(files, entry => Assert.Equal(entry.Value, LinuxFileSystemHelper.ReadEntryIdentity(Path.Combine(fixture.Archive, entry.Key!))));
+        Assert.All(files, file =>
+        {
+            Assert.Equal(identities[file], LinuxFileSystemHelper.ReadEntryIdentity(file));
+            Assert.Equal(UnixFileMode.UserRead, File.GetUnixFileMode(file));
+        });
     }
 
     [Theory]

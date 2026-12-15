@@ -189,6 +189,7 @@ internal sealed partial class GogArchiveManifestStore
         using var archive = Open(destination.Settings);
         using var lease = archive.TryLease() ?? throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
         RequireCurrent();
+        GogArchivePublication.RequirePersistentFileSystem(archive.Directory);
         var snapshot = Read(archive);
         if (snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing) ||
             snapshot.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
@@ -234,8 +235,6 @@ internal sealed partial class GogArchiveManifestStore
         }
         using var versions = directory.ReadEntry(VersionsDirectoryName, out _) is { } versionsEntry
             ? directory.OpenChildDirectory(VersionsDirectoryName, versionsEntry) : directory.CreateChildDirectory(VersionsDirectoryName);
-        if (directory.IsVolatileFileSystem())
-            throw new GogArchiveDurabilityException(new IOException("The archive filesystem does not survive a restart."));
         var generation = PublishedGenerationName(package.GameId, package.Platform, package.Version, payload.Revision);
         var source = FromDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), generation);
         var provider = GogInstallerFingerprint.HasProviderIdentity(package) &&
@@ -245,11 +244,23 @@ internal sealed partial class GogArchiveManifestStore
 
         var files = new List<GogArchiveReceiptPart>(names.Length);
         var existingGeneration = versions.ReadEntry(generation, out _);
+        var localPayloadName = Path.GetFileName(GogInstallerPayload.ReceiptPath(".", revision));
         if (existingGeneration is { } existing)
         {
             using var previous = versions.OpenChildDirectory(generation, existing);
             for (var index = 0; index < names.Length; index++)
                 files.Add(await VerifyPartAsync(previous, index).ConfigureAwait(false));
+            if (!provider)
+            {
+                var before = previous.ObserveFile(localPayloadName) ?? throw new IOException("The local installer receipt is missing.");
+                using var stream = previous.OpenRegularFile(localPayloadName, FileMode.Open, FileAccess.Read, before.Identity, out _);
+                var storedPayload = await GogInstallerPayload.ReadAsync(stream, ct).ConfigureAwait(false);
+                if (storedPayload?.Revision != payload.Revision || previous.ObserveOpenedFile(stream) != before)
+                    throw new IOException("The local installer receipt differs from the verified payload.");
+                GogArchivePublication.FlushFile(stream, localPayloadName, null);
+                if (previous.ObserveFile(localPayloadName) != before)
+                    throw new IOException("The local installer receipt changed during publication.");
+            }
         }
         else
         {
@@ -270,7 +281,7 @@ internal sealed partial class GogArchiveManifestStore
                     {
                         created.Add((name, identity));
                         await input.CopyToAsync(output, ct).ConfigureAwait(false);
-                        output.Flush(flushToDisk: true);
+                        GogArchivePublication.FlushFile(output, name, null);
                     }
                     files.Add(await VerifyPartAsync(pending, index).ConfigureAwait(false));
                 }
@@ -278,11 +289,10 @@ internal sealed partial class GogArchiveManifestStore
                 // Preserve prepared payload compatibility when GOG does not provide whole-file checksums.
                 if (!provider)
                 {
-                    var name = Path.GetFileName(GogInstallerPayload.ReceiptPath(".", revision));
-                    using var output = pending.OpenRegularFile(name, FileMode.CreateNew, FileAccess.Write, null, out var identity);
-                    created.Add((name, identity));
+                    using var output = pending.OpenRegularFile(localPayloadName, FileMode.CreateNew, FileAccess.Write, null, out var identity);
+                    created.Add((localPayloadName, identity));
                     JsonSerializer.Serialize(output, payload);
-                    output.Flush(flushToDisk: true);
+                    GogArchivePublication.FlushFile(output, localPayloadName, null);
                 }
 
                 pending.Flush();
@@ -346,12 +356,20 @@ internal sealed partial class GogArchiveManifestStore
         RequireFiles();
         if (!IsCurrentAssignment(archive, registered, assignment))
             throw new GogArchiveOfferChanged();
+        var priorStamp = directory.ObserveFile(receipt.FileName);
         var prior = FindReceipt(archive, assignment.RelativePath, receipt.FileName);
         if (prior != null)
         {
-            if (!prior.Files.SequenceEqual(receipt.Files) || prior.PackageRevision != receipt.PackageRevision)
+            if (priorStamp is not { } expectedReceipt ||
+                !prior.Files.SequenceEqual(receipt.Files) || prior.PackageRevision != receipt.PackageRevision)
                 throw new IOException("A receipt for different installer files already exists.");
+            using var stream = directory.OpenRegularFile(receipt.FileName, FileMode.Open, FileAccess.Read, expectedReceipt.Identity, out _);
+            if (directory.ObserveOpenedFile(stream) != expectedReceipt)
+                throw new IOException("The installer package receipt changed before synchronization.");
+            GogArchivePublication.FlushFile(stream, receipt.FileName, null);
             directory.Flush();
+            if (directory.ObserveFile(receipt.FileName) != expectedReceipt)
+                throw new IOException("The installer package receipt changed during synchronization.");
         }
         else
             SaveReceipt(WithApprovedOriginals(order == null ? WithReplacement(receipt) : receipt), expected: null);
@@ -466,7 +484,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (!IsCurrentAssignment(archive, registered, assignment) ||
                     directory.ObserveFile(value.FileName) != expected)
                     throw new GogArchiveOfferChanged();
-            }, directory);
+            }, directory, confirmDurability: true);
         }
 
         void RequireCurrent()
@@ -507,14 +525,14 @@ internal sealed partial class GogArchiveManifestStore
                     GogArchiveManifestStatus.UnsupportedVersion or GogArchiveManifestStatus.ArchiveMismatch)
                     throw new IOException("The GOG archive backup is protected.");
                 Write(archive, GogArchiveManifest.BackupName, backup,
-                    JsonSerializer.SerializeToUtf8Bytes(snapshot.Document, JsonOptions), () => { });
+                    JsonSerializer.SerializeToUtf8Bytes(snapshot.Document, JsonOptions), () => { }, confirmDurability: true);
             }
             Write(archive, GogArchiveManifest.FileName, snapshot.PrimaryIdentity, bytes, () => { }, () =>
             {
                 verify();
                 if (ReadDocument(archive, GogArchiveManifest.FileName).Identity != snapshot.PrimaryIdentity)
                     throw new IOException("The GOG archive manifest changed during publication.");
-            });
+            }, confirmDurability: true);
         }
 
         async Task<GogArchiveReceiptPart> VerifyPartAsync(LinuxFileSystemHelper.DirectoryHandle location, int index)

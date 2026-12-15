@@ -119,7 +119,7 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
 
     internal static void RememberArchiveRetry(string directory, string payloadRevision)
     {
-        GogInstallerArchive.WriteMetadata(ArchiveRetryPath(directory), payloadRevision);
+        GogInstallerArchive.WriteMetadata(ArchiveRetryPath(directory), payloadRevision, confirmDurability: true);
         var identity = StoreDirectoryDeletionHelper.CaptureDirectory(directory);
         GogArchivePublication.FlushDirectories(directory, identity.Entry, CancellationToken.None, requirePersistent: false);
     }

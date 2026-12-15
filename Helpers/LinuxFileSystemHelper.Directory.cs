@@ -257,9 +257,14 @@ internal static partial class LinuxFileSystemHelper
             return $"{fileSystem.Id:X16}:{Identity.Inode:X16}";
         }
 
-        internal bool IsVolatileFileSystem() =>
-            IntPtr.Size == 8 && Fstatfs(_handle, out var status) == 0 &&
-            status.Type is 0x01021994 or 0x858458f6; // tmpfs or ramfs
+        internal bool IsVolatileFileSystem()
+        {
+            if (IntPtr.Size != 8)
+                throw new IOException("The filesystem type cannot be verified on this architecture.");
+            if (Fstatfs(_handle, out var status) != 0)
+                throw new IOException($"Could not verify the archive filesystem type (errno {Marshal.GetLastPInvokeError()}).");
+            return status.Type is 0x01021994 or 0x858458f6; // tmpfs or ramfs
+        }
 
         internal ulong? ReadUniqueMountId()
         {
@@ -269,11 +274,7 @@ internal static partial class LinuxFileSystemHelper
                 ? status.MountId : null;
         }
 
-        internal void Flush()
-        {
-            if (Fsync(_handle) != 0)
-                throw new IOException($"Could not synchronize the archive directory (errno {Marshal.GetLastPInvokeError()}).");
-        }
+        internal void Flush() => Synchronize(_handle, "the archive directory");
 
         internal static bool TryTakeExclusiveLease(FileStream stream) => TryTakeLease(stream, 2);
 

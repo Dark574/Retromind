@@ -18,7 +18,19 @@ internal static class GogArchivePublication
         try
         {
             checkpoint?.Invoke(GogArchivePublicationStep.SyncFile, path);
-            file.Flush(flushToDisk: true);
+            file.Flush();
+            // FileStream's disk flush skips read-only streams and can suppress Unix fsync errors.
+            LinuxFileSystemHelper.Synchronize(file.SafeFileHandle, $"file '{path}'");
+        }
+        catch (IOException ex) { throw new GogArchiveDurabilityException(ex); }
+    }
+
+    internal static void RequirePersistentFileSystem(LinuxFileSystemHelper.DirectoryHandle directory)
+    {
+        try
+        {
+            if (directory.IsVolatileFileSystem())
+                throw new IOException("The archive filesystem does not survive a restart.");
         }
         catch (IOException ex) { throw new GogArchiveDurabilityException(ex); }
     }
@@ -37,10 +49,10 @@ internal static class GogArchivePublication
             directories.Add((current, entry));
             using (var directory = new LinuxFileSystemHelper.DirectoryHandle(current, entry))
             {
+                if (requirePersistent)
+                    RequirePersistentFileSystem(directory);
                 try
                 {
-                    if (requirePersistent && directory.IsVolatileFileSystem())
-                        throw new IOException("The archive filesystem does not survive a restart.");
                     checkpoint?.Invoke(GogArchivePublicationStep.SyncDirectory, current);
                     directory.Flush();
                 }

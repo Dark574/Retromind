@@ -118,8 +118,13 @@ internal static partial class LinuxFileSystemHelper
         if (fd < 0)
             throw new IOException($"Could not open directory '{path}' (errno {Marshal.GetLastPInvokeError()}).");
         using var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+        Synchronize(handle, $"directory '{path}'");
+    }
+
+    internal static void Synchronize(SafeFileHandle handle, string description)
+    {
         if (Fsync(handle) != 0)
-            throw new IOException($"Could not synchronize directory '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            throw new IOException($"Could not synchronize {description} (errno {Marshal.GetLastPInvokeError()}).");
     }
 
     internal static void Unlink(string path)
