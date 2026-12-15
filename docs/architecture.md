@@ -2428,10 +2428,18 @@ afterwards. A retry can recover a generation already published by the same queue
 published versions. Local SHA-256 values describe the stored bytes. Only available scoped HTTP
 validators and the provider's metadata describe the remote package. A manual association carries no
 provider verification. The manifest and receipts store no account credentials or download URLs.
-The archive view lists recorded generations and package proofs offline. Catalogue selection and fresh
-provider downloads still require access to the relevant itch.io uploads. A final cancellation can leave
-an unpublished directory if the archive copy or move already started. The archive view only reads
-published manifest entries. No retention policy removes old generations.
+The version 2 manifest can also point to existing packages registered in place by an explicitly confirmed
+import. It keeps their relative paths and records the association as manual. Version 1 archives remain readable.
+Packages imported from outside the archive use the existing staging and publication procedure. Explicit imports
+can reuse an existing receipt with matching content and association. An already registered path or digest with
+conflicting content or association stops the import.
+
+Offline installation pins the archive volume, generation, association, and digest in the queued job. It uses a
+read-only file descriptor, verifies the digest, and repeats the archive and file identity checks before publication.
+The existing installer handles extraction, launch selection, and user file protection during a replacement.
+Installation cleanup only applies to the installation job's own staging. Catalogue selection and fresh provider
+downloads still require access to the relevant itch.io uploads. A final cancellation can leave an unpublished
+directory if the archive copy or move already started. The archive view reads published manifest entries.
 
 ## Automated tests
 

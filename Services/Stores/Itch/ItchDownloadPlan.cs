@@ -15,22 +15,27 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchReplacement? Replacement = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOrder? Archive = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOrder? Archive = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchivedSource? ArchivedSource = null)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
     private sealed record TargetMarker(Guid Id);
     internal bool IsValid => (AccountId > 0 && Session != Guid.Empty ||
-                             AccountId == 0 && Session == Guid.Empty && LocalSource != null && (Replacement != null || Archive?.Only == true)) && UploadId > 0 &&
+                             AccountId == 0 && Session == Guid.Empty &&
+                             (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true))) && UploadId > 0 &&
                              (BuildId == null || BuildId > 0) &&
                              (Archive?.Only == true ? SharedStagingOnly && TargetId == Guid.Empty && TargetInode == 0 &&
                                 InstallPath == null && Replacement == null && RunnerId == null : TargetId != Guid.Empty && TargetInode != 0) &&
-                             (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles)) &&
+                             (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles) &&
+                                (!Archive.Import || Archive.Only && LocalSource != null)) &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
                              (InstallPath == null || IsValidStoredPath(InstallPath)) &&
                              (Replacement == null || InstallPath != null && SharedStagingOnly && Replacement.IsValid(UploadId, BuildId)) &&
                              (!ExternalDownload || BuildId == null && LocalSource == null && SharedStagingOnly) &&
-                             (LocalSource == null || SharedStagingOnly && LocalSource.IsValid);
+                             (LocalSource == null || SharedStagingOnly && LocalSource.IsValid) &&
+                             (ArchivedSource == null || ArchivedSource.IsValid && AccountId == 0 && Session == Guid.Empty &&
+                                SharedStagingOnly && Archive == null && LocalSource == null && !ExternalDownload);
 
     internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
 

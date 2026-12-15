@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Itch;
@@ -28,20 +29,29 @@ internal sealed record ItchArchiveEvidence(ItchArchiveOffer Offer, ItchPackageTr
         ItchPackageTransfer.IsValidHash(Validator.Validator) && ItchPackageTransfer.IsValidHash(Validator.Resource));
 }
 
-internal sealed record ItchArchiveOrder(ItchArchiveTarget Target, string Title, ItchArchiveOffer Offer, bool Only)
+internal sealed record ItchArchiveOrder(ItchArchiveTarget Target, string Title, ItchArchiveOffer Offer, bool Only,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Import = false)
 {
     internal bool IsValid => Target?.IsValid == true && Title != null && ItchArchiveMetadata.Label(Title) == Title && Offer?.IsValid == true;
 }
 
 internal enum ItchArchiveOrigin { Classic, Wharf, External, Manual }
+internal sealed record ItchArchivedSource(ItchArchiveTarget Target, Guid Generation, string Sha256, ItchArchiveOrigin Origin)
+{
+    internal bool IsValid => Target?.IsValid == true && Generation != Guid.Empty &&
+        ItchPackageTransfer.IsValidHash(Sha256) && Enum.IsDefined(Origin);
+}
+
 internal sealed record ItchArchiveReceipt(Guid Generation, long GameId, string Title, long UploadId, long? BuildId,
     string Platform, string PackagePath, ItchArchiveFormat Format, long Length, string Sha256, ItchArchiveOrigin Origin,
-    ItchArchiveEvidence Evidence, DateTimeOffset ArchivedAt)
+    ItchArchiveEvidence Evidence, DateTimeOffset ArchivedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool InPlace = false)
 {
     internal bool IsValid => Generation != Guid.Empty && GameId > 0 && UploadId > 0 && BuildId is null or > 0 &&
         Platform is "linux" or "windows" && Title != null && ItchArchiveMetadata.Label(Title) == Title &&
         Format != ItchArchiveFormat.Unknown && Enum.IsDefined(Format) && Enum.IsDefined(Origin) &&
-        PackagePath == ItchArchiveMetadata.PackagePath(Title, GameId, Generation, Format) &&
+        (InPlace ? Origin == ItchArchiveOrigin.Manual && ItchArchiveMetadata.IsAdoptablePath(PackagePath) :
+            PackagePath == ItchArchiveMetadata.PackagePath(Title, GameId, Generation, Format)) &&
         Length is > 0 and <= ItchPackageTransfer.MaxPackageBytes && ItchPackageTransfer.IsValidHash(Sha256) &&
         Evidence?.IsValid(Length) == true && ArchivedAt != default &&
         (Origin != ItchArchiveOrigin.Manual || Evidence.Validator == null) &&
@@ -68,6 +78,17 @@ internal static class ItchArchiveMetadata
     internal static bool SafePath(string? value) => value is { Length: > 0 and <= 4096 } && value.Trim() == value &&
         !value.Any(char.IsControl) && !value.Contains("://", StringComparison.Ordinal) && !value.Contains('\\') &&
         value.Split('/', StringSplitOptions.RemoveEmptyEntries).All(part => part is not ("." or ".."));
+
+    internal static bool IsAdoptablePath(string? path)
+    {
+        if (!SafePath(path) || Path.IsPathRooted(path) || path!.EndsWith('/'))
+            return false;
+        var parts = path.Split('/');
+        return parts.All(part => part.Length > 0 && !part.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase) &&
+            !part.StartsWith(".pending-", StringComparison.OrdinalIgnoreCase)) &&
+            !(parts.Length >= 3 && parts[0].Equals("Games", StringComparison.OrdinalIgnoreCase) &&
+              Guid.TryParseExact(parts[2], "N", out _));
+    }
 
     internal static string FolderName(string title, long gameId) =>
         ItchDownloadPlan.SanitizeInstallName(title, gameId.ToString(System.Globalization.CultureInfo.InvariantCulture)) +

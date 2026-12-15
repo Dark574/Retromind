@@ -29,7 +29,7 @@ internal enum DownloadReason
     ItchRunnerUnavailable, ItchLaunchChoice, ItchLocalSourceUnavailable, ItchLocalSourceChanged,
     ItchExternalUnsafeAddress, ItchExternalBrowserRequired, ItchExternalUnsupportedArchive,
     ItchReplacementConflict, ItchTreeUnsupported, ItchTreeChanged, ItchLaunchChanged, ItchCommitPending, ItchSharedDirectory,
-    ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy
+    ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict
 }
 
 internal sealed record DownloadJob(

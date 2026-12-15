@@ -318,8 +318,10 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
         public string Kind => Job.Itch?.Archive is { } archive
-            ? (archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
+            ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
+                : archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
                 (Job.Platform == "windows" ? " · Windows" : " · Linux")
+            : Job.Itch?.ArchivedSource != null ? T("Itch.Archive.InstallSource", "Install from archive")
             : Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
             : Job.Itch?.ExternalDownload == true ? T("Itch.Install.External", "External download")
             : Job.Kind == DownloadKind.OfflineInstaller

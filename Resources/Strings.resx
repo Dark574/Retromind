@@ -4232,4 +4232,85 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="Itch.Archive.FolderInUse" xml:space="preserve">
     <value>A library installation, asset or prefix already uses this folder.</value>
   </data>
+  <data name="Itch.Archive.Import" xml:space="preserve">
+    <value>Import existing packages</value>
+  </data>
+  <data name="Itch.Archive.InitializeExisting" xml:space="preserve">
+    <value>Initialize this folder as an itch.io archive? Keep the existing files and folders, then import packages to register them.</value>
+  </data>
+  <data name="Itch.Archive.Install" xml:space="preserve">
+    <value>Install archived package…</value>
+  </data>
+  <data name="Itch.Archive.Incompatible" xml:space="preserve">
+    <value>This archived package belongs to a different platform or release channel.</value>
+  </data>
+  <data name="Itch.Archive.UnknownVersion" xml:space="preserve">
+    <value>Unknown version</value>
+  </data>
+  <data name="Itch.Archive.Available" xml:space="preserve">
+    <value>Available locally</value>
+  </data>
+  <data name="Itch.Archive.Unavailable" xml:space="preserve">
+    <value>Missing or changed</value>
+  </data>
+  <data name="Itch.Archive.UseOnline" xml:space="preserve">
+    <value>Look up packages on itch.io</value>
+  </data>
+  <data name="Itch.Archive.ChooseItem" xml:space="preserve">
+    <value>Choose a library item</value>
+  </data>
+  <data name="Itch.Archive.ItemUnavailable" xml:space="preserve">
+    <value>The linked library item cannot currently be installed or replaced.</value>
+  </data>
+  <data name="Itch.Archive.NoCategory" xml:space="preserve">
+    <value>Create a library category before adding this archived game.</value>
+  </data>
+  <data name="Itch.Archive.ChooseCategory" xml:space="preserve">
+    <value>Add archived game to a library category</value>
+  </data>
+  <data name="Itch.Archive.Suggestion" xml:space="preserve">
+    <value>Existing association</value>
+  </data>
+  <data name="Itch.Archive.ImportTitle" xml:space="preserve">
+    <value>Game title</value>
+  </data>
+  <data name="Itch.Archive.ImportGameId" xml:space="preserve">
+    <value>Game ID</value>
+  </data>
+  <data name="Itch.Archive.ImportUploadId" xml:space="preserve">
+    <value>Upload ID</value>
+  </data>
+  <data name="Itch.Archive.ImportBuild" xml:space="preserve">
+    <value>Build ID (optional)</value>
+  </data>
+  <data name="Itch.Archive.ImportVersion" xml:space="preserve">
+    <value>Version (optional)</value>
+  </data>
+  <data name="Itch.Archive.ImportPlatform" xml:space="preserve">
+    <value>Platform</value>
+  </data>
+  <data name="Itch.Archive.Adopt" xml:space="preserve">
+    <value>Register this package at its current archive path.</value>
+  </data>
+  <data name="Itch.Archive.Copy" xml:space="preserve">
+    <value>Copy this package into the archive and keep the original file.</value>
+  </data>
+  <data name="Itch.Archive.ConfirmAssignment" xml:space="preserve">
+    <value>Confirm the association yourself. itch.io has not verified this file.</value>
+  </data>
+  <data name="Itch.Archive.ConfirmImport" xml:space="preserve">
+    <value>Confirm association and queue</value>
+  </data>
+  <data name="Itch.Archive.InvalidAssignment" xml:space="preserve">
+    <value>Enter a title and valid IDs, and select a platform. The build ID and version are optional.</value>
+  </data>
+  <data name="Itch.Archive.ImportOrder" xml:space="preserve">
+    <value>Import archive package</value>
+  </data>
+  <data name="Itch.Archive.InstallSource" xml:space="preserve">
+    <value>Install from archive</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
+    <value>The package is already registered at this path or under a different association. Check the existing archive entry.</value>
+  </data>
 </root>

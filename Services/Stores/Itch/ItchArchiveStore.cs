@@ -11,7 +11,7 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.Stores.Itch;
 
-internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? availableSpace = null)
+internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, long?>? availableSpace = null)
 {
     internal const string MarkerName = ".retromind-itch-archive-volume.json";
     private const string ManifestName = ".retromind-itch-archive.json";
@@ -20,6 +20,7 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
     private const string CopyName = ".package-copy";
     private const string CopyProofName = ".copy-proof.json";
     private const int Version = 1;
+    private const int InPlaceVersion = 2;
     private const long MaxManifestBytes = 32 * 1024 * 1024;
     private const int MaxPackages = 4096;
     private sealed record Marker(int Version, Guid Id);
@@ -29,21 +30,31 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
         internal ItchPackageFile OpenPackage() => ItchPackageFile.Open(Directory, Path.GetFileName(Receipt.PackagePath), manual: true);
     }
 
-    internal ItchArchiveTarget Configure(string selectedPath, bool portable, DownloadSettings settings)
+    internal ItchArchiveTarget Configure(string selectedPath, bool portable, DownloadSettings settings, bool importExisting = false)
     {
         if (!Path.IsPathFullyQualified(selectedPath) || !ItchArchiveMetadata.SafePath(selectedPath))
             throw new ItchException(ItchFailure.ArchiveChanged);
         var directory = Capture(selectedPath, settings);
         using var root = new DirectoryHandle(directory.Path, directory.Entry);
-        if (root.ReadRegularFile(MarkerName) == null && root.EnumerateNames().Any(name => name != LockName))
+        if (!importExisting && root.ReadRegularFile(MarkerName) == null && root.EnumerateNames().Any(name => name != LockName))
             throw new ItchException(ItchFailure.TargetOccupied);
         using var lease = Lock(directory);
         var marker = Read<Marker>(directory, MarkerName);
         if (marker == null)
         {
-            if (root.EnumerateNames().Any(name => name != LockName))
+            if (!importExisting && root.EnumerateNames().Any(name => name != LockName))
                 throw new ItchException(ItchFailure.TargetOccupied);
             marker = new(Version, Guid.NewGuid());
+            if (root.ReadEntry(ManifestName, out _) != null)
+            {
+                // Finish a confirmed initialization interrupted between writing the empty manifest and the marker.
+                var initial = Read<ItchArchiveManifest>(directory, ManifestName, MaxManifestBytes);
+                if (!importExisting || initial is not { Version: Version, Packages.Length: 0 } || initial.Archive == Guid.Empty)
+                    throw new ItchException(ItchFailure.TargetOccupied);
+                marker = new(Version, initial.Archive);
+            }
+            else if (importExisting)
+                Write(directory, ManifestName, new ItchArchiveManifest(Version, marker.Id, []));
             Write(directory, MarkerName, marker);
         }
         if (marker.Version != Version || marker.Id == Guid.Empty)
@@ -75,8 +86,7 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
     internal ItchArchiveManifest Browse(DownloadSettings settings)
     {
         var (directory, target) = ReadTarget(settings);
-        using var lease = Lock(directory);
-        return ReadManifest(directory, target.Id);
+        return ReadManifest(directory, target.Id, initialize: false);
     }
 
     internal StoreDirectoryDeletionHelper.DirectoryIdentity Open(ItchArchiveTarget target, DownloadSettings settings)
@@ -95,6 +105,14 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
         using var lease = Lock(root);
         var manifest = ReadManifest(root, order.Target.Id);
         var gameId = long.Parse(job.StoreGameId!, System.Globalization.CultureInfo.InvariantCulture);
+        if (manifest.Packages.FirstOrDefault(entry => entry.Generation == job.Id && entry.InPlace) is { } adopted)
+        {
+            if (!MatchesJob(adopted, job, gameId) || !order.Import)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+            var located = Locate(root, adopted);
+            await VerifyPackageAsync(located.Directory, adopted, ct).ConfigureAwait(false);
+            return located;
+        }
         var gamePath = GameDirectory(root, order.Title, gameId, create: false);
         if (gamePath is not { } game)
             return null;
@@ -129,9 +147,6 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
         if (manifest.Packages.Any(entry => entry.Generation == job.Id))
             throw new ItchException(ItchFailure.ArchiveChanged);
         var gameId = long.Parse(job.StoreGameId!, System.Globalization.CultureInfo.InvariantCulture);
-        var game = GameDirectory(root, order.Title, gameId, create: true)!.Value;
-        if (OpenGeneration(game, job.Id.ToString("N")) != null)
-            throw new ItchException(ItchFailure.TargetOccupied);
         var format = ItchPackageExtractor.Validate(input.Stream, ct);
         input.Stream.Position = 0;
         input.Verify();
@@ -142,7 +157,16 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
             package.Sha256, origin, evidence, DateTimeOffset.UtcNow);
         if (!receipt.IsValid)
             throw new ItchException(ItchFailure.InvalidPackage);
+        if (order.Import)
+        {
+            var imported = await AdoptOrFindDuplicateAsync(root, job, input, manifest, receipt, settings, ct).ConfigureAwait(false);
+            if (imported != null)
+                return imported;
+        }
         EnsureManifestCapacity(manifest, receipt);
+        var game = GameDirectory(root, order.Title, gameId, create: true)!.Value;
+        if (OpenGeneration(game, job.Id.ToString("N")) != null)
+            throw new ItchException(ItchFailure.TargetOccupied);
         var pending = OpenGeneration(game, Pending(job.Id)) ?? CreateChild(game, Pending(job.Id));
         using var pendingHandle = new DirectoryHandle(pending.Path, pending.Entry);
         if (Read<ItchArchiveReceipt>(pending, ReceiptName) is { } prepared)
@@ -201,7 +225,11 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
         EnsureManifestCapacity(manifest, receipt);
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(root, Path.Combine(root.Path, ManifestName), stream =>
         {
-            System.Text.Json.JsonSerializer.Serialize(stream, manifest with { Packages = [.. manifest.Packages, receipt] });
+            System.Text.Json.JsonSerializer.Serialize(stream, manifest with
+            {
+                Version = receipt.InPlace ? InPlaceVersion : manifest.Version,
+                Packages = [.. manifest.Packages, receipt]
+            });
             if (stream.Length > MaxManifestBytes)
                 throw new ItchException(ItchFailure.Storage);
             ((FileStream)stream).Flush(flushToDisk: true);
@@ -328,7 +356,7 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
         catch (IOException) { throw new ItchException(ItchFailure.ArchiveBusy); }
     }
 
-    private static ItchArchiveManifest ReadManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, Guid id)
+    private static ItchArchiveManifest ReadManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, Guid id, bool initialize = true)
     {
         var manifest = Read<ItchArchiveManifest>(root, ManifestName, MaxManifestBytes);
         if (manifest == null)
@@ -337,11 +365,14 @@ internal sealed class ItchArchiveStore(string dataRoot, Func<string, long?>? ava
             if (handle.ReadEntry("Games", out _) != null)
                 throw new ItchException(ItchFailure.ArchiveChanged);
             manifest = new(Version, id, []);
-            Write(root, ManifestName, manifest);
+            if (initialize)
+                Write(root, ManifestName, manifest);
         }
-        if (manifest.Version != Version || manifest.Archive != id ||
+        if (manifest.Version is not (Version or InPlaceVersion) || manifest.Archive != id ||
             manifest.Packages is not { Length: <= MaxPackages } || manifest.Packages.Any(package => package?.IsValid != true) ||
-            manifest.Packages.Select(package => package.Generation).Distinct().Count() != manifest.Packages.Length)
+            manifest.Version == Version && manifest.Packages.Any(package => package.InPlace) ||
+            manifest.Packages.Select(package => package.Generation).Distinct().Count() != manifest.Packages.Length ||
+            manifest.Packages.Select(package => package.PackagePath).Distinct(FileSystemPathIdentity.Comparer).Count() != manifest.Packages.Length)
             throw new ItchException(ItchFailure.ArchiveChanged);
         return manifest;
     }

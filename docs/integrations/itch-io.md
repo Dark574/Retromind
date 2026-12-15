@@ -111,8 +111,9 @@ If removal was interrupted, choose the uninstall action again to continue the sa
 
 ## Offline archive
 
-**Upcoming in 0.2.6-alpha.** Open **Download Manager → itch.io offline archive** and choose or reconnect a
-dedicated empty folder or an existing Retromind itch.io archive. Its identity stays tied to each queued order.
+**Upcoming in 0.2.6-alpha.** Open **Download Manager → itch.io offline archive** and choose or reconnect
+the archive folder. You can also confirm an existing folder to keep its files and register packages in place.
+The archive identity stays tied to each queued order.
 To archive an accessible catalogue package without installing it, choose **Download a package into the archive**.
 The game can be absent from your Retromind library. For a regular installation, select **Also save the package in
 the itch.io archive** in the package dialog. The archive picker also supports **Archive a local package…**.
@@ -122,9 +123,28 @@ and provenance, such as a classic upload, full Wharf build, external download or
 strong HTTP validator describes a specific remote representation. It is separate from the local SHA-256.
 A new file under the same itch.io upload ID can have its own archived generation.
 
-**Show archived versions** lists published packages and their details even while the account is offline. Fresh
-downloads still require access to the upload. You can select an existing archive file through the local-package
-installer. The archive browser itself provides browsing and details. Automatic retention and archive-wide update
-management are outside this release's itch.io archive workflow.
+### Import packages you already have
+
+Choose **Import existing packages** and select one or more complete archives. Retromind checks the actual
+archive format. Confirm the game title, Game ID, Upload ID and platform for each file. You can also enter a
+Build ID and version, or reuse the fields from an existing archive entry. The imported file is treated as
+manually associated. The game can be absent from your Retromind library.
+
+Packages already on the archive volume inside the archive folder keep their existing paths. Retromind copies
+files selected outside the archive and keeps their originals. An import with the same bytes and association
+reuses the existing record. A conflicting association or a changed file at a registered path stops the import.
+To keep multiple versions, import each version from a different file.
+
+### Install from the archive
+
+**Show archived versions** lists versions, platforms, sizes, origins and local availability. Select **Install
+archived package…** and choose a library category if the game has no entry yet. You can also choose an archive
+generation during a regular installation or reinstallation. Older versions stay selectable, with the usual
+confirmation for a downgrade and the usual protections for saves, mods and other user changes.
+
+The archive installation works without a connection or active itch.io account. Retromind reads the archive
+file in place and verifies its SHA-256 before publication. Keep the selected archive volume connected until
+the installation finishes. Fresh downloads still require access to the upload. Automatic retention and
+archive-wide update management are outside this release's itch.io archive workflow.
 
 For the durable receipts, publication rules and limits, see the [archive architecture](../architecture.md#itchio-offline-archive).

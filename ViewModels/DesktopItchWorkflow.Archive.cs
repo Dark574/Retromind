@@ -20,7 +20,7 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    private enum ArchiveAction { Download, Browse, Configure }
+    private enum ArchiveAction { Download, Browse, Import, Configure }
 
     internal async Task ShowArchiveAsync(Window owner)
     {
@@ -35,6 +35,7 @@ internal sealed partial class DesktopItchWorkflow
             {
                 new(ArchiveAction.Download, T("Itch.Archive.Download", "Download a package into the archive"), configured),
                 new(ArchiveAction.Browse, T("Itch.Archive.Browse", "Show archived versions"), configured),
+                new(ArchiveAction.Import, T("Itch.Archive.Import", "Import existing packages"), configured),
                 new(ArchiveAction.Configure, T("Itch.Archive.Configure", "Choose or reconnect an archive folder"))
             };
             var title = T("Itch.Archive.Title", "itch.io offline archive");
@@ -42,7 +43,7 @@ internal sealed partial class DesktopItchWorkflow
             var details = new TextBlock { Text = path ?? T("Itch.Archive.Unconfigured", "Choose a dedicated folder to use as your itch.io archive."),
                 TextWrapping = TextWrapping.Wrap };
             var action = await ItchChoiceDialog.ChooseAsync(owner, title, actions, T("Itch.Archive.Continue", "Continue"),
-                actions[configured ? 0 : 2], details);
+                actions[configured ? 1 : 3], details);
             if (action == null)
                 return;
             try
@@ -53,7 +54,12 @@ internal sealed partial class DesktopItchWorkflow
                         await ConfigureArchiveAsync(owner, store);
                         break;
                     case ArchiveAction.Browse:
-                        await BrowseArchiveAsync(owner, store);
+                        if (await BrowseArchiveAsync(owner, store))
+                            return;
+                        break;
+                    case ArchiveAction.Import:
+                        if (await ImportArchivePackagesAsync(owner, store))
+                            return;
                         break;
                     case ArchiveAction.Download:
                         if (await QueueArchiveAsync(owner, store))
@@ -100,7 +106,15 @@ internal sealed partial class DesktopItchWorkflow
             return;
         var settings = Workspace.Settings.Downloads;
         var portable = Workspace.Settings.PreferPortableLaunchPaths;
-        var volume = await Task.Run(() => store.Configure(path, portable, settings));
+        ItchArchiveTarget volume;
+        try { volume = await Task.Run(() => store.Configure(path, portable, settings)); }
+        catch (ItchException exception) when (exception.Failure == ItchFailure.TargetOccupied)
+        {
+            if (!await ShowConfirmDialog(owner, T("Itch.Archive.InitializeExisting",
+                    "Initialize this folder as an itch.io archive? Keep the existing files and folders, then import packages to register them.")))
+                return;
+            volume = await Task.Run(() => store.Configure(path, portable, settings, importExisting: true));
+        }
         settings = Workspace.Settings.Downloads with
         {
             ItchArchiveDirectory = volume.Path, ItchArchiveIdentity = volume.Id,
@@ -111,30 +125,33 @@ internal sealed partial class DesktopItchWorkflow
         Workspace.SaveSettingsOnly?.Invoke();
     }
 
-    private async Task BrowseArchiveAsync(Window owner, ItchArchiveStore store)
+    private async Task<bool> BrowseArchiveAsync(Window owner, ItchArchiveStore store)
     {
         var settings = Workspace.Settings.Downloads;
-        var manifest = await Task.Run(() => store.Browse(settings));
-        if (manifest.Packages.Length == 0)
+        var entries = await Task.Run(() => store.List(settings));
+        if (entries.Length == 0)
         {
             await ShowInfoDialog(owner, T("Itch.Archive.Empty", "This itch.io archive has no published packages."));
-            return;
+            return false;
         }
-        var entries = manifest.Packages.OrderByDescending(entry => entry.ArchivedAt)
-            .Select(package => new ItchChoiceDialog.Choice<ItchArchiveReceipt>(package,
-                $"{package.Title} · {package.Platform} · {package.Evidence.Offer.Version ?? package.BuildId?.ToString(CultureInfo.InvariantCulture) ?? package.Evidence.Offer.DisplayName ?? package.UploadId.ToString(CultureInfo.InvariantCulture)}\n" +
-                $"{ArchiveOriginText(package.Origin)} · {package.ArchivedAt.ToLocalTime():g} · {package.PackagePath}")).ToArray();
-        var chosen = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Archive.Browse", "Show archived versions"), entries,
-            T("Itch.Archive.Details", "Show package details"), entries[0]);
-        if (chosen == null)
-            return;
-        var entry = chosen.Value;
-        var evidence = entry.Evidence.Validator == null
-            ? T("Itch.Archive.NoValidator", "No strong HTTP validator was available.")
-            : T("Itch.Archive.Validator", "A strong HTTP validator is recorded for the artifact and its resource.");
-        await ShowInfoDialog(owner, $"{entry.Title}\n{entry.PackagePath}\n\n" +
-            string.Format(T("Itch.Archive.PackageDetails", "Game ID {0} · Upload ID {1} · {2:N0} bytes\nLocal SHA-256\n{3}"),
-                entry.GameId, entry.UploadId, entry.Length, entry.Sha256) + "\n\n" + evidence);
+        var choices = entries.Select(entry => new ItchChoiceDialog.Choice<ItchArchiveStore.Entry>(entry, ArchiveEntryText(entry))).ToArray();
+        var chosen = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Archive.Browse", "Show archived versions"), choices,
+            T("Itch.Archive.Install", "Install archived package…"), choices[0], canConfirm: entry => entry.Available,
+            extraActions:
+            [
+                new(T("Itch.Archive.Details", "Show package details"), _ => true, async (dialog, choice) =>
+                {
+                    var entry = choice.Value.Receipt;
+                    var evidence = entry.Evidence.Validator == null
+                        ? T("Itch.Archive.NoValidator", "No strong HTTP validator was available.")
+                        : T("Itch.Archive.Validator", "A strong HTTP validator is recorded for the artifact and its resource.");
+                    await ShowInfoDialog(dialog, $"{ArchiveEntryText(choice.Value)}\n{entry.PackagePath}\n\n" +
+                        string.Format(CultureInfo.CurrentCulture, T("Itch.Archive.PackageDetails", "Game ID {0} · Upload ID {1} · {2:N0} bytes\nLocal SHA-256\n{3}"),
+                            entry.GameId, entry.UploadId, entry.Length, entry.Sha256) + "\n\n" + evidence);
+                    return true;
+                }, ClosesOnSuccess: false)
+            ]);
+        return chosen != null && await QueueFromArchiveAsync(owner, chosen.Value);
     }
 
     private async Task<bool> QueueArchiveAsync(Window owner, ItchArchiveStore store)
@@ -262,6 +279,7 @@ internal sealed partial class DesktopItchWorkflow
         ItchFailure.ArchiveChanged => new(DownloadState.Failed, DownloadReason.ItchArchiveChanged),
         ItchFailure.ArchiveSpace => new(DownloadState.WaitingForSpace, DownloadReason.ItchArchiveSpace),
         ItchFailure.ArchiveBusy => new(DownloadState.WaitingForSpace, DownloadReason.ItchArchiveBusy),
+        ItchFailure.ArchiveAssociationConflict => new(DownloadState.Failed, DownloadReason.ItchArchiveAssociationConflict),
         _ => null
     };
 

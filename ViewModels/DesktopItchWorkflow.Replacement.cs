@@ -23,10 +23,14 @@ internal sealed partial class DesktopItchWorkflow
 
     internal async Task<bool> QueueReplacementAsync(MediaItem item, Window owner, CancellationToken ct = default)
     {
-        if (!CanReplace(item) || ItchUpdateTarget.Capture(item) is not { } target || Workspace.FindParentNode(item) == null)
-            return false;
         using var operation = TryBeginStoreOperation();
-        if (operation == null)
+        return operation != null && await QueueReplacementCoreAsync(item, owner, ct);
+    }
+
+    private async Task<bool> QueueReplacementCoreAsync(MediaItem item, Window owner, CancellationToken ct,
+        ItchArchiveStore.Entry? archived = null)
+    {
+        if (!CanReplace(item) || ItchUpdateTarget.Capture(item) is not { } target || Workspace.FindParentNode(item) == null)
             return false;
         var dataRoot = AppPaths.DataRoot;
         if (!StoreInstallPathHelper.TryResolveStoredPath(target.StoredPath, out var path, dataRoot) ||
@@ -40,8 +44,20 @@ internal sealed partial class DesktopItchWorkflow
         {
             var directory = await Task.Run(() => StoreDirectoryDeletionHelper.CaptureDirectory(path), ct);
             var accountRevision = provider?.AccountRevision;
+            if (archived == null)
+            {
+                var source = await ChooseArchivedSourceAsync(owner, target.GameId, entry => CanReplaceFromArchive(previous, entry.Receipt));
+                if (!source.Proceed)
+                    return false;
+                archived = source.Entry;
+            }
+            if (archived != null && !CanReplaceFromArchive(previous, archived.Receipt))
+            {
+                await ShowInfoDialog(owner, T("Itch.Archive.Incompatible", "This archived package belongs to a different platform or release channel."));
+                return false;
+            }
             ItchPackageList? packages = null;
-            if (provider != null)
+            if (archived == null && provider != null)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(35));
@@ -61,15 +77,18 @@ internal sealed partial class DesktopItchWorkflow
             }
             ct.ThrowIfCancellationRequested();
 
-            var choices = packages == null ? [] : UploadChoices(packages).Where(choice => choice.Value.Platform == previous.Platform &&
-                (choice.Value.Upload.CanUseLocalPackage || choice.Value.Upload.CanProbeExternal)).ToArray();
+            ItchChoiceDialog.Choice<ItchPackageSelection>[] choices = archived != null
+                ? [new(archived.Selection, ArchiveEntryText(archived), archived.Available)]
+                : packages == null ? [] : UploadChoices(packages).Where(choice => choice.Value.Platform == previous.Platform &&
+                    (choice.Value.Upload.CanUseLocalPackage || choice.Value.Upload.CanProbeExternal)).ToArray();
             var manualUpload = new ItchUpload(previous.Upload, previous.Build, "", 0, null,
                 previous.Platform == "linux", previous.Platform == "windows", ItchUploadStatus.FormatUnverified,
                 T("Itch.Replace.LocalForInstalled", "Local archive for the installed version"), previous.InstalledUpload?.Channel);
-            choices = [.. choices, new(new(packages?.AccountId ?? 0, packages?.Session ?? Guid.Empty, manualUpload, previous.Platform),
-                manualUpload.DisplayName!)];
+            if (archived == null)
+                choices = [.. choices, new(new(packages?.AccountId ?? 0, packages?.Session ?? Guid.Empty, manualUpload, previous.Platform),
+                    manualUpload.DisplayName!)];
             var published = packages?.Uploads.FirstOrDefault(upload => upload.Id == previous.Upload);
-            var initial = choices.FirstOrDefault(choice => published != null && choice.Value.Upload.Id == published.Id &&
+            var initial = archived != null ? choices[0] : choices.FirstOrDefault(choice => published != null && choice.Value.Upload.Id == published.Id &&
                 choice.Value.Upload.BuildId == published.BuildId && choice.Value.Upload.Supported);
             var hint = new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap };
             var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -83,7 +102,7 @@ internal sealed partial class DesktopItchWorkflow
                 T("Itch.Replace.Title", "Update or reinstall itch.io game"), choices,
                 T("Itch.Replace.Enqueue", "Queue replacement"), initial, details,
                 canConfirm: choice => choice.Upload.Supported,
-                extraActions:
+                extraActions: archived == null ?
                 [
                     new(T("Itch.Install.LocalPackage", "Install local package…"), choice => choice.Upload.CanUseLocalPackage,
                         async (dialog, choice) =>
@@ -110,19 +129,20 @@ internal sealed partial class DesktopItchWorkflow
                             { error.Text = ItchIntegrationViewModel.TextFor(ItchFailure.Offline); }
                             return false;
                         })
-                ]);
+                ] : null);
             ct.ThrowIfCancellationRequested();
             if (selected == null)
                 return false;
             var selection = selected.Value;
             var older = NeedsDowngradeConfirmation(selection);
-            if ((older || local != null) && !await ShowConfirmDialog(owner, older
+            if ((older || local != null || archived != null && archived.Receipt.Sha256 != previous.Sha256 &&
+                archived.Receipt.BuildId == null) && !await ShowConfirmDialog(owner, older
                     ? T("Itch.Replace.ConfirmDowngrade", "This package is older or from a different classic upload. Install this version?")
                     : T("Itch.Replace.ConfirmLocalVersion", "Retromind cannot verify the version of this local archive. Install it even if it is older than the installed package?")))
                 return false;
             ct.ThrowIfCancellationRequested();
             if (ItchUpdateTarget.Capture(item) != target || Workspace.FindParentNode(item) == null ||
-                local == null && accountRevision != provider?.AccountRevision)
+                archived == null && local == null && accountRevision != provider?.AccountRevision)
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = await Task.Run(() => BuildPlan(selection, older, local, external), ct);
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Update, platform: previous.Platform,
@@ -141,7 +161,8 @@ internal sealed partial class DesktopItchWorkflow
                 var replacement = new ItchReplacement(previous.Job, previous.Sha256, directory.Entry.Inode,
                     previous.Upload, previous.Build, previous.InstalledUpload?.Channel, confirmedOlder);
                 return ItchDownloadPlan.Create(dataRoot, choice, null, path, replacement: replacement,
-                    storedReplacementPath: target.StoredPath) with { LocalSource = source, ExternalDownload = externalDownload };
+                    storedReplacementPath: target.StoredPath) with
+                    { LocalSource = source, ExternalDownload = externalDownload, ArchivedSource = archived?.Source };
             }
         }
         catch (ItchException exception)
@@ -155,6 +176,12 @@ internal sealed partial class DesktopItchWorkflow
             return false;
         }
     }
+
+    internal static bool CanReplaceFromArchive(ItchInstallReceipt previous, ItchArchiveReceipt archive) =>
+        archive.GameId.ToString(CultureInfo.InvariantCulture) == previous.Game && archive.Platform == previous.Platform &&
+        (previous.Build.HasValue ? archive.UploadId == previous.Upload && archive.BuildId.HasValue : !archive.BuildId.HasValue) &&
+        (previous.InstalledUpload?.Channel is not { } channel || archive.Evidence.Offer.Channel is not { } incoming ||
+         channel == incoming);
 
     private async Task<(ItchInstallReceipt? Receipt, DownloadReason Deferred)> ReplaceInstallationAsync(MediaItem item,
         ItchInstallation operation, StoreDirectoryDeletionHelper.DirectoryIdentity root,

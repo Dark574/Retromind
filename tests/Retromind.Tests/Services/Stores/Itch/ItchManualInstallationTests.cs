@@ -172,7 +172,7 @@ public sealed class ItchManualInstallationTests
             DownloadState.Queued, Platform: platform, StoreGameId: "101", Itch: plan);
     }
 
-    private static string CreateArchive(TemporaryDirectory temp, string platform, string name)
+    internal static string CreateArchive(TemporaryDirectory temp, string platform, string name)
     {
         var path = temp.GetPath(name);
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);

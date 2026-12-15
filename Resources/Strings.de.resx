@@ -4234,4 +4234,85 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="Itch.Archive.FolderInUse" xml:space="preserve">
     <value>Eine Installation, eine Mediendatei oder ein Prefix der Bibliothek verwendet diesen Ordner bereits.</value>
   </data>
+  <data name="Itch.Archive.Import" xml:space="preserve">
+    <value>Vorhandene Pakete importieren</value>
+  </data>
+  <data name="Itch.Archive.InitializeExisting" xml:space="preserve">
+    <value>Diesen Ordner als itch.io-Archiv einrichten? Vorhandene Dateien und Ordner bleiben erhalten. Importiere die Pakete anschließend, um sie zu registrieren.</value>
+  </data>
+  <data name="Itch.Archive.Install" xml:space="preserve">
+    <value>Archiviertes Paket installieren…</value>
+  </data>
+  <data name="Itch.Archive.Incompatible" xml:space="preserve">
+    <value>Dieses Archivpaket gehört zu einer anderen Plattform oder einem anderen Veröffentlichungskanal.</value>
+  </data>
+  <data name="Itch.Archive.UnknownVersion" xml:space="preserve">
+    <value>Unbekannte Version</value>
+  </data>
+  <data name="Itch.Archive.Available" xml:space="preserve">
+    <value>Lokal verfügbar</value>
+  </data>
+  <data name="Itch.Archive.Unavailable" xml:space="preserve">
+    <value>Fehlt oder wurde verändert</value>
+  </data>
+  <data name="Itch.Archive.UseOnline" xml:space="preserve">
+    <value>Pakete auf itch.io suchen</value>
+  </data>
+  <data name="Itch.Archive.ChooseItem" xml:space="preserve">
+    <value>Bibliothekseintrag auswählen</value>
+  </data>
+  <data name="Itch.Archive.ItemUnavailable" xml:space="preserve">
+    <value>Der verknüpfte Bibliothekseintrag kann zurzeit weder installiert noch ersetzt werden.</value>
+  </data>
+  <data name="Itch.Archive.NoCategory" xml:space="preserve">
+    <value>Lege eine Bibliothekskategorie an, bevor du dieses archivierte Spiel hinzufügst.</value>
+  </data>
+  <data name="Itch.Archive.ChooseCategory" xml:space="preserve">
+    <value>Archiviertes Spiel einer Bibliothekskategorie hinzufügen</value>
+  </data>
+  <data name="Itch.Archive.Suggestion" xml:space="preserve">
+    <value>Vorhandene Zuordnung</value>
+  </data>
+  <data name="Itch.Archive.ImportTitle" xml:space="preserve">
+    <value>Spieltitel</value>
+  </data>
+  <data name="Itch.Archive.ImportGameId" xml:space="preserve">
+    <value>Spiel-ID</value>
+  </data>
+  <data name="Itch.Archive.ImportUploadId" xml:space="preserve">
+    <value>Upload-ID</value>
+  </data>
+  <data name="Itch.Archive.ImportBuild" xml:space="preserve">
+    <value>Build-ID (optional)</value>
+  </data>
+  <data name="Itch.Archive.ImportVersion" xml:space="preserve">
+    <value>Version (optional)</value>
+  </data>
+  <data name="Itch.Archive.ImportPlatform" xml:space="preserve">
+    <value>Plattform</value>
+  </data>
+  <data name="Itch.Archive.Adopt" xml:space="preserve">
+    <value>Dieses Paket an seinem derzeitigen Archivpfad registrieren.</value>
+  </data>
+  <data name="Itch.Archive.Copy" xml:space="preserve">
+    <value>Dieses Paket ins Archiv kopieren und die Originaldatei behalten.</value>
+  </data>
+  <data name="Itch.Archive.ConfirmAssignment" xml:space="preserve">
+    <value>Bestätige die Zuordnung selbst. itch.io hat diese Datei nicht verifiziert.</value>
+  </data>
+  <data name="Itch.Archive.ConfirmImport" xml:space="preserve">
+    <value>Zuordnung bestätigen und einreihen</value>
+  </data>
+  <data name="Itch.Archive.InvalidAssignment" xml:space="preserve">
+    <value>Gib einen Titel und gültige IDs ein und wähle eine Plattform. Build-ID und Version sind optional.</value>
+  </data>
+  <data name="Itch.Archive.ImportOrder" xml:space="preserve">
+    <value>Archivpaket importieren</value>
+  </data>
+  <data name="Itch.Archive.InstallSource" xml:space="preserve">
+    <value>Aus Archiv installieren</value>
+  </data>
+  <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
+    <value>Das Paket ist bereits an diesem Pfad oder mit einer anderen Zuordnung registriert. Prüfe den vorhandenen Archiveintrag.</value>
+  </data>
 </root>

@@ -1,0 +1,114 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+
+namespace Retromind.Services.Stores.Itch;
+
+internal sealed partial class ItchArchiveStore
+{
+    internal sealed record Entry(ItchArchiveTarget Target, ItchArchiveReceipt Receipt, bool Available)
+    {
+        internal ItchArchivedSource Source => new(Target, Receipt.Generation, Receipt.Sha256, Receipt.Origin);
+
+        internal ItchPackageSelection Selection => new(0, Guid.Empty,
+            new(Receipt.UploadId, Receipt.BuildId, Path.GetFileName(Receipt.PackagePath), Receipt.Length,
+                Receipt.Evidence.Offer.Version, Receipt.Platform == "linux", Receipt.Platform == "windows",
+                ItchUploadStatus.Ready, Receipt.Evidence.Offer.DisplayName, Receipt.Evidence.Offer.Channel),
+            Receipt.Platform);
+    }
+
+    internal Entry[] List(DownloadSettings settings, long? gameId = null)
+    {
+        var (directory, target) = ReadTarget(settings);
+        return ReadManifest(directory, target.Id, initialize: false).Packages
+            .Where(receipt => gameId == null || receipt.GameId == gameId)
+            .OrderByDescending(receipt => receipt.ArchivedAt)
+            .Select(receipt => new Entry(target, receipt, IsAvailable(directory, receipt))).ToArray();
+    }
+
+    internal (ItchPackageFile Input, ItchLocalPackage Package) OpenSource(ItchArchivedSource source,
+        long gameId, long upload, long? build, string platform, DownloadSettings settings)
+    {
+        var root = Open(source.Target, settings);
+        var receipt = ReadManifest(root, source.Target.Id, initialize: false).Packages
+            .FirstOrDefault(entry => entry.Generation == source.Generation);
+        if (receipt == null || receipt.GameId != gameId || receipt.UploadId != upload || receipt.BuildId != build ||
+            receipt.Platform != platform || receipt.Sha256 != source.Sha256 || receipt.Origin != source.Origin)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+
+        var located = Locate(root, receipt);
+        return (ItchPackageFile.Open(located.Directory, Path.GetFileName(receipt.PackagePath), manual: true, verifyArchive: () =>
+        {
+            VerifyRoot(root, source.Target, settings);
+            if (!ReadManifest(root, source.Target.Id, initialize: false).Packages.Contains(receipt))
+                throw new ItchException(ItchFailure.ArchiveChanged);
+        }), receipt.Package);
+    }
+
+    private async Task<Published?> AdoptOrFindDuplicateAsync(StoreDirectoryDeletionHelper.DirectoryIdentity root, DownloadJob job,
+        ItchPackageFile input, ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings, CancellationToken ct)
+    {
+        var order = job.Itch!.Archive!;
+        var inside = StoreMutationSafety.Contains(root.Path, input.FilePath);
+        var relative = inside ? Path.GetRelativePath(root.Path, input.FilePath) : null;
+        var duplicates = manifest.Packages.Where(entry => entry.Sha256 == receipt.Sha256 ||
+            relative != null && FileSystemPathIdentity.Equals(entry.PackagePath, relative)).ToArray();
+        if (duplicates.Any(entry => entry.Sha256 != receipt.Sha256 || entry.GameId != receipt.GameId ||
+            entry.UploadId != receipt.UploadId || entry.BuildId != receipt.BuildId || entry.Platform != receipt.Platform))
+            throw new ItchException(ItchFailure.ArchiveAssociationConflict);
+        if (duplicates.FirstOrDefault() is { } duplicate)
+        {
+            var found = Locate(root, duplicate);
+            await VerifyPackageAsync(found.Directory, duplicate, ct).ConfigureAwait(false);
+            input.Verify();
+            VerifyRoot(root, order.Target, settings);
+            return found;
+        }
+
+        if (!inside)
+            return null;
+        if (!ItchArchiveMetadata.IsAdoptablePath(relative))
+            throw new ItchException(ItchFailure.ArchiveChanged);
+
+        var adopted = receipt with { PackagePath = relative!, InPlace = true };
+        var located = Locate(root, adopted);
+        input.Verify();
+        ct.ThrowIfCancellationRequested();
+        Register(root, order, manifest, adopted, settings);
+        return located;
+    }
+
+    private static bool IsAvailable(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveReceipt receipt)
+    {
+        try { _ = Locate(root, receipt); return true; }
+        catch (ItchException) { return false; }
+    }
+
+    private static Published Locate(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveReceipt receipt)
+    {
+        var path = Path.Combine(root.Path, receipt.PackagePath);
+        var parent = Path.GetDirectoryName(path)!;
+        try
+        {
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(root, parent);
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(parent);
+            if (directory.Entry.MountId != root.Entry.MountId ||
+                StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) == null)
+                throw new ItchException(ItchFailure.LocalSourceUnavailable);
+            using var handle = new LinuxFileSystemHelper.DirectoryHandle(directory.Path, directory.Entry);
+            if (handle.ObserveFile(Path.GetFileName(path))?.Size != receipt.Length)
+                throw new ItchException(ItchFailure.LocalSourceChanged);
+            return new(directory, receipt);
+        }
+        catch (DirectoryNotFoundException) { throw new ItchException(ItchFailure.LocalSourceUnavailable); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ItchException(ItchFailure.LocalSourceChanged);
+        }
+    }
+}

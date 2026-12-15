@@ -13,6 +13,110 @@ namespace Retromind.Tests.Services.Stores.Itch;
 public sealed class ItchArchiveStoreTests
 {
     [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 501L)]
+    public async Task ImportsAnExistingPackageInPlaceOrCopiesItAsManualEvidence(bool inPlace, long? build)
+    {
+        using var root = new TemporaryDirectory();
+        var archive = root.CreateDirectory("archive");
+        var folder = root.CreateDirectory(inPlace ? "archive/Games/Collection/Author" : "external");
+        var path = CreateZip(folder, "local package", "opaque");
+        var bytes = File.ReadAllBytes(path);
+        var store = new ItchArchiveStore(root.RootPath);
+        var target = store.Configure(archive, true, new(), importExisting: inPlace);
+        var settings = ArchiveSettings(target);
+        var job = Order(ImportPlan(root, target, path, build));
+
+        var published = await ImportAsync(store, root, job, settings);
+        var entry = Assert.Single(new ItchArchiveStore(root.RootPath).List(settings, 2));
+        Assert.Equal(ItchArchiveOrigin.Manual, entry.Receipt.Origin);
+        Assert.Equal(build, entry.Receipt.BuildId);
+        Assert.True(entry.Available);
+        Assert.Equal(inPlace, entry.Receipt.InPlace);
+        Assert.Equal(inPlace ? 2 : 1, store.Browse(settings).Version);
+        var stored = Path.Combine(archive, entry.Receipt.PackagePath);
+        Assert.Equal(inPlace, stored == path);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(bytes, File.ReadAllBytes(stored));
+        var recovered = await store.RecoverAsync(job, settings, default);
+        Assert.Equal(published.Receipt, recovered?.Receipt);
+        var reopened = store.OpenSource(entry.Source, 2, 17, build, "linux", settings);
+        using var input = reopened.Input;
+        Assert.False(input.Stream.CanWrite);
+        Assert.Equal(entry.Receipt.Sha256, (await input.HashAsync(reopened.Package, null, default)).Sha256);
+    }
+
+    [Fact]
+    public async Task ImportDetectsDuplicatesAndConflictingAssociationsAndKeepsChangedUploadsAsSeparateGenerations()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var folder = root.CreateDirectory("archive/preserved");
+        var firstPath = CreateZip(folder, "version one", "first.zip");
+        var secondPath = CreateZip(folder, "version two", "second.zip");
+        var first = Order(ImportPlan(root, target, firstPath));
+        var second = Order(ImportPlan(root, target, secondPath));
+        var original = await ImportAsync(store, root, first, settings);
+        var duplicate = await ImportAsync(store, root, first with { Id = Guid.NewGuid() }, settings);
+        Assert.Equal(original.Receipt, duplicate.Receipt);
+        var conflicting = first with { Id = Guid.NewGuid(), StoreGameId = "3" };
+        Assert.Equal(ItchFailure.ArchiveAssociationConflict,
+            (await Assert.ThrowsAsync<ItchException>(() => ImportAsync(store, root, conflicting, settings))).Failure);
+        var newer = await ImportAsync(store, root, second, settings);
+        Assert.Equal(original.Receipt.UploadId, newer.Receipt.UploadId);
+        Assert.NotEqual(original.Receipt.Sha256, newer.Receipt.Sha256);
+        Assert.Equal(2, store.List(settings).Length);
+
+        File.Delete(firstPath);
+        CreateZip(folder, "version three", "first.zip");
+        var substituted = first with { Id = Guid.NewGuid(), Itch = ImportPlan(root, target, firstPath) };
+        Assert.Equal(ItchFailure.ArchiveAssociationConflict,
+            (await Assert.ThrowsAsync<ItchException>(() => ImportAsync(store, root, substituted, settings))).Failure);
+        Assert.Equal(2, store.List(settings).Length);
+    }
+
+    [Fact]
+    public async Task OfflineSourceRejectsWrongAssociationTamperingAndAReplacedVolume()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var folder = root.CreateDirectory("archive/preserved");
+        var path = CreateZip(folder, "source data", "untouched.zip");
+        await ImportAsync(store, root, Order(ImportPlan(root, target, path)), settings);
+        var entry = Assert.Single(store.List(settings));
+        Assert.Equal(ItchFailure.ArchiveChanged,
+            Assert.Throws<ItchException>(() => store.OpenSource(entry.Source, 3, 17, null, "linux", settings)).Failure);
+
+        var leasePath = root.GetPath("archive/.retromind-itch-archive.lock");
+        File.Delete(leasePath);
+        var reopened = store.OpenSource(entry.Source, 2, 17, null, "linux", settings);
+        using (var input = reopened.Input)
+        {
+            await input.HashAsync(reopened.Package, null, default);
+            var bytes = File.ReadAllBytes(path);
+            bytes[35] ^= 0x80;
+            File.WriteAllBytes(path, bytes);
+            Assert.Equal(ItchFailure.LocalSourceChanged, Assert.Throws<ItchException>(input.Verify).Failure);
+        }
+        Assert.False(File.Exists(leasePath));
+        using (var input = store.OpenSource(entry.Source, 2, 17, null, "linux", settings).Input)
+        {
+            Assert.Equal(ItchFailure.InvalidPackage, (await Assert.ThrowsAsync<ItchException>(() =>
+                input.HashAsync(reopened.Package, null, default))).Failure);
+        }
+        File.Delete(path);
+        Assert.False(Assert.Single(store.List(settings)).Available);
+        Assert.Equal(ItchFailure.LocalSourceUnavailable, Assert.Throws<ItchException>(() =>
+            store.OpenSource(entry.Source, 2, 17, null, "linux", settings)).Failure);
+
+        Directory.Move(root.GetPath("archive"), root.GetPath("disconnected"));
+        Assert.Equal(ItchFailure.ArchiveMissing, Assert.Throws<ItchException>(() => store.List(settings)).Failure);
+        var replacement = root.CreateDirectory("archive");
+        File.Copy(root.GetPath("disconnected/" + ItchArchiveStore.MarkerName), Path.Combine(replacement, ItchArchiveStore.MarkerName));
+        Assert.Equal(ItchFailure.ArchiveChanged, Assert.Throws<ItchException>(() => store.List(settings)).Failure);
+    }
+
+    [Theory]
     [InlineData(null, false, false, "Classic")]
     [InlineData(501L, false, false, "Wharf")]
     [InlineData(null, true, false, "External")]
@@ -45,7 +149,10 @@ public sealed class ItchArchiveStoreTests
         using var savedPackage = archived.OpenPackage();
         Assert.Equal(!manual, savedPackage.Stamp.Identity.Inode == inode);
         Assert.Equal(digest.Sha256, (await savedPackage.HashAsync(archived.Receipt.Package, null, default)).Sha256);
-        Assert.Single(store.Browse(settings).Packages);
+        var entry = Assert.Single(store.List(settings));
+        var offline = store.OpenSource(entry.Source, 2, 17, build, "linux", settings);
+        using var offlineInput = offline.Input;
+        Assert.Equal(archived.Receipt.Evidence, (await offlineInput.HashAsync(offline.Package, null, default)).ArchiveEvidence);
         Assert.False(Path.IsPathRooted(archived.Receipt.PackagePath));
         Assert.False(Directory.Exists(root.GetPath("Library", "itchio")));
     }
@@ -255,10 +362,26 @@ public sealed class ItchArchiveStoreTests
         var path = external ?? root.CreateDirectory("archive");
         var store = new ItchArchiveStore(root.RootPath);
         var target = store.Configure(path, true, new());
-        return (store, new()
-        {
-            ItchArchiveDirectory = target.Path, ItchArchiveIdentity = target.Id, ItchArchiveInode = target.Inode, ItchArchiveFileSystem = target.FileSystem
-        }, target);
+        return (store, ArchiveSettings(target), target);
+    }
+
+    private static DownloadSettings ArchiveSettings(ItchArchiveTarget target) => new()
+    {
+        ItchArchiveDirectory = target.Path, ItchArchiveIdentity = target.Id,
+        ItchArchiveInode = target.Inode, ItchArchiveFileSystem = target.FileSystem
+    };
+
+    internal static ItchDownloadPlan ImportPlan(TemporaryDirectory root, ItchArchiveTarget target, string path, long? build = null) =>
+        new(0, Guid.Empty, 17, build, Guid.Empty, 0, 0, 0, null,
+            SharedStagingOnly: true, LocalSource: ItchLocalPackageSource.Capture(root.RootPath, path, true),
+            Archive: new(target, "Readable Game", new(Path.GetFileName(path), null, null, "1.3", null), Only: true, Import: true));
+
+    private static async Task<ItchArchiveStore.Published> ImportAsync(ItchArchiveStore store, TemporaryDirectory root,
+        DownloadJob job, DownloadSettings settings)
+    {
+        using var input = job.Itch!.LocalSource!.Open(root.RootPath);
+        var package = await input.HashAsync(null, null, default);
+        return await store.PublishAsync(job, input, package, settings, default);
     }
 
     internal static ItchDownloadPlan Plan(ItchArchiveTarget target, long? build = null)
