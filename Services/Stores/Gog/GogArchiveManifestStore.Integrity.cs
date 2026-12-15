@@ -192,10 +192,11 @@ internal sealed partial class GogArchiveManifestStore
             return GogArchiveIntegrityFinding.Changed;
         if (current.Size != part.Size || !string.Equals(sha256, part.Sha256, StringComparison.OrdinalIgnoreCase))
             return GogArchiveIntegrityFinding.Damaged;
-        if (!SameLocalIdentity(part.FileIdentity.Identity, current.Identity) ||
-            recordedDirectory is { } expected && (directory is not { } actual || !SameLocalIdentity(expected, actual)))
+        if (!GogArchiveRecordedFileStamp.SameLocalIdentity(part.FileIdentity.Identity, current.Identity) ||
+            recordedDirectory is { } expected &&
+                (directory is not { } actual || !GogArchiveRecordedFileStamp.SameLocalIdentity(expected, actual)))
             return GogArchiveIntegrityFinding.IdentityChanged;
-        return (part.FileIdentity with { Identity = current.Identity }) == current
+        return part.RecordedFileIdentity.MatchesLocalObservation(current)
             ? GogArchiveIntegrityFinding.Match : GogArchiveIntegrityFinding.Changed;
     }
 }

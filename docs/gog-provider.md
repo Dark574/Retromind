@@ -414,6 +414,22 @@ installer bytes with the local SHA-256 values in their receipts. Current GOG ava
 remain separate from local integrity.
 [Pending verification](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveInventory.PendingVerification.cs) · [Publication](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Packages.cs) · [Offline integrity](architecture.md#library-health-check)
 
+GOG package receipts in both schema 2 and schema 3 can predate the recorded Unix permission bits.
+For local diagnostics, import preview, and detection of already recorded installers, an absent
+`fileIdentity.mode` skips the permissions comparison alone. The comparison still checks size, mtime
+and ctime with nanoseconds, file identity, and any recorded source directory identity. Historical mount
+IDs are normalized only when comparing with the confirmed archive. Filesystem checks still enforce
+the current mount boundary, regular file type, and single link. Offline integrity checks compare the
+bytes with the recorded SHA-256 before classifying metadata differences.
+
+Backup and restore preserve an absent mode even when an older receipt has to be rewritten. Explicit
+permission bits, including `0000`, remain exact comparison values. A zero written by an older rewrite
+that lost field presence is indistinguishable from an observed zero, so a mismatch remains visible.
+Invalid modes make the receipt unreadable. Current file handles, publication checks, and removal
+checks continue to use their strict file stamp comparisons. The cleanup decision document has its
+own serialization and authority checks.
+[Recorded installer stamps](../Services/Stores/Gog/GogArchiveRecordedFileStamp.cs) · [Local archive check](../Services/Stores/Gog/GogArchiveManifestStore.LocalCheck.cs) · [Restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
+
 Downloads and game or DLC installations share the archive publication and cleanup rules. The queue retains
 durable completion evidence until it reaches the matching package receipt. Each DLC needs its own successful
 installation record. Cleanup checks the verified replacement and the concrete permissions and files of the

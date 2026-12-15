@@ -197,9 +197,8 @@ internal sealed partial class GogArchiveManifestStore
                         findings.Add(new(GogArchiveLocalFindingKind.MissingInstaller, relative, receipt.Assignment, part.Size));
                     else if (!entry.Value.IsRegularFile || links != 1 || entry.Value.MountId != directory.Identity.MountId ||
                         directory.ObserveFile(part.RelativePath) is not { } current ||
-                        !SameLocalIdentity(part.FileIdentity.Identity, current.Identity) ||
-                        part.FileIdentity with { Identity = current.Identity } != current ||
-                        receipt.SourceIdentity is { } source && !SameLocalIdentity(source, directory.Identity))
+                        !part.RecordedFileIdentity.MatchesLocalObservation(current) ||
+                        receipt.SourceIdentity is { } source && !GogArchiveRecordedFileStamp.SameLocalIdentity(source, directory.Identity))
                         findings.Add(new(GogArchiveLocalFindingKind.ChangedInstaller, relative, receipt.Assignment, part.Size));
                 }
                 catch (Exception ex) when (IsFileError(ex)) { AddUnreadable(relative); }
@@ -258,7 +257,4 @@ internal sealed partial class GogArchiveManifestStore
         using var shared = archive.TryExistingLease(exclusive: false, out var exists);
         return shared != null || !exists;
     }
-
-    private static bool SameLocalIdentity(LinuxFileSystemHelper.EntryIdentity recorded, LinuxFileSystemHelper.EntryIdentity current)
-        => recorded with { MountId = current.MountId } == current;
 }

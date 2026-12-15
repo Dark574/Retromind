@@ -224,7 +224,7 @@ public sealed partial class GogArchiveInventory
             if (receipt.HasRemoval || !GogArchiveManifestStore.IsManagedPublishedGeneration(receipt) ||
                 !_folders.TryGetValue(receipt.SourceDirectory, out var source) ||
                 receipt.SourceIdentity is not { } expectedSource ||
-                (expectedSource with { MountId = source.Directory.Entry.MountId }) != source.Directory.Entry ||
+                !GogArchiveRecordedFileStamp.SameLocalIdentity(expectedSource, source.Directory.Entry) ||
                 !receipt.Files.Any(part => LooksLikeInstaller(part.RelativePath) && !IsPart(part.RelativePath) &&
                     (assignment.BoundInstallers.IsEmpty ||
                      assignment.BoundInstallers.Contains(new(receipt.SourceDirectory, part.RelativePath)))) ||
@@ -239,13 +239,8 @@ public sealed partial class GogArchiveInventory
                     if (!source.Files.TryGetValue(part.RelativePath, out var scanned) ||
                         directory.ObserveFile(part.RelativePath) is not { } actual || actual.Identity != scanned.Identity)
                         return false;
-                    var recorded = part.FileIdentity;
-                    // Early V2 receipts omitted mode. Their recorded change and write times still apply.
-                    if (receipt.SchemaVersion == GogArchivePackageReceipt.PreviousSchema && recorded.Mode == 0)
-                        recorded = recorded with { Mode = actual.Mode };
                     const UnixFileMode readBits = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
-                    if ((actual.Mode & readBits) == 0 ||
-                        (recorded with { Identity = recorded.Identity with { MountId = actual.Identity.MountId } }) != actual)
+                    if ((actual.Mode & readBits) == 0 || !part.RecordedFileIdentity.MatchesLocalObservation(actual))
                         return false;
                 }
                 return true;

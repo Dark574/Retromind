@@ -156,9 +156,10 @@ public sealed class GogArchiveManagedImportTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PureFolderAssignmentShowsEachManagedVersionAndRetainsFolderActions(bool variants)
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    public async Task PureFolderAssignmentShowsEachManagedVersionAndRetainsFolderActions(bool variants, int schema)
     {
         using var root = new TemporaryDirectory();
         using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -171,8 +172,8 @@ public sealed class GogArchiveManagedImportTests
         // The real AquaNox receipt predates the file mode field.
         var legacy = packages[0] with
         {
-            SchemaVersion = GogArchivePackageReceipt.PreviousSchema,
-            Files = [.. packages[0].Files.Select(part => part with { FileIdentity = part.FileIdentity with { Mode = 0 } })]
+            SchemaVersion = schema,
+            Files = [.. packages[0].Files.Select(part => part with { RecordedFileIdentity = new(part.FileIdentity, HasMode: false) })]
         };
         WriteAquaNoxReceipt(root, legacy);
         if (variants)
@@ -374,7 +375,7 @@ public sealed class GogArchiveManagedImportTests
                 receipt = receipt with
                 {
                     SchemaVersion = GogArchivePackageReceipt.PreviousSchema,
-                    Files = [.. receipt.Files.Select(part => part with { FileIdentity = part.FileIdentity with { Mode = 0 } })],
+                    Files = [.. receipt.Files.Select(part => part with { RecordedFileIdentity = new(part.FileIdentity, HasMode: false) })],
                     PreparedPublications = [new(Guid.NewGuid(), GogOriginalCompletion.PreparedInstallation,
                         [new(Guid.NewGuid(), historical, null, multipart ? 2 : 1)], QueueCompleted: true, PreparedConsent: Guid.NewGuid())]
                 };

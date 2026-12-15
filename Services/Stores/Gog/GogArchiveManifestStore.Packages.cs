@@ -103,10 +103,10 @@ internal sealed partial class GogArchiveManifestStore
                     }
                     if (source != null && !unreliable.Contains(receipt.Assignment.RelativePath) &&
                         !receipt.HasRemoval &&
-                        (receipt.SourceIdentity is not { } expectedSource || SameLocalIdentity(expectedSource, source.Identity)) &&
+                        (receipt.SourceIdentity is not { } expectedSource ||
+                            GogArchiveRecordedFileStamp.SameLocalIdentity(expectedSource, source.Identity)) &&
                         receipt.Files.All(file => source.ObserveFile(file.RelativePath) is { } actual &&
-                            SameLocalIdentity(file.FileIdentity.Identity, actual.Identity) &&
-                            file.FileIdentity with { Identity = actual.Identity } == actual))
+                            file.RecordedFileIdentity.MatchesLocalObservation(actual)))
                         unchanged.Add(receipt);
                 }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { }

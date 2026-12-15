@@ -19,8 +19,20 @@ internal sealed record GogArchivePredecessor(string GenerationId, string Package
         new(receipt.GenerationId, receipt.PackageRevision, receipt.PayloadRevision);
 }
 
+[method: JsonConstructor]
 internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, string Sha256, string? ProviderMd5, long? ProviderSize,
-    LinuxFileSystemHelper.FileStamp FileIdentity);
+    [property: JsonPropertyName("fileIdentity")] GogArchiveRecordedFileStamp RecordedFileIdentity)
+{
+    internal GogArchiveReceiptPart(string relativePath, long size, string sha256, string? providerMd5, long? providerSize,
+        LinuxFileSystemHelper.FileStamp fileIdentity) :
+        this(relativePath, size, sha256, providerMd5, providerSize, new GogArchiveRecordedFileStamp(fileIdentity, HasMode: true)) { }
+
+    internal LinuxFileSystemHelper.FileStamp FileIdentity
+    {
+        get => RecordedFileIdentity.Stamp;
+        init => RecordedFileIdentity = new(value, HasMode: true);
+    }
+}
 
 internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed = false);
 internal sealed record GogArchiveDownloadCompletion(Guid Operation, ImmutableArray<string> Predecessors);
