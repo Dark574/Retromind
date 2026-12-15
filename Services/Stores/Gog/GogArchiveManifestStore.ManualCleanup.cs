@@ -27,6 +27,10 @@ internal sealed partial class GogArchiveManifestStore
         if (preview.RemovedOriginals.Count == 0 || !CompletedReviewedBindings(preview.Overview)
             .Any(binding => preview.RemovedOriginals.Contains(binding.Key)))
             return preview;
+        // A newly readable historical approval must not be changed by opening the overview.
+        if (preview.OriginalSets.Any(set => preview.RemovedOriginals.Contains(set.Key) &&
+            set.Decision is { Kind: GogOriginalDecisionKind.Approved, HasRecordedModes: false }))
+            return preview;
         return await FinishReviewedBindingsAsync(selection, ct, preview.Overview).ConfigureAwait(false)
             ? await PreviewReviewedCleanupAsync(selection, ct).ConfigureAwait(false)
             : preview;

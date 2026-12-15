@@ -26,6 +26,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public OriginalApprovalRow? SelectedOriginalApproval => SelectedOverviewGeneration?.Approval;
     public bool CanApproveOriginal => SelectedOriginalApproval?.CanApprove == true;
+    public string ApproveOriginalLabel => SelectedOriginalApproval?.Set.ApprovalStatus == GogOriginalApprovalStatus.ReconfirmationRequired
+        ? GogArchiveStrings.OriginalReconfirm : GogArchiveStrings.ApproveAutomaticRemoval;
     public bool CanRevokeOriginal => SelectedOriginalApproval?.CanRevoke == true;
     public bool CanApproveOriginalFamily => SelectedFamilyOriginal is { } original &&
         RelatedDlcOriginals(original).Any(dlc => FamilySkipReason(dlc, original.Restriction) == null);
@@ -69,7 +71,9 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!CanEditCleanup() || SelectedOriginalApproval is not { } row) return Task.CompletedTask;
         var approve = kind == GogOriginalDecisionKind.Approved;
         if (approve ? !row.CanApprove : !row.CanRevoke) return Task.CompletedTask;
-        var heading = approve ? GogArchiveStrings.ConfirmOriginalApproval : GogArchiveStrings.ConfirmOriginalRevocation;
+        var heading = approve ? row.Set.ApprovalStatus == GogOriginalApprovalStatus.ReconfirmationRequired
+            ? GogArchiveStrings.OriginalReconfirmationRequired + Environment.NewLine + GogArchiveStrings.ConfirmOriginalApproval
+            : GogArchiveStrings.ConfirmOriginalApproval : GogArchiveStrings.ConfirmOriginalRevocation;
         var prompt = heading + Environment.NewLine + Environment.NewLine + ApprovalFileList(row, approve);
         return SaveOriginalDecisionsAsync([new(row.Set, kind, approve ? row.Restriction : null)], prompt,
             GogArchiveStrings.OriginalSaved, string.Empty, ct);
@@ -123,7 +127,7 @@ public sealed partial class GogArchiveInventoryViewModel
             ApprovalMessage = choices.Count == 1 ? GogArchiveStrings.OriginalSaving : GogArchiveStrings.OriginalFamilySaving;
             ApprovalProgress = 0;
             var total = choices.Where(choice => choice.Kind == GogOriginalDecisionKind.Approved && choice.Set.Generation == null &&
-                    !(choice.Set.Current && choice.Set.Decision?.LocalParts.Length > 0))
+                    !(choice.Set.Current && choice.Set.Decision is { HasRecordedModes: true, LocalParts.Length: > 0 }))
                 .Sum(choice => choice.Set.Parts.Sum(part => (decimal)part.Stamp.Size));
             var progress = new Progress<long>(bytes =>
             {
@@ -158,6 +162,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ApproveOriginalFamily?.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SelectedOriginalApproval));
         OnPropertyChanged(nameof(CanApproveOriginal));
+        OnPropertyChanged(nameof(ApproveOriginalLabel));
         OnPropertyChanged(nameof(CanRevokeOriginal));
         OnPropertyChanged(nameof(CanApproveOriginalFamily));
     }
@@ -167,8 +172,11 @@ public sealed partial class GogArchiveInventoryViewModel
         internal OriginalApprovalRow(GogOriginalSet set, IEnumerable<GogArchivePackageReceipt> replacements)
         {
             Set = set;
-            Restriction = set.Approved ? set.Decision!.Variant! : set.ApprovalVariant;
-            var originalParts = set.Generation == null && set.Approved ? set.Decision!.LocalParts : set.Parts;
+            var established = set.ApprovalVariant;
+            Restriction = set.Decision is { Kind: GogOriginalDecisionKind.Approved, Variant: { } prior } &&
+                prior.IsCompatibleWith(established)
+                ? new(established.Platform, established.Language ?? prior.Language, established.Group ?? prior.Group) : established;
+            var originalParts = set.Generation == null && set.Approved ? set.Decision!.Parts : set.Parts;
             var hashes = originalParts.Where(part => part.Sha256 != null)
                 .Select(part => (part.Stamp.Size, Hash: part.Sha256!.ToUpperInvariant())).Order().ToArray();
             var verified = replacements.Where(receipt => receipt.GenerationId != set.Generation &&
@@ -189,14 +197,19 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             get
             {
+                var status = Set.ApprovalStatus switch
+                {
+                    GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No approval recorded"),
+                    GogOriginalApprovalStatus.Valid => GogArchiveStrings.Get("Original.Approved", "Approved"),
+                    GogOriginalApprovalStatus.ReconfirmationRequired => GogArchiveStrings.OriginalReconfirmationRequired,
+                    GogOriginalApprovalStatus.NotApplicable => GogArchiveStrings.OriginalChanged,
+                    _ => GogArchiveStrings.Get("Original." + Set.ApprovalStatus, Set.ApprovalStatus.ToString())
+                };
                 if (Set.Protection is { } reason)
-                    return GogArchiveStrings.OriginalProtected + " · " +
+                    return status + " · " + GogArchiveStrings.OriginalProtected + " · " +
                         GogArchiveStrings.Get("Original.Protection." + reason.Kind, reason.Kind.ToString()) +
                         (reason.File == null ? string.Empty : " · " + reason.File);
-                if (Set.Decision?.Kind == GogOriginalDecisionKind.Approved && !Set.Approved)
-                    return GogArchiveStrings.OriginalChanged;
-                var status = Set.Decision?.Kind.ToString() ?? "Open";
-                return GogArchiveStrings.Get("Original." + status, status);
+                return status;
             }
         }
 

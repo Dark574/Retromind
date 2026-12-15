@@ -265,6 +265,49 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OriginalReplacement_HistoricalApprovalCannotExecuteAPreviouslyPinnedOrder(bool adopted)
+    {
+        using var f = new Fixture();
+        GogArchivePackageReceipt? previous = null;
+        GogOriginalScope scope;
+        if (adopted)
+        {
+            previous = await f.AdoptInPlace();
+            var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
+            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
+            scope = Assert.IsType<GogOriginalScope>(GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"]));
+        }
+        else
+            scope = await ApproveParts(f);
+        var original = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
+        var next = await f.Publish("11", "current", "new", previous == null ? [] : [previous],
+            original.Platform, originalOrder: scope);
+        var proof = ArchiveProof(f, next, scope, previous);
+
+        var path = Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile);
+        var document = GogOriginalDecisionCompatibilityTests.ReadDocument(path);
+        GogOriginalDecisionCompatibilityTests.MakeHistorical(document, original.Key.Installer.FileName,
+            GogOriginalDecisionCompatibilityTests.Fingerprint(f.Archive, await f.Store.LoadAsync(f.Settings), original));
+        GogOriginalDecisionCompatibilityTests.WriteDocument(path, document);
+        var historicalBytes = File.ReadAllBytes(path);
+        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Equal(GogOriginalApprovalStatus.ReconfirmationRequired,
+            Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)).ApprovalStatus);
+        var part = previous == null ? Path.Combine(f.Archive, "Game", OriginalExe) : f.PartPath(previous);
+        using var watch = new GogArchiveManifestTests.OpenMonitor([part]);
+        var preview = await f.Store.PreviewReviewedCleanupAsync(f.Settings, default);
+        Assert.DoesNotContain(preview.ManualRows, row => row.Installer == original.Key.Installer);
+        Assert.Contains(preview.Originals, row => row.Key == original.Key && row.Reason == "Original.ReconfirmationRequired" &&
+            row.RetryRevision == null);
+        await f.Store.RunCleanupAsync(f.Settings, [proof], () => true);
+        Assert.True(File.Exists(part));
+        Assert.False(watch.HasActivity());
+        Assert.Equal(historicalBytes, File.ReadAllBytes(path));
+    }
+
+    [Theory]
     [InlineData("direct")]
     [InlineData("queued")]
     [InlineData("dlc")]

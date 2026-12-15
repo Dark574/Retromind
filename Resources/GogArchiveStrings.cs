@@ -24,7 +24,9 @@ public static class GogArchiveStrings
     public static string OriginalDifferentVariant => Get("Original.DifferentVariant", "Different platform, language or installer group");
     public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
     public static string OriginalProtected => Get("Original.Protected", "Protected");
-    public static string OriginalChanged => Get("Original.Changed", "Changed – approval invalid");
+    public static string OriginalChanged => Get("Original.Changed", "Approval no longer applies");
+    public static string OriginalReconfirmationRequired => Get("Original.ReconfirmationRequired", "Confirm the historical approval again before removal.");
+    public static string OriginalReconfirm => Get("Original.Reconfirm", "Confirm removal approval again");
     public static string OriginalSaving => Get("Original.Saving", "Saving decision…");
     public static string OriginalSaved => Get("Original.Saved", "Decision saved.");
     public static string OriginalFamilySaving => Get("Original.FamilySaving", "Saving approvals…");

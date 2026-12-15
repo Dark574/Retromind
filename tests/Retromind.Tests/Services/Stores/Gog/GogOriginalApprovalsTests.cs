@@ -413,8 +413,10 @@ public sealed class GogOriginalApprovalsTests
         Assert.True(model.SelectedOriginalApproval!.Set.Approved);
     }
 
-    [Fact]
-    public async Task PrivateMount_ReattachedExtArchiveRetainsApprovalAndAMediaSwapBeforePublicationFailsClosed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivateMount_ReattachedExtArchiveRetainsDecisionAndAMediaSwapBeforePublicationFailsClosed(bool historical)
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
         using var root = new TemporaryDirectory();
@@ -433,13 +435,23 @@ public sealed class GogOriginalApprovalsTests
             var settings = setup.Settings.AllowFutureCleanup(volume.ArchiveId!, volume.ReadCleanupBinding());
             var set = Assert.Single(await setup.Store.ReadOriginalsAsync(settings));
             await setup.Store.SaveOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
+            var path = Path.Combine(target, GogArchiveManifestStore.OriginalsFile);
+            if (historical)
+            {
+                var document = GogOriginalDecisionCompatibilityTests.ReadDocument(path);
+                GogOriginalDecisionCompatibilityTests.MakeHistorical(document, Primary,
+                    GogOriginalDecisionCompatibilityTests.Fingerprint(target, setup.Snapshot, set));
+                GogOriginalDecisionCompatibilityTests.WriteDocument(path, document);
+            }
+            var original = File.ReadAllBytes(path);
             using var pin = new Retromind.Helpers.LinuxFileSystemHelper.DirectoryHandle(target,
                 Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(target)!.Value);
             GogArchiveManifestTests.MountCommand("umount", "-l", target);
             GogArchiveManifestTests.MountCommand("mount", "--bind", backing, target);
             Assert.NotEqual(volume.MountId, GogArchiveVolume.Validate(settings).MountId);
             var after = Assert.Single(await setup.Store.ReadOriginalsAsync(settings));
-            Assert.True(after.Approved);
+            Assert.Equal(historical ? GogOriginalApprovalStatus.ReconfirmationRequired : GogOriginalApprovalStatus.Valid, after.ApprovalStatus);
+            Assert.Equal(original, File.ReadAllBytes(path));
             var store = new GogArchiveManifestStore((phase, name) =>
             {
                 if (phase != GogArchiveManifestCheckpoint.BeforeRename || name != GogArchiveManifestStore.OriginalsFile) return;
@@ -449,6 +461,7 @@ public sealed class GogOriginalApprovalsTests
             await Assert.ThrowsAnyAsync<IOException>(() => store.SaveOriginalsAsync(settings, [new(after, GogOriginalDecisionKind.Revoked)]));
             Assert.True(swapped);
             Assert.Empty(Directory.GetFileSystemEntries(other));
+            Assert.Equal(original, File.ReadAllBytes(Path.Combine(backing, GogArchiveManifestStore.OriginalsFile)));
         }
         finally
         {

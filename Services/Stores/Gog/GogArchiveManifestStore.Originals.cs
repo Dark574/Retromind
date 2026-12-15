@@ -42,6 +42,11 @@ internal sealed partial class GogArchiveManifestStore
 
     private static string DecisionHash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions)));
 
+    private static bool SameDecision(GogOriginalDecision? current, GogOriginalDecision? selected) =>
+        current == null || selected == null ? current == selected :
+            current.Revision == selected.Revision &&
+            DecisionHash(current with { DirectPlans = default }) == DecisionHash(selected with { DirectPlans = default });
+
     private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisions(Archive archive,
         out LinuxFileSystemHelper.FileStamp? stamp)
     {
@@ -52,8 +57,7 @@ internal sealed partial class GogArchiveManifestStore
         GogOriginalDocument? doc;
         try { doc = JsonSerializer.Deserialize<GogOriginalDocument>(bytes, JsonOptions); }
         catch (JsonException ex) { throw new InvalidDataException("Invalid original installer decisions.", ex); }
-        if (doc == null || doc.Schema != 1 || doc.ArchiveId != archive.Id || doc.Entries.IsDefault ||
-            DecisionHash(new { doc.ArchiveId, doc.Entries }) != doc.Checksum)
+        if (doc == null || doc.Schema != 1 || doc.ArchiveId != archive.Id || doc.Entries.IsDefault)
             throw new InvalidDataException("Invalid original installer decisions.");
         var result = new Dictionary<GogOriginalKey, GogOriginalDecision>();
         var revisions = new HashSet<Guid>();
@@ -65,13 +69,21 @@ internal sealed partial class GogArchiveManifestStore
                 !item.DirectPlans.IsDefault && (item.DirectPlans.Contains(Guid.Empty) ||
                     item.DirectPlans.Distinct().Count() != item.DirectPlans.Length) ||
                 item.LocalParts.IsDefault || item.Generation != null && !IsHex(item.Generation, 64) ||
+                item.Variant is { IsValid: false } ||
                 item.LocalParts.Any(p => p == null || !IsReceiptPart(p.Name) || p.Stamp.Size <= 0 ||
-                    !p.Stamp.Identity.IsRegularFile || p.Sha256 == null || !IsHex(p.Sha256, 64)) ||
+                    !p.Stamp.Identity.IsRegularFile || p.Stamp.Identity.Inode == 0 ||
+                    p.Stamp.ChangeNanoseconds >= 1_000_000_000 || p.Stamp.WriteNanoseconds >= 1_000_000_000 ||
+                    p.Sha256 == null || !IsHex(p.Sha256, 64)) ||
+                item.LocalParts.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != item.LocalParts.Length ||
                 item.Kind == GogOriginalDecisionKind.Approved && (item.Variant?.IsValid != true ||
                     item.Generation == null && !item.LocalParts.Any(p => p.Name == item.Key.Installer.FileName)) ||
                 !result.TryAdd(item.Key, item))
                 throw new InvalidDataException("Invalid original installer entry.");
         }
+        // Validate shapes before canonicalizing. A missing immutable array has no serialized representation.
+        // The decision-part stamp converter writes only the historical fields actually present.
+        if (DecisionHash(new { doc.ArchiveId, doc.Entries }) != doc.Checksum)
+            throw new InvalidDataException("Invalid original installer decisions.");
         return result;
     }
 
@@ -87,7 +99,7 @@ internal sealed partial class GogArchiveManifestStore
             // holds the lease. Publication and removal both revalidate under an exclusive lease.
             var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
             var decisions = ReadDecisions(archive, out var stamp);
-            var claims = PlannedClaims(archive, products, decisions);
+            var claims = PlannedClaims(archive, settings, products, decisions);
             archive.Verify();
             return !claims.IsEmpty && archive.Directory.ObserveFile(OriginalsFile) == stamp &&
                 archive.Directory.ObserveFile(GogArchiveManifest.FileName) == manifestStamp ? new(operation, claims) : null;
@@ -151,7 +163,7 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
     }
 
-    private static ImmutableArray<GogOriginalClaim> PlannedClaims(Archive archive, IReadOnlyCollection<string> products,
+    private static ImmutableArray<GogOriginalClaim> PlannedClaims(Archive archive, DownloadSettings settings, IReadOnlyCollection<string> products,
         Dictionary<GogOriginalKey, GogOriginalDecision> decisions)
     {
         if (decisions.Count == 0) return [];
@@ -159,7 +171,13 @@ internal sealed partial class GogArchiveManifestStore
         if (manifest.Status != GogArchiveManifestStatus.Ready) return [];
         var ids = manifest.Assignments.Where(a => products.Contains(a.ProductId) ||
             a.BaseProductId != null && products.Contains(a.BaseProductId)).Select(a => a.ProductId).ToHashSet();
-        return decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && ids.Contains(d.Key.ProductId))
+        var candidates = decisions.Values.Where(d => d.CanAuthorize && ids.Contains(d.Key.ProductId)).ToArray();
+        // An adopted generation can have no local parts in the decision document.
+        // In that case the current full fingerprint determines which generation can be planned.
+        var checkedGenerations = candidates.Any(d => d.Generation != null) ?
+            OriginalSets(archive, settings, ReadOverview(archive, CancellationToken.None), decisions, CancellationToken.None, ids)
+                .Where(set => set.Approved).Select(set => set.Decision!.Revision).ToHashSet() : [];
+        return candidates.Where(d => d.Generation == null || checkedGenerations.Contains(d.Revision))
             .Select(d => new GogOriginalClaim(d.Revision, d.Key.ProductId, d.Variant!)).ToImmutableArray();
     }
 
@@ -183,7 +201,7 @@ internal sealed partial class GogArchiveManifestStore
             }
             using var lease = acquired;
             var decisions = ReadDecisions(archive, out var stamp);
-            var claims = PlannedClaims(archive, products, decisions);
+            var claims = PlannedClaims(archive, settings, products, decisions);
             if (claims.IsEmpty) return null;
             var included = claims.Select(c => c.Revision).ToHashSet();
             foreach (var d in decisions.Values.Where(d => included.Contains(d.Revision)).ToArray())
@@ -286,17 +304,19 @@ internal sealed partial class GogArchiveManifestStore
         if (manifest.Status == GogArchiveManifestStatus.Missing)
             return [];
         using var lease = archive.TryExistingLease(false, out _) ?? throw new IOException("Archive unavailable.");
-        var decisions = ReadDecisions(archive, out _);
+        var decisions = ReadDecisions(archive, out var stamp);
         var overview = ReadOverview(archive, ct);
         if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             throw new IOException("Archive unavailable.");
         var sets = OriginalSets(archive, selection, overview, decisions, ct);
         archive.VerifyLease();
+        if (archive.Directory.ObserveFile(OriginalsFile) != stamp)
+            throw new IOException("Original installer decisions changed.");
         return sets;
     }, ct);
 
     private static List<GogOriginalSet> OriginalSets(Archive archive, DownloadSettings selection, GogArchiveOverview overview,
-        Dictionary<GogOriginalKey, GogOriginalDecision> decisions, CancellationToken ct)
+        Dictionary<GogOriginalKey, GogOriginalDecision> decisions, CancellationToken ct, IReadOnlySet<string>? products = null)
     {
         var result = new List<GogOriginalSet>();
         var manifest = overview.Manifest;
@@ -319,7 +339,7 @@ internal sealed partial class GogArchiveManifestStore
                 .FirstOrDefault(previous => previous.GenerationId == entry.Link.Generation)?.Cleanup, entry.Link) ||
                 entry.Link.Reviewed is { } evidence && ReviewedEvidenceCurrent(evidence, decisions.GetValueOrDefault(entry.Key), overview, rebindReceipt))
             .Select(entry => entry.Key).ToHashSet();
-        foreach (var assignment in manifest.Assignments)
+        foreach (var assignment in manifest.Assignments.Where(assignment => products == null || products.Contains(assignment.ProductId)))
         {
             var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
             var references = assignment.BoundInstallers.Concat(owned.Where(r => r.Origin == GogArchiveReceiptOrigin.Adopted)
@@ -380,7 +400,8 @@ internal sealed partial class GogArchiveManifestStore
                                     Protect(GogOriginalProtection.IncompleteSet, name);
                                 else
                                 {
-                                    if (recorded != null && !SameCleanupStamp(recorded.FileIdentity, stamp, rebindReceipt))
+                                    if (recorded != null && (!recorded.RecordedFileIdentity.HasMode ||
+                                        !SameCleanupStamp(recorded.FileIdentity, stamp, rebindReceipt)))
                                         Protect(GogOriginalProtection.ChangedReceipt, name);
                                     parts.Add(new(name, stamp, recorded?.Sha256));
                                 }
@@ -403,39 +424,46 @@ internal sealed partial class GogArchiveManifestStore
                 var proven = ProvenOriginalVariant(receipt, owned);
                 var fingerprint = OriginalFingerprint(archive.Id, fileSystem, marker, directoryId, key, assignment,
                     receipt?.GenerationId, proven, files);
+                var decision = decisions.GetValueOrDefault(key);
+                var historical = protection == null && decision is { Kind: GogOriginalDecisionKind.Approved } &&
+                    decision.Fingerprint != fingerprint &&
+                    decision.Fingerprint == OriginalFingerprint(archive.Id, fileSystem, marker, directoryId, key, assignment,
+                        receipt?.GenerationId, proven, files, includeMode: false);
                 result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
                     GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
-                    receipt?.GenerationId, fingerprint, files, protection, proven,
-                    decisions.GetValueOrDefault(key), assignment.BaseProductId, fileSystem));
+                    receipt?.GenerationId, fingerprint, files, protection, proven, decision, assignment.BaseProductId, fileSystem, historical));
             }
         }
         // A missing binding cannot support approval. Keep outstanding decisions accessible for revocation.
         var represented = result.Select(s => s.Key).ToHashSet();
-        foreach (var old in decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && !represented.Contains(d.Key)))
+        foreach (var old in decisions.Values.Where(d => d.Kind is GogOriginalDecisionKind.Approved or GogOriginalDecisionKind.Revoked &&
+            (products == null || products.Contains(d.Key.ProductId)) && !represented.Contains(d.Key)))
         {
             var assignment = manifest.Assignments.FirstOrDefault(a => a.ProductId == old.Key.ProductId);
-            result.Add(new(old.Key, assignment?.ProductTitle ?? $"GOG {old.Key.ProductId}", null, old.Variant!.Platform,
-                old.Generation, old.Fingerprint, old.LocalParts, new(GogOriginalProtection.MissingBinding), null, old));
+            var platform = old.Variant?.Platform ?? (old.Key.Installer.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? GogInstallPlatform.Windows : GogInstallPlatform.Linux);
+            result.Add(new(old.Key, assignment?.ProductTitle ?? $"GOG {old.Key.ProductId}", null, platform,
+                old.Generation, old.Fingerprint, old.Parts, new(GogOriginalProtection.MissingBinding), null, old));
         }
         return result;
     }
 
     private static string OriginalFingerprint(string archiveId, string? fileSystem, LinuxFileSystemHelper.FileStamp marker,
         LinuxFileSystemHelper.EntryIdentity? directoryId, GogOriginalKey key, GogArchiveAssignment assignment,
-        string? generation, GogOriginalVariant? proven, IEnumerable<GogOriginalPart> files)
+        string? generation, GogOriginalVariant? proven, IEnumerable<GogOriginalPart> files, bool includeMode = true)
     {
         // A confirmed ext filesystem and root inode survive remounts. Within this operation
         // actual handles, mount IDs and stamps are always checked in full.
         LinuxFileSystemHelper.EntryIdentity StableId(LinuxFileSystemHelper.EntryIdentity id) => fileSystem == null
             ? id : id with { MountId = 0, DeviceMajor = 0, DeviceMinor = 0 };
-        LinuxFileSystemHelper.FileStamp StableStamp(LinuxFileSystemHelper.FileStamp stamp) =>
-            stamp with { Identity = StableId(stamp.Identity) };
+        GogArchiveRecordedFileStamp StableStamp(LinuxFileSystemHelper.FileStamp stamp) =>
+            new(stamp with { Identity = StableId(stamp.Identity) }, includeMode);
         return DecisionHash(new
         {
             Id = archiveId, fileSystem, Marker = StableStamp(marker),
             Directory = directoryId is { } id ? StableId(id) : (LinuxFileSystemHelper.EntryIdentity?)null,
             key, assignment.RelativePath, assignment.BaseProductId, Generation = generation, Proven = proven?.IsConcrete == true ? proven : null,
-            Files = files.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => p with { Stamp = StableStamp(p.Stamp) })
+            Files = files.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new { p.Name, Stamp = StableStamp(p.Stamp), p.Sha256 })
         });
     }
 
@@ -505,17 +533,17 @@ internal sealed partial class GogArchiveManifestStore
                 ct.ThrowIfCancellationRequested();
                 var selected = choice.Set;
                 if (!current.TryGetValue(selected.Key, out var set) || choice.Kind != GogOriginalDecisionKind.Revoked && set.Fingerprint != selected.Fingerprint ||
-                    decisions.GetValueOrDefault(set.Key)?.Revision != selected.Decision?.Revision ||
+                    !SameDecision(decisions.GetValueOrDefault(set.Key), selected.Decision) ||
                     !Enum.IsDefined(choice.Kind))
                     throw new IOException("The reviewed installer set changed.");
                 var approve = choice.Kind == GogOriginalDecisionKind.Approved;
                 if (approve && (set.Protected || choice.Variant?.IsValid != true || !choice.Variant.Respects(set.ApprovalVariant)))
                     throw new IOException("The installer or variant cannot be approved.");
                 using var dir = approve ? archive.OpenDirectory(set.Key.Installer.Directory) : null;
-                var local = set.Current && set.Decision != null ? set.Decision.LocalParts : [];
+                var local = set.Current && set.Decision is { HasRecordedModes: true } existing ? existing.LocalParts : [];
                 if (approve && set.Generation == null && local.IsEmpty)
                 {
-                    var hashed = ImmutableArray.CreateBuilder<GogOriginalPart>();
+                    var hashed = ImmutableArray.CreateBuilder<GogOriginalDecisionPart>();
                     foreach (var part in set.Parts)
                     {
                         using var stream = dir!.OpenRegularFile(part.Name, FileMode.Open, FileAccess.Read, part.Stamp.Identity, out _);
@@ -534,12 +562,14 @@ internal sealed partial class GogArchiveManifestStore
                         ct.ThrowIfCancellationRequested();
                         if (digest == null || dir.ObserveOpenedFile(stream) != part.Stamp)
                             throw new IOException("The selected file changed.");
-                        hashed.Add(part with { Sha256 = digest.Value.Sha256 });
+                        hashed.Add(GogOriginalDecisionPart.FromCurrent(part with { Sha256 = digest.Value.Sha256 }));
                     }
                     local = hashed.ToImmutable();
                 }
-                var next = new GogOriginalDecision(set.Key, Guid.NewGuid(), choice.Kind, set.Fingerprint,
-                    set.Generation, approve ? choice.Variant : null, local);
+                var revision = Guid.NewGuid();
+                var next = !approve && set.Decision is { } recorded
+                    ? recorded with { Revision = revision, Kind = choice.Kind, Variant = null, DirectPlans = default }
+                    : new GogOriginalDecision(set.Key, revision, choice.Kind, set.Fingerprint, set.Generation, approve ? choice.Variant : null, local);
                 decisions[set.Key] = next;
                 if (deferWrite) continue;
                 WriteDecisions(archive, decisions, stamp, () =>

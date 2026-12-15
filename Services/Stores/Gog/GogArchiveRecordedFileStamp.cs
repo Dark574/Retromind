@@ -6,7 +6,7 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.Stores.Gog;
 
-// Only the installer-part stamp in a GOG package receipt has historical field presence.
+// Used only for persisted GOG stamps whose historical field presence must be preserved.
 [JsonConverter(typeof(GogArchiveRecordedFileStampConverter))]
 internal readonly record struct GogArchiveRecordedFileStamp(FileStamp Stamp, bool HasMode)
 {
@@ -27,7 +27,7 @@ internal sealed class GogArchiveRecordedFileStampConverter : JsonConverter<GogAr
         var element = document.RootElement;
         var stamp = element.Deserialize<FileStamp>(options);
         if (((int)stamp.Mode & ~0x0fff) != 0)
-            throw new JsonException("Invalid GOG package receipt file mode.");
+            throw new JsonException("Invalid GOG archive file mode.");
 
         return new(stamp, element.TryGetProperty(ModeName(options), out _));
     }

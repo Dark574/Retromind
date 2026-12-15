@@ -87,6 +87,7 @@
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding CheckIntegrity}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
                                 </MenuFlyout>
@@ -339,7 +340,7 @@
                                         <WrapPanel ItemSpacing="6" LineSpacing="4">
                                             <Button x:Name="CheckInstallerIntegrityButton" Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}"
                                                     Command="{Binding CheckInstallerIntegrity}" />
-                                            <Button x:Name="ApproveSelectedOriginal" Content="{x:Static p:GogArchiveStrings.ApproveAutomaticRemoval}" Command="{Binding ApproveOriginal}"
+                                            <Button x:Name="ApproveSelectedOriginal" Content="{Binding ApproveOriginalLabel}" Command="{Binding ApproveOriginal}"
                                                     IsVisible="{Binding CanApproveOriginal}" />
                                             <Button x:Name="ApproveSelectedOriginalFamily" Content="{x:Static p:GogArchiveStrings.ApproveOriginalFamily}"
                                                     Command="{Binding ApproveOriginalFamily}" IsVisible="{Binding CanApproveOriginalFamily}" />

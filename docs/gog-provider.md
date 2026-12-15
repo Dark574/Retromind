@@ -430,6 +430,34 @@ checks continue to use their strict file stamp comparisons. The cleanup decision
 own serialization and authority checks.
 [Recorded installer stamps](../Services/Stores/Gog/GogArchiveRecordedFileStamp.cs) · [Local archive check](../Services/Stores/Gog/GogArchiveManifestStore.LocalCheck.cs) · [Restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
 
+### Historical removal approvals and revocations
+
+The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256
+checksum over the canonical `archiveId` and `entries`. Canonical serialization preserves the presence
+of each decision part's `stamp.mode`. An explicit `0000` remains in the checksum and a historically
+absent field stays absent. Mixed documents preserve both forms on authorized writes. Malformed entries,
+invalid checksums, and foreign archive IDs block the approval workflow. Reopening the archive overview
+leaves historical approval data in place.
+
+The current approval fingerprint includes the full stamps of the archive marker and installer parts,
+including permissions, together with the original archive, binding, generation and variant evidence.
+The historical fingerprint used the same evidence fields with the permission bits absent. Retromind
+can identify a historical match for display and offer **Confirm removal approval again**. An approval
+with missing rights evidence cannot authorize removal or be retried under the old decision revision.
+Confirmation creates a new revision. For unadopted installer sets it reads the current files and
+records fresh SHA-256 evidence. Adopted installer sets also require a current package receipt with
+complete file stamps. The current fingerprint and all file, variant, consent and journal checks remain
+mandatory at execution. A legacy fingerprint match grants no authority.
+
+Revocation remains effective across rewrites. A revocation changes the decision revision and keeps its
+original metadata for reference. It invalidates any queued or recorded removal under the old revision.
+The archive overview distinguishes missing, valid, revoked, historical and stale approvals. A damaged
+decision document blocks removal of original installers. After the archive file has been checked,
+**Manage → Reload archive overview** rechecks the document. Metadata backups exclude removal decisions.
+Restoring an affected binding or receipt revokes the associated approval already on the confirmed
+archive. Restore can therefore preserve history and never grants removal rights from a backup.
+[Decision reader and writer](../Services/Stores/Gog/GogArchiveManifestStore.Originals.cs) · [Removal authorization and journals](../Services/Stores/Gog/GogArchiveManifestStore.OriginalCleanup.cs)
+
 Downloads and game or DLC installations share the archive publication and cleanup rules. The queue retains
 durable completion evidence until it reaches the matching package receipt. Each DLC needs its own successful
 installation record. Cleanup checks the verified replacement and the concrete permissions and files of the

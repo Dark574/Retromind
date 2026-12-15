@@ -3758,7 +3758,10 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <value>Protected</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>The original approval is missing, invalid or revoked.</value>
+    <value>No removal approval recorded.</value>
+  </data>
+  <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
+    <value>The removal approval file is damaged or invalid. Removal of original installers is blocked. Check the file on the confirmed archive and reload the archive overview.</value>
   </data>
   <data name="GogArchive.Cleanup.Block.Parts" xml:space="preserve">
     <value>The installer set contains missing, additional or ambiguous parts.</value>
@@ -3783,7 +3786,9 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Original.Later" xml:space="preserve"><value>Deferred</value></data>
   <data name="GogArchive.Original.Open" xml:space="preserve"><value>Awaiting decision</value></data>
   <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Protected</value></data>
-  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Changed – approval invalid</value></data>
+  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>The approval no longer applies to the current installer set or archive binding.</value></data>
+  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Confirm the historical approval again before removal.</value></data>
+  <data name="GogArchive.Original.Reconfirm" xml:space="preserve"><value>Confirm removal approval again</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Decision saved.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Operation cancelled.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.</value></data>

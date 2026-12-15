@@ -123,8 +123,18 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
         }
         await WaitForOriginalRemovalAsync(originals, new HashSet<string> { RealRtcw, CursedSands });
-        var voicePack = (await store.LoadOverviewAsync(settings.Downloads)).Receipts.Single(receipt => receipt.Assignment.ProductId == GermanVoicePack);
-        Assert.True(voicePack.InstallCleanup?.Completed);
+        // The last unlink can be visible before the queue has finished publishing its receipts.
+        using var timeout = new CancellationTokenSource(Timeout);
+        GogArchivePackageReceipt? voicePack;
+        do
+        {
+            var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
+            voicePack = overview.Receipts.SingleOrDefault(receipt =>
+                receipt.Assignment.ProductId == GermanVoicePack && receipt.InstallCleanup?.Completed == true);
+            if (voicePack == null)
+                await Task.Delay(20, timeout.Token);
+        } while (voicePack == null);
+        Assert.True(File.Exists(originals[GermanVoicePack]));
         Assert.Null(voicePack.OriginalPublication?.Originals.Single().Progress);
     }
 

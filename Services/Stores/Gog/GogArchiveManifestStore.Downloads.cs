@@ -74,10 +74,10 @@ internal sealed partial class GogArchiveManifestStore
             p.Originals.Where(l => l.Progress != null || p.Completion == GogOriginalCompletion.ReviewedRemoval))
             .Select(l => l.Revision)
             .Concat(receipts.Select(r => r.Cleanup?.OriginalRevision).OfType<Guid>()).ToHashSet();
-        return decisions.Values.Where(d => d.Kind == GogOriginalDecisionKind.Approved && !pinned.Contains(d.Revision) &&
+        return decisions.Values.Where(d => d.CanAuthorize && !pinned.Contains(d.Revision) &&
                 (!requireDirectPlan || !d.DirectPlans.IsDefault && d.DirectPlans.Contains(applicable.Operation)) &&
                 applicable.Claims.Any(c => c.Revision == d.Revision && c.ProductId == d.Key.ProductId && c.Variant == d.Variant))
-            .Select(d => (Decision: d, Parts: d.Generation == null ? d.LocalParts : receipts.FirstOrDefault(r =>
+            .Select(d => (Decision: d, Parts: d.Generation == null ? d.Parts : receipts.FirstOrDefault(r =>
                 r.GenerationId == d.Generation)?.Files.Select(f => new GogOriginalPart(f.RelativePath, f.FileIdentity, f.Sha256))
                 .ToImmutableArray() ?? []))
             .Where(x => !x.Parts.IsDefaultOrEmpty && !SameOriginalPayload(x.Parts, published))

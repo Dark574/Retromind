@@ -3760,7 +3760,10 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <value>Geschützt</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>Die ursprüngliche Freigabe fehlt, ist ungültig oder wurde widerrufen.</value>
+    <value>Keine Löschfreigabe gespeichert.</value>
+  </data>
+  <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
+    <value>Die Datei mit den Löschfreigaben ist beschädigt oder ungültig. Das Entfernen von Originalinstallern ist gesperrt. Prüfe die Datei auf dem bestätigten Archivmedium und lade die Archivübersicht neu.</value>
   </data>
   <data name="GogArchive.Cleanup.Block.Parts" xml:space="preserve">
     <value>Dateiteile fehlen, sind hinzugekommen oder nicht eindeutig zugehörig.</value>
@@ -3785,7 +3788,9 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.Later" xml:space="preserve"><value>Zurückgestellt</value></data>
   <data name="GogArchive.Original.Open" xml:space="preserve"><value>Entscheidung offen</value></data>
   <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Geschützt</value></data>
-  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Geändert – Freigabe ungültig</value></data>
+  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Die Freigabe gilt für den aktuellen Installer-Satz oder die aktuelle Archivzuordnung nicht mehr.</value></data>
+  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Bestätige die historische Freigabe vor dem Entfernen erneut.</value></data>
+  <data name="GogArchive.Original.Reconfirm" xml:space="preserve"><value>Löschfreigabe erneut bestätigen</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Entscheidung gespeichert.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Vorgang abgebrochen.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigabe konnte nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und lade die Archivübersicht neu.</value></data>
