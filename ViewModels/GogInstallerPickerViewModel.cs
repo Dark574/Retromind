@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,15 +19,17 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     private readonly Dictionary<string, GogArchiveOfferSnapshot> _loadedOffers = new(StringComparer.Ordinal);
     private GogArchiveOfferSnapshot? _catalog;
     private GogArchiveOfferSnapshot? _offers;
+    private (GogArchiveOfferSnapshot Snapshot, HashSet<string> NeedsReview)? _knownComparison;
     private CancellationTokenSource? _loadCts;
     private string? _requestedProductId;
     private bool _refreshingProducts, _disposed;
     private bool _hideArchivedGames;
-    private IReadOnlySet<string> _archivedGameIds = FrozenSet<string>.Empty;
+    private GogArchivePresence _presence = GogArchivePresence.Unavailable;
     private string _search = string.Empty, _status = string.Empty;
-    private IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> _products = [];
+    private IReadOnlyList<ProductOption> _products = [];
     private IReadOnlyList<Variant> _variants = [];
-    private GogArchiveInventoryViewModel.ImportProductOption? _selectedProduct;
+    private IReadOnlyList<string> _localInstallers = [];
+    private ProductOption? _selectedProduct;
     private Variant? _selectedVariant;
 
     internal GogInstallerPickerViewModel(
@@ -44,7 +45,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             _loadedOffers.Clear();
             LoadProduct(SelectedProduct?.Product.Id, null);
         }, () => !_disposed && !Busy);
-        Queue = new AsyncRelayCommand(QueueAsync, () => !_disposed && !Busy && _offers != null && SelectedVariant?.Plan != null);
+        Queue = new AsyncRelayCommand(QueueAsync, () => !_disposed && !Busy && _offers != null && SelectedDownload != null);
         Cancel = new RelayCommand(() =>
         {
             if (CancelLoad())
@@ -56,7 +57,11 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         }, () => Busy);
         Queue.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(IAsyncRelayCommand.IsRunning)) Refresh();
+            if (change.PropertyName == nameof(IAsyncRelayCommand.IsRunning))
+            {
+                if (!IsQueueing) RefilterProducts();
+                Refresh();
+            }
         };
     }
 
@@ -85,17 +90,29 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         }
     }
 
-    internal void SetArchivedGames(IReadOnlySet<string> productIds)
+    internal void SetInstallerPresence(GogArchivePresence presence)
     {
-        if (_disposed || _archivedGameIds.SetEquals(productIds)) return;
-        _archivedGameIds = productIds;
-        if (HideArchivedGames)
+        if (_disposed || ReferenceEquals(_presence, presence)) return;
+        _presence = presence;
+        if (!IsQueueing)
             RefilterProducts();
+        Refresh();
     }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
-    public IReadOnlyList<GogArchiveInventoryViewModel.ImportProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
+    public IReadOnlyList<ProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
+    public string ProductCount => string.Format(GogArchiveStrings.Get("Picker.ProductCount", "{0:N0} of {1:N0} products"),
+        Products.Count, _catalog?.Comparison.AccountProducts.Count ?? 0);
     public IReadOnlyList<Variant> Variants { get => _variants; private set => SetProperty(ref _variants, value); }
-    public GogArchiveInventoryViewModel.ImportProductOption? SelectedProduct
+    public IReadOnlyList<string> LocalInstallers
+    {
+        get => _localInstallers;
+        private set
+        {
+            if (SetProperty(ref _localInstallers, value)) OnPropertyChanged(nameof(HasLocalInstallers));
+        }
+    }
+    public bool HasLocalInstallers => LocalInstallers.Count > 0;
+    public ProductOption? SelectedProduct
     {
         get => _selectedProduct;
         set
@@ -104,6 +121,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             var previous = _selectedProduct?.Product.Id;
             if (!SetProperty(ref _selectedProduct, value) || previous == value?.Product.Id)
                 return;
+            RefreshLocalInstallers();
             if (value != null)
                 LoadProduct(value.Product.Id, _catalog, debounce: true);
             else
@@ -123,14 +141,18 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 
     internal void OpenForProduct(string? id, GogArchiveOfferSnapshot? known)
     {
+        if (known != null && !ReferenceEquals(_knownComparison?.Snapshot, known))
+            _knownComparison = (known, known.Comparison.Variants.Where(variant => variant.Status is not
+                (GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.NotOffered)).Select(variant => variant.ProductId)
+                .ToHashSet(StringComparer.Ordinal));
         if (_disposed || IsQueueing || _loadCts != null && _requestedProductId == id ||
             id != null && SelectedProduct?.Product.Id == id && _offers != null)
             return;
         if (id != null)
         {
             // An explicit choice from the archive overview should remain selectable for other variants.
-            if (HideArchivedGames && _archivedGameIds.Contains(id) &&
-                (_catalog ?? known)?.Comparison.AccountProducts.FirstOrDefault(product => product.Id == id)?.BaseProductId == null)
+            if (HideArchivedGames && (_catalog ?? known)?.Comparison.AccountProducts.FirstOrDefault(product => product.Id == id)
+                is { } product && CanHide(product, _catalog ?? known))
                 SetProperty(ref _hideArchivedGames, false, nameof(HideArchivedGames));
             SetProperty(ref _search, string.Empty, nameof(Search));
             if (_catalog != null)
@@ -259,24 +281,78 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         var source = _catalog?.Comparison.AccountProducts ?? [];
         var byId = source.ToDictionary(product => product.Id, StringComparer.Ordinal);
         var words = Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var products = source.Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
-            byId.GetValueOrDefault(product.BaseProductId ?? string.Empty), false, true))
-            .Where(item => !HideArchivedGames || item.IsDlc || !_archivedGameIds.Contains(item.Product.Id))
+        var products = source.Where(product => !HideArchivedGames || !CanHide(product, _catalog))
+            .Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
+                byId.GetValueOrDefault(product.BaseProductId ?? string.Empty), false, true))
             .Where(item => words.All(word => item.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
             .OrderBy(item => item.FamilyTitle, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(item => item.IsDlc).ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            .ThenBy(item => item.IsDlc).ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase)
+            .Select(item => new ProductOption(item, StatusLabel(PresenceState(item.Product.Id)))).ToArray();
         _refreshingProducts = true;
         try
         {
             Products = products;
             SetProperty(ref _selectedProduct, products.FirstOrDefault(item => item.Product.Id == selected), nameof(SelectedProduct));
+            OnPropertyChanged(nameof(ProductCount));
+            RefreshLocalInstallers();
         }
         finally { _refreshingProducts = false; }
     }
 
+    private GogArchivePresenceState PresenceState(string product)
+    {
+        if (!_presence.Available || _catalog is { } catalog && !_presence.Matches(catalog.Overview))
+            return GogArchivePresenceState.Unassessable;
+        var states = _presence[product].Select(set => set.State).ToHashSet();
+        foreach (var state in new[] { GogArchivePresenceState.Incomplete, GogArchivePresenceState.Unassessable,
+                     GogArchivePresenceState.Unknown, GogArchivePresenceState.Missing, GogArchivePresenceState.Complete })
+            if (states.Contains(state)) return state;
+        return GogArchivePresenceState.Missing;
+    }
+
+    private bool CanHide(GogArchiveProduct product, GogArchiveOfferSnapshot? catalog)
+    {
+        if (product.BaseProductId != null || !_presence.AllComplete(product.Id) ||
+            catalog != null && !_presence.Matches(catalog.Overview))
+            return false;
+        var offers = _loadedOffers.GetValueOrDefault(product.Id) ?? catalog;
+        if (_knownComparison is { } known && catalog != null && known.Snapshot.Settings == catalog.Settings &&
+            ReferenceEquals(known.Snapshot.Comparison.AccountGeneration, catalog.Comparison.AccountGeneration) &&
+            _presence.Matches(known.Snapshot.Overview) && known.NeedsReview.Contains(product.Id) && !_loadedOffers.ContainsKey(product.Id))
+            return false;
+        return offers == null || offers.Comparison.Variants.Where(variant => variant.ProductId == product.Id &&
+            variant.Status != GogArchiveUpdateStatus.NotOffered)
+            .All(variant => variant.Plan is { } plan && _presence.HasCompleteOffer(plan));
+    }
+
+    private void RefreshLocalInstallers()
+    {
+        if (SelectedProduct is not { } selected || _catalog is { } catalog && !_presence.Matches(catalog.Overview))
+        {
+            LocalInstallers = [];
+            return;
+        }
+        LocalInstallers = _presence[selected.Product.Id].Where(set => set.File != null).Select(set =>
+        {
+            var name = string.Join(" · ", new[] { set.Platform?.ToString(), set.Language, set.Version, set.File }
+                .Where(value => !string.IsNullOrEmpty(value)));
+            var details = set.MissingParts is not { Count: > 0 } missing ? string.Empty : "\n" +
+                string.Format(set.State == GogArchivePresenceState.Unknown
+                    ? GogArchiveStrings.Get("Presence.PreviouslyObserved", "Previously observed, now missing: {0}")
+                    : GogArchiveStrings.Get("Presence.MissingParts", "Missing: {0}"), string.Join(", ", missing));
+            return $"{name}\n{StatusLabel(set.State)}{details}";
+        }).ToArray();
+    }
+
+    private static string StatusLabel(GogArchivePresenceState state) => GogArchiveStrings.Get("Presence." + state, state.ToString());
+
+    private GogArchiveUpdatePlan? SelectedDownload =>
+        SelectedVariant is { Plan: { } plan } variant && (variant.ProviderStatus != GogArchiveUpdateStatus.Current ||
+            _offers is not { } offers || !_presence.Matches(offers.Overview) || !_presence.HasCompleteOffer(plan)) ? plan : null;
+
     private async Task QueueAsync(CancellationToken ct)
     {
-        if (_disposed || Busy || _offers is not { } offers || SelectedVariant?.Plan is not { } plan ||
+        if (_disposed || Busy || _offers is not { } offers || SelectedDownload is not { } plan ||
             plan.ProductId != SelectedProduct?.Product.Id)
             return;
         try
@@ -308,14 +384,35 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         _loadedOffers.Clear();
     }
 
+    public sealed class ProductOption
+    {
+        private readonly GogArchiveInventoryViewModel.ImportProductOption _option;
+
+        internal ProductOption(GogArchiveInventoryViewModel.ImportProductOption option, string presence)
+        {
+            _option = option;
+            Presence = presence;
+        }
+
+        internal GogArchiveProduct Product => _option.Product;
+        public bool IsDlc => _option.IsDlc;
+        public string Label => _option.Label;
+        public string Details => _option.Details;
+        public string Presence { get; }
+    }
+
     public sealed class Variant
     {
         internal Variant(GogArchiveVariantComparison result)
         {
+            ProviderStatus = result.Status;
             Plan = result.Plan?.Offer.GroupId is { Length: > 0 } ? result.Plan : null;
             Name = $"{result.Platform} · {result.Language} · {result.CurrentVersion}".Trim(' ', '·');
-            Status = GogArchiveStrings.Get("Update." + result.Status, result.Status.ToString());
+            Status = result.Status == GogArchiveUpdateStatus.Current
+                ? GogArchiveStrings.Get("Picker.OfferMatchesReceipt", "GOG offer matches the package receipt")
+                : GogArchiveStrings.Get("Update." + result.Status, result.Status.ToString());
         }
+        internal GogArchiveUpdateStatus ProviderStatus { get; }
         internal GogArchiveUpdatePlan? Plan { get; }
         public string Name { get; }
         public string Status { get; }

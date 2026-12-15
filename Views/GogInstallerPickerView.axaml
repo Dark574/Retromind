@@ -14,16 +14,31 @@
         <Grid Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="16" IsEnabled="{Binding !IsQueueing}">
             <ListBox ItemsSource="{Binding Products}" SelectedItem="{Binding SelectedProduct}" AutoScrollToSelectedItem="True">
                 <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ImportProductOption">
+                    <DataTemplate x:DataType="vm:GogInstallerPickerViewModel+ProductOption">
                         <StackPanel>
                             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
                             <TextBlock Text="{Binding Details}" Opacity="0.7" FontSize="12" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Presence}" Opacity="0.8" FontSize="12"
+                                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Presence}" />
                         </StackPanel>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
             <DockPanel Grid.Column="1">
                 <ProgressBar DockPanel.Dock="Top" Height="3" Margin="0,0,0,6" IsIndeterminate="True" IsVisible="{Binding Busy}" />
+                <Expander DockPanel.Dock="Bottom" Margin="0,8,0,0" IsVisible="{Binding HasLocalInstallers}"
+                          Header="{x:Static p:GogArchiveStrings.LocalInstallerPresence}" IsExpanded="True"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <ScrollViewer MaxHeight="146">
+                        <ItemsControl ItemsSource="{Binding LocalInstallers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Expander>
                 <ListBox ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:GogInstallerPickerViewModel+Variant">
@@ -36,7 +51,10 @@
                 </ListBox>
             </DockPanel>
         </Grid>
-        <TextBlock Grid.Row="3" Text="{Binding Status}" TextWrapping="Wrap" />
+        <StackPanel Grid.Row="3" Spacing="4">
+            <TextBlock Text="{Binding ProductCount}" Opacity="0.8" />
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+        </StackPanel>
         <WrapPanel Grid.Row="4" HorizontalAlignment="Right" ItemSpacing="8">
             <Button Content="{x:Static p:GogArchiveStrings.ReloadCatalog}" Command="{Binding ReloadCatalog}" IsVisible="{Binding !Busy}" />
             <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Busy}" />

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -17,7 +16,7 @@ namespace Retromind.ViewModels;
 public sealed partial class GogArchiveInventoryViewModel
 {
     private GogArchiveOverview? _overview;
-    internal IReadOnlySet<string> ArchivedGameIds => _cleanupPreview?.ArchivedGameIds ?? FrozenSet<string>.Empty;
+    internal GogArchivePresence InstallerPresence => _cleanupPreview?.InstallerPresence ?? GogArchivePresence.Unavailable;
     private bool _archiveOverviewLoaded;
     private GogArchiveLocalCheck? _lastLocalCheck;
     private GogArchiveLocalCheck? _lastSuccessfulLocalCheck;
@@ -239,7 +238,7 @@ public sealed partial class GogArchiveInventoryViewModel
             _lastComparison = null;
         _overview = preview?.Overview;
         OnPropertyChanged(nameof(CleanupNotice));
-        OnPropertyChanged(nameof(ArchivedGameIds));
+        OnPropertyChanged(nameof(InstallerPresence));
         _archiveOverviewLoaded = true;
         OverviewStatus = _overview?.RequiresRecovery == true
             ? GogArchiveStrings.Get("Manager.PreviousArchiveStatus", "The manifest is missing. Existing package receipts were found.")
@@ -331,7 +330,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _originalApprovals.Clear();
         _lastAutomaticCleanupFailure = null;
         OnPropertyChanged(nameof(CleanupNotice));
-        OnPropertyChanged(nameof(ArchivedGameIds));
+        OnPropertyChanged(nameof(InstallerPresence));
         _lastComparison = null;
         OverviewStatus = string.Empty;
         RefreshLocalArchiveCheck();

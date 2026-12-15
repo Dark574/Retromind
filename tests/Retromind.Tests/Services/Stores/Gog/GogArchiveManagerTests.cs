@@ -337,7 +337,7 @@ public sealed class GogArchiveManagerTests
             Assert.Equal(0, loaded.Comparison.Metrics.LibraryRequests);
             Assert.Equal(0, loaded.Comparison.Metrics.OwnershipRequests);
             Assert.All(loaded.Comparison.Variants, variant => Assert.Equal(productId, variant.ProductId));
-            Assert.Contains(picker.Variants, variant => variant.Status == GogArchiveStrings.Get("Update.Current", "Current"));
+            Assert.Contains(picker.Variants, variant => variant.ProviderStatus == GogArchiveUpdateStatus.Current);
             Assert.Equal(productId == "11" ? 2 : 1, picker.Variants.Count);
             if (productId == "11")
                 Assert.Equal(1, loaded.Comparison.Metrics.ProductRequests); // Known DLC title reused.
@@ -367,6 +367,55 @@ public sealed class GogArchiveManagerTests
         Assert.Null(picker.SelectedVariant);
         Assert.False(picker.Queue.CanExecute(null));
         Assert.Empty(queued);
+    }
+
+    [Fact]
+    public async Task CurrentProviderOfferCanBeQueuedExplicitlyWhenTheArchivedLastPartIsAbsent()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        api.AddProduct("11", "Orbit", [], api.Group("windows", "en", "orbit", "1.0",
+            api.Part("setup.exe", "exe"), api.Part("setup-1.bin", "first"),
+            api.Part("setup-2.bin", "middle"), api.Part("setup-3.bin", "last")));
+        foreach (var (name, content) in new[] { ("setup.exe", "exe"), ("setup-1.bin", "first"),
+            ("setup-2.bin", "middle"), ("setup-3.bin", "last") })
+            root.CreateFile("archive/Orbit/" + name, content);
+        var context = await Prepare(root, api, new GogArchiveAssignment("11", "Orbit", "Orbit"));
+        Assert.Equal(GogArchiveAdoptionStatus.Saved, Assert.Single((await Adopt(api, context)).Items).Status);
+        File.Delete(root.GetPath("archive/Orbit/setup-3.bin"));
+        var preview = await context.Store.PreviewReviewedCleanupAsync(context.Settings, default);
+        Assert.Equal(GogArchivePresenceState.Incomplete, Assert.Single(preview.InstallerPresence["11"]).State);
+        Assert.Contains(context.Store.CheckLocalInventory(context.Settings, default).Findings,
+            item => item.Kind == GogArchiveLocalFindingKind.MissingInstaller && item.Path.EndsWith("setup-3.bin"));
+
+        var queued = new List<GogArchiveDownload>();
+        using var picker = new GogInstallerPickerViewModel(
+            (catalog, id, ct) => DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store, () => context.Settings,
+                catalog, id, ct), async (snapshot, plan, ct) =>
+            {
+                var prepared = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, snapshot, [plan], ct);
+                queued.AddRange(prepared.Select(job => job.Download));
+                return prepared.Count;
+            }, (_, _) => Task.FromResult(true));
+        picker.SetInstallerPresence(preview.InstallerPresence);
+        picker.HideArchivedGames = true;
+        picker.OpenForProduct(null, null);
+        await picker.LoadingTask;
+        picker.SelectedProduct = Assert.Single(picker.Products);
+        await picker.LoadingTask;
+        Assert.Contains("setup-3.bin", Assert.Single(picker.LocalInstallers));
+        Assert.Null(picker.SelectedVariant);
+        Assert.Empty(queued);
+        var variant = Assert.Single(picker.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Current, variant.ProviderStatus);
+        Assert.False(picker.Queue.CanExecute(null));
+        picker.SelectedVariant = variant;
+        Assert.True(picker.Queue.CanExecute(null));
+        await picker.Queue.ExecuteAsync(null);
+        var job = Assert.Single(queued);
+        Assert.Equal("11", job.Product.Id);
+        Assert.Empty(job.Generations);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
     }
 
     [Fact]

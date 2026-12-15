@@ -2749,9 +2749,17 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>Reload GOG library</value>
   </data>
-  <data name="GogArchive.Picker.HideArchivedGames" xml:space="preserve">
-    <value>Hide already archived games</value>
-  </data>
+  <data name="GogArchive.Picker.HideArchivedGames" xml:space="preserve"><value>Hide games with complete local sets</value></data>
+  <data name="GogArchive.Picker.LocalInstallers" xml:space="preserve"><value>Local installer sets</value></data>
+  <data name="GogArchive.Picker.ProductCount" xml:space="preserve"><value>{0:N0} of {1:N0} products</value></data>
+  <data name="GogArchive.Picker.OfferMatchesReceipt" xml:space="preserve"><value>GOG offer matches the package receipt</value></data>
+  <data name="GogArchive.Presence.Missing" xml:space="preserve"><value>No local installer found</value></data>
+  <data name="GogArchive.Presence.Unknown" xml:space="preserve"><value>Local files · completeness unknown</value></data>
+  <data name="GogArchive.Presence.Incomplete" xml:space="preserve"><value>Local installer set incomplete</value></data>
+  <data name="GogArchive.Presence.Complete" xml:space="preserve"><value>Local file list complete</value></data>
+  <data name="GogArchive.Presence.Unassessable" xml:space="preserve"><value>Local set could not be assessed</value></data>
+  <data name="GogArchive.Presence.MissingParts" xml:space="preserve"><value>Missing: {0}</value></data>
+  <data name="GogArchive.Presence.PreviouslyObserved" xml:space="preserve"><value>Previously observed, now missing: {0}</value></data>
   <data name="GogArchive.Picker.Loading" xml:space="preserve">
     <value>Loading GOG products and installer offers…</value>
   </data>

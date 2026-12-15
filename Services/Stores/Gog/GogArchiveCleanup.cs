@@ -38,7 +38,7 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
     internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
     internal IReadOnlySet<GogOriginalKey> RemovedOriginals { get; init; } = new HashSet<GogOriginalKey>();
     internal IReadOnlySet<string> RemovedGenerations { get; init; } = new HashSet<string>();
-    internal IReadOnlySet<string> ArchivedGameIds { get; init; } = new HashSet<string>();
+    internal GogArchivePresence InstallerPresence { get; init; } = GogArchivePresence.Unavailable;
 }
 
 internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null,

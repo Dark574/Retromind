@@ -28,7 +28,10 @@ internal static class GogArchiveInstallerParts
             .Take(2).ToArray();
     }
 
-    internal static bool HasNumberingGap(string entryPoint, IEnumerable<string> parts)
+    internal static bool HasNumberingGap(string entryPoint, IEnumerable<string> parts) =>
+        FirstMissingNumber(entryPoint, parts) != null;
+
+    internal static string? FirstMissingNumber(string entryPoint, IEnumerable<string> parts)
     {
         var stem = Path.GetFileNameWithoutExtension(entryPoint);
         var numbers = parts.Where(IsPart).Select(name => Path.GetFileNameWithoutExtension(name))
@@ -36,6 +39,13 @@ internal static class GogArchiveInstallerParts
             .Select(name => int.TryParse(name.AsSpan(stem.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                 ? number : 0)
             .Order();
-        return numbers.Where((number, index) => number != index + 1).Any();
+        var expected = 1;
+        foreach (var number in numbers)
+        {
+            if (number != expected)
+                return $"{stem}-{expected.ToString(CultureInfo.InvariantCulture)}.bin";
+            expected++;
+        }
+        return null;
     }
 }

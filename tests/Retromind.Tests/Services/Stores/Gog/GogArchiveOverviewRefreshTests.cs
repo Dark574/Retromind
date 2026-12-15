@@ -62,7 +62,7 @@ public sealed partial class GogArchiveCleanupTests
             var changed = false;
             vm.PropertyChanged += (_, args) =>
             {
-                if (changed || args.PropertyName != nameof(vm.ArchivedGameIds)) return;
+                if (changed || args.PropertyName != nameof(vm.InstallerPresence)) return;
                 changed = true;
                 Assert.True(vm.LoadAssignments.IsRunning);
                 // The worker has read the older snapshot and the UI has yet to finish applying it.

@@ -189,6 +189,7 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         Assert.Equal("setup.sh", details.Name);
         Assert.Equal(historicalReceipt.Files[0].Sha256, details.Sha256);
         Assert.Null(vm.SelectedOverviewGeneration.TotalSize);
+        Assert.Equal(GogArchivePresenceState.Complete, Assert.Single(vm.InstallerPresence["123"]).State);
 
         await api.SignInAsync();
         var result = await Compare(api, setup);
@@ -196,6 +197,7 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         var old = Assert.Single(result.Variants, row => row.ProductId == "123");
         Assert.Equal(GogArchiveUpdateStatus.OfferWithoutReceipt, old.Status);
         Assert.Equal(historicalReceipt.GenerationId, Assert.Single(old.Plan!.GenerationIds));
+        Assert.False(vm.InstallerPresence.HasCompleteOffer(old.Plan));
         Assert.Equal(GogArchiveUpdateStatus.OfferWithoutReceipt, Assert.Single(result.Variants, row => row.ProductId == "124").Status);
     }
 

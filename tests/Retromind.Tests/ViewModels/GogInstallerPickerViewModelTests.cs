@@ -11,7 +11,7 @@ public sealed class GogInstallerPickerViewModelTests
     {
         var fixture = new Fixture();
         using var picker = fixture.CreatePicker();
-        picker.SetArchivedGames(new HashSet<string> { "11", "44" });
+        picker.SetInstallerPresence(fixture.Presence(Complete("11"), Complete("44")));
         picker.OpenForProduct(null, null);
         await picker.LoadingTask;
         Assert.False(picker.HideArchivedGames);
@@ -28,8 +28,49 @@ public sealed class GogInstallerPickerViewModelTests
         Assert.Empty(fixture.Validated);
     }
 
+    [Theory]
+    [InlineData("Unknown")]
+    [InlineData("Incomplete")]
+    [InlineData("Unassessable")]
+    [InlineData("Missing")]
+    public async Task FilterRetainsGamesWithAnyUnprovenLocalSet(string otherState)
+    {
+        var fixture = new Fixture();
+        using var picker = fixture.CreatePicker();
+        var state = Enum.Parse<GogArchivePresenceState>(otherState);
+        picker.SetInstallerPresence(fixture.Presence(Complete("11"), new("11", "Game", "older.exe", state),
+            Complete("22"), Complete("44"), new("33", "Game", "setup.exe", GogArchivePresenceState.Missing)));
+        picker.OpenForProduct(null, null);
+        await picker.LoadingTask;
+        picker.HideArchivedGames = true;
+        Assert.Equal(3, picker.Products.Count);
+        Assert.Contains("3", picker.ProductCount);
+        Assert.Contains(picker.Products, item => item.Product.Id == "11");
+        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "22");
+        Assert.Contains(picker.Products, item => item.Product.Id == "44" && item.IsDlc);
+        Assert.Null(picker.SelectedVariant);
+        Assert.False(picker.Queue.CanExecute(null));
+        Assert.Equal(new string?[] { null }, fixture.Requests);
+        Assert.Empty(fixture.Queued);
+    }
+
     [Fact]
-    public async Task ANewArchiveSnapshotFiltersTheSelectedGameWithoutLoadingOffers()
+    public async Task KnownDifferentOfferKeepsACompleteHistoricalInstallerVisibleWithoutAnotherRequest()
+    {
+        var fixture = new Fixture();
+        using var picker = fixture.CreatePicker();
+        picker.SetInstallerPresence(fixture.Presence(Complete("11"), Complete("22")));
+        picker.OpenForProduct(null, fixture.Result("11", "new-version"));
+        await picker.LoadingTask;
+        picker.HideArchivedGames = true;
+        Assert.Contains(picker.Products, item => item.Product.Id == "11");
+        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "22");
+        Assert.Equal(new string?[] { null }, fixture.Requests);
+        Assert.Empty(fixture.Queued);
+    }
+
+    [Fact]
+    public async Task LoadedOfferForADifferentVersionStaysAvailableAfterLocalPresenceRefresh()
     {
         var fixture = new Fixture();
         using var picker = fixture.CreatePicker();
@@ -37,25 +78,17 @@ public sealed class GogInstallerPickerViewModelTests
         await picker.LoadingTask;
         picker.SelectedVariant = Assert.Single(picker.Variants);
         picker.HideArchivedGames = true;
+        picker.SetInstallerPresence(fixture.Presence(Complete("11")));
+        Assert.Equal("11", picker.SelectedProduct?.Product.Id);
+        Assert.NotNull(picker.SelectedVariant);
         Assert.True(picker.Queue.CanExecute(null));
-
-        picker.SetArchivedGames(new HashSet<string> { "11" });
-        Assert.Null(picker.SelectedProduct);
-        Assert.Null(picker.SelectedVariant);
-        Assert.Empty(picker.Variants);
-        Assert.False(picker.Queue.CanExecute(null));
-        Assert.DoesNotContain(picker.Products, item => item.Product.Id == "11");
         Assert.Equal(["11"], fixture.Requests);
         Assert.Empty(fixture.Validated);
         Assert.Empty(fixture.Queued);
-
-        picker.OpenForProduct("11", null);
-        await picker.LoadingTask;
-        Assert.False(picker.HideArchivedGames);
-        Assert.Equal("11", picker.SelectedProduct?.Product.Id);
-        Assert.Single(picker.Variants);
-        Assert.Null(picker.SelectedVariant);
     }
+
+    private static GogArchiveInstallerPresence Complete(string product) =>
+        new(product, "Archive", "setup.sh", GogArchivePresenceState.Complete);
 
     [Fact]
     public async Task RapidSelectionOnlyLoadsTheLastProductAndKeepsDownloadExplicit()
@@ -213,6 +246,8 @@ public sealed class GogInstallerPickerViewModelTests
         internal List<GogArchiveUpdatePlan> Queued { get; } = [];
         internal Func<string?, CancellationToken, Task<GogArchiveOfferSnapshot?>>? Read { get; set; }
         internal bool CacheCurrent { get; set; } = true;
+
+        internal GogArchivePresence Presence(params GogArchiveInstallerPresence[] sets) => new(_overview, sets);
 
         internal GogInstallerPickerViewModel CreatePicker() => new(
             (_, id, ct) =>

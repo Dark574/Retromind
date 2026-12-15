@@ -205,25 +205,25 @@ internal sealed partial class DesktopDownloadWorkflow
         var archiveModel = owner.DataContext as GogArchiveInventoryViewModel;
         if (archiveModel != null)
         {
-            model.SetArchivedGames(archiveModel.ArchivedGameIds);
-            archiveModel.PropertyChanged += RefreshArchivedGames;
+            model.SetInstallerPresence(archiveModel.InstallerPresence);
+            archiveModel.PropertyChanged += RefreshInstallerPresence;
         }
         dialog.DataContext = model;
         StartOnFirstOpen(dialog, () => model.OpenForProduct(productId, known));
         dialog.Closed += (_, _) =>
         {
             if (archiveModel != null)
-                archiveModel.PropertyChanged -= RefreshArchivedGames;
+                archiveModel.PropertyChanged -= RefreshInstallerPresence;
             model.Dispose();
             _installerPicker = null;
         };
         _installerPicker = dialog;
         dialog.Show(owner);
 
-        void RefreshArchivedGames(object? sender, PropertyChangedEventArgs args)
+        void RefreshInstallerPresence(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(GogArchiveInventoryViewModel.ArchivedGameIds))
-                model.SetArchivedGames(archiveModel!.ArchivedGameIds);
+            if (args.PropertyName == nameof(GogArchiveInventoryViewModel.InstallerPresence))
+                model.SetInstallerPresence(archiveModel!.InstallerPresence);
         }
 
         async Task<int> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan, CancellationToken ct)
@@ -261,7 +261,7 @@ internal sealed partial class DesktopDownloadWorkflow
             ReferenceEquals(known.Comparison.AccountGeneration, archive.ComparisonAccountGeneration) &&
             known.Comparison.AccountProducts.Any(product => product.Id == productId) ? known.Comparison.AccountProducts : null;
         var result = await archive.CompareArchiveAsync(store, settings, overview, productId, ct: ct,
-            onlySelected: true, knownCatalog: catalog);
+            onlySelected: true, knownCatalog: catalog, includeCurrentDownload: true);
         return getSettings() == settings ? new(settings, overview, result) : null;
     }
 }

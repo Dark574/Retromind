@@ -318,7 +318,7 @@ public sealed class GogArchiveLocalCheckTests
         .Select(file => Path.GetRelativePath(path, file) + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))))
         .Order(StringComparer.Ordinal).ToArray();
 
-    private static void RestoreOldIgnores(GogArchiveManifestSnapshot snapshot, GogArchiveIgnoredImport entry)
+    internal static void RestoreOldIgnores(GogArchiveManifestSnapshot snapshot, GogArchiveIgnoredImport entry)
     {
         var document = snapshot.Document! with { IgnoredImports = [entry] };
         File.WriteAllText(Path.Combine(snapshot.Root!, GogArchiveManifest.FileName), JsonSerializer.Serialize(document,

@@ -11,7 +11,7 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveReceiptObservation(string Name, LinuxFileSystemHelper.FileStamp Stamp);
 internal sealed record GogArchiveDirectoryObservation(LinuxFileSystemHelper.FileStamp? Stamp,
-    IReadOnlyList<GogArchiveReceiptObservation> Metadata);
+    IReadOnlyList<GogArchiveReceiptObservation> Metadata, IReadOnlyList<string>? InstallerNames = null);
 internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
     IReadOnlyList<GogArchivePackageReceipt> Receipts, IReadOnlyList<GogArchiveReceiptIssue> Issues,
     IReadOnlyDictionary<string, GogArchiveDirectoryObservation> Directories,

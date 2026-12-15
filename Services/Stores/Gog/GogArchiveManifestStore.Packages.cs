@@ -356,12 +356,17 @@ internal sealed partial class GogArchiveManifestStore
         }
         var stamp = observations == null ? (LinuxFileSystemHelper.FileStamp?)null : directory.ObserveDirectory();
         List<GogArchiveReceiptObservation> metadata = [];
+        List<string>? installers = observations == null ? null : [];
         var generations = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in directory.EnumerateNames())
         {
             ct.ThrowIfCancellationRequested();
             if (!IsReceiptName(name))
+            {
+                if (installers != null && GogArchiveInventory.LooksLikeInstaller(name))
+                    installers.Add(name);
                 continue;
+            }
             try
             {
                 var before = observations == null ? null : directory.ObserveFile(name);
@@ -388,7 +393,7 @@ internal sealed partial class GogArchiveManifestStore
             throw new IOException("An assigned directory changed during receipt discovery.");
         if (stamp != null && directory.ObserveDirectory() != stamp)
             throw new IOException("An assigned directory changed during receipt discovery.");
-        observations?.Add(relative, new(stamp, metadata));
+        observations?.Add(relative, new(stamp, metadata, installers));
     }
 
     private static (GogArchivePackageReceipt? Receipt, GogArchiveReceiptProblem Problem) ReadPackage(

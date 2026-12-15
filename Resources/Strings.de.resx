@@ -2751,9 +2751,17 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>GOG-Bibliothek neu laden</value>
   </data>
-  <data name="GogArchive.Picker.HideArchivedGames" xml:space="preserve">
-    <value>Bereits archivierte Spiele ausblenden</value>
-  </data>
+  <data name="GogArchive.Picker.HideArchivedGames" xml:space="preserve"><value>Spiele mit vollständigen lokalen Sätzen ausblenden</value></data>
+  <data name="GogArchive.Picker.LocalInstallers" xml:space="preserve"><value>Lokale Installer-Sätze</value></data>
+  <data name="GogArchive.Picker.ProductCount" xml:space="preserve"><value>{0:N0} von {1:N0} Produkten</value></data>
+  <data name="GogArchive.Picker.OfferMatchesReceipt" xml:space="preserve"><value>GOG-Angebot entspricht dem Paketbeleg</value></data>
+  <data name="GogArchive.Presence.Missing" xml:space="preserve"><value>Kein lokaler Installer gefunden</value></data>
+  <data name="GogArchive.Presence.Unknown" xml:space="preserve"><value>Lokale Dateien · Vollständigkeit unbekannt</value></data>
+  <data name="GogArchive.Presence.Incomplete" xml:space="preserve"><value>Lokaler Installer-Satz unvollständig</value></data>
+  <data name="GogArchive.Presence.Complete" xml:space="preserve"><value>Lokale Dateiliste vollständig</value></data>
+  <data name="GogArchive.Presence.Unassessable" xml:space="preserve"><value>Lokaler Bestand nicht zuverlässig bewertbar</value></data>
+  <data name="GogArchive.Presence.MissingParts" xml:space="preserve"><value>Fehlt: {0}</value></data>
+  <data name="GogArchive.Presence.PreviouslyObserved" xml:space="preserve"><value>Zuvor beobachtet, jetzt nicht gefunden: {0}</value></data>
   <data name="GogArchive.Picker.Loading" xml:space="preserve">
     <value>GOG-Produkte und Installer-Angebote werden geladen …</value>
   </data>

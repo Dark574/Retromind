@@ -484,6 +484,36 @@ Installer candidates can open the import assistant focused on that file or be ve
 specific set. Missing or changed files with a package receipt can open the existing integrity
 check for that receipt.
 
+### Local installer presence in the download picker
+
+The picker assesses each registered installer set separately. A package receipt supplies the
+expected files and sizes for its own generation, product, platform and language. The picker
+checks those paths and their recorded filesystem metadata. A missing file or wrong size
+leaves the set incomplete, and missing parts are listed by name. When every expected file
+is absent, the picker reports that there is no local installer. Unsafe or inaccessible paths,
+ambiguous associations and unexplained changes to recorded file stamps leave the set unassessable.
+
+An assignment with installer files still needs a reliable part list. A sequence ending at
+`setup_game-2.bin` provides no evidence that a third part was never required. A gap within
+the observed numbering can be reported. Historical observations may show which previously
+seen parts are now absent, without proving that the earlier list was complete. A newer
+GOG offer supplies no expected part list for an older installer.
+
+With **Hide games with complete local sets** enabled, a base game is hidden only if all of
+its assessed local sets are complete. DLCs remain individually visible. An already loaded
+GOG offer for an unmatched version or variant keeps its product visible. The filter can
+only consider offers Retromind has already loaded. Turning the filter on makes no network
+requests. Choose an installer explicitly to queue a download. Even an offer matching the
+receipt can be requested if the local set is missing or incomplete. The existing archive
+publication checks still protect an occupied generation directory from being overwritten.
+
+Local presence uses the existing overview and installer assignments and checks only documented
+paths. It neither reads installer contents nor verifies checksums. The import assistant
+confirms assignments, the library check reports local filesystem findings, verification reads
+installer contents, and the GOG comparison evaluates current offers. These operations have
+their own results and the picker cannot authorize cleanup.
+[Presence checks](../Services/Stores/Gog/GogArchiveManifestStore.Presence.cs) · [Picker regression tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs)
+
 ### Historical removal approvals and revocations
 
 The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256
@@ -564,7 +594,8 @@ The audit started at `953c3a78`. The final verification used `d9ac4e18`.
 | GOG-02, GOG-05–07 | The ignore list applies through publication. Findings belong to individual sets, incomplete enumeration stays visible, and additional executables appear separately from recognized multipart installers. [Ignore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportIgnoreTests.cs) · [Import audit tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportAuditTests.cs) |
 | GOG-03, GOG-14 | Download and installation completion evidence survives restarts, blocked leases and queue-history eviction. End-to-end tests exercise independent base-game and DLC results with controlled HTTP and installer adapters. [Process tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/ViewModels/DesktopGogArchiveCompletionProcessTests.cs) |
 | GOG-04, GOG-08 | Restore preserves completed removal history and protects newer metadata from older writers. Tests cover missing generation folders, recreated files, and V2/V3 compatibility. [Restore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
-| GOG-09, GOG-10 | The archive lease coordinates Retromind. An external process can still change a file in the gap between the last check and the name-based deletion. Without a recorded part list, the download picker can miss the loss of the last consecutive BIN part. The picker grants no cleanup rights. [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) · [Picker tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs) |
+| GOG-09 | The archive lease coordinates Retromind. An external process can still change a file in the gap between the last check and the name-based deletion. [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
+| GOG-10 | The download picker keeps installers with unknown completeness visible and reports missing parts when the generation has a full part list. [Local installer presence](#local-installer-presence-in-the-download-picker) |
 | GOG-11, GOG-13 | Obsolete commands were removed. The transient binding index preserves conflict checks. Grouped publication and cleanup notifications reduce repeated overview loads while keeping the latest state. In the 4,000-product SSD fixture, local precheck median time fell by 23% and cumulative allocations fell by 57% with equal results and filesystem accesses. The speedup varied with archive size. [Archive manager tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManagerTests.cs) · [Index tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveInstallerBindingIndexTests.cs) |
 
 Final validation passed 4,190 regression tests and 23 private GOG mount tests, the Release build, the AppImage

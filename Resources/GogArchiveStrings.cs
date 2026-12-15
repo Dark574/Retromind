@@ -81,7 +81,8 @@ public static class GogArchiveStrings
     public static string ArchiveUpdates => Get("Updates.Archive", "GOG offline installers");
     public static string QueueMarkedSelection => Get("Updates.QueueMarked", "Queue selected updates");
     public static string ReloadCatalog => Get("Picker.Reload", "Reload GOG library");
-    public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide already archived games");
+    public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide games with complete local sets");
+    public static string LocalInstallerPresence => Get("Picker.LocalInstallers", "Local installer sets");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
     public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Remove old installer");
     public static string CleanupSafety => Get("Cleanup.Safety", "Removal requires approval and a verified replacement.");

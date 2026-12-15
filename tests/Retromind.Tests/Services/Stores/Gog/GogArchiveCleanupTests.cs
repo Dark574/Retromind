@@ -660,13 +660,14 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
-            GogOriginalScope? originalOrder = null)
+            GogOriginalScope? originalOrder = null, int binParts = 1)
         {
             var target = await Destination(id, parent);
-            var parts = platform == GogInstallPlatform.Windows
-                ? new[] { (Name: installerFileName ?? "setup.exe", Data: contents),
-                    (Name: Path.GetFileNameWithoutExtension(installerFileName ?? "setup.exe") + "-1.bin", Data: "part " + contents) }
-                : [(Name: installerFileName ?? "setup.sh", Data: contents)];
+            var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
+            var parts = new List<(string Name, string Data)> { (entry, contents) };
+            if (platform == GogInstallPlatform.Windows)
+                parts.AddRange(Enumerable.Range(1, binParts).Select(number =>
+                    ($"{Path.GetFileNameWithoutExtension(entry)}-{number}.bin", "part " + contents)));
             var staging = Root.CreateDirectory("staging", Guid.NewGuid().ToString("N"));
             var files = parts.Select(part =>
             {
