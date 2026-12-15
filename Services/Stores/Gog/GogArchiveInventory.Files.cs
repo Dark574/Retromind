@@ -38,6 +38,7 @@ public sealed partial class GogArchiveInventory
             internal bool ImportDirectoryHintExact { get; set; }
             internal HashSet<string> ImportMarkers { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportReceipts { get; } = new(StringComparer.Ordinal);
+            internal bool ImportReceiptsCoveredByManagedInstallers { get; set; }
             internal List<HashSet<string>> ImportNameHints { get; } = [];
             internal HashSet<string> ImportExactNames { get; } = new(StringComparer.Ordinal);
             internal HashSet<string> ImportStrongNames { get; } = new(StringComparer.Ordinal);

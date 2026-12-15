@@ -138,6 +138,7 @@ public sealed partial class GogArchiveInventory
                     if (index.Issues.Count > 0)
                         _readStatus = GogArchiveReadStatus.Partial;
                     ApplyIgnoredImports(manifest, index.Receipts);
+                    MarkCoveredImportReceipts(manifest, index);
                 }
 
                 var session = await LoadImportAsync(settings, manifest, account, work, checkpointFile).ConfigureAwait(false);
@@ -170,6 +171,74 @@ public sealed partial class GogArchiveInventory
         }
 
         private ILookup<string, string>? _ignoredImportFiles;
+
+        private void MarkCoveredImportReceipts(GogArchiveManifestSnapshot manifest, GogArchiveReceiptIndex index)
+        {
+            if (manifest.Status != GogArchiveManifestStatus.Ready || index.Receipts.Count == 0)
+                return;
+            var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+            var bindings = new GogArchiveInstallerBindingIndex(manifest);
+            var folderAssignments = assignments.Values.Where(entry => entry.HasDirectoryScope).Select(entry => entry.RelativePath)
+                .ToHashSet(FileSystemPathIdentity.Comparer);
+            var problems = index.Issues.Select(issue =>
+                Path.GetDirectoryName(issue.RelativePath) is { Length: > 0 } directory ? directory : ".")
+                .ToHashSet(FileSystemPathIdentity.Comparer);
+            foreach (var group in index.Receipts.Where(receipt => !receipt.IsFullyRemoved)
+                .GroupBy(receipt => receipt.Assignment.RelativePath, FileSystemPathIdentity.Comparer))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!_folders.TryGetValue(group.Key, out var parent) || folderAssignments.Contains(group.Key) ||
+                    problems.Contains(group.Key) ||
+                    parent.ImportReceiptFiles.Count != 0 || parent.Files.Keys.Any(LooksLikeInstaller) ||
+                    parent.Skipped.Any(LooksLikeInstaller))
+                    continue;
+
+                // A receipt still supplies hints for actual files. Only its extra folder row needs a separate reason to exist.
+                parent.ImportReceiptsCoveredByManagedInstallers = group.All(receipt =>
+                    assignments.TryGetValue(receipt.Assignment.ProductId, out var current) &&
+                    current.RelativePath == receipt.Assignment.RelativePath &&
+                    current.BaseProductId == receipt.Assignment.BaseProductId &&
+                    IsCoveredManagedReceipt(receipt, current, bindings));
+            }
+        }
+
+        private bool IsCoveredManagedReceipt(GogArchivePackageReceipt receipt, GogArchiveAssignment assignment,
+            GogArchiveInstallerBindingIndex bindings)
+        {
+            if (receipt.HasRemoval || !GogArchiveManifestStore.IsManagedPublishedGeneration(receipt) ||
+                !_folders.TryGetValue(receipt.SourceDirectory, out var source) ||
+                receipt.SourceIdentity is not { } expectedSource ||
+                (expectedSource with { MountId = source.Directory.Entry.MountId }) != source.Directory.Entry ||
+                !assignment.BoundInstallers.Any(reference => reference.Directory == receipt.SourceDirectory &&
+                    LooksLikeInstaller(reference.FileName) && !IsPart(reference.FileName) &&
+                    receipt.Files.Any(part => part.RelativePath == reference.FileName)) ||
+                !bindings.Includes(assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
+                return false;
+
+            try
+            {
+                using var directory = new LinuxFileSystemHelper.DirectoryHandle(source.Directory.Path, source.Directory.Entry);
+                foreach (var part in receipt.Files)
+                {
+                    if (!source.Files.TryGetValue(part.RelativePath, out var scanned) ||
+                        directory.ObserveFile(part.RelativePath) is not { } actual || actual.Identity != scanned.Identity)
+                        return false;
+                    var recorded = part.FileIdentity;
+                    // Early V2 receipts omitted mode. Their recorded change and write times still apply.
+                    if (receipt.SchemaVersion == GogArchivePackageReceipt.PreviousSchema && recorded.Mode == 0)
+                        recorded = recorded with { Mode = actual.Mode };
+                    const UnixFileMode readBits = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+                    if ((actual.Mode & readBits) == 0 ||
+                        (recorded with { Identity = recorded.Identity with { MountId = actual.Identity.MountId } }) != actual)
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception ex) when (IsReadError(ex))
+            {
+                return false;
+            }
+        }
 
         private void ApplyIgnoredImports(GogArchiveManifestSnapshot manifest, IReadOnlyList<GogArchivePackageReceipt> receipts)
         {

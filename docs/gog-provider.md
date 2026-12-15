@@ -401,6 +401,11 @@ The import preview uses local file metadata and catalog names for suggestions. I
 catalog results and retains completed suggestions when access is interrupted. Verification works on concrete
 installer sets and requires stronger evidence. Unchanged, fully recorded sets and ignored sets are skipped
 before online verification. Publication checks the current assignment and ignore list under the archive lease.
+When the current manifest binds a complete managed package in a version directory, its receipt does not
+create a separate import suggestion for an empty parent folder. This check uses the current binding and
+local file metadata. Folder-wide assignments still get their own rows. Receipt problems, changed or missing
+installer files, and independent folder evidence remain available for review. Full content verification is a
+separate archive check.
 Per-set findings distinguish unexamined paths from examined files and keep findings for other sets of the
 same product. The routine library check reads metadata only. Explicit offline integrity checks compare the
 installer bytes with the local SHA-256 values in their receipts. Current GOG availability and provider evidence

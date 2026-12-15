@@ -108,7 +108,8 @@ public sealed partial class GogArchiveInventory
 
             if (groups.Count == 0)
             {
-                if (directory.Skipped.Any(LooksLikeInstaller) || directory.ImportMarkers.Count > 0 || directory.ImportReceipts.Count > 0)
+                if (directory.Skipped.Any(LooksLikeInstaller) || directory.ImportMarkers.Count > 0 ||
+                    directory.ImportReceipts.Count > 0 && !directory.ImportReceiptsCoveredByManagedInstallers)
                     yield return (directory, null, false, true, false);
             }
 

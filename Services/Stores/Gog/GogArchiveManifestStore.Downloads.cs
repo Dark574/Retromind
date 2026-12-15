@@ -28,7 +28,7 @@ internal sealed partial class GogArchiveManifestStore
         $"{PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(version))} " +
         $"({product}-{GogInstallerArchive.GetPlatformName(platform)}-{payloadRevision})";
 
-    private static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
+    internal static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
         receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity != null && IsPublishedGenerationPath(receipt);
 
     private static bool IsPublishedGenerationPath(GogArchivePackageReceipt receipt) =>
