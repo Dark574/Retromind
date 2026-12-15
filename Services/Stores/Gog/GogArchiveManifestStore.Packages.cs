@@ -53,8 +53,9 @@ internal sealed partial class GogArchiveManifestStore
             if (IsRelativeDirectory(path))
                 ReadPackagesInDirectory(archive, path, receipts, issues, ct);
         }
+        var originalRemovals = ImportOriginalRemovals(expected, receipts, issues);
         archive.Verify();
-        return new(receipts, issues);
+        return new(receipts, issues) { OriginalRemovals = originalRemovals };
     }
 
     internal (GogArchiveLocalStatus Status, IReadOnlyList<GogArchivePackageReceipt> Receipts,

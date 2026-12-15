@@ -45,6 +45,12 @@ public sealed partial class GogArchiveInventory
             internal HashSet<string> ImportUnmatchedInstallerTitles { get; } = new(StringComparer.Ordinal);
             internal Dictionary<string, ImportFileHint> ImportFileHints { get; } = new(FileSystemPathIdentity.Comparer);
             internal Dictionary<string, HashSet<string>> ImportReceiptFiles { get; } = new(FileSystemPathIdentity.Comparer);
+            internal void AddReceiptPart(string name, string productId)
+            {
+                if (!ImportReceiptFiles.TryGetValue(name, out var products))
+                    ImportReceiptFiles.Add(name, products = new(StringComparer.Ordinal));
+                products.Add(productId);
+            }
         }
 
         private sealed record ImportFileHint(HashSet<string> Products, string? StrongProduct, string[] UnmatchedStems,

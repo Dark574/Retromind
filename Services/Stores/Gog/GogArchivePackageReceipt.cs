@@ -163,7 +163,11 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
 internal enum GogArchiveReceiptProblem { Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe, PreviousAssignment, MissingDirectory }
 internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem, string? ProductId = null);
 internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageReceipt> Receipts,
-    IReadOnlyList<GogArchiveReceiptIssue> Issues);
+    IReadOnlyList<GogArchiveReceiptIssue> Issues)
+{
+    internal IReadOnlyDictionary<GogOriginalKey, IReadOnlyList<string>> OriginalRemovals { get; init; } =
+        ImmutableDictionary<GogOriginalKey, IReadOnlyList<string>>.Empty;
+}
 
 internal enum GogArchiveAdoptionStatus
 {

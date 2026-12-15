@@ -15,7 +15,9 @@ internal enum GogArchiveLocalFindingKind
 }
 
 internal sealed record GogArchiveLocalFinding(GogArchiveLocalFindingKind Kind, string Path,
-    GogArchiveAssignment? Assignment = null, long? Size = null, bool NeedsAssignment = false);
+    GogArchiveAssignment? Assignment = null, long? Size = null, bool NeedsAssignment = false, GogArchiveLocalSet? Installer = null);
+
+internal sealed record GogArchiveLocalSet(IReadOnlyList<string> Parts, bool HasExplicitBinding, bool AdditionalPart, bool HasNumberingGap);
 
 internal sealed record GogArchiveLocalCheck(GogArchiveTarget Target, GogArchiveLocalStatus Status,
     DateTimeOffset CheckedAt, IReadOnlyList<GogArchiveLocalFinding> Findings, int ProductCount = 0,
@@ -43,7 +45,7 @@ internal sealed partial class GogArchiveManifestStore
                 assignment.BoundInstallers.Select(reference => (reference, assignment)))
                 .ToLookup(item => item.reference.Directory, StringComparer.Ordinal);
             var receipts = overview.Receipts.ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
-            var removedOriginals = JournaledOriginalRemovals(overview).ToLookup(removed => removed.Key, removed => removed.Files);
+            var removedOriginals = CompletedOriginalRemovals(overview.Receipts);
             var ignoredFiles = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
             var findings = new List<GogArchiveLocalFinding>();
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
@@ -80,7 +82,8 @@ internal sealed partial class GogArchiveManifestStore
                         ? ignoredFiles[path].ToHashSet(FileSystemPathIdentity.Comparer) : null;
                     CheckBindings(path, directory);
                     var scope = FindDirectoryScope(path);
-                    var unassigned = false;
+                    var candidates = new Dictionary<string, long>(StringComparer.Ordinal);
+                    var unsafeInstallers = new List<string>();
                     foreach (var name in directory.EnumerateNames())
                     {
                         ct.ThrowIfCancellationRequested();
@@ -104,6 +107,7 @@ internal sealed partial class GogArchiveManifestStore
                                 if (!entry.Value.IsRegularFile || links != 1 || entry.Value.MountId != directory.Identity.MountId ||
                                     !IsReceiptPart(name))
                                 {
+                                    unsafeInstallers.Add(name);
                                     AddUnreadable(relative);
                                     continue;
                                 }
@@ -112,14 +116,43 @@ internal sealed partial class GogArchiveManifestStore
                                     return Result(GogArchiveLocalStatus.Changed);
                                 if (ignoredHere?.Contains(name) == true)
                                     continue;
-                                var binding = bindings.GetValueOrDefault(name);
-                                var needsAssignment = binding == null && scope.Length == 0;
-                                unassigned |= needsAssignment;
-                                findings.Add(new(GogArchiveLocalFindingKind.InstallerCandidate, relative,
-                                    binding ?? (scope.Length == 1 ? scope[0] : null), stamp.Value.Size, needsAssignment));
+                                candidates.Add(name, stamp.Value.Size);
                             }
                         }
-                        catch (Exception ex) when (IsFileError(ex)) { AddUnreadable(relative); }
+                        catch (Exception ex) when (IsFileError(ex))
+                        {
+                            if (GogArchiveInventory.LooksLikeInstaller(name))
+                                unsafeInstallers.Add(name);
+                            AddUnreadable(relative);
+                        }
+                    }
+                    var entryPoints = GogArchiveInstallerParts.IndexEntryPoints(candidates.Keys.Concat(bindings.Keys)
+                        .Concat(recorded).Concat(unsafeInstallers).Concat(ignoredHere ?? []));
+                    var attached = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var part in candidates.Keys.Where(GogArchiveInstallerParts.IsPart))
+                    {
+                        if (!bindings.ContainsKey(part) &&
+                            GogArchiveInstallerParts.NameOwners(entryPoints, part) is [var owner] &&
+                            GogArchiveInstallerParts.IsWindowsEntry(owner) && candidates.ContainsKey(owner))
+                            attached.Add(part, owner);
+                    }
+                    var members = attached.ToLookup(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
+                    var unassigned = false;
+                    foreach (var (name, size) in candidates)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (attached.ContainsKey(name))
+                            continue;
+                        var binding = bindings.GetValueOrDefault(name);
+                        var additionalPart = binding == null && GogArchiveInstallerParts.IsPart(name);
+                        var assignment = binding ?? (!additionalPart && scope.Length == 1 ? scope[0] : null);
+                        var needsAssignment = additionalPart || binding == null && scope.Length == 0;
+                        var parts = members[name].Order(StringComparer.Ordinal).ToArray();
+                        var installer = new GogArchiveLocalSet([FromDirectory(path, name), .. parts.Select(part => FromDirectory(path, part))],
+                            binding != null, additionalPart, GogArchiveInstallerParts.HasNumberingGap(name, parts));
+                        unassigned |= needsAssignment;
+                        findings.Add(new(GogArchiveLocalFindingKind.InstallerCandidate, FromDirectory(path, name),
+                            assignment, size, needsAssignment, installer));
                     }
                     if (unassigned && !assignments.Contains(path))
                         findings.Add(new(GogArchiveLocalFindingKind.UnassignedDirectory, path));
@@ -216,8 +249,8 @@ internal sealed partial class GogArchiveManifestStore
                     try
                     {
                         if (directory?.ReadEntry(name, out _) == null &&
-                            !removedOriginals[new(assignment.ProductId, reference)].Any(files =>
-                                directory == null || files.All(file => directory.ReadEntry(file, out _) == null)))
+                            (!removedOriginals.TryGetValue(new(assignment.ProductId, reference), out var files) ||
+                                directory != null && files.Any(file => directory.ReadEntry(file, out _) != null)))
                             findings.Add(new(GogArchiveLocalFindingKind.MissingInstaller, relative, assignment));
                     }
                     catch (Exception ex) when (IsFileError(ex)) { AddUnreadable(relative); }

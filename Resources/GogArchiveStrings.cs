@@ -133,7 +133,19 @@ public static class GogArchiveStrings
     public static string OpenImport => Get("Local.OpenImport", "Open import assistant");
     public static string VerifyLocalInstallers => Get("Local.Verify", "Verify installers in assigned folders");
 
-    internal static string LocalFinding(GogArchiveLocalFindingKind kind) => Get("Local." + kind, kind.ToString());
+    internal static string LocalFinding(GogArchiveLocalFinding finding)
+    {
+        var label = finding.Installer switch
+        {
+            { AdditionalPart: true } => Get("Local.AdditionalInstallerPart", "Additional installer part to review"),
+            { HasExplicitBinding: true } => Get("Local.AssignedInstallerWithoutReceipt", "Assigned installer set without a package receipt"),
+            _ => Get("Local." + finding.Kind, finding.Kind.ToString())
+        };
+        return finding.Installer?.HasNumberingGap == true ? label + " · " + IncompleteInstallerParts : label;
+    }
+
+    internal static string IncompleteInstallerParts =>
+        Get("Local.IncompleteInstallerParts", "Numbered installer parts are missing or ambiguous");
 
     internal static string DescribeLocalCheck(GogArchiveLocalCheck report)
     {

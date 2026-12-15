@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Retromind.Helpers;
+using static Retromind.Services.Stores.Gog.GogArchiveInstallerParts;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -53,19 +54,23 @@ public sealed partial class GogArchiveInventory
         }
 
         private IEnumerable<(Folder Folder, GogArchiveLocalInstallerSet? Installer, bool Shared, bool CanUseFolderHint,
-            bool UnassignedExecutable)> ImportSets(Folder directory, ILookup<string, GogArchiveInstallerReference> bound,
-            bool includeAdditionalExecutables = false)
+            GogArchiveImportReason? AdditionalReason)> ImportSets(Folder directory, ILookup<string, GogArchiveInstallerReference> bound,
+            bool includeAdditionalFiles = false)
         {
             var files = directory.Files.Values.Where(file => LooksLikeInstaller(file.Name))
                 .OrderBy(file => file.Name, FileSystemPathIdentity.Comparer).ToArray();
             var primary = files.Where(file => !IsPart(file.Name)).ToArray();
             var selected = bound[directory.RelativePath].Select(reference => reference.FileName)
                 .ToHashSet(FileSystemPathIdentity.Comparer);
+            var entryPoints = IndexEntryPoints(primary.Select(file => file.Name).Concat(selected)
+                .Concat(directory.ImportReceiptFiles.Keys).Concat(directory.Skipped).Concat(directory.IgnoredFiles.Select(file => file.Name)));
             var recognizable = primary.Where(IsRecognizable).ToArray();
             var hasIgnoredInstaller = recognizable.Length == 0 &&
                 directory.IgnoredFiles.Any(file => !IsPart(file.Name) && IsRecognizable(file));
-            var additional = recognizable.Length > 0 || hasIgnoredInstaller
-                ? primary.Except(recognizable).Where(file => file.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).ToArray() : [];
+            var additional = recognizable.Length > 0 || hasIgnoredInstaller ? primary.Except(recognizable).ToArray() : [];
+            var additionalGroups = additional.ToDictionary(file => file.Name, file => new List<ArchiveFile> { file },
+                FileSystemPathIdentity.Comparer);
+            var additionalParts = new List<ArchiveFile>();
             // Only the recognized entries participate in grouping and receive folder hints.
             if (recognizable.Length != 0)
                 primary = recognizable;
@@ -77,28 +82,34 @@ public sealed partial class GogArchiveInventory
             foreach (var file in files.Where(file => IsPart(file.Name)))
             {
                 var stem = GogArchiveImportNames.PartStem(file.Name);
-                var exact = Path.GetFileNameWithoutExtension(file.Name);
-                var possible = primary.Where(candidate =>
-                    FileSystemPathIdentity.Equals(Path.GetFileNameWithoutExtension(candidate.Name), exact)).Take(2).ToArray();
-                if (possible.Length == 0)
-                    possible = primary.Where(candidate =>
-                        FileSystemPathIdentity.Equals(Path.GetFileNameWithoutExtension(candidate.Name), stem)).Take(2).ToArray();
-                if (possible.Length == 0)
+                var nameOwners = NameOwners(entryPoints, file.Name);
+                var possible = nameOwners;
+                if (nameOwners.Length == 0)
                 {
                     var providerNames = directory.Candidates.Where(item =>
                         item.Variant.Files.Any(part => FileSystemPathIdentity.Equals(part.Name, file.Name) &&
                             MatchesImportSize(part.Size, file.Size, HasProviderNameContext(directory, item.Product))))
                         .SelectMany(item => item.Variant.Files).Select(part => part.Name).OfType<string>()
                         .ToHashSet(FileSystemPathIdentity.Comparer);
-                    possible = primary.Where(candidate => providerNames.Contains(candidate.Name)).Take(2).ToArray();
+                    possible = primary.Select(candidate => candidate.Name).Where(providerNames.Contains).Take(2).ToArray();
                 }
-                if (possible.Length == 1 && !selected.Contains(file.Name))
+                if (possible is [var owner] && (nameOwners.Length == 0 || IsWindowsEntry(owner)) &&
+                    !selected.Contains(file.Name) && CompatibleReceipt(owner, file.Name) &&
+                    (groups.GetValueOrDefault(owner) ?? additionalGroups.GetValueOrDefault(owner)) is { } members)
                 {
-                    groups[possible[0].Name].Add(file);
+                    members.Add(file);
                     continue;
                 }
-                if (primary.Length != 0 && !IsRecognizable(file))
+                if (selected.Contains(file.Name) || directory.ImportReceiptFiles.ContainsKey(file.Name))
+                {
+                    groups.Add(file.Name, [file]);
                     continue;
+                }
+                if (possible.Length != 0 || !IsRecognizable(file))
+                {
+                    additionalParts.Add(file);
+                    continue;
+                }
                 if (!unpaired.TryGetValue(stem, out var parts))
                     unpaired.Add(stem, parts = []);
                 parts.Add(file);
@@ -110,7 +121,7 @@ public sealed partial class GogArchiveInventory
             {
                 if (directory.Skipped.Any(LooksLikeInstaller) || directory.ImportMarkers.Count > 0 ||
                     directory.ImportReceipts.Count > 0 && !directory.ImportReceiptsCoveredByManagedInstallers)
-                    yield return (directory, null, false, true, false);
+                    yield return (directory, null, false, true, null);
             }
 
             var shared = groups.Count > 1;
@@ -141,13 +152,26 @@ public sealed partial class GogArchiveInventory
                 }
                 folder.Candidates.AddRange(directory.Candidates.Where(candidate =>
                     candidate.Variant.Files.Any(part => part.Name != null && folder.Files.ContainsKey(part.Name))));
-                yield return (folder, new(new(directory.RelativePath, name),
-                    members.Select(file => file.Name).ToArray(), members[0].Identity), shared,
-                    !shared || primary.Length == 1 && !IsPart(name), false);
+                yield return (folder, Installer(members), shared,
+                    !shared || primary.Length == 1 && !IsPart(name), null);
             }
-            if (includeAdditionalExecutables)
-                foreach (var file in additional)
-                    yield return (directory, new(new(directory.RelativePath, file.Name), [file.Name], file.Identity), true, false, true);
+            if (includeAdditionalFiles)
+            {
+                foreach (var members in additionalGroups.Values)
+                    yield return (directory, Installer(members), true, false, GogArchiveImportReason.None);
+                foreach (var file in additionalParts)
+                    yield return (directory, Installer([file]), true, false, GogArchiveImportReason.AdditionalInstallerPart);
+            }
+
+            GogArchiveLocalInstallerSet Installer(IReadOnlyList<ArchiveFile> members) =>
+                new(new(directory.RelativePath, members[0].Name), members.Select(file => file.Name).ToArray(), members[0].Identity);
+
+            bool CompatibleReceipt(string owner, string part)
+            {
+                var ownerProducts = directory.ImportReceiptFiles.GetValueOrDefault(owner);
+                var partProducts = directory.ImportReceiptFiles.GetValueOrDefault(part);
+                return ownerProducts == null ? partProducts == null : partProducts != null && ownerProducts.Overlaps(partProducts);
+            }
 
             bool IsRecognizable(ArchiveFile file) => selected.Contains(file.Name) ||
                 directory.ImportFileHints.ContainsKey(file.Name) || directory.ImportReceiptFiles.ContainsKey(file.Name) ||
@@ -159,8 +183,6 @@ public sealed partial class GogArchiveInventory
                 file.Name.StartsWith("gog-", StringComparison.OrdinalIgnoreCase) ||
                 directory.Candidates.Any(candidate => candidate.Variant.Files.Any(part => FileSystemPathIdentity.Equals(part.Name, file.Name)));
         }
-
-        private static bool IsPart(string name) => Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase);
 
     }
 }

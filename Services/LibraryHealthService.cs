@@ -45,7 +45,7 @@ public sealed record LibraryHealthIssue(
     string Location,
     long? SizeBytes = null)
 {
-    internal GogArchiveLocalFindingKind? ArchiveFinding { get; init; }
+    internal GogArchiveLocalFinding? ArchiveFinding { get; init; }
 }
 
 public sealed record LibraryHealthReport(
@@ -123,7 +123,7 @@ public sealed class LibraryHealthService
                     LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
                     finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
                     downloadSettings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
-                    { ArchiveFinding = finding.Kind })).ToArray()
+                    { ArchiveFinding = finding })).ToArray()
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

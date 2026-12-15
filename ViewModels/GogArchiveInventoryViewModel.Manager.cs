@@ -214,7 +214,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 receipt.SourceDirectory == reference.Directory && receipt.Files.Any(file => file.RelativePath == reference.FileName));
     }
     private static ArchiveFindingRow DescribeFinding(GogArchiveLocalFinding finding) =>
-        new(GogArchiveStrings.LocalFinding(finding.Kind), finding.Path);
+        new(GogArchiveStrings.LocalFinding(finding), finding.Path, finding.Installer?.Parts);
 
     private void RefreshLocalProduct()
     {
@@ -254,10 +254,10 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshLocalProduct();
     }
 
-    public sealed record ArchiveFindingRow(string Status, string Path)
+    public sealed record ArchiveFindingRow(string Status, string Path, IReadOnlyList<string>? Parts = null)
     {
         public string Label => Status + " · " + System.IO.Path.GetFileName(Path);
-        public string Details => Status + Environment.NewLine + Path;
+        public string Details => Status + Environment.NewLine + (Parts == null ? Path : string.Join(Environment.NewLine, Parts));
     }
 
     public sealed class ArchiveTableRow

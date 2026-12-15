@@ -2473,6 +2473,15 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   <data name="GogArchive.Local.InstallerCandidate" xml:space="preserve">
     <value>Installer candidate awaiting verification</value>
   </data>
+  <data name="GogArchive.Local.AssignedInstallerWithoutReceipt" xml:space="preserve">
+    <value>Assigned installer set without a package receipt</value>
+  </data>
+  <data name="GogArchive.Local.AdditionalInstallerPart" xml:space="preserve">
+    <value>Additional installer part to review</value>
+  </data>
+  <data name="GogArchive.Local.IncompleteInstallerParts" xml:space="preserve">
+    <value>Numbered installer parts are missing or ambiguous</value>
+  </data>
   <data name="GogArchive.Local.UnassignedDirectory" xml:space="preserve">
     <value>Unassigned folder with installer candidates</value>
   </data>
@@ -3288,6 +3297,9 @@ Reinstalling can change shared files and affect the other games. Reinstall in th
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
     <value>This installer needs its own product assignment.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.AdditionalInstallerPart" xml:space="preserve">
+    <value>This file could not be matched to an installer set. Review or ignore it explicitly.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>You can try assignments here. Saving requires a confirmed archive.</value>

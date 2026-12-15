@@ -2475,6 +2475,15 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   <data name="GogArchive.Local.InstallerCandidate" xml:space="preserve">
     <value>Installer-Kandidat zur Prüfung</value>
   </data>
+  <data name="GogArchive.Local.AssignedInstallerWithoutReceipt" xml:space="preserve">
+    <value>Zugeordneter Installer-Satz ohne Paketbeleg</value>
+  </data>
+  <data name="GogArchive.Local.AdditionalInstallerPart" xml:space="preserve">
+    <value>Zusätzlicher Installer-Teil zur Prüfung</value>
+  </data>
+  <data name="GogArchive.Local.IncompleteInstallerParts" xml:space="preserve">
+    <value>Nummerierte Installer-Teile fehlen oder sind mehrdeutig</value>
+  </data>
   <data name="GogArchive.Local.UnassignedDirectory" xml:space="preserve">
     <value>Nicht zugeordneter Ordner mit Installer-Kandidaten</value>
   </data>
@@ -3290,6 +3299,9 @@ Die Neuinstallation kann gemeinsam verwendete Dateien ändern und die Funktion a
   </data>
   <data name="GogArchive.Import.Reason.AdditionalInstaller" xml:space="preserve">
     <value>Dieser Installer braucht eine eigene Produktzuordnung.</value>
+  </data>
+  <data name="GogArchive.Import.Reason.AdditionalInstallerPart" xml:space="preserve">
+    <value>Diese Datei konnte keinem Installer-Satz zugeordnet werden. Prüfe oder ignoriere sie ausdrücklich.</value>
   </data>
   <data name="GogArchive.Import.ReadOnly" xml:space="preserve">
     <value>Du kannst Zuordnungen ausprobieren. Zum Speichern muss das Archiv bestätigt sein.</value>

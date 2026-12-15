@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using static Retromind.Services.Stores.Gog.GogArchiveInstallerParts;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -93,7 +94,7 @@ public sealed partial class GogArchiveInventory
                 foreach (var receipt in receipts)
                     if (_folders.TryGetValue(receipt.SourceDirectory, out var folder))
                         foreach (var file in receipt.ActiveParts())
-                            folder.ImportReceiptFiles.TryAdd(file.RelativePath, []);
+                            folder.AddReceiptPart(file.RelativePath, receipt.Assignment.ProductId);
                 var receiptOwners = receipts.SelectMany(receipt => receipt.ActiveParts().Select(file =>
                     (receipt.SourceDirectory, Name: file.RelativePath, receipt.Assignment.ProductId)))
                     .ToLookup(item => (item.SourceDirectory, item.Name), item => item.ProductId);

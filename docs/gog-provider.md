@@ -430,6 +430,26 @@ checks continue to use their strict file stamp comparisons. The cleanup decision
 own serialization and authority checks.
 [Recorded installer stamps](../Services/Stores/Gog/GogArchiveRecordedFileStamp.cs) · [Local archive check](../Services/Stores/Gog/GogArchiveManifestStore.LocalCheck.cs) · [Restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
 
+### Installer sets and completed original removals
+
+The local check reports one candidate for an installer and its unambiguously named BIN parts in the
+same directory. The import assistant uses the same filename rules. Explicit bindings and package
+receipts take precedence over folder hints. A confirmed set without a receipt still appears for
+verification. The set details list its observed parts, and missing or ambiguous numbering is shown
+when the filenames establish it. With a receipt, missing or changed parts are reported individually.
+Without a receipt the last expected BIN number can remain unknown.
+
+An unpaired or ambiguous BIN can be reviewed or ignored on its own. Additional files next to an
+ignored installer remain visible until the user expressly selects them. Removing an ignore entry
+brings its recorded files back into the next preview. An installer with its clearly named parts can
+then be selected together. Each ignore entry still records exact files.
+
+Completed original removals stay in cleanup history. The import preview omits the corresponding
+inactive installer row only when the journal identifies the complete original and all those paths
+are absent from the confirmed archive. A pending or inconsistent journal, or a filename that appears
+again, leaves the finding visible. The preview keeps the stored assignment and journal in place.
+[File grouping](../Services/Stores/Gog/GogArchiveInstallerParts.cs) · [Import history](../Services/Stores/Gog/GogArchiveManifestStore.ImportHistory.cs)
+
 ### Historical removal approvals and revocations
 
 The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256

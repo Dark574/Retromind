@@ -652,6 +652,7 @@ public sealed partial class GogArchiveInventoryViewModel
             Status is GogArchiveImportStatus.Provisional or GogArchiveImportStatus.Ambiguous or GogArchiveImportStatus.NotAssessed;
         public string Reason => IsIgnored ? string.Empty : Installer is { PrimaryIdentity: null }
             ? GogArchiveStrings.Get("Import.FileMissing", "The recorded installer file is missing.")
+            : Installer is { HasNumberingGap: true } ? GogArchiveStrings.IncompleteInstallerParts
             : _row.Reason == GogArchiveImportReason.None ? string.Empty
                 : GogArchiveStrings.Get("Import.Reason." + _row.Reason, _row.Reason.ToString());
         internal bool SameEvidence(GogArchiveImportRow row) => Status == row.Status && _row.Reason == row.Reason &&

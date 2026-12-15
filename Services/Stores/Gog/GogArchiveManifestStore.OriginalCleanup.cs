@@ -632,7 +632,11 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static IEnumerable<(GogOriginalKey Key, IReadOnlyList<string> Files)> JournaledOriginalRemovals(GogArchiveOverview overview) =>
-        overview.Receipts.SelectMany(receipt => receipt.OriginalPublications().SelectMany(publication => publication.Originals)
+        JournaledOriginalRemovals(overview.Receipts);
+
+    private static IEnumerable<(GogOriginalKey Key, IReadOnlyList<string> Files)> JournaledOriginalRemovals(
+        IEnumerable<GogArchivePackageReceipt> receipts) =>
+        receipts.SelectMany(receipt => receipt.OriginalPublications().SelectMany(publication => publication.Originals)
             .Where(link => link.Generation == null && IsCompletedOriginalRemoval(link.Progress, link))
             .Select(link => (new GogOriginalKey(receipt.Assignment.ProductId, link.Installer),
                 (IReadOnlyList<string>)link.Progress!.Steps.Select(step => step.OriginalFile!).ToArray()))

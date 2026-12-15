@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using static Retromind.Services.Stores.Gog.GogArchiveInstallerParts;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -16,7 +17,8 @@ internal enum GogArchiveImportReason
 {
     None, WeakEvidence, CompetingProducts, FamilyUnclear, ConflictingEvidence, ExistingAssignment, MultipleFolders,
     MissingMetadata, Interrupted,
-    AdditionalInstaller = 10 // Keep the retired checkpoint value 9 unused.
+    AdditionalInstaller = 10, // Keep the retired checkpoint value 9 unused.
+    AdditionalInstallerPart
 }
 internal enum GogArchiveImportAction { Preview, Review, Continue }
 
@@ -28,7 +30,10 @@ internal sealed record GogArchiveImportRow(string Path, GogArchiveImportStatus S
     GogArchiveLocalInstallerSet? Installer = null, string? ReviewProductId = null, bool IsRegisteredInstaller = false);
 
 internal sealed record GogArchiveLocalInstallerSet(GogArchiveInstallerReference Reference, IReadOnlyList<string> Files,
-    LinuxFileSystemHelper.EntryIdentity? PrimaryIdentity);
+    LinuxFileSystemHelper.EntryIdentity? PrimaryIdentity)
+{
+    internal bool HasNumberingGap => GogArchiveInstallerParts.HasNumberingGap(Reference.FileName, Files);
+}
 
 internal sealed record GogArchiveImportChoice(GogArchiveAssignment Assignment, LinuxFileSystemHelper.EntryIdentity? DirectoryIdentity,
     GogArchiveLocalInstallerSet? Installer = null, string? PreviousProductId = null, bool Remove = false);
@@ -95,6 +100,8 @@ public sealed partial class GogArchiveInventory
             _owner = owner;
             var resolvedAccount = account;
             var hasReceiptEntries = false;
+            IReadOnlyDictionary<GogOriginalKey, IReadOnlyList<string>> originalRemovals =
+                ImmutableDictionary<GogOriginalKey, IReadOnlyList<string>>.Empty;
             try
             {
                 EnumerateArchive(settings);
@@ -126,17 +133,14 @@ public sealed partial class GogArchiveInventory
                         {
                             source.ImportReceipts.Add(receipt.Assignment.ProductId);
                             foreach (var file in receipt.ActiveParts())
-                            {
-                                if (!source.ImportReceiptFiles.TryGetValue(file.RelativePath, out var products))
-                                    source.ImportReceiptFiles.Add(file.RelativePath, products = new(StringComparer.Ordinal));
-                                products.Add(receipt.Assignment.ProductId);
-                            }
+                                source.AddReceiptPart(file.RelativePath, receipt.Assignment.ProductId);
                         }
                         if (_folders.TryGetValue(receipt.Assignment.RelativePath, out var assigned))
                             assigned.ImportReceipts.Add(receipt.Assignment.ProductId);
                     }
                     if (index.Issues.Count > 0)
                         _readStatus = GogArchiveReadStatus.Partial;
+                    originalRemovals = index.OriginalRemovals;
                     ApplyIgnoredImports(manifest, index.Receipts);
                     MarkCoveredImportReceipts(manifest, index);
                 }
@@ -147,10 +151,11 @@ public sealed partial class GogArchiveInventory
                 VerifyFolder(_root.Path);
                 InvalidateCatalogIfNeeded(session);
                 Report(GogArchiveScanPhase.Suggesting, true);
-                var rows = BuildImportRows(manifest);
+                var absentOriginals = store.CheckAbsentImportOriginals(settings, manifest, originalRemovals, ct);
+                var rows = BuildImportRows(manifest, absentOriginals);
                 InvalidateCatalogIfNeeded(session);
                 if (_catalogStatus == GogArchiveCatalogStatus.AccountChanged)
-                    rows = BuildImportRows(manifest);
+                    rows = BuildImportRows(manifest, absentOriginals);
                 SaveImportResults(rows, work, session);
                 return Result(_readStatus, rows);
             }
@@ -407,7 +412,8 @@ public sealed partial class GogArchiveInventory
             }
         }
 
-        private IReadOnlyList<GogArchiveImportRow> BuildImportRows(GogArchiveManifestSnapshot manifest)
+        private IReadOnlyList<GogArchiveImportRow> BuildImportRows(GogArchiveManifestSnapshot manifest,
+            IReadOnlySet<GogOriginalKey>? absentOriginals = null)
         {
             var byId = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var byPath = manifest.Assignments.Where(entry => entry.HasDirectoryScope)
@@ -423,13 +429,13 @@ public sealed partial class GogArchiveInventory
             var rows = new List<GogArchiveImportRow>();
             var hasCatalog = _catalogStatus != GogArchiveCatalogStatus.AccountChanged && _products.Count > 0;
             foreach (var directory in _folders.Values)
-            foreach (var (folder, installer, shared, canUseFolderHint, unassignedExecutable) in
-                ImportSets(directory, boundByDirectory, includeAdditionalExecutables: true))
+            foreach (var (folder, installer, shared, canUseFolderHint, additionalReason) in
+                ImportSets(directory, boundByDirectory, includeAdditionalFiles: true))
             {
-                if (unassignedExecutable)
+                if (additionalReason is { } extraReason)
                 {
                     rows.Add(new(directory.RelativePath, GogArchiveImportStatus.NotAssessed, [],
-                        GogArchiveImportHint.None, Installer: installer));
+                        GogArchiveImportHint.None, extraReason, installer));
                     continue;
                 }
                 if (installer != null && bindings.TryGetValue(installer.Reference, out var owner))
@@ -592,7 +598,7 @@ public sealed partial class GogArchiveInventory
             }
 
             foreach (var (reference, owner) in bindings)
-                if (!seen.Contains(reference))
+                if (!seen.Contains(reference) && absentOriginals?.Contains(new(owner.ProductId, reference)) != true)
                     rows.Add(new(owner.RelativePath, GogArchiveImportStatus.Confirmed, [Product(owner.ProductId)],
                         GogArchiveImportHint.None, Installer: new(reference, [reference.FileName], null)));
             foreach (var entry in manifest.Assignments.Where(entry => entry.HasDirectoryScope))

@@ -55,8 +55,9 @@ public sealed class GogArchiveLocalCheckTests
             [local.Reference], remove: true, preview: null, default);
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, restored.Status);
         var next = await service.ScanAsync([], downloadSettings: setup.Settings);
-        Assert.Equal(names.Select(name => "Unsorted/" + name).Order(StringComparer.Ordinal), next.Archive!.Findings
-            .Where(finding => finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate).Select(finding => finding.Path));
+        var restoredSet = Assert.Single(next.Archive!.Findings, finding => finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate);
+        Assert.Equal("Unsorted/" + installer, restoredSet.Path);
+        Assert.Equal(names.Select(name => "Unsorted/" + name), restoredSet.Installer!.Parts);
         Assert.Contains(next.Archive.Findings, finding =>
             finding is { Kind: GogArchiveLocalFindingKind.UnassignedDirectory, Path: "Unsorted" });
         Assert.False(monitor.HasActivity());
@@ -76,9 +77,11 @@ public sealed class GogArchiveLocalCheckTests
 
         var check = store.CheckLocalInventory(settings, default);
         Assert.Equal(GogArchiveLocalStatus.Complete, check.Status);
-        Assert.Equal(new[] { "Box/setup-1.bin", "Box/setup.exe" }, check.Findings.Select(finding => finding.Path));
-        Assert.All(check.Findings, finding => Assert.Equal(GogArchiveLocalFindingKind.InstallerCandidate, finding.Kind));
-        Assert.Contains(check.Findings, finding => finding.Path == "Box/setup.exe" && finding.Assignment?.ProductId == "11");
+        var set = Assert.Single(check.Findings);
+        Assert.Equal(GogArchiveLocalFindingKind.InstallerCandidate, set.Kind);
+        Assert.Equal("Box/setup.exe", set.Path);
+        Assert.Equal("11", set.Assignment?.ProductId);
+        Assert.Equal(new[] { "Box/setup.exe", "Box/setup-1.bin" }, set.Installer!.Parts);
 
         File.Delete(primary);
         Assert.Contains(store.CheckLocalInventory(settings, default).Findings, finding =>

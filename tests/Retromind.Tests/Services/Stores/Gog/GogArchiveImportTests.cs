@@ -2263,7 +2263,12 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             var preview = await api.Inventory.PreviewImportAsync(new GogArchiveManifestStore(), settings, checkpointFile: checkpoint);
             Assert.Equal(GogArchiveReadStatus.Available, preview.ReadStatus);
             Assert.True(File.Exists(checkpoint));
-            Assert.Equal(GogArchiveImportStatus.Provisional, Assert.Single(preview.Rows).Status);
+            Assert.Equal(2, preview.Rows.Count);
+            Assert.Equal(GogArchiveImportStatus.Provisional,
+                Assert.Single(preview.Rows, row => row.Installer?.Reference.FileName == "installer.exe").Status);
+            var extra = Assert.Single(preview.Rows, row => row.Installer?.Reference.FileName == "MOD.bin");
+            Assert.Equal(GogArchiveImportReason.AdditionalInstallerPart, extra.Reason);
+            Assert.Empty(extra.Products);
             Assert.Equal(0, preview.Metrics.BytesRead);
             Assert.Equal(before, Snapshot(root));
             Assert.False(File.Exists(Path.Combine(archive, GogArchiveVolume.MarkerName)));
