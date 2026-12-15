@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0D131E">
+  <title>Retromind | A portable gaming and media frontend for Linux</title>
+  <meta name="description" content="Your collection, wherever you are. Organize and launch retro and modern games, movies, books, and comics with Retromind, a portable, open-source frontend for Linux.">
+  <link rel="canonical" href="https://dark574.github.io/Retromind/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Retromind">
+  <meta property="og:title" content="Retromind | Your collection, wherever you are.">
+  <meta property="og:description" content="A portable, open-source gaming and media frontend for Linux.">
+  <meta property="og:url" content="https://dark574.github.io/Retromind/">
+  <meta property="og:image" content="https://dark574.github.io/Retromind/images/showcase/bigmode-pc-games.webp">
+  <meta property="og:image:width" content="2048">
+  <meta property="og:image:height" content="1148">
+  <meta property="og:image:alt" content="Retromind BigMode showing Kingdom: New Lands with a cover shelf and gameplay preview.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="assets/retromind-icon.png">
+  <link rel="stylesheet" href="assets/landing.css">
+</head>
+<body id="retromind">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-layout">
+      <a class="brand" href="#retromind">
+        <img src="assets/retromind-icon.png" width="38" height="38" alt="">
+        <span>Retromind</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#gallery">Gallery</a>
+        <a href="documentation.html">Documentation</a>
+        <a href="https://github.com/Dark574/Retromind">GitHub</a>
+        <a class="button button-small" href="https://github.com/Dark574/Retromind/releases">Download</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-layout">
+        <div>
+          <h1 id="hero-title">Your collection,<br>
+            <span>wherever <span class="hero-phrase">you are.</span></span>
+          </h1>
+          <p class="hero-description">A portable, open-source gaming and media frontend for Linux.</p>
+          <div class="actions">
+            <a class="button" href="https://github.com/Dark574/Retromind/releases">Download for Linux</a>
+            <a class="button button-outline" href="https://github.com/Dark574/Retromind">View on GitHub</a>
+          </div>
+          <p class="release-note" id="status"><span>Early alpha</span> <a href="https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha">0.2.5-alpha release notes</a></p>
+        </div>
+        <figure class="image-frame hero-image">
+          <a class="image-link" href="images/showcase/bigmode-pc-games.webp">
+            <img src="images/showcase/display/bigmode-pc-games-960.webp" width="2048" height="1148"
+                 srcset="images/showcase/display/bigmode-pc-games-480.webp 480w,
+                         images/showcase/display/bigmode-pc-games-960.webp 960w,
+                         images/showcase/display/bigmode-pc-games-1600.webp 1600w"
+                 sizes="(min-width: 140rem) 54.3rem, (min-width: 98rem) 49rem, (min-width: 65.01rem) 50vw, calc(100vw - 2 * clamp(1rem, 3.8vw, 4rem))"
+                 alt="Kingdom: New Lands selected in BigMode, with a cover shelf, game details, and a gameplay preview."
+                 fetchpriority="high">
+          </a>
+          <figcaption><span>Kingdom: New Lands</span><span>BigMode</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="shell pillars" id="why-retromind" aria-labelledby="pillars-title">
+      <h2 id="pillars-title">Play. Organize. Preserve.</h2>
+      <div class="pillar-grid">
+        <article class="pillar" id="launch-everything-from-one-place">
+          <h3>Play across eras</h3>
+          <p>Start a classic console game, a native Linux release, or a Windows title through your configured runner.</p>
+          <a href="user/launching-games.html">Game and emulator setup</a>
+        </article>
+        <article class="pillar" id="build-your-library">
+          <h3>Organize one collection</h3>
+          <p>Give games, movies, books, and comics a place in the same library. Make categories and artwork your own.</p>
+          <a href="documentation.html#managing-your-collection">Collection guides</a>
+        </article>
+        <article class="pillar">
+          <h3>Preserve installers</h3>
+          <p>Keep GOG offline installers for reuse and carry your Retromind library on an external drive.</p>
+          <a href="integrations/gog.html#offline-installer-archive">Offline installer archive</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="features" aria-labelledby="features-title">
+      <div class="shell">
+        <div class="section-heading">
+          <h2 id="features-title">From the desk<br class="wide-break"> to the couch.</h2>
+          <p>Build your library on the desktop, then settle in with a controller and make BigMode your own.</p>
+        </div>
+        <div class="feature-layout">
+          <figure class="image-frame" id="desktop-library">
+            <a class="image-link" href="images/showcase/desktop-library.webp">
+              <img src="images/showcase/display/desktop-library-960.webp" width="2048" height="1123"
+                   srcset="images/showcase/display/desktop-library-480.webp 480w,
+                           images/showcase/display/desktop-library-960.webp 960w,
+                           images/showcase/display/desktop-library-1600.webp 1600w"
+                   sizes="auto, (max-width: 54rem) 92vw, (min-width: 98rem) 53rem, 54vw"
+                   alt="Huntdown selected in the desktop library, with categories, a PC game cover grid, and the details panel."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>Huntdown</span><span>Desktop library</span></figcaption>
+          </figure>
+          <div class="feature-notes">
+            <article>
+              <h3>Find the game you had in mind</h3>
+              <p>Fill in metadata and artwork, then use filters and advanced search to find a title, series, or platform.</p>
+              <a href="user/search-and-sorting.html">Search and filtering</a>
+            </article>
+            <article id="made-for-the-couch">
+              <h3>Make BigMode yours</h3>
+              <p>Jump to favorites or recent games with a controller. Explore themes with system art, cover shelves, and video previews.</p>
+              <a href="user/bigmode.html">BigMode guide</a>
+            </article>
+            <article>
+              <h3>Pick the right way to play</h3>
+              <p>Set up native games, emulators, and Windows runners using Wine, Proton, or UMU.</p>
+              <a href="user/launching-games.html#wine-and-proton-runner-versions">Launch and runner settings</a>
+            </article>
+          </div>
+        </div>
+        <div class="feature-pair">
+          <article>
+            <h3>Achievements</h3>
+            <p>See Steam, GOG, and RetroAchievements progress through the experimental achievement integrations.</p>
+            <a href="integrations/achievements.html">Achievement setup</a>
+          </article>
+          <article>
+            <h3>Download Manager</h3>
+            <p>Manage supported store downloads and updates in one queue. Save GOG installers for later use.</p>
+            <a href="download-manager.html">Download Manager guide</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell" aria-labelledby="stores-title">
+      <div class="section-heading">
+        <h2 id="stores-title">Bring your game libraries.</h2>
+        <p>Import titles from your stores and manage installations where Retromind supports it.</p>
+      </div>
+      <div class="store-grid">
+        <article class="store-card">
+          <p class="store-state">Library import</p>
+          <h3>Steam</h3>
+          <p>Import games from local Steam libraries and launch them through Steam.</p>
+          <a href="architecture.html#import-and-metadata-flow">Steam library workflow</a>
+        </article>
+        <article class="store-card">
+          <p class="store-state">Experimental</p>
+          <h3>GOG</h3>
+          <p>Import owned games, manage installations and DLC, and save offline installers.</p>
+          <a href="integrations/gog.html">GOG guide</a>
+        </article>
+        <article class="store-card">
+          <p class="store-state">Experimental</p>
+          <h3>Epic Games</h3>
+          <p>Import owned games and manage installs, updates, and DLC through Legendary.</p>
+          <a href="integrations/epic-games.html">Epic Games guide</a>
+        </article>
+        <article class="store-card store-upcoming">
+          <p class="store-state">Upcoming in 0.2.6-alpha</p>
+          <h3>itch.io</h3>
+          <p>Experimental import, installation, and local archiving for supported packages.</p>
+          <a href="integrations/itch-io.html">itch.io guide</a>
+        </article>
+      </div>
+      <p class="upcoming-note"><strong>Also upcoming in 0.2.6-alpha</strong> <a href="integrations/gog.html#offline-installer-archive">Expanded GOG archive tools</a> for verifying, organizing, and recovering installers.</p>
+    </section>
+
+    <section class="section gallery-section" id="gallery" aria-labelledby="gallery-title">
+      <span class="anchor" id="screenshots" aria-hidden="true"></span>
+      <div class="shell">
+        <div class="section-heading">
+          <h2 id="gallery-title">One frontend. Many faces.</h2>
+          <p>Explore different BigMode layouts. Open any image to see the full-resolution screenshot.</p>
+        </div>
+        <div class="gallery-grid">
+          <figure class="image-frame gallery-wide" id="bigmode-controller-friendly-ui">
+            <a class="image-link" href="images/showcase/bigmode-snes.webp">
+              <img src="images/showcase/display/bigmode-snes-800.webp" width="2048" height="1122"
+                   srcset="images/showcase/display/bigmode-snes-480.webp 480w,
+                           images/showcase/display/bigmode-snes-800.webp 800w,
+                           images/showcase/display/bigmode-snes-1440.webp 1440w"
+                   sizes="auto, (max-width: 54rem) 92vw, (min-width: 140rem) 47.3rem, (min-width: 98rem) 44rem, 45vw"
+                   alt="Super Metroid selected in the SNES BigMode shelf with gameplay and achievement progress."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>Super Metroid</span><span>SNES shelf</span></figcaption>
+          </figure>
+          <figure class="image-frame gallery-wide">
+            <a class="image-link" href="images/showcase/system-navigator.webp">
+              <img src="images/showcase/display/system-navigator-800.webp" width="2048" height="1150"
+                   srcset="images/showcase/display/system-navigator-480.webp 480w,
+                           images/showcase/display/system-navigator-800.webp 800w,
+                           images/showcase/display/system-navigator-1440.webp 1440w"
+                   sizes="auto, (max-width: 37rem) 92vw, (min-width: 140rem) 47.3rem, (min-width: 98rem) 44rem, 45vw"
+                   alt="BigMode system navigator with a platform list and a MAME arcade cabinet."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>System Navigator</span><span>Platform selection</span></figcaption>
+          </figure>
+          <figure class="image-frame">
+            <a class="image-link" href="images/showcase/bigmode-gallery.webp">
+              <img src="images/showcase/display/bigmode-gallery-800.webp" width="2048" height="1150"
+                   srcset="images/showcase/display/bigmode-gallery-480.webp 480w,
+                           images/showcase/display/bigmode-gallery-800.webp 800w,
+                           images/showcase/display/bigmode-gallery-1440.webp 1440w"
+                   sizes="auto, (max-width: 37rem) 92vw, (max-width: 54rem) 45vw, (min-width: 140rem) 31rem, (min-width: 98rem) 29rem, 30vw"
+                   alt="Commodore Amiga cover gallery with Defender of the Crown selected beside a preview."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>Amiga cover gallery</span></figcaption>
+          </figure>
+          <figure class="image-frame">
+            <a class="image-link" href="images/showcase/theme-arcade.webp">
+              <img src="images/showcase/display/theme-arcade-800.webp" width="2048" height="1146"
+                   srcset="images/showcase/display/theme-arcade-480.webp 480w,
+                           images/showcase/display/theme-arcade-800.webp 800w,
+                           images/showcase/display/theme-arcade-1440.webp 1440w"
+                   sizes="auto, (max-width: 37rem) 92vw, (max-width: 54rem) 45vw, (min-width: 140rem) 31rem, (min-width: 98rem) 29rem, 30vw"
+                   alt="OutRun gameplay displayed in an arcade cabinet with a list of other games alongside it."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>Arcade theme</span></figcaption>
+          </figure>
+          <figure class="image-frame">
+            <a class="image-link" href="images/showcase/bigmode-search.webp">
+              <img src="images/showcase/display/bigmode-search-800.webp" width="2048" height="1148"
+                   srcset="images/showcase/display/bigmode-search-480.webp 480w,
+                           images/showcase/display/bigmode-search-800.webp 800w,
+                           images/showcase/display/bigmode-search-1440.webp 1440w"
+                   sizes="auto, (max-width: 37rem) 92vw, (max-width: 54rem) 45vw, (min-width: 140rem) 31rem, (min-width: 98rem) 29rem, 30vw"
+                   alt="BigMode search with an on-screen keyboard and a scrollable list of matching games."
+                   loading="lazy" decoding="async">
+            </a>
+            <figcaption><span>BigMode search</span></figcaption>
+          </figure>
+        </div>
+        <div class="gallery-links">
+          <a href="themes.html">Explore and create themes</a>
+          <ul class="earlier-gallery" aria-label="Earlier screenshots">
+            <li><a id="horizontalrow-theme-with-c64-media" href="images/retromind-bigmode-c64-horizontal-row.jpg">C64 HorizontalRow</a></li>
+            <li><a id="amiga-system-theme" href="images/retromind-bigmode-amiga-system-theme.jpg">Amiga system theme</a></li>
+            <li><a id="arcade-theme" href="images/retromind-bigmode-arcade.jpg">Earlier Arcade theme</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell" id="more-than-games" aria-labelledby="media-title">
+      <div class="section-heading">
+        <h2 id="media-title">More than games.</h2>
+        <p>Browse a movie shelf from the couch, or sort and open books and comics from the desktop.</p>
+      </div>
+      <div class="media-grid">
+        <figure class="image-frame">
+          <a class="image-link" href="images/showcase/theme-movies.webp">
+            <img src="images/showcase/display/theme-movies-800.webp" width="2048" height="1123"
+                 srcset="images/showcase/display/theme-movies-480.webp 480w,
+                         images/showcase/display/theme-movies-800.webp 800w,
+                         images/showcase/display/theme-movies-1440.webp 1440w"
+                 sizes="auto, (max-width: 37rem) 92vw, (min-width: 98rem) 44rem, 45vw"
+                 alt="BigMode movie theme showing a film preview on a television in a warmly lit living room."
+                 loading="lazy" decoding="async">
+          </a>
+          <figcaption><span>Movies</span><span>BigMode</span></figcaption>
+        </figure>
+        <figure class="image-frame">
+          <a class="image-link" href="images/showcase/desktop-comics.webp">
+            <img src="images/showcase/display/desktop-comics-800.webp" width="2048" height="1123"
+                 srcset="images/showcase/display/desktop-comics-480.webp 480w,
+                         images/showcase/display/desktop-comics-800.webp 800w,
+                         images/showcase/display/desktop-comics-1440.webp 1440w"
+                 sizes="auto, (max-width: 37rem) 92vw, (min-width: 98rem) 44rem, 45vw"
+                 alt="Desktop comic book cover grid with Caliban selected and its details in the right panel."
+                 loading="lazy" decoding="async">
+          </a>
+          <figcaption><span>Books and comics</span><span>Desktop library</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="shell portability-section" id="portability" aria-labelledby="portability-title">
+      <div class="portability-panel">
+        <div id="portable-and-maintainable">
+          <h2 id="portability-title">Take the library with you.</h2>
+          <p>Keep the AppImage, settings, and library together on another drive. Relative paths help the collection move with them.</p>
+          <p>External games, emulators, and launchers can still need host libraries, drivers, accounts, or services.</p>
+          <a href="user/portable-library.html">Portable library guide</a>
+        </div>
+        <div class="portable-folder">
+          <h3>Retromind folder</h3>
+          <ul>
+            <li>AppImage <span>Application</span></li>
+            <li>Library <span>Collection and media</span></li>
+            <li>Settings <span>Configuration</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell" id="download" aria-labelledby="start-title">
+      <div class="section-heading">
+        <h2 id="start-title">Getting started</h2>
+        <p id="appimage-requirements">The AppImage runs on Linux x86_64 with glibc 2.36 or newer.</p>
+      </div>
+      <ol class="steps">
+        <li><strong>Download</strong><span>Choose the x86_64 AppImage on GitHub Releases.</span></li>
+        <li><strong>Make it executable</strong><span>Allow it to run in your file manager or terminal.</span></li>
+        <li><strong>Launch</strong><span>Open Retromind and create your first category.</span></li>
+      </ol>
+      <div class="actions">
+        <a class="button" href="https://github.com/Dark574/Retromind/releases">Browse downloads</a>
+        <a class="button button-outline" href="user/getting-started.html#first-run">Read the first-run guide</a>
+      </div>
+      <a class="source-link" id="build-from-source" href="development/build-and-test.html">Build from source</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell">
+      <div class="footer-layout">
+        <div class="footer-brand">
+          <a class="brand" href="#retromind">
+            <img src="assets/retromind-icon.png" width="38" height="38" alt="" loading="lazy">
+            <span>Retromind</span>
+          </a>
+          <p>Free and open source for Linux.</p>
+        </div>
+        <nav class="footer-nav" aria-label="Resources">
+          <a href="documentation.html">Documentation</a>
+          <a href="CHANGELOG.html">Changelog</a>
+          <a href="https://github.com/Dark574/Retromind">GitHub</a>
+          <a href="https://github.com/Dark574/Retromind/issues">Issues</a>
+          <a href="https://github.com/Dark574/Retromind/discussions">Discussions</a>
+          <a id="contributing" href="https://github.com/Dark574/Retromind/blob/main/CONTRIBUTING.md">Contributing</a>
+          <a id="license" href="https://github.com/Dark574/Retromind/blob/main/COPYING">GPL-3.0-only license</a>
+          <a href="mailto:retromind.project@proton.me">Contact</a>
+        </nav>
+      </div>
+      <div class="footer-notices">
+        <details>
+          <summary>Trademarks and media</summary>
+          <p>The screenshots are for demonstration purposes only. All product names, logos, and brands shown are property of their respective owners.</p>
+          <p>Third-party product names and trademarks are used only to identify the systems and services that Retromind supports. They remain the property of their respective owners.</p>
+          <p>“Super Nintendo Entertainment System” and “SNES” are trademarks of Nintendo. Retromind is an independent project and is not affiliated with, sponsored by, or endorsed by Nintendo.</p>
+          <p>“PlayStation” is a trademark of Sony Interactive Entertainment. Retromind is an independent project and is not affiliated with, sponsored by, or endorsed by Sony.</p>
+        </details>
+        <p class="dedication">Built by human creativity, powered by artificial intelligence.<br>
+          Dedicated to the digital spark that helped compile this reality.</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
