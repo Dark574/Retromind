@@ -2257,6 +2257,7 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Installer-Zwischenspeicher unter {0} entfernt.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Unter {0} war bereits kein Installer-Zwischenspeicher mehr vorhanden.</value></data>
   <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installerdateien wurden unter {0} aufbewahrt.</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Die automatische Bereinigung wurde übersprungen, weil sich die ursprünglichen Installerdateien nicht eindeutig nachweisen ließen. Die Dateien bleiben unter {0} erhalten.</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Die Download-Warteschlange verwendet den Installer-Zwischenspeicher unter {0}. Die Bereinigung wurde aufgeschoben.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Der Installer-Zwischenspeicher unter {0} konnte nicht vollständig bereinigt werden. {1}</value></data>
   <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Die Deinstallation ist unvollständig. Du kannst die Entfernung von {0} erneut versuchen.
@@ -2295,7 +2296,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Download-Einstellungen.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>Der geprüfte GOG-Installer konnte nicht ins Archiv kopiert werden.</value></data>
     <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Die dauerhafte Speicherung im GOG-Archiv konnte nicht bestätigt werden. Wiederhole die Archivierung, wenn das Ziel verfügbar und beschreibbar ist.</value></data>
-    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Im Download-Ordner liegt ein geschützter Installer aus einer ausstehenden Archivierung. Die Dateien werden beibehalten.</value></data>
+    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Die Identität vorhandener Dateien im Downloadordner ließ sich nicht bestätigen. Retromind hat die Dateien beibehalten.</value></data>
     <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archiviert</value></data>
     <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Beim Abschluss der Installation stand die Archivierung noch aus. Die Installer-Dateien wurden für einen erneuten Versuch beibehalten.</value></data>
     <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer-Downloadordner: {0}</value></data>

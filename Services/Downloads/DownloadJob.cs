@@ -49,7 +49,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchDownloadPlan? Itch = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ItchCommitStarted = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveFirstStartConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogArchivePendingAfterInstall = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogArchivePendingAfterInstall = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogStagingCleanupProtected = false)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
@@ -83,7 +84,8 @@ internal readonly record struct DownloadProgress(long Bytes, long? Total, double
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
-    DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null, bool? GogArchivePendingAfterInstall = null);
+    DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null, bool? GogArchivePendingAfterInstall = null,
+    bool? GogStagingCleanupProtected = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.

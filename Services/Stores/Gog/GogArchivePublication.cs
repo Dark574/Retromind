@@ -7,7 +7,11 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogArchivePublicationStep { CopyFile, SyncFile, PartPublished, MetadataPublished, SyncDirectory, Durable, ReleasingStaging }
+internal enum GogArchivePublicationStep
+{
+    CopyFile, SyncFile, PartPublished, MetadataPublished, SyncDirectory, Durable, ReleasingStaging,
+    SyncStagingEvidenceFile, SyncStagingEvidenceDirectory
+}
 
 internal sealed class GogArchiveDurabilityException(Exception inner)
     : IOException("The installer archive publication could not be durably synchronized.", inner);

@@ -386,8 +386,9 @@ public sealed class GogInstallerWorkflowServiceTests
             Assert.Contains("may contain an incomplete installation", result.ErrorMessage);
         }
 
-        GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(result.DownloadedPackage!.StagingDirectory);
-        Assert.False(Directory.Exists(staging));
+        Assert.Equal(GogStagingCleanupStatus.Protected,
+            GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(result.DownloadedPackage!.StagingDirectory).Status);
+        Assert.True(File.Exists(installer));
         var logDirectory = Assert.Single(Directory.GetDirectories(temp.GetPath("installer-logs")));
         var logs = Directory.GetFiles(logDirectory, "inno-setup-*.log");
         Assert.Equal(fallbackExpected ? 2 : 1, logs.Length);
@@ -482,8 +483,8 @@ public sealed class GogInstallerWorkflowServiceTests
         if (keepInstaller)
         {
             Assert.Equal(File.ReadAllText(installerPath), File.ReadAllText(archivedFile));
-            GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(result.DownloadedPackage.StagingDirectory);
-            Assert.False(Directory.Exists(stagingPath));
+            Assert.Equal(GogStagingCleanupStatus.Protected, result.StagingUse!.Release().Status);
+            Assert.True(File.Exists(installerPath));
             Assert.True(File.Exists(archivedFile));
             Assert.False(File.Exists(Path.Combine(archive, "retromind-install.log")));
         }
@@ -670,7 +671,7 @@ public sealed class GogInstallerWorkflowServiceTests
 
         async Task<string> InstallDlcAsync(string version, string? prior)
         {
-            var request = PrepareRequest(item, installPath, dlc: true);
+            var request = PrepareRequest(item, installPath, dlc: true, stagingSuffix: version);
             var path = Path.Combine(request.StagingDirectory, "installer.sh");
             File.WriteAllText(path, File.ReadAllText(path).Replace("printf 'installed'", $"printf 'installed {version}'"));
             var package = request.InstallerPackage with
@@ -927,19 +928,20 @@ public sealed class GogInstallerWorkflowServiceTests
     }
 
     [Fact]
-    public void DeleteStagingDirectoryBestEffort_DistinguishesRemovedMissingAndFailedCleanup()
+    public void DeleteStagingDirectoryBestEffort_DistinguishesProtectedAndMissingStaging()
     {
         using var temp = new TemporaryDirectory();
         var staging = temp.CreateDirectory("game/.retromind-gog-installers/revision");
         temp.CreateFile("game/.retromind-gog-installers/revision/setup.sh");
-        Assert.Equal(GogStagingCleanupStatus.Removed, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
-        Assert.Equal(GogStagingCleanupStatus.Missing, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
+        Assert.Equal(GogStagingCleanupStatus.Protected, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging).Status);
+        Assert.Equal(GogStagingCleanupStatus.Missing, GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging + "-missing").Status);
 
         var sentinel = temp.CreateFile("external/keep.dat", "keep");
-        Directory.CreateSymbolicLink(staging, Path.GetDirectoryName(sentinel)!);
-        var failed = GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(staging);
-        Assert.Equal(GogStagingCleanupStatus.Incomplete, failed.Status);
-        Assert.Equal(staging, failed.Path);
+        var link = staging + "-link";
+        Directory.CreateSymbolicLink(link, Path.GetDirectoryName(sentinel)!);
+        var failed = GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(link);
+        Assert.Equal(GogStagingCleanupStatus.Protected, failed.Status);
+        Assert.Equal(link, failed.Path);
         Assert.Equal("keep", File.ReadAllText(sentinel));
         Assert.NotEqual(Retromind.ViewModels.DesktopGogWorkflow.FormatStagingCleanup(new(staging, GogStagingCleanupStatus.Removed)),
             Retromind.ViewModels.DesktopGogWorkflow.FormatStagingCleanup(failed));
@@ -1016,7 +1018,7 @@ public sealed class GogInstallerWorkflowServiceTests
 
         async Task<string> Run(string version, string? prior, bool cleanInstall, bool installerSucceeds)
         {
-            var request = PrepareRequest(item, installPath, clean: cleanInstall);
+            var request = PrepareRequest(item, installPath, clean: cleanInstall, stagingSuffix: version);
             var path = Path.Combine(request.StagingDirectory, "installer.sh");
             File.WriteAllText(path, installerSucceeds
                 ? File.ReadAllText(path).Replace("printf 'installed'", $"printf 'installed {version}'")
@@ -1044,11 +1046,12 @@ public sealed class GogInstallerWorkflowServiceTests
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         var target = root.CreateDirectory("Library", "Games", "Game");
         var staging = root.CreateDirectory("Library", "Games", "Game", ".retromind-gog-installers", "123", "linux");
-        var source = CreateInstallerScript(staging);
+        var source = CreateInstallerScript(root.CreateDirectory("fixture"));
         var package = new GogInstallerPackage("123", GogInstallPlatform.Linux, "Game", "1.0",
             [VerifiedInstallerFile("https://unused.invalid/installer.sh", source)]);
         var settings = new DownloadSettings { KeepGogInstallers = true };
-        var interrupted = CreateService(root.RootPath, checkpoint: (stage, _) =>
+        using var http = new HttpClient(new ReplacementInstallerHandler(File.ReadAllBytes(source)));
+        var interrupted = CreateService(root.RootPath, http, checkpoint: (stage, _) =>
         {
             if (stage == GogArchivePublicationStep.SyncDirectory)
                 throw new IOException("Simulated archive directory sync failure.");
@@ -1061,7 +1064,7 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.True(File.Exists(Path.Combine(target, "game.x86_64")));
         Assert.Equal(GogInstallerArchive.GetRevision(package), GogInstallerPayload.ReadArchiveRetryRevision(staging));
         Assert.Equal(GogStagingCleanupStatus.Retained, result.StagingUse!.Release().Status);
-        Assert.True(File.Exists(source));
+        Assert.True(File.Exists(result.DownloadedPackage!.EntryFilePath));
         var installed = Path.Combine(target, "game.x86_64");
         var stamp = LinuxFileSystemHelper.ReadEntryIdentity(installed);
         var restarted = CreateService(root.RootPath);
@@ -1539,9 +1542,11 @@ public sealed class GogInstallerWorkflowServiceTests
     }
 
     private static GogInstallerWorkflowRequest PrepareRequest(MediaItem item,
-        string path, bool dlc = false, bool clean = false)
+        string path, bool dlc = false, bool clean = false, string? stagingSuffix = null)
     {
-        var staging = Directory.CreateDirectory(Path.Combine(path, ".retromind-gog-installers", dlc ? "dlc" : "base")).FullName;
+        var name = dlc ? "dlc" : "base";
+        var staging = Directory.CreateDirectory(Path.Combine(path, ".retromind-gog-installers",
+            stagingSuffix == null ? name : name + "-" + stagingSuffix)).FullName;
         var installer = CreateInstallerScript(staging);
         var script = File.ReadAllText(installer).Replace("printf 'game'", "printf 'installed'", StringComparison.Ordinal);
         File.WriteAllText(installer, dlc ? script.Replace("game.x86_64", "addon.dat", StringComparison.Ordinal) : script);

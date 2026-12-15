@@ -119,7 +119,8 @@ public sealed class GogArchiveDownloadTests
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         manager.Changed += () =>
         {
-            if (manager.Snapshot().Single().Job is { State: DownloadState.InstallationPending } completed)
+            if (manager.Snapshot().Single().Job is { } completed && (completed.State == DownloadState.InstallationPending ||
+                completed is { State: DownloadState.Failed, Reason: DownloadReason.GogArchiveStagingProtected }))
                 finished.TrySetResult(completed);
         };
         manager.Start(configured, (work, ct) => service.DownloadAsync(work, "11", GogInstallPlatform.Linux, null, null, ct));
@@ -129,9 +130,18 @@ public sealed class GogArchiveDownloadTests
             var retried = await finished.Task.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Equal(target, retried.ArchiveTarget);
             Assert.Null(retried.PublishedArchiveGeneration);
-            Assert.Equal(tampered ? 2 : 1, api.RequestPaths.Count(path => path == $"/files/1/{name}"));
+            Assert.Single(api.RequestPaths, path => path == $"/files/1/{name}");
             var manifestStore = new GogArchiveManifestStore();
             var overview = await manifestStore.LoadOverviewAsync(configured);
+            if (tampered)
+            {
+                Assert.Equal(DownloadReason.GogArchiveStagingProtected, retried.Reason);
+                Assert.Empty(overview.Receipts);
+                var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync("11", GogInstallPlatform.Linux));
+                Assert.Equal(new string('x', content.Length),
+                    await File.ReadAllTextAsync(Path.Combine(GogInstallerArchive.GetStagingDirectory(package), name)));
+                return;
+            }
             var receipt = Assert.Single(overview.Receipts);
             Assert.Empty(receipt.Replaces);
             Assert.Null(receipt.CleanupConsent);
@@ -550,6 +560,13 @@ public sealed class GogArchiveDownloadTests
         }
         Assert.Single(api.RequestPaths, path => path == "/files/2/setup.sh");
         Assert.Equal(2, (await store.LoadOverviewAsync(settings)).Receipts.Count);
+        if (!archiveFirst && !keepInstallers)
+        {
+            var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync("11", GogInstallPlatform.Linux));
+            var staging = GogInstallerArchive.GetStagingDirectory(package);
+            Assert.Equal("new", await File.ReadAllTextAsync(Path.Combine(staging, "setup.sh")));
+            Assert.Equal(GogStagingCleanupStatus.Removed, (await api.Installer.DeleteInstalledQueuedStagingAsync(package)).Status);
+        }
     }
 
     [Fact]

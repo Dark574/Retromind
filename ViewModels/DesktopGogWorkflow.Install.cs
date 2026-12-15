@@ -68,11 +68,14 @@ internal sealed partial class DesktopGogWorkflow
         string message;
         try
         {
+            var retained = new List<GogStagingCleanup>();
             var count = await Task.Run(() => _gogInstallerWorkflowService.RetryPendingArchivesAsync(
-                package, staging, installPath, baseGameId, gameTitle, settings, ct), ct);
+                package, staging, installPath, baseGameId, gameTitle, settings, ct, retained.Add), ct);
             message = count == 0
                 ? T("Gog.Archive.RetryUnavailable", "The retained installer files could not be verified for archiving.")
                 : T("Gog.Archive.RetrySucceeded", "The retained installer was archived.");
+            foreach (var cleanup in retained.Where(result => result.Status is GogStagingCleanupStatus.Protected or GogStagingCleanupStatus.Incomplete))
+                message += Environment.NewLine + FormatStagingCleanup(cleanup);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -570,7 +573,8 @@ internal sealed partial class DesktopGogWorkflow
                         release?.Invoke();
                     if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
                         AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                            await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage)));
+                            await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage,
+                                workflowResult.QueuedStagingEvidenceId)));
                 }
                 else
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
@@ -624,6 +628,8 @@ internal sealed partial class DesktopGogWorkflow
             GogStagingCleanupStatus.Removed => T("Gog.Staging.Removed", "Removed installer staging at {0}."),
             GogStagingCleanupStatus.Missing => T("Gog.Staging.Missing", "Installer staging was already absent at {0}."),
             GogStagingCleanupStatus.Retained => T("Gog.Staging.Retained", "Installer files were kept at {0}."),
+            GogStagingCleanupStatus.Protected => T("Gog.Staging.Protected",
+                "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}."),
             GogStagingCleanupStatus.Deferred => T("Gog.Staging.Deferred", "Installer staging at {0} is in use by the download queue. Cleanup was deferred."),
             _ => T("Gog.Staging.Incomplete", "Installer staging cleanup did not finish at {0}. {1}")
         }, cleanup.Path, cleanup.Error);

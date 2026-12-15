@@ -25,10 +25,11 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var service = await CreateAuthenticatedServiceAsync(client);
         var package = (await service.ResolveInstallerPackageAsync("123", GogInstallPlatform.Linux))!;
         var staging = GogInstallerArchive.GetStagingDirectory(package);
-        var original = await service.DownloadInstallerPackageAsync(package, staging);
+        var jobId = Guid.NewGuid();
+        var original = await service.DownloadInstallerPackageAsync(package, staging, null, null, null, default, queueJobId: jobId);
         var revision = GogInstallerArchive.GetRevision(package);
         var payloadRevision = original.LocalPayload?.Revision ?? revision;
-        var job = new DownloadJob(Guid.NewGuid(), "fixture", DownloadStore.Gog, DownloadKind.Update, revision,
+        var job = new DownloadJob(jobId, "fixture", DownloadStore.Gog, DownloadKind.Update, revision,
             false, false, false, DownloadState.Failed, DownloadReason.ArchiveVolumeMissing, PayloadReady: true,
             Platform: "linux", StoreGameId: "123", PayloadRevision: condition == "legacy" ? null : payloadRevision);
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
@@ -99,10 +100,18 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Directory.Move(disconnected, originalArchive);
         var ready = await queue.DownloadAsync(new(row, settings, false, _ => { }, () => true), "123",
             GogInstallPlatform.Linux, null, null, CancellationToken.None, "Fixture");
-        Assert.Equal(DownloadState.InstallationPending, ready.State);
-        Assert.Equal(validated ? 1 : 2, installerGets);
+        Assert.Equal(validated ? DownloadState.InstallationPending : DownloadState.Failed, ready.State);
+        Assert.Equal(1, installerGets);
         Assert.Equal(revision, ready.ResolvedRevision);
-        Assert.Equal(payloadRevision, ready.PayloadRevision);
+        if (validated)
+            Assert.Equal(payloadRevision, ready.PayloadRevision);
+        else
+        {
+            Assert.Equal(DownloadReason.GogArchiveStagingProtected, ready.Reason);
+            Assert.Equal(condition != "missing", File.Exists(original.EntryFilePath));
+            if (condition == "changed")
+                Assert.Equal("old!", await File.ReadAllTextAsync(original.EntryFilePath));
+        }
     }
 
     [Fact]

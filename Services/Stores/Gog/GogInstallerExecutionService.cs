@@ -526,17 +526,17 @@ public sealed partial class GogInstallerExecutionService
 
         try
         {
-            File.SetUnixFileMode(
-                filePath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            var mode = File.GetUnixFileMode(filePath);
+            if ((mode & UnixFileMode.UserExecute) == 0)
+                File.SetUnixFileMode(filePath, mode | UnixFileMode.UserExecute);
         }
         catch
         {
             // The installer may already be executable or live on a filesystem without Unix modes.
         }
     }
+
+    internal const UnixFileMode PrivateExecutableMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private sealed record LinuxInstallerArgumentProfile(string Name, IReadOnlyList<string> Arguments);
 }

@@ -336,10 +336,14 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         {
             get
             {
+                var protectedStaging = Job.GogStagingCleanupProtected && GogInstallerArchive.GetKnownStagingDirectory(Job) is { } stage
+                    ? string.Format(CultureInfo.CurrentCulture, T("Gog.Staging.Protected",
+                        "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}."), stage)
+                    : null;
                 if (Job.Reason == DownloadReason.None)
                     return Job.GogArchivePendingAfterInstall
                         ? T("Downloads.Gog.ArchivePendingAtCompletion", "Archiving was still pending when this installation finished. The installer files were kept for retry.")
-                        : null;
+                        : protectedStaging;
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
@@ -355,7 +359,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                     GogInstallerArchive.GetKnownStagingDirectory(Job) is { } path)
                     reason += "\n" + string.Format(CultureInfo.CurrentCulture,
                         T("Downloads.Gog.ArchiveStagingPath", "Installer download directory: {0}"), path);
-                return reason;
+                return protectedStaging == null ? reason : reason + "\n" + protectedStaging;
             }
         }
         public bool IsActive => Job.State is DownloadState.Installing or DownloadState.Downloading;

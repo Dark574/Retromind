@@ -35,11 +35,11 @@ public sealed class GogQueuedDownloadTests
         Assert.Equal("dlc installer", await File.ReadAllTextAsync(Path.Combine(first, "dlc.sh")));
         Assert.Empty(Directory.GetDirectories(first));
         Assert.Equal(first, GogInstallerArchive.GetPackageDirectory(settings, package, gameTitle: "Renamed Game"));
-        GogInstallerArchive.DeleteQueuedStagingBestEffort(package);
+        Assert.Equal(GogStagingCleanupStatus.Protected, GogInstallerArchive.DeleteQueuedStagingBestEffort(package).Status);
 
-        Assert.False(Directory.Exists(staging));
+        Assert.Equal("installer", await File.ReadAllTextAsync(file));
+        Assert.Equal("dlc installer", await File.ReadAllTextAsync(dlcFile));
         Assert.Equal("installer", await File.ReadAllTextAsync(Path.Combine(first, "setup.sh")));
-        Directory.CreateDirectory(staging);
         await File.WriteAllTextAsync(file, "changed");
         var extra = Path.Combine(staging, "extra.bin");
         await File.WriteAllTextAsync(extra, "extra");

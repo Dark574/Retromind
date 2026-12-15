@@ -2255,6 +2255,7 @@ This action cannot be undone.</value>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Removed installer staging at {0}.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Installer staging was already absent at {0}.</value></data>
   <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installer files were kept at {0}.</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}.</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Installer staging at {0} is in use by the download queue. Cleanup was deferred.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Installer staging cleanup did not finish at {0}. {1}</value></data>
   <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Game removal is incomplete. You can retry removal of {0}.
@@ -2293,7 +2294,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Download settings.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>The verified GOG installer could not be copied to the archive.</value></data>
     <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Durable storage in the GOG archive could not be confirmed. Retry archiving when the destination is available and writable.</value></data>
-    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>The download directory contains a protected installer from a pending archive operation. The files are retained.</value></data>
+    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>The download directory contains files whose identity could not be verified. Retromind kept the existing files.</value></data>
     <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archived</value></data>
     <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Archiving was still pending when this installation finished. The installer files were kept for retry.</value></data>
     <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer download directory: {0}</value></data>

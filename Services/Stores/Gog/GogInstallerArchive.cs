@@ -138,37 +138,8 @@ internal static class GogInstallerArchive
             ? Path.Combine(QueueRoot, GetGameDirectoryName(id), job.Platform!, job.Revision)
             : null;
 
-    internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package) =>
-        GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package));
-
-    internal static void DeleteArchivedQueuedFilesBestEffort(GogInstallerPackage package,
-        GogDownloadedInstallerPackage downloaded, bool removePayloadReceipt = false)
-    {
-        var staging = GetStagingDirectory(package);
-        if (!string.Equals(staging, downloaded.StagingDirectory, StringComparison.Ordinal))
-            return;
-
-        try
-        {
-            EnsureSafeDirectory(staging);
-            if (GogInstallerPayload.HasArchiveRetry(staging))
-                return;
-            foreach (var file in downloaded.DownloadedFiles)
-            {
-                if (!string.Equals(staging, Path.GetDirectoryName(file), StringComparison.Ordinal))
-                    continue;
-                DeleteRegularFile(file);
-            }
-            if (removePayloadReceipt || downloaded.LocalPayload != null)
-                DeleteRegularFile(GogInstallerPayload.ReceiptPath(staging, GetRevision(package)));
-            if (!Directory.EnumerateFileSystemEntries(staging).Any())
-                Directory.Delete(staging);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The archive has been published. Any remaining staging files can be left in place.
-        }
-    }
+    internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package, Guid? evidenceId = null) =>
+        GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package), package, evidenceId);
 
     internal static string GetRevision(GogInstallerPackage package) =>
         GetRevision(package.Version, GogInstallerFingerprint.BuildSignature(package));
@@ -200,7 +171,7 @@ internal static class GogInstallerArchive
 
     internal static async Task<string> PublishAsync(string directory, GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded, CancellationToken ct, GogArchiveVolume? volume = null,
-        Action<GogArchivePublicationStep, string>? checkpoint = null)
+        Action<GogArchivePublicationStep, string>? checkpoint = null, Action<GogStagingArchiveProof>? confirmed = null)
     {
         var names = GetSafeFileNames(package);
         if (!names.Order(StringComparer.Ordinal).SequenceEqual(
@@ -298,6 +269,8 @@ internal static class GogInstallerArchive
 
             GogArchivePublication.FlushDirectories(finalPath, final.Identity, ct, checkpoint, volume);
             CheckFiles(final, destination.Verified, ct);
+            confirmed?.Invoke(new(finalPath, final.Identity, GetRevision(package),
+                downloaded.LocalPayload?.Revision ?? GetRevision(package), destination.Verified, volume));
             checkpoint?.Invoke(GogArchivePublicationStep.Durable, finalPath);
             return finalPath;
 
@@ -442,9 +415,11 @@ internal static class GogInstallerArchive
         return hash.AsSpan().SequenceEqual(otherHash);
     }
 
-    internal static async Task CopyFileAsync(string source, string target, CancellationToken ct,
+    internal static async Task<LinuxFileSystemHelper.FileStamp?> CopyFileAsync(string source, string target, CancellationToken ct,
         bool allowReplace = false, Func<string, Task<bool>>? verify = null, GogArchiveVolume? volume = null,
-        Action<FileStream>? flush = null)
+        Action<FileStream>? flush = null,
+        (StoreDirectoryDeletionHelper.DirectoryIdentity Path, LinuxFileSystemHelper.DirectoryHandle Directory,
+            LinuxFileSystemHelper.FileStamp? Original)? stagingTarget = null, bool executable = false)
     {
         var parent = Path.GetDirectoryName(target)!;
         volume?.VerifyPath(parent);
@@ -463,6 +438,8 @@ internal static class GogInstallerArchive
                     throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
                 if (EnsureSafeFile(temporary) != opened)
                     throw new IOException("The temporary installer copy changed.");
+                if (executable)
+                    File.SetUnixFileMode(output.SafeFileHandle, GogInstallerExecutionService.PrivateExecutableMode);
                 if (volume == null)
                     await input.CopyToAsync(output, ct).ConfigureAwait(false);
                 else
@@ -474,19 +451,44 @@ internal static class GogInstallerArchive
                 else
                     flush(output);
             }
+            var tempName = Path.GetFileName(temporary);
+            var copied = stagingTarget?.Directory.ObserveFile(tempName);
             if (verify != null && !await verify(temporary).ConfigureAwait(false))
                 throw new IOException("The copied installer could not be verified.");
             ct.ThrowIfCancellationRequested();
             volume?.VerifyPath(parent);
             if (created == null || EnsureSafeFile(temporary) != created || EnsureSafeFile(target) != original)
                 throw new IOException("The installer copy source or destination changed.");
+            if (stagingTarget is { } staging)
+            {
+                var name = Path.GetFileName(target);
+                staging.Path.Verify();
+                if (copied?.Identity != created || staging.Directory.ObserveFile(tempName) != copied ||
+                    staging.Directory.ObserveFile(name) != staging.Original)
+                    throw GogStagingEvidence.Protected();
+                if (staging.Original is { } previous)
+                    staging.Directory.Replace(tempName, created.Value, name, previous.Identity);
+                else
+                    staging.Directory.PublishNew(tempName, created.Value, name);
+                var published = staging.Directory.ObserveFile(name);
+                if (published?.Identity != created || published?.Size != copied?.Size ||
+                    published?.WriteSeconds != copied?.WriteSeconds || published?.WriteNanoseconds != copied?.WriteNanoseconds)
+                    throw GogStagingEvidence.Protected();
+                return published;
+            }
             File.Move(temporary, target, overwrite: allowReplace);
+            return null;
         }
         finally
         {
             try
             {
-                if (created != null && EnsureSafeFile(temporary) == created)
+                if (created is { } entry && stagingTarget is { } staging)
+                {
+                    staging.Path.Verify();
+                    staging.Directory.RemoveTemporary(Path.GetFileName(temporary), entry);
+                }
+                else if (created != null && EnsureSafeFile(temporary) == created)
                     File.Delete(temporary);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -532,12 +534,6 @@ internal static class GogInstallerArchive
 
     internal static FileStream OpenRead(string path) =>
         LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, EnsureSafeFile(path));
-
-    internal static void DeleteRegularFile(string path)
-    {
-        if (EnsureSafeFile(path) != null)
-            LinuxFileSystemHelper.Unlink(path);
-    }
 
     internal static void WriteMetadata<T>(string path, T metadata, bool confirmDurability = false)
     {

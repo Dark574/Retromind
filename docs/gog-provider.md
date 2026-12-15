@@ -453,6 +453,16 @@ installation requests automatic staging cleanup. A retry verifies and reuses mat
 parts already in the archive and copies only missing parts. A different existing package
 uses the existing conflict destination rules. The retry remains user-triggered.
 
+Automatic staging cleanup requires a separate identity receipt recorded as the download
+is prepared. It binds the staging directory and every verified part to its original
+filesystem identity, size and timestamps, the exact package revision and, for queued
+transfers, the download job. Retromind checks the complete set and the still-confirmed
+archive copy before removing any file. Another queue job can reuse the same verified
+bytes without taking over the staging receipt. Foreign entries, extra folders, missing
+parts and altered receipts keep the staging in place. Historical staged files can still
+serve as verified sources where applicable. Retromind preserves those source files
+when their original filesystem identity was never recorded.
+
 The Download Manager reports insufficient archive space, a read-only archive, I/O errors
 and unconfirmed archive durability. Free space, restore write access or check the drive
 as indicated by the message. Choose **Retry** for a failed archive job once the original
@@ -463,6 +473,12 @@ installer files. Pending downloads can be discarded deliberately through the fil
 after closing Retromind. Queued installer files are staged below `State/Downloads/Gog`.
 Direct installations stage installer files under the game's `.retromind-gog-installers`
 directory.
+
+An archive can finish successfully while automatic staging cleanup is skipped. The
+Download Manager or installation log shows why the files were retained and where to find
+them. Keep external tools from changing the staging or archive during cleanup. As with
+archive cleanup (GOG-09), Linux has a narrow interval between the last identity
+check and the name-based removal.
 
 Retromind publishes a new volume marker only after writing and synchronizing the complete
 file. Manifest changes and package receipts also require file and directory synchronization.

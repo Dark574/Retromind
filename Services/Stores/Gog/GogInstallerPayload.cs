@@ -14,21 +14,26 @@ namespace Retromind.Services.Stores.Gog;
 // A local receipt describes bytes Retromind prepared. Only provider hashes identify current provider content.
 internal sealed record GogInstallerPayload(int Version, string PackageRevision, GogInstallerPayload.FileDigest[] Files)
 {
+    internal const string ArchiveRetryName = ".retromind-gog-archive-pending-v1";
     internal sealed record FileDigest(string Name, long Size, string Sha256);
 
     internal string Revision => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 
     internal static async Task<GogInstallerPayload> CaptureAsync(GogInstallerPackage package, string directory,
-        CancellationToken ct)
+        CancellationToken ct, LinuxFileSystemHelper.DirectoryHandle? staging = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         var digests = new FileDigest[names.Length];
         for (var index = 0; index < names.Length; index++)
         {
             var path = Path.Combine(directory, names[index]);
-            using var stream = GogInstallerArchive.OpenRead(path);
+            var before = staging?.ObserveFile(names[index]);
+            using var stream = staging == null ? GogInstallerArchive.OpenRead(path) :
+                staging.OpenRegularFile(names[index], FileMode.Open, FileAccess.Read, before?.Identity, out _);
             digests[index] = new(names[index], stream.Length,
                 Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)));
+            if (staging != null && (staging.ObserveOpenedFile(stream) != before || staging.ObserveFile(names[index]) != before))
+                throw GogStagingEvidence.Protected();
         }
         return new GogInstallerPayload(1, GogInstallerArchive.GetRevision(package), digests);
     }
@@ -138,14 +143,7 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
         return receipt.Revision;
     }
 
-    internal static void ClearArchiveRetry(string directory, string payloadRevision)
-    {
-        if (ReadArchiveRetryRevision(directory) == payloadRevision)
-            GogInstallerArchive.DeleteRegularFile(ArchiveRetryPath(directory));
-    }
-
-    private static string ArchiveRetryPath(string directory) =>
-        Path.Combine(directory, ".retromind-gog-archive-pending-v1");
+    private static string ArchiveRetryPath(string directory) => Path.Combine(directory, ArchiveRetryName);
 
     internal static string ReceiptPath(string directory, string packageRevision) =>
         Path.Combine(directory, ".retromind-gog-payload-v1-" + packageRevision + ".json");

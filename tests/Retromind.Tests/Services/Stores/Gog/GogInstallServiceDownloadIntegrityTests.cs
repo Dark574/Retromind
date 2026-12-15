@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using Retromind.Models;
+using Retromind.Helpers;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Gog.Auth;
@@ -268,12 +269,12 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
-    public async Task ArchiveQueuedPackage_ReleasesOnlyArchivedFilesAndLaterInstallReusesArchive()
+    public async Task ArchiveQueuedPackage_KeepsMixedStagingAndLaterInstallReusesArchive()
     {
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
         var payload = Encoding.UTF8.GetBytes("verified installer payload");
-        var package = CreatePackage(catalogSize: payload.Length);
+        var package = CreateChecksummedPackage(payload);
         var staging = GogInstallerArchive.GetStagingDirectory(package);
         var archive = GogInstallerArchive.GetPackageDirectory(new DownloadSettings { GogArchiveDirectory = "Offline" }, package);
         var networkDownloads = 0;
@@ -293,13 +294,13 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.Equal(archive, await service.ArchivePackageAsync(package, archive, downloaded,
             CancellationToken.None, releaseQueueStaging: true));
 
-        Assert.False(File.Exists(downloaded.EntryFilePath));
+        Assert.True(File.Exists(downloaded.EntryFilePath));
         Assert.Equal("keep", await File.ReadAllTextAsync(unrelated));
         var archivedFile = Path.Combine(archive, Path.GetFileName(downloaded.EntryFilePath));
         Assert.Equal(payload, await File.ReadAllBytesAsync(archivedFile));
 
         var working = await service.DownloadInstallerPackageAsync(package, temp.GetPath("install-staging"),
-            null, null, staging, CancellationToken.None, archiveDirectory: archive, requireCachedPayload: true);
+            null, null, null, CancellationToken.None, archiveDirectory: archive, requireCachedPayload: true);
         Assert.Equal(1, networkDownloads);
         Assert.Equal(payload, await File.ReadAllBytesAsync(working.EntryFilePath));
     }
@@ -309,14 +310,15 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     {
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
-        var package = CreatePackage(catalogSize: 4);
-        var installed = Directory.CreateDirectory(GogInstallerArchive.GetStagingDirectory(package)).FullName;
+        var package = CreateChecksummedPackage("game"u8.ToArray());
+        var installed = GogInstallerArchive.GetStagingDirectory(package);
         var newer = Directory.CreateDirectory(GogInstallerArchive.GetStagingDirectory(package with { Version = "new" })).FullName;
-        await File.WriteAllTextAsync(Path.Combine(installed, "setup_game.sh"), "game");
         await File.WriteAllTextAsync(Path.Combine(newer, "setup_game.sh"), "next");
-        using var client = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("Unexpected download.")));
+        using var client = new HttpClient(new StubHandler(_ => BytesResponse("game"u8.ToArray())));
 
-        await CreateService(client).DeleteInstalledQueuedStagingAsync(package);
+        var service = CreateService(client);
+        await service.DownloadInstallerPackageAsync(package, installed);
+        Assert.Equal(GogStagingCleanupStatus.Removed, (await service.DeleteInstalledQueuedStagingAsync(package)).Status);
 
         Assert.False(Directory.Exists(installed));
         Assert.Equal("next", await File.ReadAllTextAsync(Path.Combine(newer, "setup_game.sh")));
@@ -330,12 +332,12 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     {
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
-        var package = CreatePackage(catalogSize: 4);
-        var staging = Directory.CreateDirectory(GogInstallerArchive.GetStagingDirectory(package)).FullName;
-        var file = Path.Combine(staging, "setup_game.sh");
-        await File.WriteAllTextAsync(file, "game");
-        using var client = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("Unexpected download.")));
+        var package = CreateChecksummedPackage("game"u8.ToArray());
+        var staging = GogInstallerArchive.GetStagingDirectory(package);
+        using var client = new HttpClient(new StubHandler(_ => BytesResponse("game"u8.ToArray())));
         var service = CreateService(client);
+        var downloaded = await service.DownloadInstallerPackageAsync(package, staging);
+        var file = downloaded.EntryFilePath;
         var archive = GogInstallerArchive.GetPackageDirectory(new(), package);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var queued = service.UseQueuedStagingAsync(package, async () =>
@@ -344,7 +346,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             if (archiveSucceeds == false)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.ArchiveUnavailable);
             if (archiveSucceeds == true)
-                await service.ArchivePackageAsync(package, archive, new(staging, file, [file]),
+                await service.ArchivePackageAsync(package, archive, downloaded,
                     CancellationToken.None, releaseQueueStaging: true);
             return new DownloadOutcome(DownloadState.Completed, PayloadReady: true);
         });
@@ -403,6 +405,8 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var stagingPath = temp.CreateDirectory("staging");
         var targetPath = Path.Combine(stagingPath, "setup_game.sh");
         await File.WriteAllBytesAsync(targetPath + ".part", payload);
+        var package = CreateChecksummedPackage(payload, catalogSize: payload.Length + 64);
+        WitnessStagedPart(stagingPath, package, targetPath);
         var downloadRequests = 0;
         using var downloadClient = new HttpClient(new StubHandler(request =>
         {
@@ -415,7 +419,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var service = CreateService(downloadClient);
 
         var result = await service.DownloadInstallerPackageAsync(
-            CreatePackage(catalogSize: payload.Length + 64),
+            package,
             stagingPath);
 
         Assert.Equal(0, downloadRequests);
@@ -424,7 +428,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
-    public async Task DownloadInstallerPackage_CorruptCachedFile_IsDownloadedAgain()
+    public async Task DownloadInstallerPackage_UnprovenCachedFileIsNotOverwritten()
     {
         using var temp = new TemporaryDirectory();
         var payload = Encoding.UTF8.GetBytes("expected installer payload");
@@ -444,12 +448,11 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         }));
         var service = CreateService(downloadClient);
 
-        var result = await service.DownloadInstallerPackageAsync(
-            CreatePackage(catalogSize: payload.Length),
-            stagingPath);
+        await Assert.ThrowsAsync<GogArchivePublicationDeferred>(() => service.DownloadInstallerPackageAsync(
+            CreatePackage(catalogSize: payload.Length), stagingPath));
 
-        Assert.Equal(1, downloadRequests);
-        Assert.Equal(payload, await File.ReadAllBytesAsync(result.EntryFilePath));
+        Assert.Equal(0, downloadRequests);
+        Assert.Equal(corruptPayload, await File.ReadAllBytesAsync(targetPath));
     }
 
     [Fact]
@@ -461,6 +464,8 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var stagingPath = temp.CreateDirectory("staging");
         var targetPath = Path.Combine(stagingPath, "setup_game.sh");
         await File.WriteAllBytesAsync(targetPath + ".part", payload[..partialLength]);
+        var package = CreateChecksummedPackage(payload);
+        WitnessStagedPart(stagingPath, package, targetPath);
         long? requestedOffset = null;
         using var downloadClient = new HttpClient(new StubHandler(request =>
         {
@@ -478,11 +483,32 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         var service = CreateService(downloadClient);
 
         var result = await service.DownloadInstallerPackageAsync(
-            CreatePackage(catalogSize: payload.Length),
+            package,
             stagingPath);
 
         Assert.Equal(partialLength, requestedOffset);
         Assert.Equal(payload, await File.ReadAllBytesAsync(result.EntryFilePath));
+    }
+
+    private static GogInstallerPackage CreateChecksummedPackage(byte[] payload, long? catalogSize = null)
+    {
+        var package = CreatePackage(catalogSize ?? payload.Length);
+        return package with { Files = [package.Files.Single() with
+        {
+            Checksum = new GogDownloadChecksum(payload.Length, Convert.ToHexString(MD5.HashData(payload)))
+        }] };
+    }
+
+    private static void WitnessStagedPart(string staging, GogInstallerPackage package, string target)
+    {
+        var path = Retromind.Services.Stores.StoreDirectoryDeletionHelper.CaptureDirectory(staging);
+        using var directory = new LinuxFileSystemHelper.DirectoryHandle(path.Path, path.Entry);
+        var partName = Path.GetFileName(target) + ".part";
+        var record = GogStagingEvidence.Begin(directory, GogInstallerArchive.GetRevision(package)) with
+        {
+            Transfers = new() { [partName] = directory.ObserveFile(partName)!.Value }
+        };
+        record.Save(path, directory, null, null);
     }
 
     [Fact]

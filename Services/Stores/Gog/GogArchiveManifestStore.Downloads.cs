@@ -172,7 +172,8 @@ internal sealed partial class GogArchiveManifestStore
     internal async Task<string> PublishDownloadAsync(GogArchiveDestination destination, GogInstallerPackage package,
         GogDownloadedInstallerPackage downloaded, GogArchiveDownload? order, Func<bool>? accountCurrent, CancellationToken ct,
         Action<GogArchivePackageReceipt>? publishedReceipt = null, string? installedRevision = null,
-        GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null)
+        GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
+        Action<GogStagingArchiveProof>? confirmed = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -394,7 +395,15 @@ internal sealed partial class GogArchiveManifestStore
         if (publishedReceipt != null)
             publishedReceipt(FindReceipt(archive, assignment.RelativePath, receipt.FileName) ??
                 throw new IOException("The published GOG package receipt is unavailable."));
-        return Path.GetFullPath(Path.Combine(archive.Root, source));
+        var fullPath = Path.GetFullPath(Path.Combine(archive.Root, source));
+        if (confirmed != null)
+        {
+            var marker = directory.ObserveFile(receipt.FileName) ?? throw new IOException("The published GOG package receipt changed.");
+            confirmed(new(fullPath, final.Identity, revision, GogInstallerFingerprint.HasProviderIdentity(package) ? revision : payload.Revision,
+                files.ToDictionary(file => file.RelativePath, file => file.FileIdentity, StringComparer.Ordinal),
+                destination.Volume, Path.Combine(archive.Root, assignment.RelativePath, receipt.FileName), marker));
+        }
+        return fullPath;
 
         GogArchivePackageReceipt WithApprovedOriginals(GogArchivePackageReceipt published)
         {

@@ -1096,6 +1096,8 @@ public sealed class DownloadManagerService
             finished = finished with { RetryAt = outcome.RetryAt };
             if (job.Store == DownloadStore.Gog && active.Installing && outcome.GogArchivePendingAfterInstall is { } archivePending)
                 finished = finished with { GogArchivePendingAfterInstall = archivePending };
+            if (job.Store == DownloadStore.Gog && outcome.GogStagingCleanupProtected is { } stagingProtected)
+                finished = finished with { GogStagingCleanupProtected = stagingProtected };
 
             if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
                 active.InterruptedJob == null && applied.ItemId == job.ItemId && applied.Store == job.Store &&

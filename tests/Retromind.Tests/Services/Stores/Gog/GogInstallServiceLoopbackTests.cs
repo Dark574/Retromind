@@ -89,6 +89,15 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
 
         if (scenario == "edited-part")
             await File.WriteAllTextAsync(target + ".part", "FAKE");
+        if (scenario is "old-part" or "edited-part")
+        {
+            await Assert.ThrowsAsync<GogArchivePublicationDeferred>(() =>
+                CreateService(client).DownloadInstallerPackageAsync(package, temp.RootPath));
+            Assert.Equal(scenario == "old-part" ? oldBytes[..4] : "FAKE", await File.ReadAllTextAsync(target + ".part"));
+            Assert.False(File.Exists(target));
+            Assert.Equal(scenario == "old-part" ? 0 : 1, server.Requests.Count);
+            return;
+        }
         if (scenario == "new-url")
             package = package with { Files = [package.Files.Single() with { Url = server.Uri("/new") }] };
         var downloaded = await CreateService(client).DownloadInstallerPackageAsync(package, temp.RootPath);
@@ -106,9 +115,8 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         {
             Assert.Empty(ranges);
         }
-        Assert.Equal(scenario is "old-part" ? 1 :
-            scenario is "new-redirect" ? 6 :
-            scenario is "checksum" or "same" or "200" or "weak-initial" or "new-url" or "edited-part" ? 2 : 3,
+        Assert.Equal(scenario is "new-redirect" ? 6 :
+            scenario is "checksum" or "same" or "200" or "weak-initial" or "new-url" ? 2 : 3,
             server.Requests.Count);
     }
 
@@ -119,7 +127,6 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     [InlineData(true, true)]
     public async Task Loopback_EncodedResumeRequiresAValidFullReplacement(bool providerMd5, bool rejectReplacement)
     {
-        const string previousBytes = "OLD!body";
         const string replacementBytes = "NEW!body";
         const string validator = "\"release-B\"";
         const int offset = 4;
@@ -147,7 +154,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
 
         using var temp = new TemporaryDirectory();
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
-        var target = temp.CreateFile("setup.sh", previousBytes);
+        var target = temp.GetPath("setup.sh");
         var package = LoopbackPackage(server.Uri("/setup"), replacementBytes.Length);
         if (providerMd5)
         {
@@ -166,7 +173,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService(client)
             .DownloadInstallerPackageAsync(package, temp.RootPath, cancelAfterPartial, cancellation.Token));
-        Assert.Equal(previousBytes, await File.ReadAllTextAsync(target));
+        Assert.False(File.Exists(target));
         Assert.Equal(replacementBytes[..offset], await File.ReadAllTextAsync(target + ".part"));
         Assert.Equal(!providerMd5, File.Exists(target + ".part.identity"));
 
@@ -177,7 +184,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         {
             await Assert.ThrowsAsync<InvalidDataException>(() => resumed);
             Assert.Empty(progress);
-            Assert.Equal(previousBytes, await File.ReadAllTextAsync(target));
+            Assert.False(File.Exists(target));
         }
         else
         {
