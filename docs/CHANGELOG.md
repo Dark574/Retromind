@@ -71,6 +71,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- The GOG import assistant shows each confirmed managed installer once when it represents a folder-only assignment. Version rows and independent folder assignments remain visible.
 - The library check honors installer sets ignored in the GOG archive import assistant and continues to report other installers in the same folder.
 - The GOG import assistant no longer lists an empty parent folder as an open assignment when its package receipts already refer to complete, assigned installers in managed version folders.
 - Confirming an itch.io import from a game context menu adds the selected titles to the displayed library category.

@@ -6,6 +6,7 @@ using Retromind.Helpers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
 using Api = Retromind.Tests.Services.Stores.Gog.GogArchiveInventoryTests.Fixture;
 
 namespace Retromind.Tests.Services.Stores.Gog;
@@ -16,6 +17,8 @@ public sealed class GogArchiveManagedImportTests
     private const string BaseId = "1598952307";
     private const string UnrelatedId = "1441704976";
     private const string Version = "5.44c+december_ee_updates";
+    private const string AquaNoxId = "1207658842";
+    private const string AquaNoxInstaller = "setup_aquanox_1.18_(19599).exe";
     private static readonly JsonSerializerOptions ReceiptJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -151,6 +154,148 @@ public sealed class GogArchiveManagedImportTests
         Assert.Equal(BaseId, Assert.Single(folder.Products).Id);
         AssertOnlyBoundInstallers(preview with { Rows = preview.Rows.Where(row => row != folder).ToArray() }, packages);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PureFolderAssignmentShowsEachManagedVersionAndRetainsFolderActions(bool variants)
+    {
+        using var root = new TemporaryDirectory();
+        using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = AquaNoxCatalog();
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var packages = new List<GogArchivePackageReceipt>
+        {
+            await PublishAquaNoxAsync(root, setup, "1.18", GogInstallPlatform.Windows, "en", AquaNoxInstaller)
+        };
+        // The real AquaNox receipt predates the file mode field.
+        var legacy = packages[0] with
+        {
+            SchemaVersion = GogArchivePackageReceipt.PreviousSchema,
+            Files = [.. packages[0].Files.Select(part => part with { FileIdentity = part.FileIdentity with { Mode = 0 } })]
+        };
+        WriteAquaNoxReceipt(root, legacy);
+        if (variants)
+        {
+            packages.Add(await PublishAquaNoxAsync(root, setup, "1.18", GogInstallPlatform.Windows, "de", AquaNoxInstaller));
+            packages.Add(await PublishAquaNoxAsync(root, setup, "1.19", GogInstallPlatform.Linux, "en", "gog_aquanox.sh"));
+        }
+
+        var snapshot = await setup.Store.LoadAsync(setup.Settings);
+        var assignment = Assert.Single(snapshot.Assignments);
+        Assert.True(assignment.HasDirectoryScope);
+        Assert.Empty(assignment.BoundInstallers);
+        var manifestPath = root.GetPath("archive", GogArchiveManifest.FileName);
+        var original = File.ReadAllBytes(manifestPath);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        Assert.Equal(packages.Select(package => package.SourceDirectory).Order(StringComparer.Ordinal),
+            preview.Rows.Select(row => row.Installer?.Reference.Directory).Order(StringComparer.Ordinal));
+        Assert.All(preview.Rows, row => Assert.Equal(GogArchiveImportStatus.Confirmed, row.Status));
+        Assert.Equal(0, preview.Metrics.InstallerOpens);
+        Assert.Equal(0, preview.Metrics.HashPasses);
+
+        var requests = api.RequestPaths.Count;
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        await model.FindImportSuggestions.ExecuteAsync(null);
+        Assert.Empty(model.ImportRows);
+        model.ImportFilter = Assert.Single(model.ImportFilters, filter => filter.Key == null);
+        Assert.Equal(packages.Count, model.ImportRows.Count);
+        model.ImportFilter = Assert.Single(model.ImportFilters, filter => filter.Key == nameof(GogArchiveImportStatus.Confirmed));
+        Assert.Equal(packages.Count, model.ImportRows.Count);
+        var product = Assert.Single(model.ArchiveRows, row => row.Product.Id == AquaNoxId);
+        Assert.True(model.ChangeProductFolder.CanExecute(product));
+        Assert.True(model.RemoveProductAssignment.CanExecute(product));
+        Assert.Equal(requests, api.RequestPaths.Count);
+        Assert.Equal(original, File.ReadAllBytes(manifestPath));
+        Assert.Equal(assignment, Assert.Single((await setup.Store.LoadAsync(setup.Settings)).Assignments));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("changed")]
+    [InlineData("unreadable")]
+    [InlineData("damaged receipt")]
+    [InlineData("independent marker")]
+    public async Task PureFolderAssignmentRemainsVisibleWhenItHasIndependentEvidenceOrAnIncompleteVersion(string condition)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = AquaNoxCatalog();
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var original = await PublishAquaNoxAsync(root, setup, "1.18", GogInstallPlatform.Windows, "en", AquaNoxInstaller);
+        var healthy = await PublishAquaNoxAsync(root, setup, "1.19", GogInstallPlatform.Linux, "en", "gog_aquanox.sh");
+        var installerPath = root.GetPath("archive", original.SourceDirectory, AquaNoxInstaller);
+        switch (condition)
+        {
+            case "missing":
+                File.Delete(installerPath);
+                break;
+            case "changed":
+                File.WriteAllText(installerPath, "modified");
+                break;
+            case "unreadable":
+                File.SetUnixFileMode(installerPath, UnixFileMode.None);
+                break;
+            case "damaged receipt":
+                root.CreateFile("archive/AquaNox/" + original.FileName, "{");
+                break;
+            case "independent marker":
+                root.CreateFile($"archive/AquaNox/.retromind-gog-{AquaNoxId}-windows-{new string('A', 64)}", "");
+                break;
+        }
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        Assert.Contains(preview.Rows, row => row.Path == "AquaNox" && row.Installer == null &&
+            row.Products.Any(product => product.Id == AquaNoxId));
+        Assert.Contains(preview.Rows, row => row.Installer?.Reference.Directory == healthy.SourceDirectory);
+        if (condition == "damaged receipt")
+            Assert.Equal(GogArchiveReadStatus.Partial, preview.ReadStatus);
+    }
+
+    [Fact]
+    public async Task UnknownFileInManagedFolderRemainsASeparateImportRow()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = AquaNoxCatalog();
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var receipt = await PublishAquaNoxAsync(root, setup, "1.18", GogInstallPlatform.Windows, "en", AquaNoxInstaller);
+        const string extra = "Uncatalogued.exe";
+        root.CreateFile($"archive/{receipt.SourceDirectory}/{extra}", "unrelated installer");
+
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        Assert.Contains(preview.Rows, row => row.Installer?.Reference.FileName == AquaNoxInstaller &&
+            row.Status == GogArchiveImportStatus.Confirmed);
+        Assert.Contains(preview.Rows, row => row.Installer?.Reference.FileName == extra && !row.IsRegisteredInstaller);
+        Assert.DoesNotContain(preview.Rows, row => row.Installer == null);
+    }
+
+    private static Api AquaNoxCatalog()
+    {
+        var api = new Api([AquaNoxId], [AquaNoxId]);
+        api.AddProduct(AquaNoxId, "AquaNox", []);
+        return api;
+    }
+
+    private static async Task<GogArchivePackageReceipt> PublishAquaNoxAsync(TemporaryDirectory root, GogArchiveAdoptionTests.Context setup,
+        string version, GogInstallPlatform platform, string language, string filename)
+    {
+        var content = $"{version} {platform} {language}";
+        var staged = root.CreateFile($"staging/{version}-{platform}-{language}/{filename}", content);
+        var md5 = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(content)));
+        var package = new GogInstallerPackage(AquaNoxId, platform, "AquaNox", version,
+            [new GogInstallerDownloadFile("", filename, content.Length) { Checksum = new(content.Length, md5) }])
+            { Language = language, GroupId = "offline" };
+        var destination = await setup.Store.ResolveDestinationAsync(setup.Settings, GogArchiveVolume.Validate(setup.Settings),
+            new(AquaNoxId, "AquaNox", null), null, default);
+        GogArchivePackageReceipt? receipt = null;
+        await setup.Store.PublishDownloadAsync(destination, package, new(Path.GetDirectoryName(staged)!, staged, [staged]),
+            null, null, default, publishedReceipt: value => receipt = value);
+        return Assert.IsType<GogArchivePackageReceipt>(receipt);
+    }
+
+    private static void WriteAquaNoxReceipt(TemporaryDirectory root, GogArchivePackageReceipt receipt) =>
+        root.CreateFile($"archive/AquaNox/{receipt.FileName}", JsonSerializer.Serialize(receipt, ReceiptJson));
 
     private static void AssertOnlyBoundInstallers(GogArchiveImportPreview preview, GogArchivePackageReceipt[] packages)
     {

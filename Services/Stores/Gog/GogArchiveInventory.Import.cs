@@ -171,6 +171,7 @@ public sealed partial class GogArchiveInventory
         }
 
         private ILookup<string, string>? _ignoredImportFiles;
+        private readonly HashSet<(string Path, string ProductId, GogArchiveInstallerReference Installer)> _managedFolderInstallers = [];
 
         private void MarkCoveredImportReceipts(GogArchiveManifestSnapshot manifest, GogArchiveReceiptIndex index)
         {
@@ -178,8 +179,8 @@ public sealed partial class GogArchiveInventory
                 return;
             var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var bindings = new GogArchiveInstallerBindingIndex(manifest);
-            var folderAssignments = assignments.Values.Where(entry => entry.HasDirectoryScope).Select(entry => entry.RelativePath)
-                .ToHashSet(FileSystemPathIdentity.Comparer);
+            var folderAssignments = assignments.Values.Where(entry => entry.HasDirectoryScope)
+                .ToLookup(entry => entry.RelativePath, FileSystemPathIdentity.Comparer);
             var problems = index.Issues.Select(issue =>
                 Path.GetDirectoryName(issue.RelativePath) is { Length: > 0 } directory ? directory : ".")
                 .ToHashSet(FileSystemPathIdentity.Comparer);
@@ -187,18 +188,33 @@ public sealed partial class GogArchiveInventory
                 .GroupBy(receipt => receipt.Assignment.RelativePath, FileSystemPathIdentity.Comparer))
             {
                 ct.ThrowIfCancellationRequested();
-                if (!_folders.TryGetValue(group.Key, out var parent) || folderAssignments.Contains(group.Key) ||
-                    problems.Contains(group.Key) ||
+                var scopes = folderAssignments[group.Key];
+                var hasFolderScope = scopes.Any();
+                if (!_folders.TryGetValue(group.Key, out var parent) || problems.Contains(group.Key) ||
+                    hasFolderScope && scopes.All(scope => !scope.BoundInstallers.IsEmpty) ||
                     parent.ImportReceiptFiles.Count != 0 || parent.Files.Keys.Any(LooksLikeInstaller) ||
                     parent.Skipped.Any(LooksLikeInstaller))
                     continue;
 
-                // A receipt still supplies hints for actual files. Only its extra folder row needs a separate reason to exist.
-                parent.ImportReceiptsCoveredByManagedInstallers = group.All(receipt =>
+                if (!group.All(receipt =>
                     assignments.TryGetValue(receipt.Assignment.ProductId, out var current) &&
                     current.RelativePath == receipt.Assignment.RelativePath &&
                     current.BaseProductId == receipt.Assignment.BaseProductId &&
-                    IsCoveredManagedReceipt(receipt, current, bindings));
+                    IsCoveredManagedReceipt(receipt, current, bindings)))
+                    continue;
+
+                if (!hasFolderScope)
+                {
+                    parent.ImportReceiptsCoveredByManagedInstallers = true;
+                    continue;
+                }
+
+                // Folder-scope evidence still enters the preview. Only a confirmed row with a concrete
+                // representation can replace its receipt-only parent row after resolving conflicts.
+                foreach (var receipt in group.Where(receipt => assignments[receipt.Assignment.ProductId].BoundInstallers.IsEmpty))
+                    foreach (var part in receipt.Files.Where(part => LooksLikeInstaller(part.RelativePath) && !IsPart(part.RelativePath)))
+                        _managedFolderInstallers.Add((group.Key, receipt.Assignment.ProductId,
+                            new(receipt.SourceDirectory, part.RelativePath)));
             }
         }
 
@@ -209,9 +225,9 @@ public sealed partial class GogArchiveInventory
                 !_folders.TryGetValue(receipt.SourceDirectory, out var source) ||
                 receipt.SourceIdentity is not { } expectedSource ||
                 (expectedSource with { MountId = source.Directory.Entry.MountId }) != source.Directory.Entry ||
-                !assignment.BoundInstallers.Any(reference => reference.Directory == receipt.SourceDirectory &&
-                    LooksLikeInstaller(reference.FileName) && !IsPart(reference.FileName) &&
-                    receipt.Files.Any(part => part.RelativePath == reference.FileName)) ||
+                !receipt.Files.Any(part => LooksLikeInstaller(part.RelativePath) && !IsPart(part.RelativePath) &&
+                    (assignment.BoundInstallers.IsEmpty ||
+                     assignment.BoundInstallers.Contains(new(receipt.SourceDirectory, part.RelativePath)))) ||
                 !bindings.Includes(assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
                 return false;
 
@@ -605,7 +621,7 @@ public sealed partial class GogArchiveInventory
                 .GroupBy(row => row.Products[0].Id).Where(group => group.Select(row => row.Path)
                     .Distinct(FileSystemPathIdentity.Comparer).Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
             var pendingPaths = _review?.Paused == true ? _review.PendingPaths.ToHashSet(FileSystemPathIdentity.Comparer) : null;
-            return combined.Select(row =>
+            return WithoutRepresentedFolderRows(combined).Select(row =>
                 row.Status == GogArchiveImportStatus.Provisional && pendingPaths?.Contains(row.Path) == true
                         ? row with { Status = GogArchiveImportStatus.NotAssessed, Reason = GogArchiveImportReason.Interrupted }
                     : row.Status == GogArchiveImportStatus.Suggested && repeated.Contains(row.Products[0].Id)
@@ -645,6 +661,23 @@ public sealed partial class GogArchiveInventory
                 GogArchiveImportCheckpoint.IsFresh(data.FetchedAt);
             string Family(string id) => Product(id).BaseProductId ?? id;
             static bool Contains(string root, string source) => GogArchiveManifestStore.ContainsDirectory(root, source);
+        }
+
+        private IEnumerable<GogArchiveImportRow> WithoutRepresentedFolderRows(GogArchiveImportRow[] rows)
+        {
+            if (_managedFolderInstallers.Count == 0)
+                return rows;
+            var represented = rows.Where(row => row.Status == GogArchiveImportStatus.Confirmed &&
+                    row.Installer is { PrimaryIdentity: not null } installer && row.Products is [var product] &&
+                    _managedFolderInstallers.Contains((row.Path, product.Id, installer.Reference)))
+                .Select(row => (row.Path, row.Products[0].Id)).ToHashSet();
+            var folderFindings = rows.Where(row => row.Installer == null && row.Status != GogArchiveImportStatus.Confirmed)
+                .Select(row => row.Path).ToHashSet(FileSystemPathIdentity.Comparer);
+            const GogArchiveImportHint receiptHints = GogArchiveImportHint.Receipt | GogArchiveImportHint.Directory;
+            return rows.Where(row => !(row.Installer == null && row.Status == GogArchiveImportStatus.Confirmed &&
+                row.Products is [var product] && row.Hints.HasFlag(GogArchiveImportHint.Receipt) &&
+                (row.Hints & ~receiptHints) == 0 && !folderFindings.Contains(row.Path) &&
+                represented.Contains((row.Path, product.Id))));
         }
     }
 }

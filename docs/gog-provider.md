@@ -401,9 +401,11 @@ The import preview uses local file metadata and catalog names for suggestions. I
 catalog results and retains completed suggestions when access is interrupted. Verification works on concrete
 installer sets and requires stronger evidence. Unchanged, fully recorded sets and ignored sets are skipped
 before online verification. Publication checks the current assignment and ignore list under the archive lease.
-When the current manifest binds a complete managed package in a version directory, its receipt does not
-create a separate import suggestion for an empty parent folder. This check uses the current binding and
-local file metadata. Folder-wide assignments still get their own rows. Receipt problems, changed or missing
+When the current manifest binds a complete managed package in a version directory, its receipt can be
+represented by the confirmed installer row in the import preview. For folder-only assignments, this also
+keeps the empty parent folder from repeating the same confirmation. Each installer version retains its own row.
+Assignments with both folder scope and explicit installer bindings retain their independent folder rows.
+The archive overview remains the place to edit folder assignments. Receipt problems, changed or missing
 installer files, and independent folder evidence remain available for review. Full content verification is a
 separate archive check.
 Per-set findings distinguish unexamined paths from examined files and keep findings for other sets of the
