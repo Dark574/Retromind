@@ -346,10 +346,12 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
                 if (Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
-                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed)
+                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed
+                    or DownloadReason.GogArchiveReadOnly or DownloadReason.GogArchiveIoError)
                     reason = string.Format(CultureInfo.CurrentCulture,
                         T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason);
-                if (Job.Reason is DownloadReason.GogArchiveDurabilityUnconfirmed or DownloadReason.GogArchiveStagingProtected &&
+                if ((Job.Reason is DownloadReason.GogArchiveDurabilityUnconfirmed or DownloadReason.GogArchiveStagingProtected ||
+                    Job.PayloadReady && Job.Reason is DownloadReason.ArchiveSpace or DownloadReason.GogArchiveReadOnly or DownloadReason.GogArchiveIoError) &&
                     GogInstallerArchive.GetKnownStagingDirectory(Job) is { } path)
                     reason += "\n" + string.Format(CultureInfo.CurrentCulture,
                         T("Downloads.Gog.ArchiveStagingPath", "Installer download directory: {0}"), path);

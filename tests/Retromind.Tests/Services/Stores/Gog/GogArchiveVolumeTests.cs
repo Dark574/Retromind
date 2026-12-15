@@ -9,6 +9,57 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveVolumeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivateMount_FullVolumeDoesNotLeavePartialConfirmationMarker(bool restart)
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var archive = root.CreateDirectory("Archive");
+        GogArchiveManifestTests.MountCommand("mount", "-t", "tmpfs", "-o", "size=64k", "none", archive);
+        try
+        {
+            var filler = Path.Combine(archive, "filler");
+            File.WriteAllBytes(filler, new byte[64 * 1024]);
+            var settings = new DownloadSettings { GogArchiveDirectory = archive };
+            var failure = Assert.ThrowsAny<IOException>(() => GogArchiveVolume.Confirm(settings));
+            Assert.Equal(DownloadReason.ArchiveSpace, GogArchivePublication.StorageFailure(failure));
+            Assert.False(File.Exists(Path.Combine(archive, GogArchiveVolume.MarkerName)));
+            Assert.Equal(new[] { "filler" }, Directory.EnumerateFileSystemEntries(archive).Select(Path.GetFileName));
+            File.Delete(filler);
+            if (restart)
+            {
+                var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+                {
+                    UseShellExecute = false, RedirectStandardError = true
+                };
+                start.ArgumentList.Add(typeof(GogArchiveVolumeTests).Assembly.Location);
+                start.ArgumentList.Add("--gog-archive-confirm-probe");
+                start.ArgumentList.Add(root.RootPath);
+                start.ArgumentList.Add(archive);
+                using var process = Process.Start(start)!;
+                try
+                {
+                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                    Assert.True(process.ExitCode == 0, await process.StandardError.ReadToEndAsync());
+                }
+                finally
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill();
+                        await process.WaitForExitAsync();
+                    }
+                }
+                Assert.True(File.Exists(Path.Combine(archive, GogArchiveVolume.MarkerName)));
+            }
+            Assert.NotNull(GogArchiveVolume.Validate(GogArchiveVolume.Confirm(settings)).ArchiveId);
+        }
+        finally { GogArchiveManifestTests.MountCommand("umount", archive); }
+    }
+
     [Fact]
     public void DefaultIsLocalAndNewCustomDirectoryCanBeExplicitlyConfirmed()
     {

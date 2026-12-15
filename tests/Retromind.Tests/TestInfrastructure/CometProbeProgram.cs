@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Retromind.Services;
+using Retromind.Services.Stores.Gog;
 using Retromind.Tests.Services.Stores.Gog;
 
 namespace Retromind.Tests.TestInfrastructure;
@@ -38,6 +39,13 @@ internal static class CometProbeProgram
                 case "--gog-archive-manifest-probe":
                 case "--gog-archive-package-probe":
                     return await GogArchiveManifestProcessTests.RunProbeAsync(args);
+                case "--gog-archive-confirm-probe":
+                    if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1" ||
+                        args[2] != Path.Combine(args[1], "Archive"))
+                        return 2;
+                    using (new EnvironmentVariableScope(("APPIMAGE", Path.Combine(args[1], "Retromind.AppImage"))))
+                        return GogArchiveVolume.Confirm(new Retromind.Models.DownloadSettings { GogArchiveDirectory = args[2] })
+                            .GogArchiveIdentity != null ? 0 : 1;
                 case "--gog-archive-metadata-backup-probe":
                 case "--gog-archive-metadata-restore-probe":
                     return await GogArchiveBackupFailureTests.RunProbeAsync(args);

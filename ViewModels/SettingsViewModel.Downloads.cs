@@ -165,7 +165,7 @@ public partial class SettingsViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             await DesktopDialogs.ShowInfoAsync(owner, ex is GogArchiveMarkerMissingException ? ex.Message :
-                GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
+                GogArchiveVolume.Message(GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified));
         }
     }
 

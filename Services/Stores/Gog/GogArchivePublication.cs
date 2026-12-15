@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Retromind.Helpers;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -13,6 +14,22 @@ internal sealed class GogArchiveDurabilityException(Exception inner)
 
 internal static class GogArchivePublication
 {
+    internal static DownloadReason? StorageFailure(Exception error)
+    {
+        for (Exception? cause = error; cause != null; cause = cause.InnerException)
+        {
+            if (cause is not IOException) continue;
+            switch (cause.HResult)
+            {
+                case 28: return DownloadReason.ArchiveSpace; // ENOSPC
+                case 30: return DownloadReason.GogArchiveReadOnly; // EROFS
+                case 5: return DownloadReason.GogArchiveIoError; // EIO
+            }
+        }
+        return error is GogInsufficientDiskSpaceException ? DownloadReason.ArchiveSpace :
+            error is GogArchiveDurabilityException ? DownloadReason.GogArchiveDurabilityUnconfirmed : null;
+    }
+
     internal static void FlushFile(FileStream file, string path, Action<GogArchivePublicationStep, string>? checkpoint)
     {
         try

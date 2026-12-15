@@ -410,7 +410,7 @@ internal sealed partial class GogArchiveManifestStore
             TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath);
             if (!MatchesOverview(archive, overview, CancellationToken.None))
                 throw new CleanupStateException();
-        }, folder, confirmDurability: true);
+        }, folder);
         TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath, updated.FileName);
         return updated;
     }

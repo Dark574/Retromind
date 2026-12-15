@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
@@ -139,27 +140,36 @@ internal sealed class GogArchiveVolume
         var root = GogInstallerArchive.GetArchiveRoot(settings);
         var directory = StoreDirectoryDeletionHelper.PrepareDirectory(root);
         var token = ReadToken(directory);
+        using var handle = new LinuxFileSystemHelper.DirectoryHandle(root, directory.Entry);
         if (token == null)
         {
-            using var handle = new LinuxFileSystemHelper.DirectoryHandle(root, directory.Entry);
-            if (handle.ReadEntry(GogArchiveManifest.FileName, out _) != null ||
-                handle.ReadEntry(GogArchiveManifest.BackupName, out _) != null)
-                throw new GogArchiveMarkerMissingException();
             token = Guid.NewGuid().ToString("N");
-            var path = Path.Combine(root, MarkerName);
-            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.CreateNew, FileAccess.Write, null,
-                out var opened);
-            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) != opened)
+            new GogArchiveManifestStore().PublishNewVolumeMarker(handle, Encoding.ASCII.GetBytes(token), VerifyNewMarker);
+        }
+        else
+        {
+            var marker = handle.ObserveFile(MarkerName)
+                ?? throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+            using var stream = handle.OpenRegularFile(MarkerName, FileMode.Open, FileAccess.Read, marker.Identity, out _);
+            GogArchivePublication.FlushFile(stream, MarkerName, null);
+            if (handle.ObserveFile(MarkerName) != marker)
                 throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-            stream.Write(Encoding.ASCII.GetBytes(token));
-            stream.Flush(flushToDisk: true);
         }
 
+        GogArchivePublication.FlushDirectories(root, directory.Entry, CancellationToken.None, requirePersistent: false);
         directory.Verify();
         var depth = MountBoundaryDepth(directory);
         var confirmed = settings with { GogArchiveIdentity = $"v1:{token}:{depth}" };
         _ = Validate(confirmed);
         return confirmed;
+
+        void VerifyNewMarker()
+        {
+            directory.Verify();
+            if (handle.ReadEntry(GogArchiveManifest.FileName, out _) != null ||
+                handle.ReadEntry(GogArchiveManifest.BackupName, out _) != null)
+                throw new GogArchiveMarkerMissingException();
+        }
     }
 
     internal void VerifyPath(string path)

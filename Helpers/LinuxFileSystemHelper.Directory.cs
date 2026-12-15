@@ -64,7 +64,7 @@ internal static partial class LinuxFileSystemHelper
         {
             RequireChildName(name);
             if (MkdirAt(_handle, name, 448) != 0) // 0700
-                throw new IOException($"Could not create archive directory '{name}' (errno {Marshal.GetLastPInvokeError()}).");
+                throw FileError($"Could not create archive directory '{name}'", Marshal.GetLastPInvokeError());
             var entry = ReadEntry(name, out _) ?? throw new IOException("The new archive directory disappeared.");
             return OpenChildDirectory(name, entry);
         }
@@ -72,9 +72,10 @@ internal static partial class LinuxFileSystemHelper
         internal void PublishNewDirectory(string temporary, EntryIdentity created, string target, DirectoryHandle? destination = null)
         {
             destination ??= this;
-            if (!created.IsDirectory || ReadEntry(temporary, out _) != created || destination.ReadEntry(target, out _) != null ||
-                RenameAt2(_handle, temporary, destination._handle, target, 1) != 0)
+            if (!created.IsDirectory || ReadEntry(temporary, out _) != created || destination.ReadEntry(target, out _) != null)
                 throw new IOException($"Could not publish archive directory '{target}'.");
+            if (RenameAt2(_handle, temporary, destination._handle, target, 1) != 0)
+                throw FileError($"Could not publish archive directory '{target}'", Marshal.GetLastPInvokeError());
         }
 
         internal void ExchangeDirectories(string first, EntryIdentity firstIdentity, string second, EntryIdentity secondIdentity)
@@ -90,7 +91,7 @@ internal static partial class LinuxFileSystemHelper
             RequireChildName(name);
             RequireChildName(target);
             if (RenameAt2(_handle, name, destination._handle, target, 1) != 0)
-                throw new IOException($"Could not move the verified entry '{name}' (errno {Marshal.GetLastPInvokeError()}).");
+                throw FileError($"Could not move the verified entry '{name}'", Marshal.GetLastPInvokeError());
         }
 
         internal static bool TryCloneFile(FileStream source, FileStream destination) =>
@@ -209,7 +210,7 @@ internal static partial class LinuxFileSystemHelper
             if (ReadRegularFile(temporary) != created || ReadRegularFile(target) != expected)
                 throw new IOException($"The archive metadata entry changed before publication: '{target}'.");
             if (RenameAt(_handle, temporary, _handle, target) != 0)
-                throw new IOException($"Could not publish archive metadata '{target}' (errno {Marshal.GetLastPInvokeError()}).");
+                throw FileError($"Could not publish archive metadata '{target}'", Marshal.GetLastPInvokeError());
         }
 
         internal void PublishNew(string temporary, EntryIdentity created, string target)
@@ -217,7 +218,7 @@ internal static partial class LinuxFileSystemHelper
             if (ReadRegularFile(temporary) != created || ReadRegularFile(target) != null)
                 throw new IOException($"The archive metadata destination is occupied: '{target}'.");
             if (RenameAt2(_handle, temporary, _handle, target, 1) != 0) // RENAME_NOREPLACE
-                throw new IOException($"Could not publish new archive metadata '{target}' (errno {Marshal.GetLastPInvokeError()}).");
+                throw FileError($"Could not publish new archive metadata '{target}'", Marshal.GetLastPInvokeError());
         }
 
         internal void RemoveTemporary(string name, EntryIdentity created)
@@ -301,7 +302,7 @@ internal static partial class LinuxFileSystemHelper
         private static SafeFileHandle Own(int fd, string label)
         {
             if (fd < 0)
-                throw new IOException($"Could not open archive entry '{label}' (errno {Marshal.GetLastPInvokeError()}).");
+                throw FileError($"Could not open archive entry '{label}'", Marshal.GetLastPInvokeError());
             return new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
         }
 

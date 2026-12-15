@@ -171,6 +171,8 @@ public sealed partial class MetadataBackupViewModel
                     result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain),
                     choices.Length - result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Restored or
                         GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain));
+            if (result.StorageFailure is { } storageFailure)
+                ArchiveReviewText += Environment.NewLine + GogArchiveVolume.Message(storageFailure);
             if (result.QuarantinePath is { } quarantine)
                 ArchiveReviewText += Environment.NewLine + F("Emergency.Quarantine", "Damaged original kept in {0}", quarantine);
             var outcomes = result.Entries.ToDictionary(row => row.Key, row => row.Outcome, StringComparer.Ordinal);

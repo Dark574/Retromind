@@ -142,7 +142,11 @@ public sealed partial class GogArchiveInventoryViewModel
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { ApprovalMessage = GogArchiveStrings.OriginalInterrupted + skipped; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-        { ApprovalMessage = GogArchiveStrings.OriginalError + skipped; }
+        {
+            ApprovalMessage = GogArchiveStrings.OriginalError + skipped;
+            if (GogArchivePublication.StorageFailure(ex) is { } storageFailure)
+                ApprovalMessage += Environment.NewLine + GogArchiveVolume.Message(storageFailure);
+        }
         finally
         {
             IsSavingApprovals = false;

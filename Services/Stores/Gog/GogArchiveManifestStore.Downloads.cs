@@ -302,12 +302,16 @@ internal sealed partial class GogArchiveManifestStore
             }
             finally
             {
-                if (!published && versions.ReadEntry(temporary, out _) == pending.Identity)
+                try
                 {
-                    foreach (var (name, identity) in created)
-                        pending.RemoveTemporary(name, identity);
-                    versions.RemoveEmptyChildDirectory(temporary, pending.Identity);
+                    if (!published && versions.ReadEntry(temporary, out _) == pending.Identity)
+                    {
+                        foreach (var (name, identity) in created)
+                            pending.RemoveTemporary(name, identity);
+                        versions.RemoveEmptyChildDirectory(temporary, pending.Identity);
+                    }
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
 
@@ -484,7 +488,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (!IsCurrentAssignment(archive, registered, assignment) ||
                     directory.ObserveFile(value.FileName) != expected)
                     throw new GogArchiveOfferChanged();
-            }, directory, confirmDurability: true);
+            }, directory);
         }
 
         void RequireCurrent()
@@ -525,14 +529,14 @@ internal sealed partial class GogArchiveManifestStore
                     GogArchiveManifestStatus.UnsupportedVersion or GogArchiveManifestStatus.ArchiveMismatch)
                     throw new IOException("The GOG archive backup is protected.");
                 Write(archive, GogArchiveManifest.BackupName, backup,
-                    JsonSerializer.SerializeToUtf8Bytes(snapshot.Document, JsonOptions), () => { }, confirmDurability: true);
+                    JsonSerializer.SerializeToUtf8Bytes(snapshot.Document, JsonOptions), () => { });
             }
             Write(archive, GogArchiveManifest.FileName, snapshot.PrimaryIdentity, bytes, () => { }, () =>
             {
                 verify();
                 if (ReadDocument(archive, GogArchiveManifest.FileName).Identity != snapshot.PrimaryIdentity)
                     throw new IOException("The GOG archive manifest changed during publication.");
-            }, confirmDurability: true);
+            });
         }
 
         async Task<GogArchiveReceiptPart> VerifyPartAsync(LinuxFileSystemHelper.DirectoryHandle location, int index)

@@ -120,7 +120,8 @@ internal sealed partial class GogArchiveManifestStore
         }
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException or EntryPointNotFoundException)
         {
-            return Result(GogArchiveRestoreStatus.Failed, published ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed);
+            return Result(GogArchiveRestoreStatus.Failed, published ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed)
+                with { StorageFailure = GogArchivePublication.StorageFailure(ex) };
         }
 
         GogArchiveRestoreResult Result(GogArchiveRestoreStatus status, GogArchiveRestoreOutcome outcome) =>

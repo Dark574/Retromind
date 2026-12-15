@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Serialization;
 using Retromind.Helpers;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -74,7 +75,8 @@ internal sealed record GogArchiveManifestSnapshot(GogArchiveManifestStatus Statu
 
 internal enum GogArchiveManifestWriteStatus { Saved, Stale, Busy, InvalidAssignment, Blocked, Failed, Uncertain }
 internal sealed record GogArchiveManifestWriteResult(GogArchiveManifestWriteStatus Status,
-    GogArchiveManifestSnapshot? Snapshot = null, LinuxFileSystemHelper.FileStamp? ManifestStamp = null);
+    GogArchiveManifestSnapshot? Snapshot = null, LinuxFileSystemHelper.FileStamp? ManifestStamp = null,
+    DownloadReason? StorageFailure = null);
 
 internal enum GogArchiveManifestCheckpoint
 {

@@ -211,7 +211,8 @@ internal sealed partial class GogArchiveManifestStore
 
             var found = new List<GogArchivePackageReceipt>();
             var issues = new List<GogArchiveReceiptIssue>();
-            ReadPackagesInDirectory(archive, assignment.RelativePath, found, issues, ct);
+            var observations = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
+            ReadPackagesInDirectory(archive, assignment.RelativePath, found, issues, ct, observations);
             if (issues.Count > 0)
                 return Outcome(GogArchiveAdoptionStatus.InvalidMetadata);
 
@@ -220,7 +221,10 @@ internal sealed partial class GogArchiveManifestStore
             if (previous != null)
             {
                 // In particular, finish a previous publication whose directory sync was uncertain.
-                directory.Flush();
+                var previousStamp = observations[assignment.RelativePath].Metadata
+                    .FirstOrDefault(observation => observation.Name == receipt.FileName)?.Stamp
+                    ?? throw new IOException("The archive package receipt is missing.");
+                SynchronizeExistingMetadata(directory, receipt.FileName, previousStamp);
                 archive.VerifyLease();
                 return new(assignment.ProductId, source, GogArchiveAdoptionStatus.AlreadyRecorded, previous);
             }

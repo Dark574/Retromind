@@ -87,6 +87,8 @@ public sealed partial class GogArchiveInventoryViewModel
             if (result is not { Status: GogArchiveManifestWriteStatus.Saved, Snapshot: { } latest })
             {
                 ImportStatus = GogArchiveStrings.Get("Write." + result.Status, result.Status.ToString());
+                if (result.StorageFailure is { } storageFailure)
+                    ImportStatus += " · " + GogArchiveVolume.Message(storageFailure);
                 return;
             }
 

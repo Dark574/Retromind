@@ -2302,7 +2302,9 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>The archive is still pending. The installer files were kept for retry.</value></data>
     <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Archiving is deferred. Assign an existing folder in the import wizard or confirm a new folder in the archive overview.</value></data>
     <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Another operation is using the GOG archive. You can try archiving again later.</value></data>
-    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>There is not enough space on the GOG archive drive.</value></data>
+    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>There is not enough space on the GOG archive drive. Make space and retry.</value></data>
+    <data name="Downloads.Reason.GogArchiveReadOnly" xml:space="preserve"><value>The GOG archive is read-only. Make the archive writable and retry.</value></data>
+    <data name="Downloads.Reason.GogArchiveIoError" xml:space="preserve"><value>An input/output error occurred on the GOG archive drive. Check the drive before retrying.</value></data>
     <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>The network request failed.</value></data>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Legendary output was shortened.</value></data>
     <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Epic installation metadata could not be checked.</value></data>
@@ -3736,7 +3738,7 @@ Keep all installer versions turns off automatic cleanup.</value>
     <value>Archive volume could not be confirmed.</value>
   </data>
   <data name="GogArchive.Cleanup.Run.PersistenceFailed" xml:space="preserve">
-    <value>Cleanup stopped. Progress could not be saved or verified.</value>
+    <value>Cleanup stopped because its progress could not be saved or verified. Check the drive’s free space, write access and health. Recheck the cleanup status before retrying.</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
     <value>Removal intent saved</value>

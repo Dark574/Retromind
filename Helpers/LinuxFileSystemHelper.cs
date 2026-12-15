@@ -77,7 +77,7 @@ internal static partial class LinuxFileSystemHelper
         };
         var fd = Open(path, noFollowNonblockingCloseOnExec | creation | ((int)access - 1), 384); // 0600
         if (fd < 0)
-            throw new IOException($"Could not open regular file '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            throw FileError($"Could not open regular file '{path}'", Marshal.GetLastPInvokeError());
 
         var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
         try
@@ -108,7 +108,7 @@ internal static partial class LinuxFileSystemHelper
         var error = Marshal.GetLastPInvokeError();
         if (error == 18) // EXDEV
             return false;
-        throw new IOException($"Could not rename '{source}' to '{destination}' (errno {error}).");
+        throw FileError($"Could not rename '{source}' to '{destination}'", error);
     }
 
     internal static void FlushDirectory(string path)
@@ -124,8 +124,10 @@ internal static partial class LinuxFileSystemHelper
     internal static void Synchronize(SafeFileHandle handle, string description)
     {
         if (Fsync(handle) != 0)
-            throw new IOException($"Could not synchronize {description} (errno {Marshal.GetLastPInvokeError()}).");
+            throw FileError($"Could not synchronize {description}", Marshal.GetLastPInvokeError());
     }
+
+    private static IOException FileError(string message, int errno) => new($"{message} (errno {errno}).", errno);
 
     internal static void Unlink(string path)
     {

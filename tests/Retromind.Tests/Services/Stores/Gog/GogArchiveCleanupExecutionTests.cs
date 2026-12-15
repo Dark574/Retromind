@@ -317,6 +317,45 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Theory]
+    [InlineData(GogArchiveManifestCheckpoint.BeforeRename, false)]
+    [InlineData(GogArchiveManifestCheckpoint.BeforeDirectorySync, true)]
+    public async Task ResultJournalFailureAfterUnlinkStopsTheRemainingInstallerParts(
+        object boundary, bool resultVisible)
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1", "original");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
+        var armed = false;
+        var fault = new GogArchiveManifestStore((step, name) =>
+        {
+            if (step == GogArchiveManifestCheckpoint.CleanupUnlinked)
+                armed = true;
+            if (armed && step == (GogArchiveManifestCheckpoint)boundary && name == old.FileName)
+                throw new IOException("Simulated EIO while publishing the cleanup result.", 5);
+        });
+        var completion = Completion(fixture.Settings, replacement, old);
+
+        Assert.Equal(GogArchiveCleanupRun.PersistenceFailed,
+            await fault.RunCleanupAsync(fixture.Settings, [completion], () => true));
+        var firstPart = fixture.PartPath(old);
+        var secondPart = Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath);
+        Assert.False(File.Exists(firstPart));
+        Assert.True(File.Exists(secondPart));
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+        var reopened = new GogArchiveManifestStore();
+        var visible = (await reopened.LoadOverviewAsync(fixture.Settings)).Receipts.Single(receipt => receipt.GenerationId == old.GenerationId);
+        Assert.Equal(resultVisible ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Pending,
+            Assert.Single(visible.Cleanup!.Steps).State);
+
+        Assert.Equal(GogArchiveCleanupRun.Finished, await reopened.RunCleanupAsync(fixture.Settings, [], () => true));
+        var journal = (await reopened.LoadOverviewAsync(fixture.Settings)).Receipts.Single(receipt => receipt.GenerationId == old.GenerationId).Cleanup!;
+        Assert.Equal(resultVisible ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain,
+            journal.Steps.Single(step => step.Index == 0).State);
+        Assert.Equal(!resultVisible, File.Exists(secondPart));
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+    }
+
+    [Theory]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupIntentSaved), true)]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupUnlinked), false)]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupDirectorySynced), false)]

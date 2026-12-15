@@ -132,7 +132,13 @@ public sealed partial class MetadataBackupService
                 temporaryEntry = opened;
                 await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, archiveCapture, cancellationToken).ConfigureAwait(false);
                 _checkpoint?.Invoke(MetadataBackupCheckpoint.BeforeFileSync, finalPath);
-                stream.Flush(flushToDisk: true);
+                if (archiveCapture.Data != null)
+                {
+                    stream.Flush();
+                    LinuxFileSystemHelper.Synchronize(stream.SafeFileHandle, "the metadata backup");
+                }
+                else
+                    stream.Flush(flushToDisk: true);
             }
 
             // Never publish a partially written or unreadable archive.

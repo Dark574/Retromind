@@ -453,13 +453,23 @@ installation requests automatic staging cleanup. A retry verifies and reuses mat
 parts already in the archive and copies only missing parts. A different existing package
 uses the existing conflict destination rules. The retry remains user-triggered.
 
-The Download Manager reports when archive durability could not be confirmed, and the
-installation log identifies files retained for archive retry. Choose **Retry** for a failed
-download job. For a retained installer from a direct installation, the existing archive-only
-retry appears when preparing that game or DLC again. Removing a queue entry keeps its
+The Download Manager reports insufficient archive space, a read-only archive, I/O errors
+and unconfirmed archive durability. Free space, restore write access or check the drive
+as indicated by the message. Choose **Retry** for a failed archive job once the original
+archive is available. If a direct game installation succeeded, the installation log
+identifies any retained installer files and pending archiving. The archive-only retry
+appears when preparing that game or DLC again. Removing a queue entry keeps protected
 installer files. Pending downloads can be discarded deliberately through the filesystem
-after closing Retromind. Queue files are below `State/Downloads/Gog` and direct installation
-staging is under the game's `.retromind-gog-installers` directory.
+after closing Retromind. Queued installer files are staged below `State/Downloads/Gog`.
+Direct installations stage installer files under the game's `.retromind-gog-installers`
+directory.
+
+Retromind publishes a new volume marker only after writing and synchronizing the complete
+file. Manifest changes and package receipts also require file and directory synchronization.
+A failure after an atomic rename can leave the complete metadata visible before its
+durability is confirmed. Reload the archive before retrying an assignment or opening a
+new metadata restore preview. A restore reports confirmed, uncertain and skipped entries
+separately and can end with only some entries restored.
 
 Successful file and directory synchronization depends on Linux, the filesystem and the
 device. ext4 supports this publication sequence on a correctly functioning local disk.
@@ -486,6 +496,8 @@ it checks the held file handle, synchronizes the source directory, and then dura
 records the result. A failure at any of these boundaries leaves the existing journal
 and remaining files available for inspection. Metadata restore retains confirmed and
 uncertain outcomes as history. It carries forward no executable deletion steps.
+If cleanup stops because progress could not be saved or verified, check the drive and
+use **Recheck cleanup status** before retrying.
 
 The archive can contain a separate hidden original-installer authority snapshot.
 Retromind saves it before changing affected approvals or publishing restored

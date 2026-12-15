@@ -271,7 +271,7 @@ internal sealed partial class GogArchiveManifestStore
         if (establishAuthority || archive.Directory.ObserveFile(OriginalAuthorityFile) != null)
             WriteAuthority(archive.Directory, bytes, () => { archive.VerifyLease(); CheckExpected(); });
         Write(archive, OriginalsFile, expected?.Identity, bytes, () => { }, CheckExpected,
-            archive.Directory, confirmDurability: true);
+            archive.Directory);
 
         void CheckExpected()
         {
@@ -304,7 +304,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             if (directory.ObserveFile(OriginalAuthorityFile) != expected)
                 throw new IOException("Original installer authority changed.");
-        }, publishNew: expected == null, confirmDurability: true);
+        }, publishNew: expected == null);
     }
 
     private void ProtectOriginalsBeforeMarkerRestore(LinuxFileSystemHelper.DirectoryHandle directory,

@@ -30,7 +30,7 @@ internal enum DownloadReason
     ItchExternalUnsafeAddress, ItchExternalBrowserRequired, ItchExternalUnsupportedArchive,
     ItchReplacementConflict, ItchTreeUnsupported, ItchTreeChanged, ItchLaunchChanged, ItchCommitPending, ItchSharedDirectory,
     ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict,
-    GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected
+    GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError
 }
 
 internal sealed record DownloadJob(

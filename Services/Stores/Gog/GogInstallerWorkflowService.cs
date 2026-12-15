@@ -222,7 +222,7 @@ public sealed class GogInstallerWorkflowService
                 archiveVolume = null;
             }
             archiveProblem = ex is GogArchiveVolumeException or GogArchivePublicationDeferred ? ex.Message
-                : GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified);
+                : GogArchiveVolume.Message(GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified);
             if (settings.KeepGogInstallers)
                 appendLog($"[Storage] {archiveProblem}");
         }
@@ -325,8 +325,7 @@ public sealed class GogInstallerWorkflowService
                     {
                         GogArchiveVolumeException volumeFailure => volumeFailure.Message,
                         GogArchivePublicationDeferred deferred => deferred.Message,
-                        GogInsufficientDiskSpaceException => GogArchiveVolume.Message(DownloadReason.ArchiveSpace),
-                        GogArchiveDurabilityException => GogArchiveVolume.Message(DownloadReason.GogArchiveDurabilityUnconfirmed),
+                        _ when GogArchivePublication.StorageFailure(ex) is { } storageFailure => GogArchiveVolume.Message(storageFailure),
                         _ => archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveTransferFailed)
                     };
                     var message = Strings.ResourceManager.GetString("Downloads.ArchivePendingFormat", Strings.Culture) ??

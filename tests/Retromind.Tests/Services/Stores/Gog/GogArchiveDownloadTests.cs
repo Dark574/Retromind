@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Downloads;
@@ -664,6 +665,49 @@ public sealed class GogArchiveDownloadTests
                 GogArchiveManifestTests.MountCommand("umount", target);
             GogArchiveManifestTests.MountCommand("umount", target);
         }
+    }
+
+    [Fact]
+    public async Task ReadOnlyReceiptRenameFailureResumesManagedMultipartPublication()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var target = root.CreateDirectory("backing");
+        root.CreateFile("backing/Game/user.txt", "keep");
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = target });
+        var store = new GogArchiveManifestStore();
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved,
+            (await store.SaveAsync(settings, await store.LoadAsync(settings), new("11", "Game", "Game"))).Status);
+        var destination = new GogArchiveDestination(settings, GogArchiveVolume.Validate(settings), new("11", "Game", null), null, "Game");
+        var files = new[] { root.CreateFile("staging/setup.exe", "exe"), root.CreateFile("staging/setup-1.bin", "bin") };
+        var package = new GogInstallerPackage("11", GogInstallPlatform.Windows, "Game", "1",
+            files.Select(file => new GogInstallerDownloadFile("", Path.GetFileName(file), 3)
+            {
+                Checksum = new(3, Md5(File.ReadAllText(file)))
+            }).ToArray()) { Language = "en", GroupId = "group" };
+        var download = new GogDownloadedInstallerPackage(root.GetPath("staging"), files[0], files);
+        var failed = false;
+        var interrupted = new GogArchiveManifestStore((step, name) =>
+        {
+            if (step != GogArchiveManifestCheckpoint.BeforeRename || !name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))
+                return;
+            failed = true;
+            throw new IOException("Simulated EROFS at the receipt rename boundary.", 30);
+        });
+        var error = await Assert.ThrowsAnyAsync<IOException>(() =>
+            interrupted.PublishDownloadAsync(destination, package, download, null, null, default));
+        Assert.True(failed);
+        Assert.Equal(DownloadReason.GogArchiveReadOnly, GogArchivePublication.StorageFailure(error));
+        Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts);
+        Assert.All(files, file => Assert.True(File.Exists(file)));
+        var alreadyPublished = Directory.GetFiles(root.GetPath("backing", "Game", "Versions"), "setup*", SearchOption.AllDirectories)
+            .ToDictionary(file => file, LinuxFileSystemHelper.ReadEntryIdentity);
+        Assert.Equal(files.Length, alreadyPublished.Count);
+
+        await store.PublishDownloadAsync(destination, package, download, null, null, default);
+        Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        Assert.All(alreadyPublished, entry => Assert.Equal(entry.Value, LinuxFileSystemHelper.ReadEntryIdentity(entry.Key)));
+        Assert.Equal("keep", File.ReadAllText(root.GetPath("backing", "Game", "user.txt")));
     }
 
     private static GogArchiveDownload Plan(Api api, DownloadSettings settings, string directory, string platform,

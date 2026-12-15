@@ -180,8 +180,9 @@ public sealed partial class GogArchiveInventoryViewModel
             if (_importPreview is { } preview && _manifest?.PrimaryIdentity != preview.Manifest.PrimaryIdentity)
                 ResetImportPreview();
             var outcome = GogArchiveStrings.Get("Write." + result.Status, result.Status.ToString());
-            ManifestStatus = result.Snapshot is { } found && result.Status != GogArchiveManifestWriteStatus.Saved
-                ? outcome + " · " + Describe(found) : outcome;
+            ManifestStatus = result.StorageFailure is { } storageFailure ? outcome + " · " + GogArchiveVolume.Message(storageFailure)
+                : result.Snapshot is { } found && result.Status != GogArchiveManifestWriteStatus.Saved
+                    ? outcome + " · " + Describe(found) : outcome;
             report?.Invoke(ManifestStatus);
         }
         finally { IsManifestBusy = false; }

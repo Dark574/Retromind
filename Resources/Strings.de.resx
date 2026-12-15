@@ -2304,7 +2304,9 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>Die Archivierung steht noch aus. Die Installer-Dateien bleiben für einen erneuten Versuch erhalten.</value></data>
     <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Die Archivierung wurde zurückgestellt. Weise im Importassistenten einen vorhandenen Ordner zu oder bestätige einen neuen Ordner in der Archivübersicht.</value></data>
     <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Ein anderer Vorgang verwendet das GOG-Archiv. Du kannst die Archivierung später erneut versuchen.</value></data>
-    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>Auf dem GOG-Archivdatenträger ist nicht genug Speicherplatz frei.</value></data>
+    <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>Auf dem GOG-Archivdatenträger ist nicht genug Speicherplatz frei. Schaffe Platz und versuche es erneut.</value></data>
+    <data name="Downloads.Reason.GogArchiveReadOnly" xml:space="preserve"><value>Das GOG-Archiv ist schreibgeschützt. Stelle die Schreibbarkeit wieder her und versuche es erneut.</value></data>
+    <data name="Downloads.Reason.GogArchiveIoError" xml:space="preserve"><value>Beim Zugriff auf das GOG-Archiv ist ein Ein-/Ausgabefehler aufgetreten. Prüfe den Datenträger, bevor du es erneut versuchst.</value></data>
     <data name="Downloads.Reason.NetworkFailure" xml:space="preserve"><value>Die Netzwerkanfrage ist fehlgeschlagen.</value></data>
     <data name="Downloads.LegendaryOutputTruncated" xml:space="preserve"><value>Die Legendary-Ausgabe wurde gekürzt.</value></data>
     <data name="Downloads.Reason.ProviderCheckFailed" xml:space="preserve"><value>Die Epic-Installationsdaten konnten nicht geprüft werden.</value></data>
@@ -3738,7 +3740,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
     <value>Das Archivmedium konnte nicht bestätigt werden.</value>
   </data>
   <data name="GogArchive.Cleanup.Run.PersistenceFailed" xml:space="preserve">
-    <value>Die Bereinigung wurde gestoppt. Der Fortschritt konnte nicht gespeichert oder überprüft werden.</value>
+    <value>Die Bereinigung wurde gestoppt, weil ihr Fortschritt nicht gespeichert oder überprüft werden konnte. Prüfe freien Speicherplatz, Schreibzugriff und Zustand des Datenträgers. Prüfe vor einem erneuten Versuch den Bereinigungsstatus.</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
     <value>Löschvorsatz gespeichert</value>

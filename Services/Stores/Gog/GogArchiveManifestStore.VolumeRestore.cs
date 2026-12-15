@@ -98,7 +98,7 @@ internal sealed partial class GogArchiveManifestStore
             var bytes = plan.Backup.Files.First(file => file.Path == target).Bytes;
             ProtectOriginalsBeforeMarkerRestore(directory, plan.Backup.Manifest.ArchiveId, VerifyTarget);
             WriteMetadata(directory, target, null, bytes, () => published = true, VerifyTarget,
-                ct.ThrowIfCancellationRequested, publishNew: true, confirmDurability: true);
+                ct.ThrowIfCancellationRequested, publishNew: true);
             if (directory.ObserveFile(target) is not { } marker ||
                 !ReadStableMetadata(directory, target, GogArchiveVolume.MarkerSize, marker).AsSpan().SequenceEqual(bytes))
                 throw new IOException("The restored archive volume marker could not be verified.");
@@ -120,7 +120,8 @@ internal sealed partial class GogArchiveManifestStore
         }
         catch (Exception ex) when (IsFileError(ex) || ex is JsonException or InvalidDataException)
         {
-            return Result(GogArchiveRestoreStatus.Failed, published ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed);
+            return Result(GogArchiveRestoreStatus.Failed, published ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed)
+                with { StorageFailure = GogArchivePublication.StorageFailure(ex) };
         }
 
         static GogArchiveRestoreResult Result(GogArchiveRestoreStatus status, GogArchiveRestoreOutcome outcome) =>

@@ -11,6 +11,28 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveManifestTests(ITestOutputHelper output)
 {
     [Fact]
+    public async Task RepeatedManifestAssignmentRequiresConfirmationOfTheVisiblePublication()
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateDirectory("archive", "Game");
+        var settings = Confirm(root);
+        var fail = true;
+        var store = new GogArchiveManifestStore((step, name) =>
+        {
+            if (fail && step == GogArchiveManifestCheckpoint.BeforeDirectorySync && name == GogArchiveManifest.FileName)
+                throw new IOException("Unable to synchronize the manifest directory.");
+        });
+        var assignment = new GogArchiveAssignment("123", "Game", "Game");
+        var initial = await store.LoadAsync(settings);
+        Assert.Equal(GogArchiveManifestWriteStatus.Uncertain, (await store.SaveAsync(settings, initial, assignment)).Status);
+        var visible = await store.LoadAsync(settings);
+        Assert.Equal(assignment, Assert.Single(visible.Assignments));
+        Assert.Equal(GogArchiveManifestWriteStatus.Uncertain, (await store.SaveAsync(settings, visible, assignment)).Status);
+        fail = false;
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings, visible, assignment)).Status);
+    }
+
+    [Fact]
     public async Task AssignmentsPersistAcrossInstancesAndKeepOnlyArchiveMetadata()
     {
         using var root = new TemporaryDirectory();

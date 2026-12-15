@@ -59,7 +59,7 @@ public sealed class GogArchiveBackupFailureTests
         var service = new MetadataBackupService(root.RootPath, archiveStore: store);
         var reviewed = await Review(fixture, backup);
         var result = await service.RestoreArchiveMetadataAsync(reviewed, fixture.Settings, packages.Select(file => file.Path).ToArray(), cancel.Token);
-        Assert.Equal(failure == "cancel" ? GogArchiveRestoreStatus.Cancelled : GogArchiveRestoreStatus.Finished, result.Status);
+        Assert.Equal(failure == "cancel" ? GogArchiveRestoreStatus.Cancelled : GogArchiveRestoreStatus.Failed, result.Status);
         Assert.Equal(GogArchiveRestoreOutcome.Restored, result.Entries[0].Outcome);
         Assert.Equal(failure == "cancel" ? GogArchiveRestoreOutcome.Cancelled : visible ? GogArchiveRestoreOutcome.Uncertain :
             GogArchiveRestoreOutcome.Failed, result.Entries[1].Outcome);

@@ -215,7 +215,17 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 if (Validate(archive, next) != GogArchiveManifestStatus.Ready)
                     return new(GogArchiveManifestWriteStatus.InvalidAssignment);
                 if (current.Document != null && current.Assignments.SequenceEqual(next.Assignments))
+                {
+                    primaryPublished = true;
+                    var visibleStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+                    if (visibleStamp == null || visibleStamp.Value.Identity != current.PrimaryIdentity)
+                        return new(GogArchiveManifestWriteStatus.Stale);
+                    SynchronizeExistingMetadata(archive.Directory, GogArchiveManifest.FileName, visibleStamp.Value);
+                    archive.VerifyLease();
+                    if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != visibleStamp || !SameSnapshot(Read(archive), current))
+                        return new(GogArchiveManifestWriteStatus.Stale);
                     return new(GogArchiveManifestWriteStatus.Saved, current);
+                }
             }
 
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
@@ -265,7 +275,8 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         catch (Exception ex) when (IsFileError(ex))
         {
             return new(primaryPublished ? GogArchiveManifestWriteStatus.Uncertain : GogArchiveManifestWriteStatus.Failed,
-                primaryPublished ? null : new GogArchiveManifestSnapshot(StatusFor(ex)));
+                primaryPublished ? null : new GogArchiveManifestSnapshot(StatusFor(ex)),
+                StorageFailure: GogArchivePublication.StorageFailure(ex));
         }
     }
 
@@ -338,13 +349,29 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
         byte[] bytes, Action published, Action? verifyAssignment = null,
-        LinuxFileSystemHelper.DirectoryHandle? destination = null, bool confirmDurability = false) =>
+        LinuxFileSystemHelper.DirectoryHandle? destination = null) =>
         WriteMetadata(destination ?? archive.Directory, target, expected, bytes, published, archive.VerifyLease,
-            verifyAssignment, publishNew: destination != null && expected == null, confirmDurability: confirmDurability);
+            verifyAssignment, publishNew: destination != null && expected == null);
+
+    internal void PublishNewVolumeMarker(LinuxFileSystemHelper.DirectoryHandle directory, byte[] bytes, Action verify) =>
+        WriteMetadata(directory, GogArchiveVolume.MarkerName, null, bytes, () => { }, verify, publishNew: true);
+
+    private void SynchronizeExistingMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string name,
+        LinuxFileSystemHelper.FileStamp stamp)
+    {
+        using var file = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
+        if (directory.ObserveOpenedFile(file) != stamp)
+            throw new IOException("Archive metadata changed before synchronization.");
+        GogArchivePublication.FlushFile(file, name, null);
+        checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeDirectorySync, name);
+        directory.Flush();
+        if (directory.ObserveFile(name) != stamp)
+            throw new IOException("Archive metadata changed during synchronization.");
+    }
 
     private void WriteMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string target,
         LinuxFileSystemHelper.EntryIdentity? expected, byte[] bytes, Action published, Action verifyLease,
-        Action? verifyAssignment = null, bool publishNew = false, bool confirmDurability = false)
+        Action? verifyAssignment = null, bool publishNew = false)
     {
         var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
         LinuxFileSystemHelper.EntryIdentity? created = null;
@@ -357,10 +384,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 created = identity;
                 stream.Write(bytes);
                 checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, target);
-                if (confirmDurability)
-                    GogArchivePublication.FlushFile(stream, target, null);
-                else
-                    stream.Flush(flushToDisk: true);
+                GogArchivePublication.FlushFile(stream, target, null);
             }
 
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);

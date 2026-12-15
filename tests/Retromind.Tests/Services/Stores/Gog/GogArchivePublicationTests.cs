@@ -136,8 +136,12 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.Equal(GogStagingCleanupStatus.Retained, (await installer.DeleteInstalledQueuedStagingAsync(package)).Status);
     }
 
-    [Fact]
-    public async Task OfflineQueueRestartsAfterASyncFailureAndReusesVerifiedStagingWithoutDownloading()
+    [Theory]
+    [InlineData(0, DownloadReason.GogArchiveDurabilityUnconfirmed)]
+    [InlineData(5, DownloadReason.GogArchiveIoError)]
+    [InlineData(28, DownloadReason.ArchiveSpace)]
+    [InlineData(30, DownloadReason.GogArchiveReadOnly)]
+    public async Task OfflineQueueRestartsAfterASyncFailureAndReusesVerifiedStagingWithoutDownloading(int errno, object reason)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -156,13 +160,14 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         original.ArchivePublicationCheckpoint = (step, _) =>
         {
             if (step == GogArchivePublicationStep.SyncDirectory)
-                throw new IOException("Simulated archive directory sync failure.");
+                throw errno == 0 ? new IOException("Simulated archive directory sync failure.")
+                    : new IOException("Simulated native archive directory sync failure.", errno);
         };
         var job = new DownloadJob(Guid.NewGuid(), "fixture", DownloadStore.Gog, DownloadKind.OfflineInstaller, "",
             false, false, false, DownloadState.Queued, StoreGameId: "123", Platform: "linux");
         var first = await Run(original, job);
         Assert.Equal(DownloadState.Failed, first.State);
-        Assert.Equal(DownloadReason.GogArchiveDurabilityUnconfirmed, first.Reason);
+        Assert.Equal(reason, first.Reason);
         Assert.True(first.PayloadReady);
         Assert.NotNull(first.PayloadRevision);
         var package = (await original.ResolveInstallerPackageAsync("123", GogInstallPlatform.Linux, default))!;
@@ -257,11 +262,51 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         if (!volatileStorage)
             GogArchiveManifestTests.MountCommand("mount", "-o", "remount,bind,ro", archive);
 
-        await Assert.ThrowsAnyAsync<IOException>(() => GogInstallerArchive.PublishAsync(fixture.Archive,
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => GogInstallerArchive.PublishAsync(fixture.Archive,
             fixture.Package, fixture.Staged, default, volume));
         Assert.All(fixture.Staged.DownloadedFiles, path => Assert.True(File.Exists(path)));
         Assert.True(GogInstallerPayload.HasArchiveRetry(fixture.Stage));
         Assert.False(GogInstallerArchive.HasFlatPackageMarker(fixture.Archive, fixture.Package));
+        if (!volatileStorage)
+        {
+            Assert.Equal(DownloadReason.GogArchiveReadOnly, GogArchivePublication.StorageFailure(error));
+            GogArchiveManifestTests.MountCommand("mount", "-o", "remount,bind,rw", archive);
+            using var http = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("No HTTP expected.")));
+            var installer = CreateService(http);
+            await installer.ArchivePackageAsync(fixture.Package, fixture.Archive, fixture.Staged, default,
+                releaseQueueStaging: true, archiveVolume: volume);
+            Assert.True(GogInstallerArchive.HasFlatPackageMarker(fixture.Archive, fixture.Package));
+            Assert.False(GogInstallerPayload.HasArchiveRetry(fixture.Stage));
+        }
+    }
+
+    [Fact]
+    public async Task PrivateMount_ReadOnlyTransitionDuringMultipartCopyKeepsTheStaging()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var fixture = await PublicationFixture.CreateAsync(3);
+        var archive = Directory.CreateDirectory(fixture.Volume.Root).FullName;
+        using var mount = new MountedFixture(archive, null, fixture.Root.CreateDirectory("mount-source"));
+        var volume = GogArchiveVolume.Validate(GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = archive }));
+        var copied = 0;
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => GogInstallerArchive.PublishAsync(fixture.Archive,
+            fixture.Package, fixture.Staged, default, volume, checkpoint: (step, _) =>
+            {
+                if (step == GogArchivePublicationStep.CopyFile && ++copied == 2)
+                    GogArchiveManifestTests.MountCommand("mount", "-o", "remount,bind,ro", archive);
+            }));
+        Assert.Equal(2, copied);
+        Assert.Equal(DownloadReason.GogArchiveReadOnly, GogArchivePublication.StorageFailure(error));
+        Assert.True(GogInstallerPayload.HasArchiveRetry(fixture.Stage));
+        Assert.All(fixture.Staged.DownloadedFiles, path => Assert.True(File.Exists(path)));
+        Assert.False(GogInstallerArchive.HasFlatPackageMarker(fixture.Archive, fixture.Package));
+
+        GogArchiveManifestTests.MountCommand("mount", "-o", "remount,bind,rw", archive);
+        using var http = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("No HTTP expected.")));
+        await CreateService(http).ArchivePackageAsync(fixture.Package, fixture.Archive, fixture.Staged, default,
+            releaseQueueStaging: true, archiveVolume: volume);
+        Assert.True(GogInstallerArchive.HasFlatPackageMarker(fixture.Archive, fixture.Package));
+        Assert.False(Directory.Exists(fixture.Stage));
     }
 
     private sealed class PublicationFixture(TemporaryDirectory root, EnvironmentVariableScope environment,

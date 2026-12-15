@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Retromind.Helpers;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services;
@@ -51,4 +52,4 @@ internal sealed record GogArchiveRestorePlan(GogArchiveBackupData Backup, GogArc
 internal sealed record PreparedArchiveRestore(string BackupPath, string IndexSha256, GogArchiveRestorePlan Plan);
 internal sealed record GogArchiveRestoredEntry(string Key, GogArchiveRestoreOutcome Outcome);
 internal sealed record GogArchiveRestoreResult(GogArchiveRestoreStatus Status, IReadOnlyList<GogArchiveRestoredEntry> Entries,
-    string? QuarantinePath = null);
+    string? QuarantinePath = null, DownloadReason? StorageFailure = null);

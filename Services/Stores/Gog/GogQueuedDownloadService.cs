@@ -207,9 +207,10 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         {
             return await RetainedPayloadAsync(DownloadState.Failed, ex.Reason).ConfigureAwait(false);
         }
-        catch (GogArchiveDurabilityException)
+        catch (GogArchiveDurabilityException ex)
         {
-            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.GogArchiveDurabilityUnconfirmed).ConfigureAwait(false);
+            return await RetainedPayloadAsync(DownloadState.Failed,
+                GogArchivePublication.StorageFailure(ex) ?? DownloadReason.GogArchiveDurabilityUnconfirmed).ConfigureAwait(false);
         }
         catch (GogInsufficientDiskSpaceException)
         {
@@ -219,11 +220,13 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         }
         catch (Exception ex) when (publishing && ex is IOException or UnauthorizedAccessException)
         {
-            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveTransferFailed).ConfigureAwait(false);
+            return await RetainedPayloadAsync(DownloadState.Failed,
+                GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveTransferFailed).ConfigureAwait(false);
         }
-        catch (IOException) when (archiveVolume != null && archive == null)
+        catch (IOException ex) when (archiveVolume != null && archive == null)
         {
-            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.ArchiveVolumeUnverified).ConfigureAwait(false);
+            return await RetainedPayloadAsync(DownloadState.Failed,
+                GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified).ConfigureAwait(false);
         }
 
         async Task<DownloadOutcome?> PrepareArchiveAsync()

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -211,6 +212,7 @@ internal sealed partial class GogArchiveManifestStore
         HashSet<string> selected, CancellationToken ct)
     {
         var results = new List<GogArchiveRestoredEntry>();
+        DownloadReason? storageFailure = null;
         var reviewed = plan.Entries.Where(row => row.CanSelect && selected.Contains(row.Key)).ToArray();
         var emergency = selected.Contains(GogArchiveEmergencyReview.EntryKey);
         var volumeMarker = selected.Contains(RestoreVolumeMarkerKey);
@@ -287,6 +289,7 @@ internal sealed partial class GogArchiveManifestStore
                 }
                 catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException)
                 {
+                    storageFailure = GogArchivePublication.StorageFailure(ex);
                     results.AddRange(missingAssignments.Concat(missingIgnores).Select(row => new GogArchiveRestoredEntry(row.Key,
                         visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed)));
                     return Finish(GogArchiveRestoreStatus.Failed);
@@ -336,9 +339,13 @@ internal sealed partial class GogArchiveManifestStore
                 catch (Exception ex) when (IsFileError(ex) || ex is EntryPointNotFoundException or InvalidDataException)
                 {
                     results.Add(new(row.Key, visible ? GogArchiveRestoreOutcome.Uncertain : GogArchiveRestoreOutcome.Failed));
+                    storageFailure = GogArchivePublication.StorageFailure(ex);
+                    if (storageFailure != null)
+                        return Finish(GogArchiveRestoreStatus.Failed);
                 }
             }
-            return Finish(GogArchiveRestoreStatus.Finished);
+            return Finish(results.Any(result => result.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain)
+                ? GogArchiveRestoreStatus.Failed : GogArchiveRestoreStatus.Finished);
 
             bool DirectoryStillReviewed(string path, bool mayBeMissing = false) =>
                 plan.Directories.TryGetValue(path, out var reviewedDirectory) &&
@@ -362,14 +369,18 @@ internal sealed partial class GogArchiveManifestStore
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Finish(GogArchiveRestoreStatus.Cancelled); }
-        catch (Exception ex) when (IsFileError(ex)) { return Finish(GogArchiveRestoreStatus.Failed); }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            storageFailure = GogArchivePublication.StorageFailure(ex);
+            return Finish(GogArchiveRestoreStatus.Failed);
+        }
 
         GogArchiveRestoreResult Finish(GogArchiveRestoreStatus status)
         {
             var processed = results.Select(result => result.Key).ToHashSet(StringComparer.Ordinal);
             results.AddRange(reviewed.Where(row => !processed.Contains(row.Key)).Select(row => new GogArchiveRestoredEntry(row.Key,
                 status == GogArchiveRestoreStatus.Cancelled ? GogArchiveRestoreOutcome.Cancelled : GogArchiveRestoreOutcome.Skipped)));
-            return new(status, results);
+            return new(status, results, StorageFailure: storageFailure);
         }
     }
 

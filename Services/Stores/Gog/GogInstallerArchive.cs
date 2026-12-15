@@ -338,8 +338,12 @@ internal static class GogInstallerArchive
                 }
                 finally
                 {
-                    if (created is { } identity && final.ReadEntry(pending, out _) == identity)
-                        final.RemoveTemporary(pending, identity);
+                    try
+                    {
+                        if (created is { } identity && final.ReadEntry(pending, out _) == identity)
+                            final.RemoveTemporary(pending, identity);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 }
             }
         }
@@ -480,8 +484,12 @@ internal static class GogInstallerArchive
         }
         finally
         {
-            if (created != null && EnsureSafeFile(temporary) == created)
-                File.Delete(temporary);
+            try
+            {
+                if (created != null && EnsureSafeFile(temporary) == created)
+                    File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
