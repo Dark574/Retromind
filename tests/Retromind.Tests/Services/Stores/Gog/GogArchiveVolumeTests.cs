@@ -109,7 +109,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         await File.WriteAllTextAsync(Path.Combine(root.CreateDirectory("archive-mountpoint", "Offline"), "sentinel"), "lower");
         using var environment = new EnvironmentVariableScope(("APPIMAGE", Path.Combine(data, "Retromind.AppImage")));
 
-        using var external = new MountedFixture(original, "tmpfs", "none");
+        using var external = new MountedFixture(original, null, root.CreateDirectory("original-backing"));
         using var wrong = new MountedFixture(replacement, "tmpfs", "none");
         Directory.CreateDirectory(Path.Combine(original, "Offline"));
         Directory.CreateDirectory(Path.Combine(replacement, "Offline"));

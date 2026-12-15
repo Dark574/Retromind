@@ -430,6 +430,41 @@ checks continue to use their strict file stamp comparisons. The cleanup decision
 own serialization and authority checks.
 [Recorded installer stamps](../Services/Stores/Gog/GogArchiveRecordedFileStamp.cs) · [Local archive check](../Services/Stores/Gog/GogArchiveManifestStore.LocalCheck.cs) · [Restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
 
+### Durable publication and retained staging
+
+The shared installer archive publishes verified packages before it releases the download
+copy. In a flat archive, Retromind writes and synchronizes the missing installer parts,
+verifies them, and moves their final names into place without replacing existing files.
+It synchronizes the directory entries, writes or checks the package marker and local
+payload receipt as applicable, and synchronizes the archive path again. The sync includes
+the game directory, a conflict generation and its `Versions` parent when used, and the
+ancestors up to the mount boundary. A verified existing package passes the same durability
+check before it can stand in for staging. The managed archive retains its generation and
+receipt workflow.
+
+An archiving failure keeps the verified installer copy in staging. The retry marker
+protects that directory even when the app restarts, the queue entry is removed, or a later
+installation requests automatic staging cleanup. A retry verifies and reuses matching
+parts already in the archive and copies only missing parts. A different existing package
+uses the existing conflict destination rules. The retry remains user-triggered.
+
+The Download Manager reports when archive durability could not be confirmed, and the
+installation log identifies files retained for archive retry. Choose **Retry** for a failed
+download job. For a retained installer from a direct installation, the existing archive-only
+retry appears when preparing that game or DLC again. Removing a queue entry keeps its
+installer files. Pending downloads can be discarded deliberately through the filesystem
+after closing Retromind. Queue files are below `State/Downloads/Gog` and direct installation
+staging is under the game's `.retromind-gog-installers` directory.
+
+Successful file and directory synchronization depends on Linux, the filesystem and the
+device. ext4 supports this publication sequence on a correctly functioning local disk.
+Other local filesystems and external drives must honor the same operations. Known volatile
+filesystems, errors from read-only targets and unsupported sync operations leave staging
+protected. Network storage depends on the client and server honoring flush requests.
+These checks do not protect against hardware failure. A killed process may leave an
+unpublished `.incoming-*` directory. Retromind reuses verified final files and leaves
+unconfirmed temporary directories alone.
+
 ### Installer sets and completed original removals
 
 The local check reports one candidate for an installer and its unambiguously named BIN parts in the

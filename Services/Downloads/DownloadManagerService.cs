@@ -1094,6 +1094,8 @@ public sealed class DownloadManagerService
             });
             finished = ApplyAutomaticUpdateExclusion(ApplyDownloadPayload(finished, outcome));
             finished = finished with { RetryAt = outcome.RetryAt };
+            if (job.Store == DownloadStore.Gog && active.Installing && outcome.GogArchivePendingAfterInstall is { } archivePending)
+                finished = finished with { GogArchivePendingAfterInstall = archivePending };
 
             if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
                 active.InterruptedJob == null && applied.ItemId == job.ItemId && applied.Store == job.Store &&

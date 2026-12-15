@@ -329,23 +329,31 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             : Job.RepairRequested ? Retromind.Resources.DownloadStrings.Repair
                 : Job.InstallRequested || Job.Kind == DownloadKind.Installation ? Retromind.Resources.DownloadStrings.Install
                 : T("Downloads.Update", "Update");
-        public string Status => T("Downloads.State." + Job.State, Job.State.ToString());
+        public string Status => Job is { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
+            State: DownloadState.Completed, Reason: DownloadReason.None, GogArchivePendingAfterInstall: false }
+            ? T("Downloads.Gog.Archived", "Archived") : T("Downloads.State." + Job.State, Job.State.ToString());
         public string? Reason
         {
             get
             {
                 if (Job.Reason == DownloadReason.None)
-                    return null;
+                    return Job.GogArchivePendingAfterInstall
+                        ? T("Downloads.Gog.ArchivePendingAtCompletion", "Archiving was still pending when this installation finished. The installer files were kept for retry.")
+                        : null;
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
-                return Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
+                if (Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
-                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy
-                    ? string.Format(CultureInfo.CurrentCulture,
-                        T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason)
-                    : reason;
+                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed)
+                    reason = string.Format(CultureInfo.CurrentCulture,
+                        T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason);
+                if (Job.Reason is DownloadReason.GogArchiveDurabilityUnconfirmed or DownloadReason.GogArchiveStagingProtected &&
+                    GogInstallerArchive.GetKnownStagingDirectory(Job) is { } path)
+                    reason += "\n" + string.Format(CultureInfo.CurrentCulture,
+                        T("Downloads.Gog.ArchiveStagingPath", "Installer download directory: {0}"), path);
+                return reason;
             }
         }
         public bool IsActive => Job.State is DownloadState.Installing or DownloadState.Downloading;

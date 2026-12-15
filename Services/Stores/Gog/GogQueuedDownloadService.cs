@@ -152,7 +152,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             var space = GogInstallSpaceService.Assess(package, staging, staging);
             if (space.Status is GogInstallSpaceStatus.InsufficientForDownload or GogInstallSpaceStatus.FreeSpaceUnavailable)
                 return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace).ConfigureAwait(false);
-            if (archive != null && space.InstallerBytes is > 0 &&
+            if (registeredArchive != null && archive != null && space.InstallerBytes is > 0 &&
                 !GogInstallSpaceService.CanFitAdditionalCopy(staging, archive, space, archiveVolume))
                 return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.ArchiveSpace).ConfigureAwait(false);
 
@@ -207,6 +207,10 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         {
             return await RetainedPayloadAsync(DownloadState.Failed, ex.Reason).ConfigureAwait(false);
         }
+        catch (GogArchiveDurabilityException)
+        {
+            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.GogArchiveDurabilityUnconfirmed).ConfigureAwait(false);
+        }
         catch (GogInsufficientDiskSpaceException)
         {
             return publishing
@@ -234,15 +238,17 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             if (legacyArchive != null)
                 GogInstallerArchive.EnsureSeparateFromInstallation(legacyArchive, installPath);
             archiveVolume.VerifyPath(archive);
+            publishing = true;
+            var retainedPayload = pendingPayload ?? GogInstallerPayload.ReadArchiveRetryRevision(staging);
             var existing = await installer.FindVerifiedArchiveAsync(package, archive, legacyArchive, ct,
-                pendingPayload, archiveVolume, registeredArchive).ConfigureAwait(false);
+                retainedPayload, archiveVolume, registeredArchive, confirmDurability: registeredArchive == null).ConfigureAwait(false);
             if (existing == null && registeredArchive != null && order == null)
             {
                 var previous = GogInstallerArchive.GetPackageDirectory(request.Settings, package, gameTitle: gameTitle);
                 GogInstallerArchive.EnsureSeparateFromInstallation(previous, installPath);
                 if (previous != archive)
                     existing = await installer.FindVerifiedArchiveAsync(package, previous, null, ct,
-                        pendingPayload, archiveVolume).ConfigureAwait(false);
+                        retainedPayload, archiveVolume).ConfigureAwait(false);
             }
             if (existing is { } verified)
             {
@@ -260,15 +266,17 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         installAuthorization: request.Job.ArchiveInstallAuthorization)
                         .ConfigureAwait(false);
                 }
+                await installer.ReleaseConfirmedQueuedArchiveAsync(package, verified.PayloadRevision).ConfigureAwait(false);
                 return Ready(offlineOnly, revision, verified.PayloadRevision, offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null);
             }
+            publishing = false;
             return null;
         }
 
         Task<GogDownloadedInstallerPackage> PrepareDownloadAsync() => installer.DownloadInstallerPackageAsync(package,
             staging, new TransferProgress(request.Progress), limiter, null, ct, archiveDirectory: archive ?? readOnlyArchive,
             legacyArchiveDirectory: legacyArchive, preparedPayloadRevision: pendingPayload, archiveVolume: archiveVolume,
-            registeredArchive: registeredArchive);
+            registeredArchive: registeredArchive, protectArchiveStaging: offlineOnly || request.Settings.KeepGogInstallers);
 
         void DeferArchive(GogArchivePublicationDeferred ex)
         {
@@ -299,7 +307,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         async Task<DownloadOutcome> RetainedPayloadAsync(DownloadState state, DownloadReason reason)
         {
             var payload = GogInstallerFingerprint.HasProviderIdentity(package) ? revision
-                : downloaded?.LocalPayload?.Revision ?? pendingPayload;
+                : downloaded?.LocalPayload?.Revision ?? pendingPayload ?? GogInstallerPayload.ReadArchiveRetryRevision(staging);
             var available = false;
             try
             {

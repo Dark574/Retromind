@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using Retromind.Helpers;
+
+namespace Retromind.Services.Stores.Gog;
+
+internal enum GogArchivePublicationStep { CopyFile, SyncFile, PartPublished, MetadataPublished, SyncDirectory, Durable, ReleasingStaging }
+
+internal sealed class GogArchiveDurabilityException(Exception inner)
+    : IOException("The installer archive publication could not be durably synchronized.", inner);
+
+internal static class GogArchivePublication
+{
+    internal static void FlushFile(FileStream file, string path, Action<GogArchivePublicationStep, string>? checkpoint)
+    {
+        try
+        {
+            checkpoint?.Invoke(GogArchivePublicationStep.SyncFile, path);
+            file.Flush(flushToDisk: true);
+        }
+        catch (IOException ex) { throw new GogArchiveDurabilityException(ex); }
+    }
+
+    internal static void FlushDirectories(string path, LinuxFileSystemHelper.EntryIdentity expected, CancellationToken ct,
+        Action<GogArchivePublicationStep, string>? checkpoint = null, GogArchiveVolume? volume = null,
+        bool requirePersistent = true)
+    {
+        volume?.VerifyPath(path);
+        var directories = new List<(string Path, LinuxFileSystemHelper.EntryIdentity Entry)>();
+        var current = path;
+        var entry = expected;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            directories.Add((current, entry));
+            using (var directory = new LinuxFileSystemHelper.DirectoryHandle(current, entry))
+            {
+                try
+                {
+                    if (requirePersistent && directory.IsVolatileFileSystem())
+                        throw new IOException("The archive filesystem does not survive a restart.");
+                    checkpoint?.Invoke(GogArchivePublicationStep.SyncDirectory, current);
+                    directory.Flush();
+                }
+                catch (IOException ex) { throw new GogArchiveDurabilityException(ex); }
+            }
+            if (Path.GetDirectoryName(current) is not { } parent)
+                break;
+            if (LinuxFileSystemHelper.ReadEntryIdentity(parent) is not { IsDirectory: true } parentEntry)
+                throw new IOException("An archive parent directory disappeared.");
+            // A mount's directory entry belongs to the mounted filesystem. The parent
+            // on the other side of the mount does not publish any of its descendants.
+            if (parentEntry.MountId != expected.MountId)
+                break;
+            current = parent;
+            entry = parentEntry;
+        }
+
+        volume?.VerifyPath(path);
+        foreach (var directory in directories)
+            if (LinuxFileSystemHelper.ReadEntryIdentity(directory.Path) != directory.Entry)
+                throw new IOException("An archive directory changed during publication.");
+    }
+}

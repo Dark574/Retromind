@@ -234,6 +234,8 @@ internal sealed partial class GogArchiveManifestStore
         }
         using var versions = directory.ReadEntry(VersionsDirectoryName, out _) is { } versionsEntry
             ? directory.OpenChildDirectory(VersionsDirectoryName, versionsEntry) : directory.CreateChildDirectory(VersionsDirectoryName);
+        if (directory.IsVolatileFileSystem())
+            throw new GogArchiveDurabilityException(new IOException("The archive filesystem does not survive a restart."));
         var generation = PublishedGenerationName(package.GameId, package.Platform, package.Version, payload.Revision);
         var source = FromDirectory(FromDirectory(assignment.RelativePath, VersionsDirectoryName), generation);
         var provider = GogInstallerFingerprint.HasProviderIdentity(package) &&
@@ -307,7 +309,7 @@ internal sealed partial class GogArchiveManifestStore
         final.Flush();
         versions.Flush();
         directory.Flush();
-        archive.Directory.Flush();
+        GogArchivePublication.FlushDirectories(archive.Root, archive.Directory.Identity, ct, volume: destination.Volume);
 
         if (!assignment.HasDirectoryScope)
         {
@@ -531,6 +533,8 @@ internal sealed partial class GogArchiveManifestStore
                     Convert.ToHexString(await MD5.HashDataAsync(stream, ct).ConfigureAwait(false)) != part.Checksum!.Md5)
                     throw new GogInstallerChecksumException("The copied installer part failed GOG verification.", true);
             }
+            if (existingGeneration != null)
+                GogArchivePublication.FlushFile(stream, name, null);
             if (location.ObserveFile(name) != before)
                 throw new IOException("An installer part changed during verification.");
             return new(name, expected.Size, expected.Sha256, provider ? part.Checksum!.Md5 : null,

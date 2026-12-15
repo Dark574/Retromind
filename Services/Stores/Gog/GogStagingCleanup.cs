@@ -17,6 +17,8 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 throw new IOException("The staging directory path contains a symbolic link.");
             if (LinuxFileSystemHelper.ReadEntryIdentity(path) == null)
                 return new(path, GogStagingCleanupStatus.Missing);
+            if (GogInstallerPayload.HasArchiveRetry(path))
+                return new(path, GogStagingCleanupStatus.Retained);
             if (expected is { } directory)
             {
                 if (!FileSystemPathIdentity.Equals(path, directory.Path))

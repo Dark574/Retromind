@@ -11,6 +11,7 @@ using Avalonia.Platform.Storage;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
@@ -41,7 +42,7 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal readonly record struct GogInstallationResult(
-        GogInstallationPhase Phase, InstalledGameVersion? Installation = null)
+        GogInstallationPhase Phase, InstalledGameVersion? Installation = null, bool ArchivePending = false)
     {
         internal bool IsPhysicallyApplied => Phase is GogInstallationPhase.SavePending or GogInstallationPhase.Confirmed;
     }
@@ -559,10 +560,10 @@ internal sealed partial class DesktopGogWorkflow
                 if (!saved)
                 {
                     AppendProcessLog(progressLogVm, OperationSavePendingMessage());
-                    return new(GogInstallationPhase.SavePending, installation);
+                    return new(GogInstallationPhase.SavePending, installation, workflowResult.ArchivePending);
                 }
 
-                confirmedResult = new(GogInstallationPhase.Confirmed, installation);
+                confirmedResult = new(GogInstallationPhase.Confirmed, installation, workflowResult.ArchivePending);
                 if (!workflowResult.ArchivePending)
                 {
                     if (installation == null)
@@ -577,6 +578,9 @@ internal sealed partial class DesktopGogWorkflow
                 AppendProcessLog(progressLogVm, workflowResult.PackageFilesVerified == false
                     ? T("Gog.Install.SuccessUnverified", "Installation completed. File integrity was not verified.")
                     : T("Gog.Install.Success", "Installation completed."));
+                if (workflowResult.ArchivePending)
+                    AppendProcessLog(progressLogVm, GogArchiveStrings.Get("Publication.InstallationArchivePending",
+                        "The archive is still pending. The installer files were kept for retry."));
 
                 if (installedDlcsToReapply.Length > 0)
                 {

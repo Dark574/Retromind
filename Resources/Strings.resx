@@ -2292,6 +2292,14 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>The GOG archive is on a different drive than the confirmed target.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Download settings.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>The verified GOG installer could not be copied to the archive.</value></data>
+    <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Durable storage in the GOG archive could not be confirmed. Retry archiving when the destination is available and writable.</value></data>
+    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>The download directory contains a protected installer from a pending archive operation. The files are retained.</value></data>
+    <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archived</value></data>
+    <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Archiving was still pending when this installation finished. The installer files were kept for retry.</value></data>
+    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer download directory: {0}</value></data>
+    <data name="GogArchive.Publication.ProviderVerified" xml:space="preserve"><value>Installer download complete. GOG checksums match.</value></data>
+    <data name="GogArchive.Publication.LocallyVerified" xml:space="preserve"><value>Installer download complete. Local SHA-256 evidence recorded.</value></data>
+    <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>The archive is still pending. The installer files were kept for retry.</value></data>
     <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Archiving is deferred. Assign an existing folder in the import wizard or confirm a new folder in the archive overview.</value></data>
     <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Another operation is using the GOG archive. You can try archiving again later.</value></data>
     <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>There is not enough space on the GOG archive drive.</value></data>

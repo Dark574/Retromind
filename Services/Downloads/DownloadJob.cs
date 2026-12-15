@@ -29,7 +29,8 @@ internal enum DownloadReason
     ItchRunnerUnavailable, ItchLaunchChoice, ItchLocalSourceUnavailable, ItchLocalSourceChanged,
     ItchExternalUnsafeAddress, ItchExternalBrowserRequired, ItchExternalUnsupportedArchive,
     ItchReplacementConflict, ItchTreeUnsupported, ItchTreeChanged, ItchLaunchChanged, ItchCommitPending, ItchSharedDirectory,
-    ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict
+    ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict,
+    GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected
 }
 
 internal sealed record DownloadJob(
@@ -47,7 +48,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledArchiveGeneration = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchDownloadPlan? Itch = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ItchCommitStarted = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveFirstStartConsent = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveFirstStartConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogArchivePendingAfterInstall = false)
 {
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
@@ -81,7 +83,7 @@ internal readonly record struct DownloadProgress(long Bytes, long? Total, double
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
-    DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null);
+    DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null, bool? GogArchivePendingAfterInstall = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.

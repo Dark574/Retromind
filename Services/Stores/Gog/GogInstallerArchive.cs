@@ -100,7 +100,7 @@ internal static class GogInstallerArchive
         return false;
     }
 
-    private static string GetFlatPackageMarker(string directory, GogInstallerPackage package) =>
+    internal static string GetFlatPackageMarker(string directory, GogInstallerPackage package) =>
         Path.Combine(directory, FlatPackageMarkerPrefix + GetPackageKey(package));
 
     private static string GetPackageKey(GogInstallerPackage package, string? revision = null) =>
@@ -132,11 +132,17 @@ internal static class GogInstallerArchive
         Path.Combine(QueueRoot,
             GetGameDirectoryName(package), GetPlatformName(package.Platform), GetRevision(package));
 
+    internal static string? GetKnownStagingDirectory(DownloadJob job) =>
+        job is { Store: DownloadStore.Gog, StoreGameId: { Length: > 0 } id,
+            Platform: "windows" or "linux", Revision.Length: 64 } && job.Revision.All(Uri.IsHexDigit)
+            ? Path.Combine(QueueRoot, GetGameDirectoryName(id), job.Platform!, job.Revision)
+            : null;
+
     internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package) =>
         GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package));
 
     internal static void DeleteArchivedQueuedFilesBestEffort(GogInstallerPackage package,
-        GogDownloadedInstallerPackage downloaded)
+        GogDownloadedInstallerPackage downloaded, bool removePayloadReceipt = false)
     {
         var staging = GetStagingDirectory(package);
         if (!string.Equals(staging, downloaded.StagingDirectory, StringComparison.Ordinal))
@@ -145,14 +151,16 @@ internal static class GogInstallerArchive
         try
         {
             EnsureSafeDirectory(staging);
+            if (GogInstallerPayload.HasArchiveRetry(staging))
+                return;
             foreach (var file in downloaded.DownloadedFiles)
             {
                 if (!string.Equals(staging, Path.GetDirectoryName(file), StringComparison.Ordinal))
                     continue;
                 DeleteRegularFile(file);
             }
-            if (downloaded.LocalPayload is { } payload)
-                DeleteRegularFile(GogInstallerPayload.ReceiptPath(staging, payload.PackageRevision));
+            if (removePayloadReceipt || downloaded.LocalPayload != null)
+                DeleteRegularFile(GogInstallerPayload.ReceiptPath(staging, GetRevision(package)));
             if (!Directory.EnumerateFileSystemEntries(staging).Any())
                 Directory.Delete(staging);
         }
@@ -187,8 +195,12 @@ internal static class GogInstallerArchive
         return names;
     }
 
+    private sealed record ArchiveDestination(string Path, LinuxFileSystemHelper.EntryIdentity? Identity, IReadOnlyList<string> Missing,
+        Dictionary<string, LinuxFileSystemHelper.FileStamp> Verified);
+
     internal static async Task<string> PublishAsync(string directory, GogInstallerPackage package,
-        GogDownloadedInstallerPackage downloaded, CancellationToken ct, GogArchiveVolume? volume = null)
+        GogDownloadedInstallerPackage downloaded, CancellationToken ct, GogArchiveVolume? volume = null,
+        Action<GogArchivePublicationStep, string>? checkpoint = null)
     {
         var names = GetSafeFileNames(package);
         if (!names.Order(StringComparer.Ordinal).SequenceEqual(
@@ -196,118 +208,156 @@ internal static class GogInstallerArchive
             throw new IOException("The downloaded files do not match the installer package.");
 
         VerifyArchiveDirectory(directory);
-        var conflictDirectory = GetConflictDirectory(directory, package);
-        VerifyArchiveDirectory(conflictDirectory);
-        if (Directory.Exists(conflictDirectory))
-        {
-            if (await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
-            {
-                VerifyArchiveDirectory(conflictDirectory);
-                downloaded.LocalPayload?.Write(conflictDirectory);
-                VerifyArchiveDirectory(conflictDirectory);
-                return conflictDirectory;
-            }
-            if (downloaded.LocalPayload is not { } payload)
-                throw new IOException("An existing archive for this provider revision has different files.");
-            // Metadata can describe more than one locally downloaded representation when GOG has no hashes.
-            conflictDirectory = GetConflictDirectory(directory, package, payload.Revision);
-            VerifyArchiveDirectory(conflictDirectory);
-            if (Directory.Exists(conflictDirectory))
-            {
-                if (!await MatchesPackageAsync(conflictDirectory).ConfigureAwait(false))
-                    throw new IOException("An existing archive for this local payload has different files.");
-                VerifyArchiveDirectory(conflictDirectory);
-                payload.Write(conflictDirectory);
-                VerifyArchiveDirectory(conflictDirectory);
-                return conflictDirectory;
-            }
-        }
+        var conflict = GetConflictDirectory(directory, package);
+        VerifyArchiveDirectory(conflict);
+        var destination = Directory.Exists(conflict) ? await InspectAsync(conflict).ConfigureAwait(false)
+            : await InspectAsync(directory).ConfigureAwait(false) ?? await InspectAsync(conflict).ConfigureAwait(false);
+        if (destination == null && downloaded.LocalPayload is { } alternative)
+            destination = await InspectAsync(GetConflictDirectory(directory, package, alternative.Revision)).ConfigureAwait(false);
+        if (destination == null)
+            throw new IOException("An existing archive for this installer revision has different files.");
 
-        var missing = new List<string>();
-        var destination = directory;
-        foreach (var source in downloaded.DownloadedFiles)
-        {
-            var target = Path.Combine(directory, Path.GetFileName(source));
-            EnsureSafeFile(target);
-            if (!File.Exists(target))
-                missing.Add(source);
-            else if (!await FilesEqualAsync(source, target, ct).ConfigureAwait(false))
-            {
-                // Keep the entire package together, including any identically named multipart files.
-                destination = conflictDirectory;
-                missing.Clear();
-                missing.AddRange(downloaded.DownloadedFiles);
-                break;
-            }
-        }
-
-        VerifyArchiveDirectory(destination);
-        var parent = Path.GetDirectoryName(destination)!;
+        var finalPath = destination.Path;
+        var parent = Path.GetDirectoryName(finalPath)!;
         VerifyArchiveDirectory(parent);
         Directory.CreateDirectory(parent);
-        var temporary = Path.Combine(parent, ".incoming-" + Guid.NewGuid().ToString("N"));
-        VerifyArchiveDirectory(temporary);
-        Directory.CreateDirectory(temporary);
-        VerifyArchiveDirectory(temporary);
-        var temporaryIdentity = StoreDirectoryDeletionHelper.CaptureDirectory(temporary);
+        var parentIdentity = StoreDirectoryDeletionHelper.CaptureDirectory(parent);
+        using var parentHandle = new LinuxFileSystemHelper.DirectoryHandle(parent, parentIdentity.Entry);
+        if (parentHandle.IsVolatileFileSystem())
+            throw new GogArchiveDurabilityException(new IOException("The archive filesystem does not survive a restart."));
+        var finalName = Path.GetFileName(finalPath);
+        var existingDirectory = parentHandle.ReadEntry(finalName, out _);
+        if (existingDirectory != destination.Identity)
+            throw new IOException("The installer archive directory changed before publication.");
+        var temporaryName = ".incoming-" + Guid.NewGuid().ToString("N");
+        var temporaryPath = Path.Combine(parent, temporaryName);
+        using var temporary = destination.Missing.Count > 0 ? parentHandle.CreateChildDirectory(temporaryName) : null;
+        var pendingFiles = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
         try
         {
-            var totalBytes = missing.Aggregate(0L,
-                (total, path) => StoreDiskSpaceHelper.SaturatingAdd(total, new FileInfo(path).Length));
-            if (totalBytes > 0)
-                GogInstallSpaceService.EnsureDownloadCanFit(Path.Combine(destination, "installer"), totalBytes);
-            VerifyArchiveDirectory(destination);
-            foreach (var path in missing)
+            if (temporary != null)
             {
-                ct.ThrowIfCancellationRequested();
-                var name = Path.GetFileName(path);
-                var file = package.Files[Array.IndexOf(names, name)];
-                var receipt = downloaded.LocalPayload?.Files.Single(entry => entry.Name == name);
-                await CopyFileAsync(path, Path.Combine(temporary, name), ct, verify: candidate => receipt != null
-                    ? GogInstallerPayload.MatchesFileAsync(candidate, receipt, ct)
-                    : GogInstallService.IsDownloadedFileValidAsync(candidate, file.ExpectedSize, file.Checksum?.Md5, ct),
-                    volume: volume).ConfigureAwait(false);
-            }
-            ct.ThrowIfCancellationRequested();
-            VerifyArchiveDirectory(destination);
-            VerifyArchiveDirectory(temporary);
-            if (destination == conflictDirectory)
-            {
-                downloaded.LocalPayload?.Write(temporary);
-                Directory.Move(temporary, conflictDirectory);
-                VerifyArchiveDirectory(conflictDirectory);
-                return conflictDirectory;
-            }
-
-            var marker = GetFlatPackageMarker(directory, package);
-            EnsureSafeFile(marker);
-            Directory.CreateDirectory(directory);
-            foreach (var source in Directory.GetFiles(temporary))
-            {
-                ct.ThrowIfCancellationRequested();
-                var target = Path.Combine(directory, Path.GetFileName(source));
-                VerifyArchiveDirectory(directory);
-                VerifyArchiveDirectory(temporary);
-                EnsureSafeFile(target);
-                File.Move(source, target);
+                var totalBytes = destination.Missing.Aggregate(0L,
+                    (total, path) => StoreDiskSpaceHelper.SaturatingAdd(total, new FileInfo(path).Length));
+                GogInstallSpaceService.EnsureDownloadCanFit(Path.Combine(finalPath, "installer"), totalBytes);
+                foreach (var source in destination.Missing)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var name = Path.GetFileName(source);
+                    var file = package.Files[Array.IndexOf(names, name)];
+                    var receipt = downloaded.LocalPayload?.Files.Single(entry => entry.Name == name);
+                    checkpoint?.Invoke(GogArchivePublicationStep.CopyFile, Path.Combine(finalPath, name));
+                    await CopyFileAsync(source, Path.Combine(temporaryPath, name), ct, verify: candidate => receipt != null
+                        ? GogInstallerPayload.MatchesFileAsync(candidate, receipt, ct)
+                        : GogInstallService.IsDownloadedFileValidAsync(candidate, file.ExpectedSize, file.Checksum?.Md5, ct),
+                        volume: volume, flush: output => GogArchivePublication.FlushFile(output, Path.Combine(finalPath, name), checkpoint))
+                        .ConfigureAwait(false);
+                    pendingFiles.Add(name, temporary.ObserveFile(name) ?? throw new IOException("An installer part disappeared."));
+                }
             }
 
             ct.ThrowIfCancellationRequested();
-            VerifyArchiveDirectory(directory);
-            EnsureSafeFile(marker);
-            if (!File.Exists(marker))
+            parentIdentity.Verify();
+            VerifyArchiveDirectory(finalPath);
+            if (parentHandle.ReadEntry(finalName, out _) != existingDirectory)
+                throw new IOException("The installer archive directory changed during publication.");
+            if (existingDirectory == null && finalPath != directory && temporary != null)
             {
-                using var registration = LinuxFileSystemHelper.OpenRegularFile(marker, FileMode.CreateNew, FileAccess.Write, null);
-                registration.Flush(flushToDisk: true);
+                parentHandle.PublishNewDirectory(temporaryName, temporary.Identity, finalName);
+                existingDirectory = temporary.Identity;
+                foreach (var part in pendingFiles)
+                    checkpoint?.Invoke(GogArchivePublicationStep.PartPublished, Path.Combine(finalPath, part.Key));
             }
-            downloaded.LocalPayload?.Write(directory);
-            VerifyArchiveDirectory(directory);
-            return directory;
+
+            using var final = existingDirectory is { } identity
+                ? parentHandle.OpenChildDirectory(finalName, identity) : parentHandle.CreateChildDirectory(finalName);
+            foreach (var (name, stamp) in pendingFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (temporary!.ObserveFile(name) != stamp)
+                    throw new IOException("A staged archive part changed during publication.");
+                if (final.Identity != temporary.Identity)
+                {
+                    temporary.MoveEntryTo(name, final, name);
+                    checkpoint?.Invoke(GogArchivePublicationStep.PartPublished, Path.Combine(finalPath, name));
+                }
+                var published = final.ObserveFile(name) ?? throw new IOException("A published archive part disappeared.");
+                if (published.Identity != stamp.Identity || published.Size != stamp.Size ||
+                    published.WriteSeconds != stamp.WriteSeconds || published.WriteNanoseconds != stamp.WriteNanoseconds)
+                    throw new IOException("A published archive part changed.");
+                destination.Verified.Add(name, published);
+            }
+
+            ConfirmFiles(finalPath, final, destination.Verified, checkpoint, ct, pendingFiles.Keys);
+            // The archive metadata must only be published after all names in the package are durable.
+            GogArchivePublication.FlushDirectories(finalPath, final.Identity, ct, checkpoint, volume);
+            if (finalPath == directory)
+                PublishMetadata(Path.GetFileName(GetFlatPackageMarker(directory, package)), []);
+            if (downloaded.LocalPayload is { } payload)
+                PublishMetadata(Path.GetFileName(GogInstallerPayload.ReceiptPath(finalPath, payload.PackageRevision)),
+                    JsonSerializer.SerializeToUtf8Bytes(payload));
+
+            GogArchivePublication.FlushDirectories(finalPath, final.Identity, ct, checkpoint, volume);
+            CheckFiles(final, destination.Verified, ct);
+            checkpoint?.Invoke(GogArchivePublicationStep.Durable, finalPath);
+            return finalPath;
+
+            void PublishMetadata(string name, byte[] bytes)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (final.ObserveFile(name) is { } previous)
+                {
+                    using var existing = final.OpenRegularFile(name, FileMode.Open, FileAccess.Read, previous.Identity, out _);
+                    var actual = new byte[bytes.Length];
+                    if (existing.Length != bytes.Length)
+                        throw new IOException("An archive metadata file belongs to a different package.");
+                    existing.ReadExactly(actual);
+                    if (!actual.AsSpan().SequenceEqual(bytes) || final.ObserveOpenedFile(existing) != previous)
+                        throw new IOException("An archive metadata file belongs to a different package.");
+                    GogArchivePublication.FlushFile(existing, Path.Combine(finalPath, name), checkpoint);
+                    destination.Verified.Add(name, previous);
+                    return;
+                }
+
+                var pending = ".retromind-" + Guid.NewGuid().ToString("N") + ".tmp";
+                LinuxFileSystemHelper.EntryIdentity? created = null;
+                try
+                {
+                    using (var stream = final.OpenRegularFile(pending, FileMode.CreateNew, FileAccess.Write, null, out var opened))
+                    {
+                        created = opened;
+                        stream.Write(bytes);
+                        GogArchivePublication.FlushFile(stream, Path.Combine(finalPath, name), checkpoint);
+                    }
+                    if (final.ReadEntry(pending, out _) != created)
+                        throw new IOException("The temporary archive metadata changed.");
+                    final.MoveEntryTo(pending, final, name);
+                    if (final.ObserveFile(name) is not { } published || published.Identity != created || published.Size != bytes.Length)
+                        throw new IOException("The archive metadata changed during publication.");
+                    destination.Verified.Add(name, published);
+                    checkpoint?.Invoke(GogArchivePublicationStep.MetadataPublished, Path.Combine(finalPath, name));
+                }
+                finally
+                {
+                    if (created is { } identity && final.ReadEntry(pending, out _) == identity)
+                        final.RemoveTemporary(pending, identity);
+                }
+            }
         }
         finally
         {
-            if (LinuxFileSystemHelper.ReadEntryIdentity(temporary) == temporaryIdentity.Entry)
-                StoreDirectoryDeletionHelper.DeleteDirectoryTreeWithoutFollowingLinks(temporary);
+            try
+            {
+                if (temporary != null && parentHandle.ReadEntry(temporaryName, out _) == temporary.Identity)
+                {
+                    foreach (var (name, stamp) in pendingFiles)
+                        if (temporary.ReadEntry(name, out _) == stamp.Identity)
+                            temporary.RemoveTemporary(name, stamp.Identity);
+                    if (!temporary.EnumerateNames().Any())
+                        parentHandle.RemoveEmptyChildDirectory(temporaryName, temporary.Identity);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
         void VerifyArchiveDirectory(string path)
@@ -316,21 +366,64 @@ internal static class GogInstallerArchive
             EnsureSafeDirectory(path);
         }
 
-        async Task<bool> MatchesPackageAsync(string candidate)
+        async Task<ArchiveDestination?> InspectAsync(string candidate)
         {
             VerifyArchiveDirectory(candidate);
+            var missing = new List<string>();
+            var verified = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
+            if (LinuxFileSystemHelper.ReadEntryIdentity(candidate) is not { } targetIdentity)
+                return new(candidate, null, downloaded.DownloadedFiles, verified);
+            using var target = new LinuxFileSystemHelper.DirectoryHandle(candidate, targetIdentity);
             foreach (var source in downloaded.DownloadedFiles)
-                if (!await MatchesExistingFileAsync(source, candidate, ct).ConfigureAwait(false))
-                    return false;
-            return true;
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(source);
+                if (target.ObserveFile(name) is not { } before)
+                    missing.Add(source);
+                else
+                {
+                    var path = Path.Combine(candidate, name);
+                    var receipt = downloaded.LocalPayload?.Files.Single(entry => entry.Name == name);
+                    var equal = receipt == null ? await FilesEqualAsync(source, path, ct).ConfigureAwait(false)
+                        : await GogInstallerPayload.MatchesFileAsync(path, receipt, ct).ConfigureAwait(false);
+                    if (target.ObserveFile(name) != before)
+                        throw new IOException("The existing installer part changed during verification.");
+                    if (!equal)
+                        return null;
+                    verified.Add(name, before);
+                }
+            }
+            return new(candidate, target.Identity, missing, verified);
         }
     }
 
-    private static async Task<bool> MatchesExistingFileAsync(string source, string directory, CancellationToken ct)
+    internal static void ConfirmFiles(string path, LinuxFileSystemHelper.DirectoryHandle directory,
+        IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp> verified,
+        Action<GogArchivePublicationStep, string>? checkpoint, CancellationToken ct, IEnumerable<string>? alreadySynced = null)
     {
-        var target = Path.Combine(directory, Path.GetFileName(source));
-        EnsureSafeFile(target);
-        return File.Exists(target) && await FilesEqualAsync(source, target, ct).ConfigureAwait(false);
+        var synced = alreadySynced?.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, expected) in verified)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (synced?.Contains(name) == true)
+                continue;
+            using var file = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, expected.Identity, out _);
+            if (directory.ObserveOpenedFile(file) != expected)
+                throw new IOException("An existing installer file changed before synchronization.");
+            GogArchivePublication.FlushFile(file, Path.Combine(path, name), checkpoint);
+        }
+        CheckFiles(directory, verified, ct);
+    }
+
+    internal static void CheckFiles(LinuxFileSystemHelper.DirectoryHandle directory,
+        IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp> verified, CancellationToken ct)
+    {
+        foreach (var (name, expected) in verified)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (directory.ObserveFile(name) != expected)
+                throw new IOException("A verified installer file changed during archive publication.");
+        }
     }
 
     private static async Task<bool> FilesEqualAsync(string first, string second, CancellationToken ct)
@@ -347,7 +440,8 @@ internal static class GogInstallerArchive
     }
 
     internal static async Task CopyFileAsync(string source, string target, CancellationToken ct,
-        bool allowReplace = false, Func<string, Task<bool>>? verify = null, GogArchiveVolume? volume = null)
+        bool allowReplace = false, Func<string, Task<bool>>? verify = null, GogArchiveVolume? volume = null,
+        Action<FileStream>? flush = null)
     {
         var parent = Path.GetDirectoryName(target)!;
         volume?.VerifyPath(parent);
@@ -372,7 +466,10 @@ internal static class GogInstallerArchive
                     await CopyToVerifiedArchiveAsync(input, output, volume, parent, ct).ConfigureAwait(false);
                 volume?.VerifyPath(parent);
                 await output.FlushAsync(ct).ConfigureAwait(false);
-                output.Flush(flushToDisk: true);
+                if (flush == null)
+                    output.Flush(flushToDisk: true);
+                else
+                    flush(output);
             }
             if (verify != null && !await verify(temporary).ConfigureAwait(false))
                 throw new IOException("The copied installer could not be verified.");
@@ -445,10 +542,10 @@ internal static class GogInstallerArchive
         }, singleLink: true);
     }
 
-    private static string GetGameDirectoryName(GogInstallerPackage package) =>
-        !string.IsNullOrWhiteSpace(package.GameId) && package.GameId.All(char.IsAsciiDigit)
-            ? package.GameId
-            : Hash(package.GameId);
+    private static string GetGameDirectoryName(GogInstallerPackage package) => GetGameDirectoryName(package.GameId);
+
+    private static string GetGameDirectoryName(string id) =>
+        !string.IsNullOrWhiteSpace(id) && id.All(char.IsAsciiDigit) ? id : Hash(id);
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 

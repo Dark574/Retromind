@@ -257,6 +257,10 @@ internal static partial class LinuxFileSystemHelper
             return $"{fileSystem.Id:X16}:{Identity.Inode:X16}";
         }
 
+        internal bool IsVolatileFileSystem() =>
+            IntPtr.Size == 8 && Fstatfs(_handle, out var status) == 0 &&
+            status.Type is 0x01021994 or 0x858458f6; // tmpfs or ramfs
+
         internal ulong? ReadUniqueMountId()
         {
             const uint uniqueMountId = 0x4000; // STATX_MNT_ID_UNIQUE, available since Linux 6.8

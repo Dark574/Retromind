@@ -18,9 +18,9 @@ target version when checking a queued update. Older unversioned update jobs can 
 installation/update, while a repair alone does not establish that an unknown update target was installed.
 Cancelled or failed manual operations do not dismiss pending jobs. If the installation succeeds but the
 library cannot be saved, the completed job retains a notice that the library save is pending for both
-manual and queued installations. GOG clears the installed revision from queue staging after a successful
-library save and any requested archive copy. An active transfer of that package keeps its staging until
-it finishes. Failed transfers or archive writes keep their files for retry.
+manual and queued installations. GOG clears the installed revision after the library save and durable
+publication to any requested archive. An active transfer keeps its staging until it finishes. If archiving
+remains pending, the installation result records that the installer was kept for retry.
 
 **Pause all downloads** suspends active transfers and holds new jobs in the queue. Retromind
 remembers the pause after a restart. **Resume download queue** restores normal scheduling and
@@ -102,7 +102,9 @@ installers when backing up the archive for reuse in Retromind. Version folders a
 `<product>/<platform>/<revision>` layout identify the package through their paths.
 Flat files without a marker are preserved. Retromind can register them after comparing them with a
 verified download. If the contents differ, Retromind archives the verified package under `Versions/`.
-After a queued package is published, its completed installer files are removed from queue staging.
+After a queued package is durably published, its completed installer files are removed from queue staging.
+Removing a queue entry keeps files that are protected for a pending archive operation.
+[Durable publication and retry](gog-provider.md#durable-publication-and-retained-staging)
 Later installation reuses the archive through a writable staging directory for the installer and its logs.
 Existing archived files are preserved. The archive destination is checked against symlinks,
 managed staging, the library and the current installation. The existing GOG disk-space assessment

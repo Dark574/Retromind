@@ -139,6 +139,7 @@ public sealed partial class GogInstallService
     private readonly long _maxInstallerFileDownloadBytes;
     private readonly int _maxChecksumMetadataBytes;
     private readonly SemaphoreSlim _transfer = new(1, 1);
+    internal Action<GogArchivePublicationStep, string>? ArchivePublicationCheckpoint { get; set; }
     private readonly object _queuedStagingGate = new();
     private readonly Dictionary<string, bool> _activeQueuedStaging = new(StringComparer.Ordinal);
 
@@ -538,7 +539,7 @@ public sealed partial class GogInstallService
         string? preparedPayloadRevision = null,
         string? legacyStagingDirectory = null,
         GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
-        string? legacyGameDirectory = null)
+        string? legacyGameDirectory = null, bool protectArchiveStaging = false)
     {
         ArgumentNullException.ThrowIfNull(package);
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
@@ -549,6 +550,29 @@ public sealed partial class GogInstallService
             if (requireCachedPayload && preparedPayloadRevision != null && providerIdentified &&
                 preparedPayloadRevision != GogInstallerArchive.GetRevision(package))
                 throw new GogInstallerPayloadUnavailableException();
+
+            var protectedStaging = GogInstallerPayload.HasArchiveRetry(stagingDirectory);
+            if (protectedStaging && !providerIdentified)
+            {
+                var retained = GogInstallerPayload.ReadArchiveRetryRevision(stagingDirectory);
+                if (retained == null && GogInstallerPayload.HasReservedArchiveRetry(stagingDirectory))
+                    retained = await GogInstallerPayload.ReadStagedReceiptRevisionAsync(package, stagingDirectory, ct).ConfigureAwait(false);
+                if (retained != null)
+                {
+                    if (preparedPayloadRevision != null && preparedPayloadRevision != retained ||
+                        await GogInstallerPayload.VerifyAsync(package, stagingDirectory, retained, ct).ConfigureAwait(false) is not { } payload)
+                        throw new GogArchivePublicationDeferred(DownloadReason.GogArchiveStagingProtected);
+                    return RememberVerified(await PrepareLocalPayloadAsync(package, stagingDirectory, stagingDirectory, payload, ct)
+                        .ConfigureAwait(false));
+                }
+                // A restart can leave all final names visible before its local receipt
+                // survived. A reservation alone cannot authorize replacing that snapshot.
+                if (!GogInstallerPayload.HasReservedArchiveRetry(stagingDirectory) ||
+                    GogInstallerPayload.HasAllStagedParts(package, stagingDirectory))
+                    throw new GogArchivePublicationDeferred(DownloadReason.GogArchiveStagingProtected);
+            }
+            if (protectArchiveStaging && !protectedStaging)
+                GogInstallerPayload.ReserveArchiveRetry(stagingDirectory);
 
             using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(registeredArchive?.Volume ?? archiveVolume);
             var cache = await FindArchivedPackageAsync(package, archiveDirectory, legacyArchiveDirectory, ct,
@@ -566,7 +590,8 @@ public sealed partial class GogInstallService
                         continue;
                     if (candidate == cache)
                         archiveVolume?.VerifyPath(candidate);
-                    return await PrepareLocalPayloadAsync(package, candidate, stagingDirectory, receipt, ct).ConfigureAwait(false);
+                    return RememberVerified(await PrepareLocalPayloadAsync(package, candidate, stagingDirectory, receipt, ct)
+                        .ConfigureAwait(false));
                 }
             }
 
@@ -575,8 +600,16 @@ public sealed partial class GogInstallService
 
             var candidates = new[] { cache, cachedPackageDirectory, legacyStagingDirectory }
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-            return await DownloadInstallerPackageCoreAsync(package, stagingDirectory, progress,
-                rateLimiter, candidates, requireCachedPayload, ct).ConfigureAwait(false);
+            return RememberVerified(await DownloadInstallerPackageCoreAsync(package, stagingDirectory, progress,
+                rateLimiter, candidates, requireCachedPayload, ct).ConfigureAwait(false));
+
+            GogDownloadedInstallerPackage RememberVerified(GogDownloadedInstallerPackage downloaded)
+            {
+                if (protectArchiveStaging || protectedStaging)
+                    GogInstallerPayload.RememberArchiveRetry(stagingDirectory,
+                        downloaded.LocalPayload?.Revision ?? GogInstallerArchive.GetRevision(package));
+                return downloaded;
+            }
         }
         catch (Exception ex) when (requireCachedPayload &&
                                    (ex is UnauthorizedAccessException ||
@@ -602,12 +635,13 @@ public sealed partial class GogInstallService
         try
         {
             directory = registeredArchive == null
-                ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume).ConfigureAwait(false)
+                ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume,
+                    ArchivePublicationCheckpoint).ConfigureAwait(false)
                 : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
                     publishedReceipt, installedRevision, installAuthorization, preparedOperation)
                     .ConfigureAwait(false);
-            if (releaseQueueStaging)
-                GogInstallerArchive.DeleteArchivedQueuedFilesBestEffort(package, downloaded);
+            if (releaseQueueStaging && downloaded.StagingDirectory == GogInstallerArchive.GetStagingDirectory(package))
+                ReleasePublishedStaging(package, downloaded, downloaded.LocalPayload?.Revision ?? GogInstallerArchive.GetRevision(package));
         }
         finally
         {
@@ -616,6 +650,42 @@ public sealed partial class GogInstallService
         if (registeredArchive != null)
             ArchivePublished?.Invoke();
         return directory;
+    }
+
+    internal async Task ReleaseConfirmedQueuedArchiveAsync(GogInstallerPackage package, string payloadRevision)
+    {
+        await _transfer.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var staging = GogInstallerArchive.GetStagingDirectory(package);
+            if (GogInstallerPayload.ReadArchiveRetryRevision(staging) != payloadRevision)
+                return;
+            var files = GogInstallerArchive.GetSafeFileNames(package).Select(name => Path.Combine(staging, name)).ToArray();
+            ReleasePublishedStaging(package, new(staging, files[0], files), payloadRevision);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A successful archive may still leave its retry staging behind.
+        }
+        finally
+        {
+            _transfer.Release();
+        }
+    }
+
+    private void ReleasePublishedStaging(GogInstallerPackage package, GogDownloadedInstallerPackage downloaded, string payloadRevision)
+    {
+        ArchivePublicationCheckpoint?.Invoke(GogArchivePublicationStep.ReleasingStaging, downloaded.StagingDirectory);
+        try
+        {
+            GogInstallerPayload.ClearArchiveRetry(downloaded.StagingDirectory, payloadRevision);
+            GogInstallerArchive.DeleteArchivedQueuedFilesBestEffort(package, downloaded,
+                removePayloadReceipt: payloadRevision != GogInstallerArchive.GetRevision(package));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Missing or unreadable staging metadata never authorizes removal.
+        }
     }
 
     internal event Action? ArchivePublished;
@@ -1431,13 +1501,14 @@ public sealed partial class GogInstallService
 
     internal async Task<string?> FindArchivedPackageAsync(GogInstallerPackage package, string? gameDirectory,
         string? legacyDirectory, CancellationToken ct, string? preparedPayloadRevision = null,
-        GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null) =>
+        GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null, bool confirmDurability = false) =>
         (await FindVerifiedArchiveAsync(package, gameDirectory, legacyDirectory, ct, preparedPayloadRevision,
-            archiveVolume, registeredArchive).ConfigureAwait(false))?.Directory;
+            archiveVolume, registeredArchive, confirmDurability).ConfigureAwait(false))?.Directory;
 
     internal async Task<(string Directory, string PayloadRevision)?> FindVerifiedArchiveAsync(
         GogInstallerPackage package, string? gameDirectory, string? legacyDirectory, CancellationToken ct,
-        string? preparedPayloadRevision = null, GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null)
+        string? preparedPayloadRevision = null, GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
+        bool confirmDurability = false)
     {
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
@@ -1466,7 +1537,10 @@ public sealed partial class GogInstallService
         {
             archiveVolume?.VerifyPath(directory);
             GogInstallerArchive.EnsureSafeDirectory(directory);
-            if (await VerifyPreparedPackageAsync(package, directory, expectedPayload, ct).ConfigureAwait(false))
+            var verified = confirmDurability
+                ? await VerifyAndSynchronizeAsync(directory).ConfigureAwait(false)
+                : await VerifyPreparedPackageAsync(package, directory, expectedPayload, ct).ConfigureAwait(false);
+            if (verified)
             {
                 archiveVolume?.VerifyPath(directory);
                 return (directory, expectedPayload);
@@ -1474,6 +1548,41 @@ public sealed partial class GogInstallService
         }
 
         return null;
+
+        async Task<bool> VerifyAndSynchronizeAsync(string path)
+        {
+            if (LinuxFileSystemHelper.ReadEntryIdentity(path) is not { IsDirectory: true } identity)
+                return false;
+            using var directory = new LinuxFileSystemHelper.DirectoryHandle(path, identity);
+            var files = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
+            foreach (var name in GogInstallerArchive.GetSafeFileNames(package))
+            {
+                if (directory.ObserveFile(name) is not { } before)
+                    return false;
+                files.Add(name, before);
+            }
+            var marker = Path.GetFileName(GogInstallerArchive.GetFlatPackageMarker(path, package));
+            if (directory.ObserveFile(marker) is { } storedMarker)
+            {
+                if (storedMarker.Size != 0)
+                    throw new IOException("The installer archive marker is invalid.");
+                files.Add(marker, storedMarker);
+            }
+            if (!providerVerified)
+            {
+                var receipt = Path.GetFileName(GogInstallerPayload.ReceiptPath(path, GogInstallerArchive.GetRevision(package)));
+                if (directory.ObserveFile(receipt) is not { } local)
+                    return false;
+                files.Add(receipt, local);
+            }
+            if (!await VerifyPreparedPackageAsync(package, path, expectedPayload, ct).ConfigureAwait(false))
+                return false;
+            GogInstallerArchive.ConfirmFiles(path, directory, files, ArchivePublicationCheckpoint, ct);
+            GogArchivePublication.FlushDirectories(path, identity, ct, ArchivePublicationCheckpoint, archiveVolume);
+            GogInstallerArchive.CheckFiles(directory, files, ct);
+            ArchivePublicationCheckpoint?.Invoke(GogArchivePublicationStep.Durable, path);
+            return true;
+        }
     }
 
     private static async Task<bool> VerifyPreparedPackageAsync(GogInstallerPackage package, string directory,

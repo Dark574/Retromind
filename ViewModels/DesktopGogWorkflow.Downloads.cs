@@ -99,9 +99,11 @@ internal sealed partial class DesktopGogWorkflow
                     new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, PayloadReady: true),
                 GogInstallationPhase.PayloadRequiresDownload => RequireFreshPayload(),
                 GogInstallationPhase.SavePending =>
-                    new(DownloadState.Completed, DownloadReason.SavePending, PayloadReady: true, Installation: result.Installation),
+                    new(DownloadState.Completed, DownloadReason.SavePending, PayloadReady: true, Installation: result.Installation,
+                        GogArchivePendingAfterInstall: result.ArchivePending),
                 GogInstallationPhase.Confirmed =>
-                    new(DownloadState.Completed, PayloadReady: true, Installation: result.Installation),
+                    new(DownloadState.Completed, PayloadReady: true, Installation: result.Installation,
+                        GogArchivePendingAfterInstall: result.ArchivePending),
                 _ => throw new ArgumentOutOfRangeException(nameof(result))
             };
         }

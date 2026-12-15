@@ -288,8 +288,12 @@ public sealed class GogInstallerWorkflowService
                     legacyArchiveDirectory: oldArchive, preparedPayloadRevision: prepared,
                     legacyStagingDirectory: legacyStaging, archiveVolume: volume,
                     registeredArchive: currentArchive == null ? null : registeredArchive,
-                    legacyGameDirectory: currentArchive == null ? null : legacyGameArchive);
+                    legacyGameDirectory: currentArchive == null ? null : legacyGameArchive,
+                    protectArchiveStaging: settings.KeepGogInstallers);
 
+            appendLog("[Download] " + (downloadedPackage.LocalPayload == null
+                ? GogArchiveStrings.Get("Publication.ProviderVerified", "Installer download complete. GOG checksums match.")
+                : GogArchiveStrings.Get("Publication.LocallyVerified", "Installer download complete. Local SHA-256 evidence recorded.")));
             if (settings.KeepGogInstallers)
             {
                 try
@@ -298,7 +302,7 @@ public sealed class GogInstallerWorkflowService
                         throw new IOException(archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
                     var existing = registeredArchive == null
                         ? await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
-                            downloadedPackage.LocalPayload?.Revision, archiveVolume).ConfigureAwait(false)
+                            downloadedPackage.LocalPayload?.Revision, archiveVolume, confirmDurability: true).ConfigureAwait(false)
                         : null;
                     var archivedDirectory = existing ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
                         cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive,
@@ -322,6 +326,7 @@ public sealed class GogInstallerWorkflowService
                         GogArchiveVolumeException volumeFailure => volumeFailure.Message,
                         GogArchivePublicationDeferred deferred => deferred.Message,
                         GogInsufficientDiskSpaceException => GogArchiveVolume.Message(DownloadReason.ArchiveSpace),
+                        GogArchiveDurabilityException => GogArchiveVolume.Message(DownloadReason.GogArchiveDurabilityUnconfirmed),
                         _ => archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveTransferFailed)
                     };
                     var message = Strings.ResourceManager.GetString("Downloads.ArchivePendingFormat", Strings.Culture) ??
@@ -391,6 +396,10 @@ public sealed class GogInstallerWorkflowService
             {
                 if (reusablePayload != null && GogInstallerPayload.ReadArchiveRetryRevision(directory) == reusablePayload)
                     return directory;
+                if (GogInstallerPayload.HasReservedArchiveRetry(directory) &&
+                    GogInstallerArchive.EnsureSafeFile(GogInstallerPayload.ReceiptPath(directory, revision)) == null &&
+                    (providerIdentified || !GogInstallerPayload.HasAllStagedParts(request.InstallerPackage, directory)))
+                    return directory;
             }
             else if (providerIdentified ||
                      GogInstallerArchive.EnsureSafeFile(GogInstallerPayload.ReceiptPath(directory, revision)) == null)
@@ -406,7 +415,7 @@ public sealed class GogInstallerWorkflowService
 
     private static IEnumerable<string> PendingArchiveDirectories(string stagingDirectory)
     {
-        if (GogInstallerPayload.HasArchiveRetry(stagingDirectory))
+        if (HasRetryablePayload(stagingDirectory))
             yield return stagingDirectory;
 
         var parent = Path.GetDirectoryName(stagingDirectory)!;
@@ -419,9 +428,15 @@ public sealed class GogInstallerWorkflowService
         {
             var name = Path.GetFileName(directory);
             if (name.StartsWith(prefix, StringComparison.Ordinal) && name[prefix.Length..].All(char.IsAsciiDigit) &&
-                GogInstallerPayload.HasArchiveRetry(directory))
+                HasRetryablePayload(directory))
                 yield return directory;
         }
+
+        static bool HasRetryablePayload(string directory) =>
+            GogInstallerPayload.ReadArchiveRetryRevision(directory) != null ||
+            GogInstallerPayload.HasReservedArchiveRetry(directory) &&
+            Directory.EnumerateFiles(directory, ".retromind-gog-payload-v1-*.json")
+                .Any(path => GogInstallerArchive.EnsureSafeFile(path) != null);
     }
 
     // Archival recovery consumes a local receipt. It never uses the current download link or starts an installer.
@@ -440,7 +455,9 @@ public sealed class GogInstallerWorkflowService
             if (!StoreMutationSafety.Contains(Path.Combine(installPath, ".retromind-gog-installers"), directory))
                 throw new IOException("Archive retry source is outside the game's installer staging.");
             VerifyStaging(directory, ct);
-            if (GogInstallerPayload.ReadArchiveRetryRevision(directory) is not { } payloadRevision)
+            var payloadRevision = GogInstallerPayload.ReadArchiveRetryRevision(directory) ??
+                await GogInstallerPayload.ReadStagedReceiptRevisionAsync(package, directory, ct).ConfigureAwait(false);
+            if (payloadRevision == null)
                 continue;
 
             GogInstallerPayload? localPayload = null;
@@ -458,8 +475,10 @@ public sealed class GogInstallerWorkflowService
 
             var files = GogInstallerArchive.GetSafeFileNames(package).Select(name => Path.Combine(directory, name)).ToArray();
             var staged = new GogDownloadedInstallerPackage(directory, files[0], files) { LocalPayload = localPayload };
+            GogInstallerPayload.RememberArchiveRetry(directory, payloadRevision);
             await _installService.ArchivePackageAsync(package, destination, staged, ct, archiveVolume: volume, registeredArchive: registered).ConfigureAwait(false);
             ClearPendingArchiveBestEffort(directory, payloadRevision);
+            DeleteStagingDirectoryBestEffort(directory);
             count++;
         }
 
@@ -492,8 +511,6 @@ public sealed class GogInstallerWorkflowService
             var marker = $"{Path.DirectorySeparatorChar}.retromind-gog-installers{Path.DirectorySeparatorChar}";
             if (!fullPath.Contains(marker, FileSystemPathIdentity.Comparison))
                 return new(fullPath, GogStagingCleanupStatus.Incomplete, "The path is outside managed installer staging.");
-            if (GogInstallerPayload.HasArchiveRetry(fullPath))
-                return new(fullPath, GogStagingCleanupStatus.Retained);
             return GogStagingCleanup.RemoveDirectory(fullPath, expected);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)

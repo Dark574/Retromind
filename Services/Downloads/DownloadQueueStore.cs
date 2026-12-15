@@ -130,6 +130,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                   System.Globalization.CultureInfo.InvariantCulture, out var itchId) && itchId > 0
             : job.Itch == null && job.Kind != DownloadKind.Installation) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
+        (!job.GogArchivePendingAfterInstall || job.Store == DownloadStore.Gog) &&
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&

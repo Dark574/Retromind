@@ -1038,6 +1038,42 @@ public sealed class GogInstallerWorkflowServiceTests
     }
 
     [Fact]
+    public async Task InstalledGameKeepsItsInstallerWhenArchiveSyncFailsAndRetriesWithoutReinstalling()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var target = root.CreateDirectory("Library", "Games", "Game");
+        var staging = root.CreateDirectory("Library", "Games", "Game", ".retromind-gog-installers", "123", "linux");
+        var source = CreateInstallerScript(staging);
+        var package = new GogInstallerPackage("123", GogInstallPlatform.Linux, "Game", "1.0",
+            [VerifiedInstallerFile("https://unused.invalid/installer.sh", source)]);
+        var settings = new DownloadSettings { KeepGogInstallers = true };
+        var interrupted = CreateService(root.RootPath, checkpoint: (stage, _) =>
+        {
+            if (stage == GogArchivePublicationStep.SyncDirectory)
+                throw new IOException("Simulated archive directory sync failure.");
+        });
+        var result = await interrupted.RunAsync(new(new MediaItem("Game"), "123", target, GogInstallPlatform.Linux,
+            package, staging, GogWindowsInstallerPreference.AutoPrefer64, false, false, false,
+            UseTemporaryLinuxDestination: true, RequireLinuxPayloadChange: true, DownloadSettings: settings), _ => { });
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(result.ArchivePending);
+        Assert.True(File.Exists(Path.Combine(target, "game.x86_64")));
+        Assert.Equal(GogInstallerArchive.GetRevision(package), GogInstallerPayload.ReadArchiveRetryRevision(staging));
+        Assert.Equal(GogStagingCleanupStatus.Retained, result.StagingUse!.Release().Status);
+        Assert.True(File.Exists(source));
+        var installed = Path.Combine(target, "game.x86_64");
+        var stamp = LinuxFileSystemHelper.ReadEntryIdentity(installed);
+        var restarted = CreateService(root.RootPath);
+        Assert.Equal(1, await restarted.RetryPendingArchivesAsync(package, staging, target, "123", "Game", settings, default));
+        Assert.False(Directory.Exists(staging));
+        Assert.Equal(stamp, LinuxFileSystemHelper.ReadEntryIdentity(installed));
+        var archive = GogInstallerArchive.GetPackageDirectory(settings, package);
+        Assert.True(GogInstallerArchive.HasFlatPackageMarker(archive, package));
+        Assert.True(File.Exists(Path.Combine(archive, Path.GetFileName(source))));
+    }
+
+    [Fact]
     public async Task PausedQueue_InstallsCachedBaseGameAndDownloadsItsDlcWhileOtherJobsStayHeld()
     {
         using var temp = new TemporaryDirectory();
@@ -1578,7 +1614,8 @@ public sealed class GogInstallerWorkflowServiceTests
         return path;
     }
 
-    private static GogInstallerWorkflowService CreateService(string rootPath, HttpClient? downloads = null)
+    private static GogInstallerWorkflowService CreateService(string rootPath, HttpClient? downloads = null,
+        Action<GogArchivePublicationStep, string>? checkpoint = null)
     {
         var installService = new GogInstallService(
             new GogAuthService(
@@ -1587,6 +1624,7 @@ public sealed class GogInstallerWorkflowServiceTests
                 new GogPkceService(), new RecordingErrorService()),
             new HttpClient(),
             downloadHttpClient: downloads ?? new HttpClient(new RejectDownloadsHandler()));
+        installService.ArchivePublicationCheckpoint = checkpoint;
         var executionService = new GogInstallerExecutionService(
             new GogInstallerProcessService(),
             Path.Combine(rootPath, "Library"));

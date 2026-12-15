@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -75,6 +77,30 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
 
     internal static string? ReadArchiveRetryRevision(string directory)
     {
+        var value = ReadArchiveRetry(directory);
+        return value is { Length: 64 } && value.All(Uri.IsHexDigit) ? value : null;
+    }
+
+    internal static bool HasReservedArchiveRetry(string directory) => ReadArchiveRetry(directory) == "";
+
+    internal static bool HasAllStagedParts(GogInstallerPackage package, string directory) =>
+        GogInstallerArchive.GetSafeFileNames(package).All(name =>
+        {
+            var path = Path.Combine(directory, name);
+            return GogInstallerArchive.EnsureSafeFile(path) != null && new FileInfo(path).Length > 0;
+        });
+
+    internal static void ReserveArchiveRetry(string directory)
+    {
+        if (HasArchiveRetry(directory))
+            return;
+        GogInstallerArchive.EnsureSafeDirectory(directory);
+        Directory.CreateDirectory(directory);
+        RememberArchiveRetry(directory, "");
+    }
+
+    private static string? ReadArchiveRetry(string directory)
+    {
         var path = ArchiveRetryPath(directory);
         if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
             return null;
@@ -83,8 +109,7 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
             return null;
         try
         {
-            var revision = JsonSerializer.Deserialize<string>(stream);
-            return revision is { Length: 64 } && revision.All(Uri.IsHexDigit) ? revision : null;
+            return JsonSerializer.Deserialize<string>(stream);
         }
         catch (JsonException)
         {
@@ -92,8 +117,26 @@ internal sealed record GogInstallerPayload(int Version, string PackageRevision, 
         }
     }
 
-    internal static void RememberArchiveRetry(string directory, string payloadRevision) =>
+    internal static void RememberArchiveRetry(string directory, string payloadRevision)
+    {
         GogInstallerArchive.WriteMetadata(ArchiveRetryPath(directory), payloadRevision);
+        var identity = StoreDirectoryDeletionHelper.CaptureDirectory(directory);
+        GogArchivePublication.FlushDirectories(directory, identity.Entry, CancellationToken.None, requirePersistent: false);
+    }
+
+    internal static async Task<string?> ReadStagedReceiptRevisionAsync(GogInstallerPackage package,
+        string directory, CancellationToken ct)
+    {
+        var path = ReceiptPath(directory, GogInstallerArchive.GetRevision(package));
+        if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
+            return null;
+        using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+        var receipt = await ReadAsync(stream, ct).ConfigureAwait(false);
+        if (receipt is not { Version: 1, Files.Length: > 0 } ||
+            receipt.PackageRevision != GogInstallerArchive.GetRevision(package))
+            throw new GogArchivePublicationDeferred(DownloadReason.GogArchiveStagingProtected);
+        return receipt.Revision;
+    }
 
     internal static void ClearArchiveRetry(string directory, string payloadRevision)
     {

@@ -2294,6 +2294,14 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>Das GOG-Archiv liegt auf einem anderen Datenträger als dem bestätigten Ziel.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Download-Einstellungen.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>Der geprüfte GOG-Installer konnte nicht ins Archiv kopiert werden.</value></data>
+    <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Die dauerhafte Speicherung im GOG-Archiv konnte nicht bestätigt werden. Wiederhole die Archivierung, wenn das Ziel verfügbar und beschreibbar ist.</value></data>
+    <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Im Download-Ordner liegt ein geschützter Installer aus einer ausstehenden Archivierung. Die Dateien werden beibehalten.</value></data>
+    <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archiviert</value></data>
+    <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Beim Abschluss der Installation stand die Archivierung noch aus. Die Installer-Dateien wurden für einen erneuten Versuch beibehalten.</value></data>
+    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer-Downloadordner: {0}</value></data>
+    <data name="GogArchive.Publication.ProviderVerified" xml:space="preserve"><value>Installer heruntergeladen. Die GOG-Prüfsummen stimmen überein.</value></data>
+    <data name="GogArchive.Publication.LocallyVerified" xml:space="preserve"><value>Installer heruntergeladen. Lokale SHA-256-Nachweise wurden erfasst.</value></data>
+    <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>Die Archivierung steht noch aus. Die Installer-Dateien bleiben für einen erneuten Versuch erhalten.</value></data>
     <data name="Downloads.Reason.ArchiveAssignmentRequired" xml:space="preserve"><value>Die Archivierung wurde zurückgestellt. Weise im Importassistenten einen vorhandenen Ordner zu oder bestätige einen neuen Ordner in der Archivübersicht.</value></data>
     <data name="Downloads.Reason.ArchiveBusy" xml:space="preserve"><value>Ein anderer Vorgang verwendet das GOG-Archiv. Du kannst die Archivierung später erneut versuchen.</value></data>
     <data name="Downloads.Reason.ArchiveSpace" xml:space="preserve"><value>Auf dem GOG-Archivdatenträger ist nicht genug Speicherplatz frei.</value></data>
