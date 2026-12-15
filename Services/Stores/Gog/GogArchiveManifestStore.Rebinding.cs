@@ -86,7 +86,7 @@ internal sealed partial class GogArchiveManifestStore
                         if (!revoked)
                         {
                             // Revocation must reach disk before a receipt can carry the copied files' new identities.
-                            RevokeOriginals(archive);
+                            RevokeOriginals(archive, restoring: false);
                             revoked = true;
                         }
                         var metadata = receipt is { Replaces.IsEmpty: true, CleanupConsent: null, Cleanup: null, InstallCleanup: null,

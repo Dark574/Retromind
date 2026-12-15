@@ -79,6 +79,7 @@ internal sealed partial class GogArchiveManifestStore
                 ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent, SaveReceipt, RequireCurrent);
             if (handoff?.TransferOnly == true)
                 return GogArchiveCleanupRun.Finished;
+            RecordInterruptedCleanup(archive, receipts, canRebind, SaveReceipt, ct);
             overview = overview with { Receipts = receipts };
 
             var chosen = approvals?.ToHashSet();
@@ -159,6 +160,12 @@ internal sealed partial class GogArchiveManifestStore
                             SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Source });
                             continue;
                         }
+                        if (state.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed &&
+                            source.ReadEntry(previous.Files[step.Index].RelativePath, out _) != null))
+                        {
+                            SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Parts });
+                            continue;
+                        }
 
                         var pending = state.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending)?.Index;
                         foreach (var index in Enumerable.Range(0, previous.Files.Length).OrderBy(index => pending == index ? 0 : 1))
@@ -185,18 +192,18 @@ internal sealed partial class GogArchiveManifestStore
                             var result = await RemovePartAsync().ConfigureAwait(false);
                             // Finish documenting the observed result even when a pause arrived during unlink.
                             SetStep(result);
-                            if (result == GogArchiveCleanupStepState.Uncertain && !wasPending)
+                            if (result == GogArchiveCleanupStepState.Uncertain)
                                 break;
 
                             async Task<GogArchiveCleanupStepState> RemovePartAsync()
                             {
                                 LinuxFileSystemHelper.FileStamp? stamp;
                                 try { stamp = source.ObserveFile(part.RelativePath); }
-                                catch (IOException) { return GogArchiveCleanupStepState.Changed; }
+                                catch (IOException) { return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Changed; }
                                 if (stamp == null)
                                     return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Missing;
                                 if (!SameCleanupStamp(part.FileIdentity, stamp.Value, canRebind))
-                                    return GogArchiveCleanupStepState.Changed;
+                                    return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Changed;
 
                                 FileStream input;
                                 try { input = source.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Value.Identity, out _); }
@@ -259,7 +266,11 @@ internal sealed partial class GogArchiveManifestStore
             void SaveReceipt(GogArchivePackageReceipt receipt)
             {
                 var index = Array.FindIndex(receipts, r => r.GenerationId == receipt.GenerationId);
-                receipts[index] = WriteCleanupReceipt(archive, overview, observations, receipt);
+                try { receipts[index] = WriteCleanupReceipt(archive, overview, observations, receipt); }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+                {
+                    throw new CleanupStateException();
+                }
             }
 
             bool ShouldCheck(GogArchiveCleanupProgress state, int index) =>
@@ -332,8 +343,8 @@ internal sealed partial class GogArchiveManifestStore
             if (removal != LinuxFileSystemHelper.VerifiedFileRemoval.Removed)
                 return removal switch
                 {
-                    LinuxFileSystemHelper.VerifiedFileRemoval.Missing => GogArchiveCleanupStepState.Missing,
-                    LinuxFileSystemHelper.VerifiedFileRemoval.Changed => GogArchiveCleanupStepState.Changed,
+                    LinuxFileSystemHelper.VerifiedFileRemoval.Missing or LinuxFileSystemHelper.VerifiedFileRemoval.Changed =>
+                        GogArchiveCleanupStepState.Uncertain,
                     LinuxFileSystemHelper.VerifiedFileRemoval.AccessDenied => failed(GogArchiveCleanupFailure.AccessDenied),
                     LinuxFileSystemHelper.VerifiedFileRemoval.Busy => failed(GogArchiveCleanupFailure.Busy),
                     _ => failed(GogArchiveCleanupFailure.Unlink)
@@ -343,7 +354,8 @@ internal sealed partial class GogArchiveManifestStore
 
         checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupUnlinked, label);
         var unlinked = source.WasUnlinked(input, stamp.Identity);
-        source.Flush();
+        try { source.Flush(); }
+        catch (IOException) { throw new CleanupStateException(); }
         checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupDirectorySynced, label);
         archive.VerifyLease();
         if (archive.FindDirectory(directory) != source.Identity) return GogArchiveCleanupStepState.Uncertain;
@@ -384,6 +396,7 @@ internal sealed partial class GogArchiveManifestStore
         Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated)
     {
         updated = updated with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema };
+        GogArchivePublication.RequirePersistentFileSystem(archive.Directory);
         if (!MatchesOverview(archive, overview, CancellationToken.None))
             throw new CleanupStateException();
         using var folder = archive.OpenDirectory(updated.Assignment.RelativePath) ?? throw new CleanupStateException();
@@ -397,7 +410,7 @@ internal sealed partial class GogArchiveManifestStore
             TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath);
             if (!MatchesOverview(archive, overview, CancellationToken.None))
                 throw new CleanupStateException();
-        }, folder);
+        }, folder, confirmDurability: true);
         TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath, updated.FileName);
         return updated;
     }

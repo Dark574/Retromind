@@ -15,13 +15,15 @@ internal enum GogArchiveCleanupStatus
 internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
-    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles, AwaitingInstallation
+    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles, AwaitingInstallation,
+    UncertainOutcome, ReplacementInUse
 }
 
 internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, GogArchivePackageReceipt? Replacement,
     GogArchiveCleanupStatus Status, GogArchiveCleanupReason Reason, long DocumentedBytes, bool CanCheck = false,
     long CheckedBytes = 0)
 {
+    internal IReadOnlyDictionary<string, GogCleanupPartPresence>? Presence { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
         Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
         (Previous.Cleanup == null || Previous.Cleanup.Block == GogArchiveCleanupBlock.None &&
@@ -44,7 +46,11 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
 internal sealed record GogOriginalCleanupStatus(string Title, string File, string State, string? Reason = null,
     GogOriginalKey? Key = null, string? Generation = null, Guid? RetryRevision = null,
     IReadOnlyList<string>? Files = null, GogArchiveCleanupProgress? Progress = null,
-    IReadOnlyList<string>? RecordedRemovedFiles = null);
+    IReadOnlyList<string>? RecordedRemovedFiles = null)
+{
+    internal IReadOnlyDictionary<string, GogCleanupPartPresence>? Presence { get; init; }
+    internal IReadOnlyList<string>? RecordedUncertainFiles { get; init; }
+}
 
 internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignment, GogArchiveInstallerReference Installer,
     string Version, GogArchivePackageReceipt? Previous, GogArchivePackageReceipt Replacement,
@@ -59,6 +65,7 @@ internal sealed record GogArchiveManualCleanupResult(GogArchiveCleanupRun Status
 internal readonly record struct GogArchiveCleanupFile(string Directory, string Name, LinuxFileSystemHelper.FileStamp Stamp);
 
 internal enum GogArchiveCleanupStepState { Pending, Removed, Missing, Changed, Shared, Failed, Uncertain }
+internal enum GogCleanupPartPresence { Present, Missing, Changed, Unavailable }
 internal enum GogArchiveCleanupBlock { None, Replacement, Source, Binding, Parts, Identical, Checksum, Unreadable }
 internal enum GogArchiveCleanupFailure { None, AccessDenied, Busy, Read, Unlink, Replacement }
 internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepState State,

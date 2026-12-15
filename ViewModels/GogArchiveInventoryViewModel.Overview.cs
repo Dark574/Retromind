@@ -663,7 +663,11 @@ public sealed partial class GogArchiveInventoryViewModel
             CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
             Cleanup?.Previous.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
-            Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged;
+            Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged or
+                GogArchiveCleanupReason.UncertainOutcome or GogArchiveCleanupReason.ReplacementInUse;
+        public bool HasUncertainCleanup => Cleanup?.Reason == GogArchiveCleanupReason.UncertainOutcome ||
+            History.Any(row => row.Reason == "Cleanup.Step.Uncertain" ||
+                row.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Uncertain) == true);
         public string Name => Files.FirstOrDefault(file => !file.Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))?.Name ?? Files[0].Name;
         public string Source { get; }
         public string Platform { get; }
@@ -674,6 +678,8 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             get
             {
+                if (HasUncertainCleanup)
+                    return GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.");
                 if (HasCompletedRemoval) return GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup");
                 if (Manual != null && History.All(row => row.State == "Waiting"))
                     return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
@@ -695,14 +701,29 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 var journal = Cleanup?.Previous.Cleanup;
                 var steps = journal != null ? journal.Steps.AsEnumerable() : History.SelectMany(row => row.Progress?.Steps ?? []);
+                var states = steps.Select(step => (Name: step.OriginalFile ?? Files[step.Index].Name, Step: step)).ToArray();
+                var presence = (Cleanup?.Presence?.AsEnumerable() ?? []).Concat(History.SelectMany(row => row.Presence?.AsEnumerable() ?? []))
+                    .GroupBy(item => item.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
                 var removedFiles = (Receipt?.RemovalHistory?.RemovedParts ?? []).Select(index => Files[index].Name)
                     .Concat(History.SelectMany(row => row.RecordedRemovedFiles ?? []));
-                return steps.Select(step => (step.OriginalFile ?? Files[step.Index].Name) + " · " +
-                    GogArchiveStrings.Get("Cleanup.Step." + step.State, step.State.ToString()) +
-                    (step.Failure == GogArchiveCleanupFailure.None ? string.Empty : " · " +
-                        GogArchiveStrings.Get("Cleanup.Failure." + step.Failure, step.Failure.ToString())))
-                    .Concat(removedFiles.Select(name => name + " · " + GogArchiveStrings.Get("Cleanup.Step.Removed", "Removed")))
+                var uncertainFiles = Receipt?.RemovalHistory is { UncertainParts.IsDefaultOrEmpty: false } history
+                    ? history.UncertainParts.Select(index => Files[index].Name) : [];
+                var confirmed = removedFiles.ToArray();
+                var uncertain = uncertainFiles.Concat(History.SelectMany(row => row.RecordedUncertainFiles ?? [])).ToArray();
+                return states.Select(item => item.Name + " · " +
+                    GogArchiveStrings.Get("Cleanup.Step." + item.Step.State, item.Step.State.ToString()) +
+                    (item.Step.Failure == GogArchiveCleanupFailure.None ? string.Empty : " · " +
+                        GogArchiveStrings.Get("Cleanup.Failure." + item.Step.Failure, item.Step.Failure.ToString())) +
+                    PresenceLabel(item.Name))
+                    .Concat(presence.Keys.Except(states.Select(item => item.Name).Concat(confirmed).Concat(uncertain), StringComparer.Ordinal)
+                        .Select(name => name + " · " + GogArchiveStrings.Get("Cleanup.Step.NotStarted", "Removal not started") + PresenceLabel(name)))
+                    .Concat(confirmed.Select(name => name + " · " + GogArchiveStrings.Get("Cleanup.Step.Removed", "Removed")))
+                    .Concat(uncertain
+                        .Select(name => name + " · " + GogArchiveStrings.Get("Cleanup.Step.Uncertain", "Removal result uncertain") + PresenceLabel(name)))
                     .Distinct().ToArray();
+
+                string PresenceLabel(string name) => presence.TryGetValue(name, out var current)
+                    ? " · " + GogArchiveStrings.Get("Cleanup.Presence." + current, current.ToString()) : string.Empty;
             }
         }
         public bool HasCleanupSteps => CleanupSteps.Count != 0;

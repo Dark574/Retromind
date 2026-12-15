@@ -354,8 +354,10 @@ keyring writers are coordinated across multiple Retromind processes.
   Marker recovery requires the keep-all retention setting in the running and persisted profile before
   publishing the marker without replacing any existing directory entry.
   Package receipt schema 3 separates confirmed removal history from executable cleanup and completion
-  state. The store still reads schema 2. A restored receipt can retain confirmed file steps without carrying
-  forward approvals or pending work. A receipt for an entirely removed managed generation can be restored
+  state. The store still reads schema 2. A restored receipt can retain confirmed and uncertain file outcomes
+  as observations. It carries forward no executable deletion steps. The live archive's original-installer
+  authority snapshot stays outside metadata backups and protects against replay of older approvals.
+  A receipt for an entirely removed managed generation can be restored
   into the confirmed product directory when its generation directory is gone. Files that appear again at
   recorded paths are treated as new local findings.
 - the manifest is limited to 64 KiB and each library/settings JSON entry retains a 512 MiB compatibility

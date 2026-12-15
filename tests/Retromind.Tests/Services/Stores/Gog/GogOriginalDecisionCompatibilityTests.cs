@@ -256,6 +256,159 @@ public sealed class GogOriginalDecisionCompatibilityTests
     }
 
     [Fact]
+    public async Task RestorationWithUnreadableAuthorityFencesReplayedApprovalsAndPreservesRevocations()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"]);
+        root.CreateFile("archive/Game/" + First, "first");
+        root.CreateFile("archive/Game/" + Second, "second");
+        var setup = await PrepareBound(root, api, First, Second);
+        var initial = await setup.Store.ReadOriginalsAsync(setup.Settings);
+        await setup.Store.SaveOriginalsAsync(setup.Settings, initial.Select(set =>
+            new GogOriginalSelection(set, GogOriginalDecisionKind.Approved, English)).ToArray());
+        var path = DecisionPath(root);
+        var archive = root.GetPath("archive");
+        var old = File.ReadAllBytes(path);
+        var second = (await setup.Store.ReadOriginalsAsync(setup.Settings)).Single(set => set.Key.Installer.FileName == Second);
+        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(second, GogOriginalDecisionKind.Revoked)]);
+        var revoked = Entry(ReadDocument(path), Second).DeepClone();
+        var backupService = new MetadataBackupService(root.RootPath);
+        var backup = await backupService.CreateBackupAsync(GogArchiveBackupTests.Content(setup.Settings), MetadataBackupReason.Manual);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(backup.FilePath))
+            Assert.DoesNotContain(zip.Entries, entry => entry.FullName.EndsWith(GogArchiveManifestStore.OriginalAuthorityFile, StringComparison.Ordinal));
+
+        File.WriteAllText(path, "damaged document");
+        await RestoreManifest();
+        Assert.Equal("damaged document", File.ReadAllText(path));
+        Assert.True(File.Exists(Path.Combine(archive, GogArchiveManifestStore.OriginalAuthorityFile)));
+        File.WriteAllBytes(path, old);
+        var recovered = await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings);
+        Assert.All(recovered, item => Assert.Equal(GogOriginalApprovalStatus.Revoked, item.ApprovalStatus));
+        Assert.True(JsonNode.DeepEquals(revoked, Entry(ReadDocument(Path.Combine(archive, GogArchiveManifestStore.OriginalAuthorityFile)), Second)));
+
+        File.Delete(path);
+        await RestoreManifest();
+        File.WriteAllBytes(path, old);
+        var first = (await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings)).Single(set => set.Key.Installer.FileName == First);
+        Assert.False(first.Approved);
+        using var cancel = new CancellationTokenSource();
+        var stopped = new GogArchiveManifestStore((eventId, name) =>
+        {
+            if (eventId == GogArchiveManifestCheckpoint.BeforeRename && name == GogArchiveManifestStore.OriginalsFile)
+                cancel.Cancel();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped.SaveOriginalsAsync(setup.Settings,
+            [new(first, GogOriginalDecisionKind.Approved, English)], ct: cancel.Token));
+        Assert.Equal(old, File.ReadAllBytes(path));
+        first = (await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings)).Single(set => set.Key == first.Key);
+        Assert.False(first.Approved);
+
+        var progress = new LongProgress();
+        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(first, GogOriginalDecisionKind.Approved, English)], progress);
+        Assert.Equal(5, progress.Bytes);
+        recovered = await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings);
+        Assert.True(recovered.Single(item => item.Key == first.Key).Approved);
+        Assert.Equal(GogOriginalApprovalStatus.Revoked, recovered.Single(item => item.Key == second.Key).ApprovalStatus);
+        File.WriteAllBytes(path, old);
+        Assert.All(await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings), item => Assert.False(item.Approved));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(archive, "Game", First)));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(archive, "Game", Second)));
+
+        async Task RestoreManifest()
+        {
+            File.Delete(Path.Combine(archive, GogArchiveManifest.FileName));
+            var restore = Assert.IsType<PreparedArchiveRestore>(await backupService.PreviewArchiveRestoreAsync(backup.FilePath, setup.Settings));
+            var result = await backupService.RestoreArchiveMetadataAsync(restore, setup.Settings,
+                restore.Plan.Entries.Where(entry => entry.CanSelect).Select(entry => entry.Key).ToArray());
+            Assert.Equal(GogArchiveRestoreStatus.Finished, result.Status);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecoveryWithoutAnyReadableDecisionHistoryCannotAuthorizeAnOlderFile(bool missing)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"]);
+        root.CreateFile("archive/Game/" + First, "original");
+        var setup = await PrepareBound(root, api, First);
+        var initial = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(initial, GogOriginalDecisionKind.Approved, English)]);
+        var path = DecisionPath(root);
+        var old = File.ReadAllBytes(path);
+        var backupService = new MetadataBackupService(root.RootPath);
+        var backup = await backupService.CreateBackupAsync(GogArchiveBackupTests.Content(setup.Settings), MetadataBackupReason.Manual);
+        if (missing) File.Delete(path);
+        else File.WriteAllText(path, "damaged document");
+        File.Delete(root.GetPath("archive", GogArchiveManifest.FileName));
+        var restore = Assert.IsType<PreparedArchiveRestore>(await backupService.PreviewArchiveRestoreAsync(backup.FilePath, setup.Settings));
+        Assert.Equal(GogArchiveRestoreStatus.Finished, (await backupService.RestoreArchiveMetadataAsync(restore, setup.Settings,
+            restore.Plan.Entries.Where(entry => entry.CanSelect).Select(entry => entry.Key).ToArray())).Status);
+        File.WriteAllBytes(path, old);
+
+        var historical = Assert.Single(await new GogArchiveManifestStore().ReadOriginalsAsync(setup.Settings));
+        Assert.Equal(GogOriginalApprovalStatus.ReconfirmationRequired, historical.ApprovalStatus);
+        Assert.False(historical.Approved);
+        Assert.Equal(old, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task PrivateMount_RecoveredArchiveRejectsPreRecoveryApprovalAfterRemount()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var root = new TemporaryDirectory();
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"]);
+        var archive = root.CreateDirectory("archive");
+        var backing = root.CreateDirectory("backing");
+        var other = root.CreateDirectory("other");
+        GogArchiveManifestTests.MountCommand("mount", "--bind", backing, archive);
+        DownloadSettings settings;
+        byte[] old;
+        try
+        {
+            root.CreateFile("archive/Game/" + First, "original");
+            var setup = await PrepareBound(root, api, First);
+            settings = setup.Settings;
+            var original = Assert.Single(await setup.Store.ReadOriginalsAsync(settings));
+            await setup.Store.SaveOriginalsAsync(settings, [new(original, GogOriginalDecisionKind.Approved, English)]);
+            var path = DecisionPath(root);
+            old = File.ReadAllBytes(path);
+            var backupService = new MetadataBackupService(root.RootPath);
+            var backup = await backupService.CreateBackupAsync(GogArchiveBackupTests.Content(settings), MetadataBackupReason.Manual);
+            File.WriteAllText(path, "damaged document");
+            File.Delete(Path.Combine(archive, GogArchiveManifest.FileName));
+            var restore = Assert.IsType<PreparedArchiveRestore>(await backupService.PreviewArchiveRestoreAsync(backup.FilePath, settings));
+            var keys = restore.Plan.Entries.Where(entry => entry.CanSelect).Select(entry => entry.Key).ToArray();
+            var interrupted = new GogArchiveManifestStore((eventId, name) =>
+            {
+                if (eventId == GogArchiveManifestCheckpoint.BeforeDirectorySync && name == GogArchiveManifestStore.OriginalAuthorityFile)
+                    throw new IOException("Simulated authority-directory synchronization failure.");
+            });
+            var outcome = await interrupted.RestoreBackupAsync(settings, restore.Plan, keys, default);
+            Assert.DoesNotContain(outcome.Entries, entry => entry.Outcome == GogArchiveRestoreOutcome.Restored);
+            Assert.False(File.Exists(Path.Combine(archive, GogArchiveManifest.FileName)));
+            restore = Assert.IsType<PreparedArchiveRestore>(await backupService.PreviewArchiveRestoreAsync(backup.FilePath, settings));
+            Assert.Equal(GogArchiveRestoreStatus.Finished, (await backupService.RestoreArchiveMetadataAsync(restore, settings, keys)).Status);
+        }
+        finally { GogArchiveManifestTests.MountCommand("umount", archive); }
+
+        GogArchiveManifestTests.MountCommand("mount", "--bind", other, archive);
+        try { await Assert.ThrowsAsync<GogArchiveVolumeException>(() => new GogArchiveManifestStore().ReadOriginalsAsync(settings)); }
+        finally { GogArchiveManifestTests.MountCommand("umount", archive); }
+
+        GogArchiveManifestTests.MountCommand("mount", "--bind", backing, archive);
+        try
+        {
+            File.WriteAllBytes(DecisionPath(root), old);
+            var original = Assert.Single(await new GogArchiveManifestStore().ReadOriginalsAsync(settings));
+            Assert.Equal(GogOriginalApprovalStatus.ReconfirmationRequired, original.ApprovalStatus);
+            Assert.Equal("original", File.ReadAllText(Path.Combine(archive, "Game", First)));
+        }
+        finally { GogArchiveManifestTests.MountCommand("umount", archive); }
+    }
+
+    [Fact]
     public async Task CancellationAndCompetingWritesLeaveTheHistoricalDocumentInPlaceUntilExplicitRetry()
     {
         using var root = new TemporaryDirectory();

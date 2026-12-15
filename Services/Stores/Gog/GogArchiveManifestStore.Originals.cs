@@ -17,10 +17,11 @@ namespace Retromind.Services.Stores.Gog;
 internal sealed partial class GogArchiveManifestStore
 {
     internal const string OriginalsFile = ".retromind-gog-original-decisions-v1.json";
+    internal const string OriginalAuthorityFile = ".retromind-gog-original-authority-v1.json";
     private const int MaxOriginalBytes = 16 * 1024 * 1024;
 
     // A revocation can ask the in-process cleanup reader to release the archive lease.
-    // The durable decision document remains the sole authority.
+    // The durable decisions and any authority snapshot must still agree.
     private sealed class OriginalCleanupInterruption { internal volatile bool Requested; }
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OriginalCleanupInterruption> ActiveOriginalCleanup = new();
 
@@ -44,20 +45,47 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool SameDecision(GogOriginalDecision? current, GogOriginalDecision? selected) =>
         current == null || selected == null ? current == selected :
-            current.Revision == selected.Revision &&
+            current.Revision == selected.Revision && current.AuthorityProtected == selected.AuthorityProtected &&
             DecisionHash(current with { DirectPlans = default }) == DecisionHash(selected with { DirectPlans = default });
 
     private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisions(Archive archive,
-        out LinuxFileSystemHelper.FileStamp? stamp)
+        out LinuxFileSystemHelper.FileStamp? stamp) => ReadDecisions(archive, out stamp, out _);
+
+    private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisions(Archive archive,
+        out LinuxFileSystemHelper.FileStamp? stamp, out LinuxFileSystemHelper.FileStamp? authority)
     {
-        stamp = archive.Directory.ObserveFile(OriginalsFile);
+        var saved = ReadDecisionDocument(archive.Directory, archive.Id, OriginalAuthorityFile, out authority, out var savedChecksum);
+        var decisions = ReadDecisionDocument(archive.Directory, archive.Id, OriginalsFile, out stamp, out var checksum);
+        return authority == null || checksum == savedChecksum ? decisions : ProtectHistoricalDecisions(decisions, saved);
+    }
+
+    private static Dictionary<GogOriginalKey, GogOriginalDecision> ProtectHistoricalDecisions(
+        Dictionary<GogOriginalKey, GogOriginalDecision> decisions, Dictionary<GogOriginalKey, GogOriginalDecision> saved)
+    {
+        foreach (var item in saved.Values)
+        {
+            if (item.Kind != GogOriginalDecisionKind.Approved ||
+                decisions.GetValueOrDefault(item.Key)?.Kind != GogOriginalDecisionKind.Revoked)
+                decisions[item.Key] = item;
+        }
+        foreach (var item in decisions.Values.Where(item => item.Kind == GogOriginalDecisionKind.Approved).ToArray())
+            decisions[item.Key] = item with { AuthorityProtected = true, DirectPlans = default };
+        return decisions;
+    }
+
+    private static Dictionary<GogOriginalKey, GogOriginalDecision> ReadDecisionDocument(
+        LinuxFileSystemHelper.DirectoryHandle directory, string archiveId, string name,
+        out LinuxFileSystemHelper.FileStamp? stamp, out string? checksum)
+    {
+        checksum = null;
+        stamp = directory.ObserveFile(name);
         if (stamp == null)
             return [];
-        var bytes = ReadStableMetadata(archive.Directory, OriginalsFile, MaxOriginalBytes, stamp.Value);
+        var bytes = ReadStableMetadata(directory, name, MaxOriginalBytes, stamp.Value);
         GogOriginalDocument? doc;
         try { doc = JsonSerializer.Deserialize<GogOriginalDocument>(bytes, JsonOptions); }
         catch (JsonException ex) { throw new InvalidDataException("Invalid original installer decisions.", ex); }
-        if (doc == null || doc.Schema != 1 || doc.ArchiveId != archive.Id || doc.Entries.IsDefault)
+        if (doc == null || doc.Schema != 1 || doc.ArchiveId != archiveId || doc.Entries.IsDefault)
             throw new InvalidDataException("Invalid original installer decisions.");
         var result = new Dictionary<GogOriginalKey, GogOriginalDecision>();
         var revisions = new HashSet<Guid>();
@@ -84,6 +112,7 @@ internal sealed partial class GogArchiveManifestStore
         // The decision-part stamp converter writes only the historical fields actually present.
         if (DecisionHash(new { doc.ArchiveId, doc.Entries }) != doc.Checksum)
             throw new InvalidDataException("Invalid original installer decisions.");
+        checksum = doc.Checksum;
         return result;
     }
 
@@ -98,10 +127,11 @@ internal sealed partial class GogArchiveManifestStore
             // Planning only captures identities. A stable read is possible even when cleanup
             // holds the lease. Publication and removal both revalidate under an exclusive lease.
             var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
-            var decisions = ReadDecisions(archive, out var stamp);
+            var decisions = ReadDecisions(archive, out var stamp, out var authority);
             var claims = PlannedClaims(archive, settings, products, decisions);
             archive.Verify();
             return !claims.IsEmpty && archive.Directory.ObserveFile(OriginalsFile) == stamp &&
+                archive.Directory.ObserveFile(OriginalAuthorityFile) == authority &&
                 archive.Directory.ObserveFile(GogArchiveManifest.FileName) == manifestStamp ? new(operation, claims) : null;
         }
         catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
@@ -235,41 +265,117 @@ internal sealed partial class GogArchiveManifestStore
     });
 
     private void WriteDecisions(Archive archive, Dictionary<GogOriginalKey, GogOriginalDecision> decisions,
-        LinuxFileSystemHelper.FileStamp? expected, Action check)
+        LinuxFileSystemHelper.FileStamp? expected, Action check, bool establishAuthority = false)
     {
-        var entries = decisions.Values.OrderBy(x => x.Key.ProductId, StringComparer.Ordinal)
-            .ThenBy(x => x.Key.Installer.Directory, StringComparer.Ordinal)
-            .ThenBy(x => x.Key.Installer.FileName, StringComparer.Ordinal).ToImmutableArray();
-        var doc = new GogOriginalDocument(1, archive.Id, entries, DecisionHash(new { ArchiveId = archive.Id, Entries = entries }));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, JsonOptions);
-        if (bytes.Length > MaxOriginalBytes)
-            throw new InvalidDataException("Original installer decisions exceed the archive limit.");
-        Write(archive, OriginalsFile, expected?.Identity, bytes, () => { }, () =>
+        var bytes = SerializeDecisions(archive.Id, decisions);
+        if (establishAuthority || archive.Directory.ObserveFile(OriginalAuthorityFile) != null)
+            WriteAuthority(archive.Directory, bytes, () => { archive.VerifyLease(); CheckExpected(); });
+        Write(archive, OriginalsFile, expected?.Identity, bytes, () => { }, CheckExpected,
+            archive.Directory, confirmDurability: true);
+
+        void CheckExpected()
         {
             check();
             if (archive.Directory.ObserveFile(OriginalsFile) != expected)
                 throw new IOException("Original installer decisions changed.");
-        }, archive.Directory);
+        }
     }
 
-    // Restores never read rights from backup. Revoke before publishing a restored binding,
-    // so an interruption between the two atomic publications can only leave less authority.
-    private void RevokeOriginals(Archive archive, Func<GogOriginalDecision, bool>? affected = null)
+    private static byte[] SerializeDecisions(string archiveId, Dictionary<GogOriginalKey, GogOriginalDecision> decisions)
     {
+        // Never publish an invalidated historical approval as part of a newly confirmed document.
+        var entries = decisions.Values.Select(item => item.AuthorityProtected
+                ? Withdraw(item) with { Revision = item.Revision } : item)
+            .OrderBy(x => x.Key.ProductId, StringComparer.Ordinal)
+            .ThenBy(x => x.Key.Installer.Directory, StringComparer.Ordinal)
+            .ThenBy(x => x.Key.Installer.FileName, StringComparer.Ordinal).ToImmutableArray();
+        var doc = new GogOriginalDocument(1, archiveId, entries, DecisionHash(new { ArchiveId = archiveId, Entries = entries }));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, JsonOptions);
+        if (bytes.Length > MaxOriginalBytes)
+            throw new InvalidDataException("Original installer decisions exceed the archive limit.");
+        return bytes;
+    }
+
+    private void WriteAuthority(LinuxFileSystemHelper.DirectoryHandle directory, byte[] bytes, Action verify)
+    {
+        GogArchivePublication.RequirePersistentFileSystem(directory);
+        var expected = directory.ObserveFile(OriginalAuthorityFile);
+        WriteMetadata(directory, OriginalAuthorityFile, expected?.Identity, bytes, () => { }, verify, () =>
+        {
+            if (directory.ObserveFile(OriginalAuthorityFile) != expected)
+                throw new IOException("Original installer authority changed.");
+        }, publishNew: expected == null, confirmDurability: true);
+    }
+
+    private void ProtectOriginalsBeforeMarkerRestore(LinuxFileSystemHelper.DirectoryHandle directory,
+        string archiveId, Action verify)
+    {
+        var saved = ReadDecisionDocument(directory, archiveId, OriginalAuthorityFile, out _, out _);
+        try
+        {
+            var decisions = ReadDecisionDocument(directory, archiveId, OriginalsFile, out _, out _);
+            saved = ProtectHistoricalDecisions(decisions, saved);
+        }
+        catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex)) { }
+        foreach (var item in saved.Values.Where(item => item.Kind == GogOriginalDecisionKind.Approved).ToArray())
+            saved[item.Key] = Withdraw(item);
+        WriteAuthority(directory, SerializeDecisions(archiveId, saved), verify);
+    }
+
+    private static void ConfirmOriginalDecisionStorage(Archive archive, LinuxFileSystemHelper.FileStamp? decisions,
+        LinuxFileSystemHelper.FileStamp? authority)
+    {
+        Confirm(OriginalsFile, decisions);
+        Confirm(OriginalAuthorityFile, authority);
+        archive.Directory.Flush();
+        archive.VerifyLease();
+        if (archive.Directory.ObserveFile(OriginalsFile) != decisions ||
+            archive.Directory.ObserveFile(OriginalAuthorityFile) != authority)
+            throw new CleanupStateException();
+
+        void Confirm(string name, LinuxFileSystemHelper.FileStamp? stamp)
+        {
+            if (stamp is not { } expected) return;
+            using var file = archive.Directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, expected.Identity, out _);
+            if (archive.Directory.ObserveOpenedFile(file) != expected)
+                throw new CleanupStateException();
+            GogArchivePublication.FlushFile(file, name, null);
+        }
+    }
+
+    private static GogOriginalDecision Withdraw(GogOriginalDecision item) => item with
+    {
+        Revision = Guid.NewGuid(), Kind = GogOriginalDecisionKind.Revoked, Variant = null,
+        DirectPlans = default, AuthorityProtected = false
+    };
+
+    private void RevokeOriginals(Archive archive, Func<GogOriginalDecision, bool>? affected = null,
+        bool restoring = true)
+    {
+        var saved = ReadDecisionDocument(archive.Directory, archive.Id, OriginalAuthorityFile, out _, out _);
         Dictionary<GogOriginalKey, GogOriginalDecision> entries;
         LinuxFileSystemHelper.FileStamp? stamp;
         try { entries = ReadDecisions(archive, out stamp); }
-        catch (InvalidDataException) { return; } // Already fails closed.
+        catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex) && ex is not GogArchiveVolumeException)
+        {
+            // The damaged input remains available for diagnosis. Fence off its historical copies first.
+            foreach (var item in saved.Values.Where(item => item.Kind == GogOriginalDecisionKind.Approved).ToArray())
+                saved[item.Key] = Withdraw(item);
+            WriteAuthority(archive.Directory, SerializeDecisions(archive.Id, saved), archive.VerifyLease);
+            return;
+        }
         var changed = false;
         foreach (var item in entries.Values.ToArray())
         {
             if (item.Kind != GogOriginalDecisionKind.Approved || affected?.Invoke(item) == false)
                 continue;
-            entries[item.Key] = item with { Revision = Guid.NewGuid(), Kind = GogOriginalDecisionKind.Revoked, Variant = null, DirectPlans = default };
+            entries[item.Key] = Withdraw(item);
             changed = true;
         }
-        if (changed)
-            WriteDecisions(archive, entries, stamp, archive.VerifyLease);
+        if (changed || restoring && stamp != null)
+            WriteDecisions(archive, entries, stamp, archive.VerifyLease, establishAuthority: true);
+        else if (restoring)
+            WriteAuthority(archive.Directory, SerializeDecisions(archive.Id, entries), archive.VerifyLease);
     }
 
     private static bool BindingChanged(Archive archive, GogOriginalDecision decision, GogArchiveManifestSnapshot previous,
@@ -541,7 +647,8 @@ internal sealed partial class GogArchiveManifestStore
                 if (approve && (set.Protected || choice.Variant?.IsValid != true || !choice.Variant.Respects(set.ApprovalVariant)))
                     throw new IOException("The installer or variant cannot be approved.");
                 using var dir = approve ? archive.OpenDirectory(set.Key.Installer.Directory) : null;
-                var local = set.Current && set.Decision is { HasRecordedModes: true } existing ? existing.LocalParts : [];
+                var local = set.Current && set.Decision is { HasRecordedModes: true, AuthorityProtected: false } existing
+                    ? existing.LocalParts : [];
                 if (approve && set.Generation == null && local.IsEmpty)
                 {
                     var hashed = ImmutableArray.CreateBuilder<GogOriginalDecisionPart>();
@@ -581,13 +688,13 @@ internal sealed partial class GogArchiveManifestStore
                         !SameOriginalParts(dir, set) ||
                         !MatchesOriginalReceiptIndex(archive, overview)))
                         throw new IOException("The approved files changed.");
-                });
+                }, establishAuthority: withdrawing);
                 stamp = archive.Directory.ObserveFile(OriginalsFile);
                 setsSaved?.Report(++saved);
             }
             if (deferWrite && choices.Count != 0)
             {
-                WriteDecisions(archive, decisions, stamp, VerifyManifest);
+                WriteDecisions(archive, decisions, stamp, VerifyManifest, establishAuthority: withdrawing);
                 setsSaved?.Report(choices.Count);
             }
         }

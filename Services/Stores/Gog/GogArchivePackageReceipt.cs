@@ -38,14 +38,16 @@ internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed =
 internal sealed record GogArchiveDownloadCompletion(Guid Operation, ImmutableArray<string> Predecessors);
 
 // Restored observations carry neither consent nor executable cleanup steps.
-internal sealed record GogArchiveRemovedOriginal(GogArchiveInstallerReference Installer, int FileCount, ImmutableArray<string> Files)
+internal sealed record GogArchiveRemovedOriginal(GogArchiveInstallerReference Installer, int FileCount, ImmutableArray<string> Files,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<string> UncertainFiles = default)
 {
     internal bool IsComplete => Files.Length == FileCount;
 }
 
 internal sealed record GogArchiveRemovalHistory(ImmutableArray<int> RemovedParts, string? Replacement,
     ImmutableArray<GogArchiveRemovedOriginal> Originals,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ManagedGeneration = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ManagedGeneration = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<int> UncertainParts = default);
 
 internal sealed record GogArchivePackageReceipt(int SchemaVersion, string ArchiveId, string GenerationId,
     GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
@@ -100,7 +102,8 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
         return Files.Where((_, index) => !removed.Contains(index));
     }
 
-    internal bool HasRemoval => Cleanup?.HasRemoval == true || RemovalHistory is { RemovedParts.IsEmpty: false };
+    internal bool HasRemoval => Cleanup?.HasRemoval == true || RemovalHistory is { RemovedParts.IsEmpty: false }
+        or { UncertainParts.IsDefaultOrEmpty: false };
     internal bool IsFullyRemoved => !Files.IsDefaultOrEmpty && RemovedPartIndices.Count() == Files.Length;
 
     internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>

@@ -36,6 +36,7 @@ internal sealed partial class GogArchiveManifestStore
         var sharedInodes = overview.Receipts.Where(receipt => !receipt.IsFullyRemoved)
             .SelectMany(receipt => receipt.Files.Select(file => Inode(file.FileIdentity)))
             .GroupBy(inode => inode).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
+        var protectedReplacements = CleanupProtectedReplacements(overview.Receipts);
         var rows = new List<GogArchiveCleanupRow>(overview.Receipts.Count);
         foreach (var receipt in overview.Receipts)
         {
@@ -69,7 +70,18 @@ internal sealed partial class GogArchiveManifestStore
             }
 
             var replacement = ReferenceEquals(previous, receipt) ? null : previous;
-            if (overview.Issues.Count != 0)
+            if (receipt.Cleanup?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Uncertain) == true ||
+                receipt.RemovalHistory is { UncertainParts.IsDefaultOrEmpty: false })
+            {
+                status = GogArchiveCleanupStatus.Protected;
+                reason = GogArchiveCleanupReason.UncertainOutcome;
+            }
+            else if (protectedReplacements.Contains(receipt.GenerationId))
+            {
+                status = GogArchiveCleanupStatus.Protected;
+                reason = GogArchiveCleanupReason.ReplacementInUse;
+            }
+            else if (overview.Issues.Count != 0)
             {
                 status = GogArchiveCleanupStatus.MetadataProblem;
                 reason = GogArchiveCleanupReason.ArchiveChanged;

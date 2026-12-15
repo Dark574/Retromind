@@ -453,7 +453,7 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         var restored = await setup.Store.RestoreFromPackagesAsync(setup.Settings, plan, [chosen.Assignment]);
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, restored.Status);
         Assert.Equal(chosen.Assignment, Assert.Single(restored.Snapshot!.Assignments));
-        Assert.Equal(before, Snapshot(root));
+        Assert.Equal(before, GogArchiveBackupTests.WithoutNewAuthoritySnapshot(Snapshot(root)));
     }
 
     [Fact]

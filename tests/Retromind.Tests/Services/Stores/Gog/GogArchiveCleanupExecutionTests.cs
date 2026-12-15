@@ -372,7 +372,99 @@ public sealed partial class GogArchiveCleanupTests
             .Single(receipt => receipt.GenerationId == old.GenerationId).Cleanup!;
         Assert.Equal(attributable ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain,
             state.Steps.Single(step => step.Index == 0).State);
-        Assert.Equal(GogArchiveCleanupStepState.Removed, state.Steps.Single(step => step.Index == 1).State);
+        if (attributable)
+            Assert.Equal(GogArchiveCleanupStepState.Removed, state.Steps.Single(step => step.Index == 1).State);
+        else
+        {
+            Assert.DoesNotContain(state.Steps, step => step.Index == 1);
+            Assert.True(File.Exists(Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath)));
+            Assert.True(File.Exists(fixture.PartPath(next)));
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupIntentSaved))]
+    [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupUnlinked))]
+    public async Task ManagedManualCleanupRecoversOnlyStillIdentifiablePendingSteps(string boundary)
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1", "original");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
+        var settings = fixture.Settings.ProtectExistingInstallers();
+        var root = fixture.Root.RootPath;
+        fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
+        var present = boundary == nameof(GogArchiveManifestCheckpoint.CleanupIntentSaved);
+        var pendingPart = Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath);
+        var remainingPart = fixture.PartPath(old);
+
+        await Interrupt();
+        Assert.Equal(present, File.Exists(pendingPart));
+        var reopened = await new GogArchiveManifestStore().RefreshReviewedCleanupAsync(settings, default);
+        var journal = reopened.Rows.Single(row => row.Previous.GenerationId == old.GenerationId).Previous.Cleanup!;
+        Assert.Equal(present ? GogArchiveCleanupStepState.Pending : GogArchiveCleanupStepState.Uncertain,
+            Assert.Single(journal.Steps).State);
+        Assert.True(File.Exists(remainingPart));
+        if (present)
+        {
+            await Interrupt();
+            var resumed = await fixture.Store.RefreshReviewedCleanupAsync(settings, default);
+            var result = await fixture.Store.RemoveReviewedInstallerAsync(settings, resumed, Assert.Single(resumed.ManualRows),
+                () => true, default);
+            Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
+            Assert.Equal(2, result.Removed.Count);
+        }
+        else
+        {
+            var row = reopened.Rows.Single(item => item.Previous.GenerationId == old.GenerationId);
+            Assert.Equal(GogArchiveCleanupReason.UncertainOutcome, row.Reason);
+            Assert.Equal(GogArchiveCleanupReason.ReplacementInUse, reopened.Rows.Single(item =>
+                item.Previous.GenerationId == replacement.GenerationId).Reason);
+            Assert.Equal(GogCleanupPartPresence.Present, row.Presence![old.Files[0].RelativePath]);
+            Assert.Equal(GogCleanupPartPresence.Missing, row.Presence[old.Files[1].RelativePath]);
+            File.WriteAllText(pendingPart, "different file with the same name");
+            var checkedAgain = await new GogArchiveManifestStore().RefreshReviewedCleanupAsync(settings, default);
+            Assert.Empty(checkedAgain.ManualRows);
+            var persisted = checkedAgain.Rows.Single(item => item.Previous.GenerationId == old.GenerationId);
+            Assert.Equal(GogArchiveCleanupStepState.Uncertain, Assert.Single(persisted.Previous.Cleanup!.Steps).State);
+            Assert.Equal(GogCleanupPartPresence.Changed, persisted.Presence![old.Files[1].RelativePath]);
+            Assert.Equal("different file with the same name", File.ReadAllText(pendingPart));
+            Assert.True(File.Exists(remainingPart));
+            var backup = await fixture.Store.CaptureBackupAsync(settings, () => DateTimeOffset.UtcNow, default);
+            Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Status);
+            var receiptPath = old.Assignment.RelativePath + "/" + old.FileName;
+            File.Delete(Path.Combine(fixture.Archive, receiptPath));
+            var plan = await fixture.Store.PreviewBackupRestoreAsync(settings, backup.Data!, default);
+            Assert.Equal(GogArchiveRestoreState.Missing, Assert.Single(plan.Entries, entry => entry.Key == receiptPath).State);
+            Assert.Equal(GogArchiveRestoreStatus.Finished, (await fixture.Store.RestoreBackupAsync(settings, plan, [receiptPath], default)).Status);
+            var restored = await fixture.Store.RefreshReviewedCleanupAsync(settings, default);
+            var history = restored.Rows.Single(item => item.Previous.GenerationId == old.GenerationId).Previous;
+            Assert.Null(history.Cleanup);
+            Assert.Empty(history.RemovalHistory!.RemovedParts);
+            Assert.Equal(1, Assert.Single(history.RemovalHistory.UncertainParts));
+            Assert.Equal(GogArchiveCleanupReason.ReplacementInUse, restored.Rows.Single(item =>
+                item.Previous.GenerationId == replacement.GenerationId).Reason);
+            Assert.Empty(restored.ManualRows);
+        }
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+
+        async Task Interrupt()
+        {
+            var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, WorkingDirectory = root
+            };
+            foreach (var argument in new[] { typeof(GogArchiveCleanupTests).Assembly.Location,
+                "--gog-archive-cleanup-probe", root, boundary, "reviewed" })
+                info.ArgumentList.Add(argument);
+            using var child = Process.Start(info)!;
+            try { Assert.Equal("checkpoint", await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))); }
+            finally
+            {
+                if (!child.HasExited) child.Kill();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Assert.NotEqual(0, child.ExitCode);
+        }
     }
 
     internal static async Task<int> RunCleanupProbeAsync(string[] args)

@@ -49,7 +49,7 @@ public sealed class GogArchiveEmergencyRestoreTests
             using (File.OpenRead(paths[0])) { }
             Assert.True(watch.HasActivity());
         }
-        Assert.Equal(before, SnapshotWithPayload(root));
+        Assert.Equal(before, WithoutNewAuthoritySnapshot(SnapshotWithPayload(root)));
         Assert.False(File.Exists(root.GetPath("app_settings.json")));
         Assert.False(File.Exists(root.GetPath("retromind_tree.json")));
         var overview = await new GogArchiveManifestStore().LoadOverviewAsync(fixture.Settings);

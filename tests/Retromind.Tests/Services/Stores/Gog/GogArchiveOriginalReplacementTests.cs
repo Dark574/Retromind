@@ -248,6 +248,34 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
+    public async Task OriginalReplacement_InterruptedIntentWithoutFileEvidenceCannotResumeByName()
+    {
+        using var fixture = new Fixture();
+        var scope = await ApproveParts(fixture);
+        var replacement = await fixture.Publish("11", "first", "replacement", originalOrder: scope);
+        var stopped = new GogArchiveManifestStore((eventId, _) =>
+        {
+            if (eventId == GogArchiveManifestCheckpoint.CleanupIntentSaved) throw new OperationCanceledException();
+        });
+        Assert.Equal(GogArchiveCleanupRun.Protected, await stopped.RunCleanupAsync(fixture.Settings,
+            [ArchiveProof(fixture, replacement, scope)], () => true));
+        var decisionPath = Path.Combine(fixture.Archive, GogArchiveManifestStore.OriginalsFile);
+        var old = File.ReadAllBytes(decisionPath);
+        File.Delete(decisionPath);
+        var reopened = await new GogArchiveManifestStore().RefreshReviewedCleanupAsync(fixture.Settings, default);
+        var progress = Assert.Single(reopened.Originals).Progress!;
+        Assert.Equal(GogArchiveCleanupStepState.Uncertain, Assert.Single(progress.Steps).State);
+        File.WriteAllBytes(decisionPath, old);
+
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        var after = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
+        Assert.Null(Assert.Single(after.Originals).RetryRevision);
+        Assert.True(File.Exists(fixture.Root.GetPath("Archive/Game/" + OriginalExe)));
+        Assert.True(File.Exists(fixture.Root.GetPath("Archive/Game/" + OriginalBin)));
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+    }
+
+    [Fact]
     public async Task OriginalReplacement_AdoptedReceiptIsTheSourceJournalForAnArchiveUpdate()
     {
         using var f = new Fixture();

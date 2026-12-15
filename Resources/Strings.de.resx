@@ -3613,6 +3613,30 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Cleanup.Reason.IgnoredFiles" xml:space="preserve">
     <value>Der Satz enthält Dateien, die im Importassistenten ignoriert werden.</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.UncertainOutcome" xml:space="preserve">
+    <value>Ausgang der Entfernung unklar. Weitere Löschungen sind gesperrt.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ReplacementInUse" xml:space="preserve">
+    <value>Diese Generation bleibt als geprüfter Ersatz für eine nicht abgeschlossene Bereinigung erhalten.</value>
+  </data>
+  <data name="GogArchive.Cleanup.RecheckJournal" xml:space="preserve">
+    <value>Bereinigungsstatus erneut prüfen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.NotStarted" xml:space="preserve">
+    <value>Entfernung nicht begonnen</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Present" xml:space="preserve">
+    <value>Datei vorhanden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Missing" xml:space="preserve">
+    <value>Datei fehlt</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Changed" xml:space="preserve">
+    <value>Andere oder veränderte Datei vorhanden</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Unavailable" xml:space="preserve">
+    <value>Datei nicht prüfbar</value>
+  </data>
   <data name="GogArchive.Cleanup.Check" xml:space="preserve">
     <value>Vorgänger und Ersatz prüfen</value>
   </data>
@@ -3717,7 +3741,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
     <value>Die Bereinigung wurde gestoppt. Der Fortschritt konnte nicht gespeichert oder überprüft werden.</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
-    <value>Ausstehend</value>
+    <value>Löschvorsatz gespeichert</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Removed" xml:space="preserve">
     <value>Bestätigt entfernt</value>

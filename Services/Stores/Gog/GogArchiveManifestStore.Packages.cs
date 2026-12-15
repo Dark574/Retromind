@@ -515,21 +515,30 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (receipt.RemovalHistory is not { } history)
             return true;
+        if (history.RemovedParts.IsDefault || history.Originals.IsDefault)
+            return false;
+        var uncertain = history.UncertainParts.IsDefault ? [] : history.UncertainParts;
+        var recorded = history.RemovedParts.Concat(uncertain).ToArray();
         if (receipt is not { SchemaVersion: GogArchivePackageReceipt.CurrentSchema, Origin: GogArchiveReceiptOrigin.Restored,
                 Cleanup: null, CleanupConsent: null, InstallCleanup: null, DownloadCompletion: null,
                 OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null, Replaces.IsEmpty: true } ||
-            history.RemovedParts.IsDefault || history.Originals.IsDefault || history.RemovedParts.IsEmpty && history.Originals.IsEmpty ||
-            history.RemovedParts.IsEmpty && history.Replacement != null || !history.RemovedParts.IsEmpty &&
+            recorded.Length == 0 && history.Originals.IsEmpty ||
+            recorded.Length == 0 && history.Replacement != null || recorded.Length != 0 &&
                 (receipt.SourceIdentity != null || !IsHex(history.Replacement, 64) || history.Replacement == receipt.GenerationId) ||
             history.ManagedGeneration && (!receipt.IsFullyRemoved || !IsPublishedGenerationPath(receipt)) ||
-            history.RemovedParts.Any(index => index < 0 || index >= receipt.Files.Length) ||
-            history.RemovedParts.Distinct().Count() != history.RemovedParts.Length)
+            recorded.Any(index => index < 0 || index >= receipt.Files.Length) || recorded.Distinct().Count() != recorded.Length)
             return false;
         return history.Originals.All(original => original?.Installer != null &&
             IsRelativeDirectory(original.Installer.Directory) && ContainsDirectory(receipt.Assignment.RelativePath, original.Installer.Directory) &&
-            IsReceiptPart(original.Installer.FileName) && !original.Files.IsDefaultOrEmpty && original.Files.Length <= original.FileCount &&
-            original.Files.All(IsReceiptPart) && original.Files.Distinct(StringComparer.OrdinalIgnoreCase).Count() == original.Files.Length &&
+            IsReceiptPart(original.Installer.FileName) && !original.Files.IsDefault && ValidNames(original) &&
             (!original.IsComplete || original.Files.Contains(original.Installer.FileName, StringComparer.Ordinal)));
+
+        static bool ValidNames(GogArchiveRemovedOriginal original)
+        {
+            var names = original.Files.Concat(original.UncertainFiles.IsDefault ? [] : original.UncertainFiles).ToArray();
+            return names.Length > 0 && names.Length <= original.FileCount && names.All(IsReceiptPart) &&
+                names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Length;
+        }
     }
 
     private static bool ValidOriginalPublication(GogArchivePackageReceipt receipt)

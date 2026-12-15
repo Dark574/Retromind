@@ -470,6 +470,37 @@ These checks do not protect against hardware failure. A killed process may leave
 unpublished `.incoming-*` directory. Retromind reuses verified final files and leaves
 unconfirmed temporary directories alone.
 
+### Interrupted cleanup and restored approvals
+
+The archive overview shows the saved deletion steps and the current presence of each
+known installer part. A saved intent can be checked again against the original file
+identity and content evidence. If the file is absent or has changed after an intent
+was saved, Retromind records an uncertain outcome. It keeps previous confirmed removals
+and blocks further removal of that installer set and its verified replacement.
+**Recheck cleanup status** updates these observations. A file that appears again at
+the same name does not resolve an uncertain outcome or acquire the old file's identity.
+
+Retromind synchronizes the journal before removing a part. After a successful unlink
+it checks the held file handle, synchronizes the source directory, and then durably
+records the result. A failure at any of these boundaries leaves the existing journal
+and remaining files available for inspection. Metadata restore retains confirmed and
+uncertain outcomes as history. It carries forward no executable deletion steps.
+
+The archive can contain a separate hidden original-installer authority snapshot.
+Retromind saves it before changing affected approvals or publishing restored
+metadata when approval history is unavailable. An older copy of the decision file
+cannot override that snapshot or reactivate an affected approval. A current, complete
+verification and explicit confirmation can establish new approval for a currently
+identifiable set. A still-damaged decision file must first become readable or be
+removed from the active metadata path by the archive owner.
+
+The authority snapshot stays on the archive volume. Retromind's metadata backups
+carry no deletion authority and do not replace it. Keep the hidden archive metadata
+when moving the volume. Replacing both the live authority snapshot and the decision
+file outside Retromind, or rolling back the entire filesystem, also rolls back the
+evidence available to the app. The existing limit on concurrent external directory
+changes applies during all removal operations.
+
 ### Installer sets and completed original removals
 
 The local check reports one candidate for an installer and its unambiguously named BIN parts in the

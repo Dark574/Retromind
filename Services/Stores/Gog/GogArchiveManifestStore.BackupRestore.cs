@@ -43,14 +43,28 @@ internal sealed partial class GogArchiveManifestStore
         if (receipt.RemovalHistory is { } history)
             return history;
         var parts = receipt.RemovedPartIndices.Order().ToImmutableArray();
+        var uncertain = receipt.Cleanup?.Steps.Where(step => MayHaveBeenRemoved(step.State))
+            .Select(step => step.Index).Order().ToImmutableArray() ?? [];
         var originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
             .Where(link => link.Generation == null && link.Progress != null)
             .Select(link => new GogArchiveRemovedOriginal(link.Installer, link.FileCount, link.Progress!.Steps
                 .Where(step => step.State == GogArchiveCleanupStepState.Removed)
-                .Select(step => step.OriginalFile!).ToImmutableArray()))
-            .Where(original => !original.Files.IsEmpty).ToImmutableArray();
-        return parts.IsEmpty && originals.IsEmpty ? null : new(parts, parts.IsEmpty ? null : receipt.Cleanup!.Replacement,
-            originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt));
+                .Select(step => step.OriginalFile!).ToImmutableArray(), UncertainNames(link.Progress)))
+            .Where(original => !original.Files.IsEmpty || !original.UncertainFiles.IsDefaultOrEmpty).ToImmutableArray();
+        return parts.IsEmpty && uncertain.IsEmpty && originals.IsEmpty ? null :
+            new(parts, parts.IsEmpty && uncertain.IsEmpty ? null : receipt.Cleanup!.Replacement,
+                originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt),
+                uncertain.IsEmpty ? default : uncertain);
+
+        static ImmutableArray<string> UncertainNames(GogArchiveCleanupProgress progress)
+        {
+            var files = progress.Steps.Where(step => MayHaveBeenRemoved(step.State))
+                .Select(step => step.OriginalFile!).ToImmutableArray();
+            return files.IsEmpty ? default : files;
+        }
+
+        static bool MayHaveBeenRemoved(GogArchiveCleanupStepState state) =>
+            state is GogArchiveCleanupStepState.Pending or GogArchiveCleanupStepState.Uncertain;
     }
 
     private static bool CanRestoreWithoutSource(GogArchiveBackupBinding binding) =>

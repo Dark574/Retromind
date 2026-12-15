@@ -133,7 +133,8 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(GogArchiveCleanupStepState.Pending, Assert.Single(stopped.Progress!.Steps).State);
             Assert.Empty(before.ManualRows);
             Assert.True(File.Exists(original));
-            await fixture.Store.RefreshReviewedCleanupAsync(settings, default);
+            var recorded = await fixture.Store.RefreshReviewedCleanupAsync(settings, default);
+            Assert.Equal(GogArchiveCleanupStepState.Uncertain, Assert.Single(Assert.Single(recorded.Originals).Progress!.Steps).State);
             Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(settings)).Assignments).BoundInstallers);
             return;
         }

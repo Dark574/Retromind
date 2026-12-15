@@ -3611,6 +3611,30 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Cleanup.Reason.IgnoredFiles" xml:space="preserve">
     <value>The set includes files ignored in the import assistant.</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.UncertainOutcome" xml:space="preserve">
+    <value>Removal result uncertain. Further removal is blocked.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ReplacementInUse" xml:space="preserve">
+    <value>This generation is kept as the verified replacement for unfinished cleanup.</value>
+  </data>
+  <data name="GogArchive.Cleanup.RecheckJournal" xml:space="preserve">
+    <value>Recheck cleanup status</value>
+  </data>
+  <data name="GogArchive.Cleanup.Step.NotStarted" xml:space="preserve">
+    <value>Removal not started</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Present" xml:space="preserve">
+    <value>File present</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Missing" xml:space="preserve">
+    <value>File missing</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Changed" xml:space="preserve">
+    <value>Different or changed file present</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Unavailable" xml:space="preserve">
+    <value>File could not be checked</value>
+  </data>
   <data name="GogArchive.Cleanup.Check" xml:space="preserve">
     <value>Check predecessor and replacement</value>
   </data>
@@ -3715,7 +3739,7 @@ Keep all installer versions turns off automatic cleanup.</value>
     <value>Cleanup stopped. Progress could not be saved or verified.</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Pending" xml:space="preserve">
-    <value>Pending</value>
+    <value>Removal intent saved</value>
   </data>
   <data name="GogArchive.Cleanup.Step.Removed" xml:space="preserve">
     <value>Confirmed removed</value>

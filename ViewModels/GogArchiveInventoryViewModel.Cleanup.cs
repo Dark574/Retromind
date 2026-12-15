@@ -25,7 +25,10 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand RevokeOriginal { get; private set; } = null!;
     public IAsyncRelayCommand RetryCleanup { get; private set; } = null!;
     public IAsyncRelayCommand RemoveReviewedInstaller { get; private set; } = null!;
-    public bool CanCheckCleanup => SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
+    public bool CanCheckCleanup => SelectedOverviewGeneration is { HasUncertainCleanup: true } ||
+        SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
+    public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true }
+        ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
     public bool CanRemoveReviewedInstaller => SelectedOverviewGeneration is { } row &&
         (row.Manual != null || _runCleanup != null && CanApproveRemoval(row.Cleanup));
     public bool CanRetryCleanup => _runCleanup != null && RetryTarget != null;
@@ -124,7 +127,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task CheckCleanupAsync(CancellationToken ct)
     {
-        if (!CanEditCleanup() || _cleanupPreview is not { } preview || SelectedOverviewGeneration is not { Cleanup: { } row } selected ||
+        if (!CanEditCleanup() || _cleanupPreview is not { } preview || SelectedOverviewGeneration is not { } selected ||
             ConfirmedSelectionFor(Root) is not { } settings) return;
         IsPackageBusy = true;
         var progress = new Progress<long>(bytes =>
@@ -135,6 +138,14 @@ public sealed partial class GogArchiveInventoryViewModel
         });
         try
         {
+            if (selected.HasUncertainCleanup)
+            {
+                await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
+                if (!_disposed && ReferenceEquals(preview, _cleanupPreview) && settings == ConfirmedSelectionFor(Root))
+                    ArchiveMetadataChanged();
+                return;
+            }
+            if (selected.Cleanup is not { } row) return;
             var result = await _manifestStore.CheckCleanupAsync(settings, preview, row, progress, ct);
             if (!_disposed && ReferenceEquals(preview, _cleanupPreview) && settings == ConfirmedSelectionFor(Root))
                 SetCleanupFeedback(selected.Key, GogArchiveStrings.Get("Cleanup.Status." + result.Status, result.Status.ToString()) +
@@ -168,6 +179,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(CanRemoveReviewedInstaller));
         OnPropertyChanged(nameof(CanRetryCleanup));
         OnPropertyChanged(nameof(CanCheckCleanup));
+        OnPropertyChanged(nameof(CleanupCheckLabel));
         OnPropertyChanged(nameof(CleanupStatus));
     }
 

@@ -39,7 +39,9 @@ internal sealed record GogOriginalDecision(GogOriginalKey Key, Guid Revision, Go
     ImmutableArray<Guid> DirectPlans = default)
 {
     internal bool HasRecordedModes => LocalParts.All(part => part.RecordedStamp.HasMode);
-    internal bool CanAuthorize => Kind == GogOriginalDecisionKind.Approved && HasRecordedModes;
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool AuthorityProtected { get; init; }
+    internal bool CanAuthorize => Kind == GogOriginalDecisionKind.Approved && HasRecordedModes && !AuthorityProtected;
     internal ImmutableArray<GogOriginalPart> Parts => LocalParts.Select(part => part.AsPart()).ToImmutableArray();
 }
 internal sealed record GogOriginalDocument(int Schema, string ArchiveId, ImmutableArray<GogOriginalDecision> Entries, string Checksum);
@@ -74,6 +76,7 @@ internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? 
         GogOriginalDecisionKind.Excluded => GogOriginalApprovalStatus.Excluded,
         GogOriginalDecisionKind.Later => GogOriginalApprovalStatus.Later,
         GogOriginalDecisionKind.Approved when Approved => GogOriginalApprovalStatus.Valid,
+        GogOriginalDecisionKind.Approved when Decision.AuthorityProtected => GogOriginalApprovalStatus.ReconfirmationRequired,
         GogOriginalDecisionKind.Approved when !Protected && AppliesToVariant &&
             (MatchesHistoricalFingerprint || Current && !Decision.HasRecordedModes) => GogOriginalApprovalStatus.ReconfirmationRequired,
         GogOriginalDecisionKind.Approved => GogOriginalApprovalStatus.NotApplicable,

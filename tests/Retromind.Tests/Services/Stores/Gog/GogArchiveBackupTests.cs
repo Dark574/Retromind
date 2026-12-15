@@ -361,7 +361,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         Assert.Equal(original, File.ReadAllBytes(marker));
         Assert.Equal(archiveId, GogArchiveVolume.Validate(fixture.Settings).ArchiveId);
         File.Delete(marker);
-        Assert.Equal(before, SnapshotMetadata(root));
+        Assert.Equal(before, WithoutNewAuthoritySnapshot(SnapshotMetadata(root)));
         Assert.False(guard.HasActivity());
     }
 
@@ -543,7 +543,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         using (File.OpenRead(PayloadPaths(root)[0])) { }
         Assert.True(monitor.HasActivity());
         Assert.Equal(before, SnapshotPayload(root));
-        Assert.Equal(metaBefore, SnapshotMetadata(root));
+        Assert.Equal(metaBefore, WithoutNewAuthoritySnapshot(SnapshotMetadata(root)));
         output.WriteLine($"320 assignments; 160 product folders; 321 metadata files; {archiveCompressedBytes} compressed archive metadata bytes; " +
             $"backup {backupTime.TotalMilliseconds:F2} ms; preview {previewTime.TotalMilliseconds:F2} ms; " +
             $"apply {(restoredTime - previewTime).TotalMilliseconds:F2} ms; managed memory baseline={baseline} " +
@@ -578,6 +578,13 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
     }
 
     internal static MetadataBackupContent Content(DownloadSettings settings) => new("[]", JsonSerializer.Serialize(new AppSettings { Downloads = settings }));
+
+    internal static string[] WithoutNewAuthoritySnapshot(string[] snapshot)
+    {
+        var prefix = "archive/" + GogArchiveManifestStore.OriginalAuthorityFile + " ";
+        Assert.Single(snapshot, entry => entry.StartsWith(prefix, StringComparison.Ordinal));
+        return snapshot.Where(entry => !entry.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+    }
 
     internal static void PersistSettings(TemporaryDirectory root, DownloadSettings settings) =>
         root.CreateFile(SettingsService.FileName, Content(settings).SettingsJson);
