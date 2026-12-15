@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -11,6 +13,102 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveLocalCheckTests
 {
+    [Theory]
+    [InlineData("setup_known_game_1.2_(1234).exe", null)]
+    [InlineData("setup_known_game_1.2_(1234).exe", "setup_known_game_1.2_(1234)-1.bin")]
+    [InlineData("gog_known_game.sh", null)]
+    public async Task LibraryCheckUsesIgnoredImportSetsAndRestoresThemOnTheNextCheck(string installer, string? part)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"]);
+        api.AddProduct("11", "Known Game", []);
+        var names = part == null ? new[] { installer } : [installer, part];
+        var files = names.Select(name => root.CreateFile("archive/Unsorted/" + name, "installer data")).ToArray();
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api);
+        var preview = await api.Inventory.PreviewImportAsync(setup.Store, setup.Settings);
+        var local = Assert.Single(preview.Rows).Installer!;
+        Assert.Equal(names, local.Files);
+        var ignored = await setup.Store.ChangeImportIgnoresAsync(setup.Settings, preview.Manifest,
+            [local.Reference], remove: false, preview, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, ignored.Status);
+        Assert.Equal(names, Assert.Single(ignored.Snapshot!.IgnoredImports).Files);
+
+        var extra = root.CreateFile("archive/Unsorted/setup_other.exe", "new installer");
+        var service = new LibraryHealthService(root.RootPath, root.GetPath("Library"));
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(files);
+        var mixed = await service.ScanAsync([], downloadSettings: setup.Settings);
+        Assert.Equal(GogArchiveLocalStatus.Complete, mixed.Archive!.Status);
+        Assert.Equal(new[]
+        {
+            (GogArchiveLocalFindingKind.InstallerCandidate, "Unsorted/setup_other.exe"),
+            (GogArchiveLocalFindingKind.UnassignedDirectory, "Unsorted")
+        }, mixed.Archive.Findings.Select(finding => (finding.Kind, finding.Path)));
+        Assert.Equal(2, mixed.Issues.Count);
+
+        File.Delete(extra);
+        var fullyIgnored = await service.ScanAsync([], downloadSettings: setup.Settings);
+        Assert.Equal(GogArchiveLocalStatus.Complete, fullyIgnored.Archive!.Status);
+        Assert.Empty(fullyIgnored.Archive.Findings);
+        Assert.Empty(fullyIgnored.Issues);
+
+        var restored = await setup.Store.ChangeImportIgnoresAsync(setup.Settings, ignored.Snapshot,
+            [local.Reference], remove: true, preview: null, default);
+        Assert.Equal(GogArchiveManifestWriteStatus.Saved, restored.Status);
+        var next = await service.ScanAsync([], downloadSettings: setup.Settings);
+        Assert.Equal(names.Select(name => "Unsorted/" + name).Order(StringComparer.Ordinal), next.Archive!.Findings
+            .Where(finding => finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate).Select(finding => finding.Path));
+        Assert.Contains(next.Archive.Findings, finding =>
+            finding is { Kind: GogArchiveLocalFindingKind.UnassignedDirectory, Path: "Unsorted" });
+        Assert.False(monitor.HasActivity());
+    }
+
+    [Fact]
+    public async Task ConfirmedBindingTakesPrecedenceOverAnOlderIgnoreForTheWholeSet()
+    {
+        using var root = new TemporaryDirectory();
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var store = new GogArchiveManifestStore();
+        var primary = root.CreateFile("archive/Box/setup.exe", "installer");
+        root.CreateFile("archive/Box/setup-1.bin", "data");
+        var snapshot = await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings),
+            new("11", "Game", "Box", InstallerSets: [new("Box", "setup.exe")]));
+        RestoreOldIgnores(snapshot, new("Box", ["setup.exe", "setup-1.bin"]));
+
+        var check = store.CheckLocalInventory(settings, default);
+        Assert.Equal(GogArchiveLocalStatus.Complete, check.Status);
+        Assert.Equal(new[] { "Box/setup-1.bin", "Box/setup.exe" }, check.Findings.Select(finding => finding.Path));
+        Assert.All(check.Findings, finding => Assert.Equal(GogArchiveLocalFindingKind.InstallerCandidate, finding.Kind));
+        Assert.Contains(check.Findings, finding => finding.Path == "Box/setup.exe" && finding.Assignment?.ProductId == "11");
+
+        File.Delete(primary);
+        Assert.Contains(store.CheckLocalInventory(settings, default).Findings, finding =>
+            finding is { Kind: GogArchiveLocalFindingKind.MissingInstaller, Path: "Box/setup.exe" });
+    }
+
+    [Fact]
+    public async Task PackageReceiptTakesPrecedenceOverAnOlderIgnoreForTheWholeSet()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = GogArchiveAdoptionTests.SingleProduct("original");
+        var recorded = root.CreateFile("archive/Box/setup.sh", "original");
+        var setup = await GogArchiveAdoptionTests.Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
+        var receipt = GogArchiveAdoptionTests.Saved(await GogArchiveAdoptionTests.Adopt(api, setup));
+        Assert.Equal("setup.sh", Assert.Single(receipt.Files).RelativePath);
+        var extra = root.CreateFile("archive/Box/setup-1.bin", "unrecorded part");
+        RestoreOldIgnores(await setup.Store.LoadAsync(setup.Settings), new("Box", ["setup.sh", "setup-1.bin"]));
+        File.WriteAllText(recorded, "modified");
+
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([recorded, extra]);
+        var check = setup.Store.CheckLocalInventory(setup.Settings, default);
+        Assert.Equal(GogArchiveLocalStatus.Complete, check.Status);
+        Assert.Equal(new[]
+        {
+            (GogArchiveLocalFindingKind.ChangedInstaller, "Box/setup.sh"),
+            (GogArchiveLocalFindingKind.InstallerCandidate, "Box/setup-1.bin")
+        }, check.Findings.Select(finding => (finding.Kind, finding.Path)));
+        Assert.False(monitor.HasActivity());
+    }
+
     [Fact]
     public async Task LibraryCheckFindsFileChangesAndCandidatesWithoutOpeningInstallersOrChangingArchive()
     {
@@ -175,7 +273,8 @@ public sealed class GogArchiveLocalCheckTests
         root.CreateDirectory("Offline", "Game");
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline" });
         var store = new GogArchiveManifestStore();
-        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", "Game"));
+        var snapshot = await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", "Game"));
+        RestoreOldIgnores(snapshot, new("Game", ["setup.sh"]));
         var candidate = root.CreateFile("setup.sh", "outside");
         File.CreateSymbolicLink(root.GetPath("Offline", "Game", "setup.sh"), candidate);
 
@@ -213,4 +312,15 @@ public sealed class GogArchiveLocalCheckTests
     private static string[] ArchiveSnapshot(string path) => Directory.GetFiles(path, "*", SearchOption.AllDirectories)
         .Select(file => Path.GetRelativePath(path, file) + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))))
         .Order(StringComparer.Ordinal).ToArray();
+
+    private static void RestoreOldIgnores(GogArchiveManifestSnapshot snapshot, GogArchiveIgnoredImport entry)
+    {
+        var document = snapshot.Document! with { IgnoredImports = [entry] };
+        File.WriteAllText(Path.Combine(snapshot.Root!, GogArchiveManifest.FileName), JsonSerializer.Serialize(document,
+            new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+            }));
+    }
 }

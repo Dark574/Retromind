@@ -71,6 +71,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- The library check honors installer sets ignored in the GOG archive import assistant and continues to report other installers in the same folder.
 - The GOG import assistant no longer lists an empty parent folder as an open assignment when its package receipts already refer to complete, assigned installers in managed version folders.
 - Confirming an itch.io import from a game context menu adds the selected titles to the displayed library category.
 - itch.io downloads keep their pause and resume data under `State/Downloads/Itch`. Retromind checks space on the download and installation drives separately and clears temporary packages after a saved installation or final cancellation.

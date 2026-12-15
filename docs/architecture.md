@@ -1347,6 +1347,8 @@ the report never mutates JSON or deletes files.
 The same dialog checks the confirmed GOG offline installer archive independently of the library tree.
 The check uses the archive manifest, package receipts and installer file metadata. It reports missing
 or possibly changed installers and unrecorded candidates, including directories with no assignment.
+Candidate findings respect the import assistant's file-level exclusions. Explicit installer bindings
+and package receipts take precedence, and the same safety checks apply to excluded filenames.
 The archive overview displays the last check for the same target. Candidate actions use the existing
 import and explicit verification flows. An unavailable medium, an active archive writer or an
 incomplete check is indicated separately. The local check makes no provider requests and hashes no installer files.

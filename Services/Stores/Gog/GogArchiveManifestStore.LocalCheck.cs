@@ -44,6 +44,7 @@ internal sealed partial class GogArchiveManifestStore
                 .ToLookup(item => item.reference.Directory, StringComparer.Ordinal);
             var receipts = overview.Receipts.ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
             var removedOriginals = JournaledOriginalRemovals(overview).ToLookup(removed => removed.Key, removed => removed.Files);
+            var ignoredFiles = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
             var findings = new List<GogArchiveLocalFinding>();
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
             var unreadable = new HashSet<string>(StringComparer.Ordinal);
@@ -75,6 +76,8 @@ internal sealed partial class GogArchiveManifestStore
 
                     var bindings = explicitlyBound[path].ToDictionary(item => item.reference.FileName, item => item.assignment,
                         StringComparer.Ordinal);
+                    var ignoredHere = ignoredFiles.Contains(path)
+                        ? ignoredFiles[path].ToHashSet(FileSystemPathIdentity.Comparer) : null;
                     CheckBindings(path, directory);
                     var scope = FindDirectoryScope(path);
                     var unassigned = false;
@@ -107,6 +110,8 @@ internal sealed partial class GogArchiveManifestStore
                                 var stamp = directory.ObserveFile(name);
                                 if (stamp == null || stamp.Value.Identity != entry.Value)
                                     return Result(GogArchiveLocalStatus.Changed);
+                                if (ignoredHere?.Contains(name) == true)
+                                    continue;
                                 var binding = bindings.GetValueOrDefault(name);
                                 var needsAssignment = binding == null && scope.Length == 0;
                                 unassigned |= needsAssignment;
