@@ -85,8 +85,15 @@ Earlier screenshots include the [desktop library](docs/images/retromind-library.
 <a name="arcade-theme"></a>[Arcade](docs/images/retromind-bigmode-arcade.jpg), and
 [Prism](docs/images/retromind-bigmode-prism.jpg).
 
-> Note: The screenshots are for demonstration purposes only.<br>
-> All product names, logos, and brands shown are property of their respective owners.
+> Screenshots are provided solely to demonstrate the functionality and user interface of Retromind.
+>
+> All third-party artwork, game covers, screenshots, logos, trademarks and other media remain the property of
+> their respective rights holders and are not covered by Retromind's open-source license.
+>
+> Retromind is an independent project and is not affiliated with or endorsed by the respective rights holders.
+>
+> If you are a rights holder and have concerns regarding any displayed material, please contact
+> [retromind.project@proton.me](mailto:retromind.project@proton.me).
 
 ## Documentation
 
