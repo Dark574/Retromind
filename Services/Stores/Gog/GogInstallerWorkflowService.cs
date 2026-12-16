@@ -72,7 +72,7 @@ internal sealed record GogInstallerWorkflowResult(
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
 /// UI confirmation, dialogs, and media-item persistence remain with the application layer.
 /// </summary>
-public sealed class GogInstallerWorkflowService
+public sealed partial class GogInstallerWorkflowService
 {
     private static readonly object InstallerLogFileWriteLock = new();
 
@@ -502,7 +502,8 @@ public sealed class GogInstallerWorkflowService
     }
 
     internal static GogStagingCleanup DeleteStagingDirectoryBestEffort(string? stagingDirectory,
-        GogInstallerPackage? package = null, Guid? evidenceId = null, GogStagingArchiveProof? archive = null)
+        GogInstallerPackage? package = null, Guid? evidenceId = null, GogStagingArchiveProof? archive = null,
+        LinuxFileSystemHelper.FileStamp? evidenceStamp = null)
     {
         if (string.IsNullOrWhiteSpace(stagingDirectory))
             return new(string.Empty, GogStagingCleanupStatus.Missing);
@@ -513,7 +514,7 @@ public sealed class GogInstallerWorkflowService
             var marker = $"{Path.DirectorySeparatorChar}.retromind-gog-installers{Path.DirectorySeparatorChar}";
             if (!fullPath.Contains(marker, FileSystemPathIdentity.Comparison))
                 return new(fullPath, GogStagingCleanupStatus.Incomplete, "The path is outside managed installer staging.");
-            return GogStagingCleanup.RemoveDirectory(fullPath, package, evidenceId, archive);
+            return GogStagingCleanup.RemoveDirectory(fullPath, package, evidenceId, archive, evidenceStamp: evidenceStamp);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
         {

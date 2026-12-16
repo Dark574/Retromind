@@ -94,6 +94,8 @@
                 <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
                 <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}"
                         ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+                <Button Content="{x:Static p:DownloadStrings.RetryGogArchive}" Command="{Binding RetryGogArchive}"
+                        IsVisible="{Binding ShowGogArchiveRetry}" />
                 <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}"
                         ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.Repair}" Command="{Binding Repair}"

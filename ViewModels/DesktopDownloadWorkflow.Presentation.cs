@@ -38,7 +38,11 @@ internal sealed partial class DesktopDownloadWorkflow
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
             () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
             () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null,
-            itch == null ? null : () => itch.ShowArchiveAsync(dialog));
+            itch == null ? null : () => itch.ShowArchiveAsync(dialog), job =>
+            {
+                var matching = AllItems().Where(item => item.Id == job.ItemId).Take(2).ToArray();
+                return gog.RetryCompletedArchiveAsync(dialog, manager, job, matching is [var item] ? item : null);
+            });
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>

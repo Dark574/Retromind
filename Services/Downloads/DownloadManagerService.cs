@@ -28,6 +28,7 @@ public sealed class DownloadManagerService
     private readonly Dictionary<Guid, DownloadProgress> _progress = new();
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
     private readonly HashSet<GameplaySession> _gameplaySessions = [];
+    private readonly HashSet<Guid> _gogArchiveRetries = [];
     private bool _itchRemovalActive;
     private List<DownloadJob> _jobs = [];
     private ImmutableHashSet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
@@ -115,6 +116,69 @@ public sealed class DownloadManagerService
     {
         lock (_gate)
             return _jobs.Select(job => (job, _progress.GetValueOrDefault(job.Id))).ToArray();
+    }
+
+    internal async Task<bool> RetryCompletedGogArchiveAsync(DownloadJob job,
+        Func<DownloadSettings, Func<bool>, Task<GogArchiveRetryStatus>> retry)
+    {
+        DownloadSettings settings;
+        lock (_gate)
+        {
+            if (!_loaded || _stopping || _persistenceFailed || !job.CanRetryGogArchive ||
+                !_jobs.Contains(job) || !_gogArchiveRetries.Add(job.Id))
+                return false;
+            settings = _settings;
+        }
+
+        try
+        {
+            var result = await retry(settings, Current).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (!Current() || result == GogArchiveRetryStatus.None)
+                    return false;
+
+                var next = _jobs.Select(entry => entry == job
+                    ? entry with { GogArchivePendingAfterInstall = false, GogArchiveRetry = result }
+                    : entry).ToList();
+                // This notification acknowledges archive publication only. The existing completion
+                // handoff and any prior cleanup authorization are independent of this retry.
+                if (!Persist(next, _queuePaused))
+                    return false;
+                SetJobs(next);
+                Notify();
+                return true;
+            }
+        }
+        finally
+        {
+            lock (_gate) _gogArchiveRetries.Remove(job.Id);
+        }
+
+        bool Current()
+        {
+            lock (_gate)
+                return !_stopping && !_persistenceFailed && _jobs.Contains(job) &&
+                    GogArchiveTarget.Capture(_settings) == GogArchiveTarget.Capture(settings);
+        }
+    }
+
+    internal Task<bool?> HasCompletedGogArchiveAsync(DownloadJob job)
+    {
+        DownloadSettings settings;
+        lock (_gate) settings = _settings;
+        return Task.Run<bool?>(() =>
+        {
+            if (job.ArchiveTarget != GogArchiveTarget.Capture(settings))
+                return null;
+            try
+            {
+                var volume = GogArchiveVolume.Validate(settings);
+                return new GogArchiveManifestStore().FindCompletedInstallationArchive(settings, volume, job, default,
+                    requirePresent: true) != null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        });
     }
 
     // Called with the queue lock held. Session registrations are intentionally memory-only.

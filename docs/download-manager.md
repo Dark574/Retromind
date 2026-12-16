@@ -22,6 +22,14 @@ manual and queued installations. GOG clears the installed revision after the lib
 publication to any requested archive. An active transfer keeps its staging until it finishes. If archiving
 remains pending, the installation result records that the installer was kept for retry.
 
+**Upcoming in 0.2.6-alpha.** For a completed GOG installation with an archive warning, select **Retry archiving** in the
+Download Manager. Retromind can confirm an existing registered package locally or archive the
+matching retained installer. The action does not start the game installer or transfer installer files
+again. GOG metadata may still be needed when publishing a package for the first time. The queue
+shows when the archive package is confirmed and whether the temporary installer files remain protected.
+This action is available with **Keep all installer versions** and does not authorize removal of an
+archived version.
+
 **Pause all downloads** suspends active transfers and holds new jobs in the queue. Retromind
 remembers the pause after a restart. **Resume download queue** restores normal scheduling and
 keeps individually paused jobs paused. An installation

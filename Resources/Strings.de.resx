@@ -2300,6 +2300,11 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Die Identität vorhandener Dateien im Downloadordner ließ sich nicht bestätigen. Retromind hat die Dateien beibehalten.</value></data>
     <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archiviert</value></data>
     <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Beim Abschluss der Installation stand die Archivierung noch aus. Die Installer-Dateien wurden für einen erneuten Versuch beibehalten.</value></data>
+    <data name="Downloads.Gog.RetryArchive" xml:space="preserve"><value>Archivierung erneut versuchen</value></data>
+    <data name="Downloads.Gog.ArchivePresentPendingConfirmation" xml:space="preserve"><value>Archivpaket vorhanden. Die Bestätigung steht noch aus. Die Installerdateien im Staging bleiben geschützt.</value></data>
+    <data name="Downloads.Gog.ArchivePackagePending" xml:space="preserve"><value>Die Archivierung steht noch aus. Die Installerdateien bleiben für einen erneuten Versuch erhalten.</value></data>
+    <data name="Downloads.Gog.ArchiveConfirmedAfterRetry" xml:space="preserve"><value>Archivpaket bestätigt.</value></data>
+    <data name="Downloads.Gog.ArchiveConfirmedStagingProtected" xml:space="preserve"><value>Archivpaket bestätigt. Die Installerdateien im Staging bleiben geschützt.</value></data>
     <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer-Downloadordner&#xA;{0}</value></data>
     <data name="GogArchive.Publication.ProviderVerified" xml:space="preserve"><value>Installer heruntergeladen. Die GOG-Prüfsummen stimmen überein.</value></data>
     <data name="GogArchive.Publication.LocallyVerified" xml:space="preserve"><value>Installer heruntergeladen. Lokale SHA-256-Nachweise wurden erfasst.</value></data>

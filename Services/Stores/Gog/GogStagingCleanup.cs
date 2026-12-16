@@ -14,7 +14,7 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
 {
     internal static GogStagingCleanup RemoveDirectory(string path, GogInstallerPackage? package = null,
         Guid? evidenceId = null, GogStagingArchiveProof? archive = null, Guid? queueJobId = null,
-        GogQueuedStagingRelease? approved = null)
+        GogQueuedStagingRelease? approved = null, FileStamp? evidenceStamp = null)
     {
         try
         {
@@ -28,6 +28,7 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 return new(path, GogStagingCleanupStatus.Retained);
             if (GogStagingEvidence.Read(directory) is not { } stored ||
                 evidenceId.HasValue && stored.Evidence.Id != evidenceId ||
+                evidenceStamp.HasValue && stored.Stamp != evidenceStamp ||
                 stored.Evidence.QueueJobId != queueJobId ||
                 stored.Evidence.PayloadRevision == null || stored.Evidence.Transfers is { Count: > 0 } ||
                 !MatchesApproval(stored.Evidence, stored.Stamp) ||

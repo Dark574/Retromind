@@ -26,6 +26,7 @@ public static class DownloadStrings
         "Downloads paused while playing. The current installation will finish, including any required downloads.");
     public static string Cancel => Get("Cancel", "Cancel");
     public static string Retry => Get("Retry", "Retry");
+    public static string RetryGogArchive => Get("Gog.RetryArchive", "Retry archiving");
     public static string Install => Get("Install", "Install");
     public static string InstallationReadyBadge => Get("InstallationReadyBadge", "Downloaded and ready to install in the download manager");
     public static string Repair => Get("Repair", "Repair");

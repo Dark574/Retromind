@@ -48,7 +48,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Changed
 - GOG archive updates can check the matching predecessor's files and show a dated file-permission observation in its installer details.
 - Show confirmed and uncertain GOG installer removals after an interruption. Keep unfinished installer sets and their verified replacements protected, and prevent archive recovery from reactivating old removal approvals.
-- Keep verified GOG downloads in staging until the installer archive is durably saved. Retry a failed archive without fetching verified files again, and see when installation completed while archiving remained pending.
+- Keep verified GOG downloads in staging until the installer archive is durably saved. Retry archiving a completed installation directly from the Download Manager, including compatible packages archived by older Retromind builds, without reinstalling or downloading the installer again.
 - Check and queue direct external HTTPS archives from the itch.io package picker. The browser and local archive options are still available for downloads that require interaction.
 - Install a previously downloaded itch.io archive from the package picker, including packages from external hosts. The queue and media editor identify manually supplied packages.
 - Choose between browser and personal API key sign-in for itch.io. Integrations explains which method can import collections and what account permissions it needs.

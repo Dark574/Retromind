@@ -10,6 +10,7 @@ namespace Retromind.Services.Downloads;
 
 internal enum DownloadStore { Gog, Epic, Itch }
 internal enum DownloadKind { Update, OfflineInstaller, Installation }
+internal enum GogArchiveRetryStatus { None, Confirmed, StagingProtected }
 internal enum DownloadState
 {
     Queued, WaitingForWindow, WaitingForSpace, WaitingForGame, Downloading, Paused,
@@ -51,8 +52,17 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveFirstStartConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogArchivePendingAfterInstall = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogStagingCleanupProtected = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int GogRecoveryAttempt = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int GogRecoveryAttempt = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None)
 {
+    internal bool CanRetryGogArchive => this is
+    {
+        Store: DownloadStore.Gog, State: DownloadState.Completed, Reason: DownloadReason.None,
+        GogArchivePendingAfterInstall: true, PendingInstallation: null,
+        ArchiveTarget.IsConfirmed: true, StoreGameId: not null, Platform: "windows" or "linux",
+        Revision.Length: 64, PayloadRevision.Length: 64, ArchiveDownload: null
+    };
+
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
             ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?

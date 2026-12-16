@@ -31,7 +31,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
         Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null,
         Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null,
-        Func<Task>? showItchArchive = null)
+        Func<Task>? showItchArchive = null, Func<DownloadJob, Task>? retryGogArchive = null)
     {
         _manager = manager;
         _title = title;
@@ -59,6 +59,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             DownloadState.WaitingForSpace, DownloadState.WaitingForGame, DownloadState.Downloading,
             DownloadState.Paused, DownloadState.InstallationPending, DownloadState.Failed);
         Retry = new AsyncRelayCommand(() => RetryAsync(confirm), CanRetry);
+        RetryGogArchive = new AsyncRelayCommand(() => Selected is { Job: var job } && retryGogArchive != null
+            ? retryGogArchive(job) : Task.CompletedTask, () => !QueueUnavailable && ShowGogArchiveRetry);
         Install = new AsyncRelayCommand(async () =>
         {
             if (Selected is { Job: var job })
@@ -125,7 +127,11 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         set
         {
             if (SetProperty(ref _selected, value))
+            {
                 RefreshCommands();
+                if (value is { Job.CanRetryGogArchive: true })
+                    _ = ReadArchivePresenceAsync(value);
+            }
         }
     }
 
@@ -142,6 +148,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand Resume { get; }
     public IRelayCommand Cancel { get; }
     public IAsyncRelayCommand Retry { get; }
+    public IAsyncRelayCommand RetryGogArchive { get; }
+    public bool ShowGogArchiveRetry => Selected?.Job.CanRetryGogArchive == true;
     public IRelayCommand Earlier { get; }
     public IRelayCommand Later { get; }
     public IAsyncRelayCommand Install { get; }
@@ -275,9 +283,18 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(InterruptionCompletionHint));
         OnPropertyChanged(nameof(InstallOrRepairHint));
-        foreach (var command in new[] { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove,
+        OnPropertyChanged(nameof(ShowGogArchiveRetry));
+        foreach (var command in new[] { Start, Pause, Resume, Cancel, Retry, RetryGogArchive, Earlier, Later, Install, Repair, Remove,
                      AddUpdate, AddWindowsInstaller, AddLinuxInstaller, ToggleQueuePause })
             command.NotifyCanExecuteChanged();
+    }
+
+    private async Task ReadArchivePresenceAsync(Entry entry)
+    {
+        var job = entry.Job;
+        var present = await _manager.HasCompletedGogArchiveAsync(job);
+        if (!_disposed && entry.Job == job)
+            entry.SetArchivePresence(present);
     }
 
     public void Dispose()
@@ -288,6 +305,15 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     public sealed class Entry : ViewModelBase
     {
+        private bool? _archivePresent;
+
+        internal void SetArchivePresence(bool? present)
+        {
+            if (_archivePresent == present)
+                return;
+            _archivePresent = present;
+            OnPropertyChanged(nameof(Reason));
+        }
         private DownloadProgress _progress;
         internal Entry(DownloadJob job, string title, DownloadProgress progress)
         {
@@ -346,9 +372,19 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                         "A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.\n{0}"), previous)
                     : null;
                 if (Job.Reason == DownloadReason.None)
-                    return JoinNotices(Job.GogArchivePendingAfterInstall
-                        ? T("Downloads.Gog.ArchivePendingAtCompletion", "Archiving was still pending when this installation finished. The installer files were kept for retry.")
-                        : protectedStaging, previousAttempt);
+                    return JoinNotices(Job.GogArchiveRetry switch
+                    {
+                        GogArchiveRetryStatus.Confirmed => T("Downloads.Gog.ArchiveConfirmedAfterRetry", "Archive package confirmed."),
+                        GogArchiveRetryStatus.StagingProtected => T("Downloads.Gog.ArchiveConfirmedStagingProtected",
+                            "Archive package confirmed. The installer files in staging remain protected."),
+                        _ when Job.GogArchivePendingAfterInstall && _archivePresent == true => T("Downloads.Gog.ArchivePresentPendingConfirmation",
+                            "Archive package present. Confirmation is pending and the installer files in staging are protected."),
+                        _ when Job.GogArchivePendingAfterInstall && _archivePresent == false => T("Downloads.Gog.ArchivePackagePending",
+                            "Archiving is pending. The installer files were kept for retry."),
+                        _ when Job.GogArchivePendingAfterInstall => T("Downloads.Gog.ArchivePendingAtCompletion",
+                            "Archiving was still pending when this installation finished. The installer files were kept for retry."),
+                        _ => protectedStaging
+                    }, previousAttempt);
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");

@@ -125,6 +125,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
         (job.InstalledArchiveGeneration == null || job.Store == DownloadStore.Gog &&
             GogArchiveInstallCompletion.IsDigest(job.InstalledArchiveGeneration)) &&
+        (job.GogArchiveRetry == GogArchiveRetryStatus.None || Enum.IsDefined(job.GogArchiveRetry) &&
+            job is { Store: DownloadStore.Gog, State: DownloadState.Completed, GogArchivePendingAfterInstall: false }) &&
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
         (job.Platform is null or "windows" or "linux") &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&

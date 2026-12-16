@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
@@ -13,6 +14,48 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopGogWorkflow
 {
+    internal async Task RetryCompletedArchiveAsync(Window owner, DownloadManagerService manager, DownloadJob job, MediaItem? item)
+    {
+        using var operation = TryBeginStoreOperation();
+        if (operation == null)
+            return;
+
+        try
+        {
+            var applied = item == null ? null : StoreInstallationReceipt.Read(item);
+            StoreDirectoryDeletionHelper.DirectoryIdentity? installation = null;
+            if (item != null && applied is { Store: DownloadStore.Gog } &&
+                applied.ItemId == job.ItemId && applied.StoreGameId == job.StoreGameId &&
+                applied.Revision == job.Revision && applied.Platform == job.Platform &&
+                item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var saved) &&
+                GogInstallPathHelper.TryResolveStoredPath(saved, out var path) &&
+                GogInstallDirectorySafety.Assess(path, item, rejectSymbolicLinks: false).Status == GogInstallDirectoryStatus.OwnedDirectory &&
+                await FindSharedInstallGamesAsync(path, item) is { Count: 0 })
+            {
+                installation = StoreDirectoryDeletionHelper.CaptureDirectory(path);
+            }
+
+            var libraryVersion = Workspace.GetLibraryVersion?.Invoke();
+            await manager.RetryCompletedGogArchiveAsync(job, (settings, current) => Task.Run(() =>
+                _gogInstallerWorkflowService.RetryCompletedArchiveAsync(job, settings, installation, current, CancellationToken.None,
+                    () => UiThreadHelper.InvokeAsync(() => item != null && Workspace.FindParentNode(item) != null &&
+                        Workspace.GetLibraryVersion?.Invoke() == libraryVersion && StoreInstallationReceipt.Read(item) == applied))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or
+            InvalidOperationException or OperationCanceledException)
+        {
+            var reason = ex switch
+            {
+                GogArchiveVolumeException volume => volume.Reason,
+                GogArchivePublicationDeferred deferred => deferred.Reason,
+                GogArchiveOfferChanged => DownloadReason.GogOfferChanged,
+                System.Net.Http.HttpRequestException => DownloadReason.NetworkFailure,
+                _ => GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveTransferFailed
+            };
+            await ShowInfoDialog(owner, T("Downloads.Reason." + reason, GogArchiveVolume.Message(reason)), showCopyButton: false);
+        }
+    }
+
     internal event Action<GogArchiveLibraryCompletion>? ArchiveInstallationApplied;
 
     internal async Task<DownloadOutcome> RunQueuedDownloadAsync(GogQueuedDownloadService service, MediaItem item,

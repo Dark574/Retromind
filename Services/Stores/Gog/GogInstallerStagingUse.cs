@@ -16,6 +16,7 @@ internal sealed class GogInstallerStagingUse
     private readonly string _path;
     private GogInstallerPackage? _package;
     private Guid _evidenceId;
+    private LinuxFileSystemHelper.FileStamp? _evidenceStamp;
     private GogStagingArchiveProof? _archive;
 
     private GogInstallerStagingUse(string path) => _path = path;
@@ -33,12 +34,14 @@ internal sealed class GogInstallerStagingUse
         return use;
     }
 
-    internal void Capture(GogDownloadedInstallerPackage downloaded, GogInstallerPackage package, GogStagingArchiveProof? archive)
+    internal void Capture(GogDownloadedInstallerPackage downloaded, GogInstallerPackage package, GogStagingArchiveProof? archive,
+        LinuxFileSystemHelper.FileStamp? evidenceStamp = null)
     {
         if (!FileSystemPathIdentity.Equals(_path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(downloaded.StagingDirectory))))
             return;
         _package = package;
         _evidenceId = downloaded.StagingEvidenceId ?? Guid.Empty;
+        _evidenceStamp = evidenceStamp;
         _archive = archive;
     }
 
@@ -51,7 +54,7 @@ internal sealed class GogInstallerStagingUse
                 return new(_path, GogStagingCleanupStatus.Retained);
 
             Latest.Remove(_path);
-            return GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(_path, _package, _evidenceId, _archive);
+            return GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(_path, _package, _evidenceId, _archive, _evidenceStamp);
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,34 @@ public sealed partial class DesktopGogQueuedInstallationTests
     private const string GameId = "123";
     private const string GameTitle = "GOG queue fixture";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+    [Fact]
+    public async Task PreparedUpdateInstallsFromHistoricalArchiveAfterRestart()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new GogResponses(root.GetPath("starts"), "registered-archive-update");
+        using var http = new HttpClient(transport);
+        var (settings, job, revision) = await SeedAsync(root, http, "registered-archive-update", false, false);
+        var receipt = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings.Downloads)).Receipts);
+        var marker = root.GetPath("Offline", receipt.Assignment.RelativePath, receipt.FileName);
+        var json = JsonNode.Parse(File.ReadAllBytes(marker))!;
+        foreach (var part in json["files"]!.AsArray())
+            part!["fileIdentity"]!.AsObject().Remove("mode");
+        var historical = json.ToJsonString();
+        File.WriteAllText(marker, historical);
+        var before = transport.Downloads;
+
+        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true);
+        var installed = await desktop.RequestAsync(job, false);
+        Assert.Equal(DownloadState.Completed, installed.State);
+        Assert.Equal(DownloadReason.None, installed.Reason);
+        Assert.False(installed.GogArchivePendingAfterInstall);
+        Assert.Equal(1, transport.Starts);
+        Assert.Equal(before, transport.Downloads);
+        Assert.Equal(historical, File.ReadAllText(marker));
+        Assert.False(Directory.Exists(SaveStagingPath(root, revision)));
+    }
 
     [Theory]
     [InlineData("declined", "InstallationPending", "ManualGogInstallation", true)]
