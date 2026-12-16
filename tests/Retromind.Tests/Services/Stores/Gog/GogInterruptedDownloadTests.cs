@@ -15,16 +15,18 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     private const int CrashPackagePartSize = 3 * CrashChunk;
 
     [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(false, false, true, true)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, true, true, true)]
-    [InlineData(true, false, false, true)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, true, false, true)]
-    [InlineData(true, true, true, false)]
+    [InlineData(false, false, false, false, 1)]
+    [InlineData(false, false, true, true, 1)]
+    [InlineData(false, true, false, false, 1)]
+    [InlineData(false, true, true, true, 1)]
+    [InlineData(true, false, false, true, 1)]
+    [InlineData(true, false, true, false, 1)]
+    [InlineData(true, true, false, true, 1)]
+    [InlineData(true, true, true, false, 1)]
+    [InlineData(false, true, false, false, 3)]
+    [InlineData(true, false, true, false, 3)]
     public async Task HardInterruptedQueueTransferCanRestartWithoutChangingTheProtectedPart(
-        bool resumed, bool providerChecksum, bool multipart, bool reenqueue)
+        bool resumed, bool providerChecksum, bool multipart, bool reenqueue, int interruptions)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -48,6 +50,42 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             Assert.Equal(CrashChunk, new FileInfo(interruptedFile).Length);
         }
 
+        var protectedParts = new List<(string Path, Retromind.Helpers.LinuxFileSystemHelper.EntryIdentity? Identity, byte[] Bytes)>();
+        for (var index = 0; index < interruptions; index++)
+        {
+            var continues = index == 0 && resumed;
+            await StopActiveDownloadAsync(root, job, continues, providerChecksum, multipart);
+            var attempt = GogInterruptedStaging.PathForAttempt(baseStage, job.Id, index);
+            var part = Path.Combine(attempt, Path.GetFileName(interruptedFile));
+            var bytes = await File.ReadAllBytesAsync(part);
+            Assert.Equal(continues ? 2 * CrashChunk : CrashChunk, bytes.Length);
+            protectedParts.Add((part, Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(part), bytes));
+        }
+        var next = CrashJob(reenqueue ? Guid.NewGuid() : job.Id) with { Revision = revision };
+        var restarted = await CreateAuthenticatedServiceAsync(client);
+        var ready = await RunCrashJob(restarted, next, _ => { }, default);
+        Assert.Equal(DownloadState.InstallationPending, ready.State);
+        Assert.True(ready.PayloadReady);
+        var recoveryAttempt = Assert.IsType<int>(ready.GogRecoveryAttempt);
+        Assert.Equal(interruptions, recoveryAttempt);
+        var staging = GogInstallerArchive.GetKnownStagingDirectory(next with { GogRecoveryAttempt = recoveryAttempt });
+        Assert.NotEqual(baseStage, staging);
+        Assert.NotNull(staging);
+        var prepared = await restarted.DownloadInstallerPackageAsync(package, root.GetPath("installation-staging"), null, null,
+            staging, default, requireCachedPayload: true, preparedPayloadRevision: ready.PayloadRevision);
+        Assert.Equal(package.Files.Count, prepared.DownloadedFiles.Count);
+        Assert.Equal(GogStagingCleanupStatus.Removed, (await restarted.DeleteInstalledQueuedStagingAsync(package,
+            queueJobId: next.Id, recoveryAttempt: recoveryAttempt)).Status);
+        foreach (var part in protectedParts)
+        {
+            Assert.Equal(part.Identity, Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(part.Path));
+            Assert.Equal(part.Bytes, await File.ReadAllBytesAsync(part.Path));
+        }
+    }
+
+    private static async Task StopActiveDownloadAsync(TemporaryDirectory root, DownloadJob job, bool resumed,
+        bool providerChecksum, bool multipart)
+    {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
@@ -67,27 +105,6 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
                 process.Kill();
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         }
-        var previousBytes = await File.ReadAllBytesAsync(interruptedFile);
-        Assert.Equal(resumed ? 2 * CrashChunk : CrashChunk, previousBytes.Length);
-        var before = Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(interruptedFile);
-        var next = CrashJob(reenqueue ? Guid.NewGuid() : job.Id) with { Revision = revision };
-        var restarted = await CreateAuthenticatedServiceAsync(client);
-        var ready = await RunCrashJob(restarted, next, _ => { }, default);
-        Assert.Equal(DownloadState.InstallationPending, ready.State);
-        Assert.True(ready.PayloadReady);
-        Assert.Equal(before, Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(interruptedFile));
-        Assert.Equal(previousBytes, await File.ReadAllBytesAsync(interruptedFile));
-        var recoveryAttempt = Assert.IsType<int>(ready.GogRecoveryAttempt);
-        Assert.Equal(1, recoveryAttempt);
-        var staging = GogInstallerArchive.GetKnownStagingDirectory(next with { GogRecoveryAttempt = recoveryAttempt });
-        Assert.NotEqual(baseStage, staging);
-        Assert.NotNull(staging);
-        var prepared = await restarted.DownloadInstallerPackageAsync(package, root.GetPath("installation-staging"), null, null,
-            staging, default, requireCachedPayload: true, preparedPayloadRevision: ready.PayloadRevision);
-        Assert.Equal(package.Files.Count, prepared.DownloadedFiles.Count);
-        Assert.Equal(GogStagingCleanupStatus.Removed, (await restarted.DeleteInstalledQueuedStagingAsync(package,
-            queueJobId: next.Id, recoveryAttempt: recoveryAttempt)).Status);
-        Assert.Equal(previousBytes, await File.ReadAllBytesAsync(interruptedFile));
     }
 
     internal static async Task<int> RunActiveTransferProbeAsync(string[] args)

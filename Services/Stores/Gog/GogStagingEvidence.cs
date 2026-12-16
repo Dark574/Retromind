@@ -51,14 +51,20 @@ internal sealed record GogStagingEvidence(int Version, Guid Id, EntryIdentity Di
             if (ReadEntryIdentity(path) == null)
                 return null;
             using var directory = new DirectoryHandle(path, StoreDirectoryDeletionHelper.CaptureDirectory(path).Entry);
-            var stored = Read(directory)?.Evidence;
-            return stored?.PayloadRevision != null && stored.Transfers is not { Count: > 0 } &&
-                (payloadRevision == null || stored.PayloadRevision == payloadRevision) &&
-                (queueJobId == null || stored.QueueJobId == queueJobId) &&
-                stored.MatchesPackage(package) &&
-                stored.Parts.Count == package.Files.Count && stored.MatchesParts(directory) ? stored.Id : null;
+            return ReadComplete(directory, package, payloadRevision, queueJobId)?.Evidence.Id;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static (GogStagingEvidence Evidence, FileStamp Stamp)? ReadComplete(DirectoryHandle directory,
+        GogInstallerPackage package, string? payloadRevision, Guid? queueJobId)
+    {
+        var stored = Read(directory);
+        return stored is { Evidence: { PayloadRevision: not null } evidence } &&
+            (payloadRevision == null || evidence.PayloadRevision == payloadRevision) &&
+            evidence.QueueJobId == queueJobId && evidence.Transfers is not { Count: > 0 } &&
+            evidence.MatchesPackage(package) && evidence.Parts.Count == package.Files.Count &&
+            evidence.MatchesParts(directory) ? stored : null;
     }
 
     internal bool MatchesPackage(GogInstallerPackage package)

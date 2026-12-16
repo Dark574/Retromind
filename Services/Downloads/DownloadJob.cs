@@ -86,7 +86,7 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
     DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null, bool? GogArchivePendingAfterInstall = null,
-    bool? GogStagingCleanupProtected = null, int? GogRecoveryAttempt = null);
+    bool? GogStagingCleanupProtected = null, int? GogRecoveryAttempt = null, GogQueuedStagingRelease? GogStagingRelease = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.
@@ -98,6 +98,6 @@ internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Lat
 
 internal sealed record DownloadExecution(
     DownloadJob Job, DownloadSettings Settings, bool MayInstall,
-    Action<DownloadProgress> Progress, Func<bool> BeginInstallation);
+    Action<DownloadProgress> Progress, Func<bool> BeginInstallation, bool QueueManagesGogStaging = false);
 
 internal delegate Task<DownloadOutcome> ExecuteDownloadAsync(DownloadExecution execution, CancellationToken token);

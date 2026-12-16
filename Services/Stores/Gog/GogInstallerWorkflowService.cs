@@ -66,7 +66,7 @@ internal sealed record GogInstallerWorkflowResult(
     bool PayloadMayBeIncomplete = false,
     StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null,
     GogInstallerStagingUse? StagingUse = null, GogArchiveInstallCompletion? ArchiveCompletion = null,
-    Guid QueuedStagingEvidenceId = default);
+    Guid QueuedStagingEvidenceId = default, GogQueuedStagingRelease? QueuedStagingRelease = null);
 
 /// <summary>
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
@@ -266,7 +266,7 @@ public sealed class GogInstallerWorkflowService
         try
         {
             var queuedStaging = GogInstallerArchive.GetStagingDirectory(package, request.QueuedJob, request.QueuedRecoveryAttempt);
-            queuedEvidenceId = GogStagingEvidence.ReadId(queuedStaging, package, request.PreparedPayloadRevision) ?? Guid.Empty;
+            queuedEvidenceId = GogStagingEvidence.ReadId(queuedStaging, package, request.PreparedPayloadRevision, request.QueuedJob) ?? Guid.Empty;
             var priorStagingRoot = Path.Combine(request.InstallPath, ".retromind-gog-installers",
                 package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
             var legacyStaging = FileSystemPathIdentity.Equals(Path.GetDirectoryName(request.StagingDirectory), priorStagingRoot)
@@ -382,9 +382,13 @@ public sealed class GogInstallerWorkflowService
                 install,
                 cancellationToken)
             .ConfigureAwait(false);
+        var queuedRelease = executionResult.Success && !archivePending && queuedEvidenceId != Guid.Empty &&
+            request.QueuedJob is { } job && request.PreparedPayloadRevision is { } payload
+            ? GogQueuedStagingRelease.Capture(package, job, request.QueuedRecoveryAttempt, queuedEvidenceId, payload, confirmedArchive, settings)
+            : null;
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
             ArchiveCompletion = executionResult.Success && !archivePending ? archiveCompletion : null,
-            QueuedStagingEvidenceId = queuedEvidenceId };
+            QueuedStagingEvidenceId = queuedEvidenceId, QueuedStagingRelease = queuedRelease };
     }
 
     // A fresh install can reuse provider-verified files, but cannot replace a different retained snapshot.

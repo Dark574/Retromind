@@ -23,7 +23,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
     internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingArchiveJobs = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogArchiveLibraryCompletion>? PendingArchiveInstalls = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingItchCleanup = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingItchCleanup = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogQueuedStagingRelease>? PendingGogStaging = null);
 
     internal QueueState Load()
     {
@@ -57,14 +58,19 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
                 state.PendingItchCleanup?.Select(job => job.Id).Distinct().Count() != state.PendingItchCleanup?.Count ||
                 state.PendingItchCleanup?.Any(pending => jobs.Any(job => job.Id == pending.Id && !job.HasItchStagingCleanup)) == true ||
                 state.PendingArchiveInstalls?.Any(proof => proof?.IsValid != true) == true ||
-                state.PendingArchiveInstalls?.Select(proof => proof.Archive).Distinct().Count() != state.PendingArchiveInstalls?.Count)
+                state.PendingArchiveInstalls?.Select(proof => proof.Archive).Distinct().Count() != state.PendingArchiveInstalls?.Count ||
+                state.PendingGogStaging is { Count: > Capacity } ||
+                state.PendingGogStaging?.Any(release => release?.IsValid != true) == true ||
+                state.PendingGogStaging?.Select(release => release.Path).Distinct(StringComparer.Ordinal).Count() != state.PendingGogStaging?.Count)
                 throw new InvalidDataException("The download queue could not be validated.");
 
             if (jobs.Any(job => job.HasCleanupCompletion || job.HasItchStagingCleanup) || state.PendingArchiveJobs?.Count > 0 ||
                 state.PendingItchCleanup?.Count > 0 ||
-                state.PendingArchiveInstalls?.Count > 0)
+                state.PendingArchiveInstalls?.Count > 0 || state.PendingGogStaging?.Count > 0)
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
+                if (state.PendingGogStaging?.Count > 0)
+                    GogArchivePublication.FlushFile(stream, path, null);
                 parent.Flush();
                 VerifyLease();
             }
@@ -79,20 +85,24 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
     internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false,
         IReadOnlyList<DownloadJob>? pendingArchiveJobs = null, IReadOnlyList<GogArchiveLibraryCompletion>? pendingArchiveInstalls = null,
-        IReadOnlyList<DownloadJob>? pendingItchCleanup = null)
+        IReadOnlyList<DownloadJob>? pendingItchCleanup = null, IReadOnlyList<GogQueuedStagingRelease>? pendingGogStaging = null)
     {
         if (_lease == null)
             throw new InvalidOperationException("The download queue is not open.");
 
         VerifyLease();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls, pendingItchCleanup));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
+            pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null));
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(_directory, path, stream =>
         {
             stream.Write(bytes);
-            ((FileStream)stream).Flush(flushToDisk: true);
+            if (pendingGogStaging is { Count: > 0 })
+                GogArchivePublication.FlushFile((FileStream)stream, path, null);
+            else
+                ((FileStream)stream).Flush(flushToDisk: true);
         });
         checkpoint?.Invoke(DownloadQueueCheckpoint.BeforeDirectorySync);
         VerifyLease();

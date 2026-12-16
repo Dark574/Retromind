@@ -43,7 +43,8 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal readonly record struct GogInstallationResult(
-        GogInstallationPhase Phase, InstalledGameVersion? Installation = null, bool ArchivePending = false)
+        GogInstallationPhase Phase, InstalledGameVersion? Installation = null, bool ArchivePending = false,
+        GogQueuedStagingRelease? QueuedStagingRelease = null)
     {
         internal bool IsPhysicallyApplied => Phase is GogInstallationPhase.SavePending or GogInstallationPhase.Confirmed;
     }
@@ -568,15 +569,15 @@ internal sealed partial class DesktopGogWorkflow
                     return new(GogInstallationPhase.SavePending, installation, workflowResult.ArchivePending);
                 }
 
-                confirmedResult = new(GogInstallationPhase.Confirmed, installation, workflowResult.ArchivePending);
+                confirmedResult = new(GogInstallationPhase.Confirmed, installation, workflowResult.ArchivePending,
+                    workflowResult.QueuedStagingRelease);
                 if (!workflowResult.ArchivePending)
                 {
                     if (installation == null)
                         release?.Invoke();
-                    if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
+                    if (workflowResult.QueuedStagingRelease is { } queuedRelease)
                         AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                            await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage,
-                                workflowResult.QueuedStagingEvidenceId, queuedPayload?.Job, queuedPayload?.RecoveryAttempt ?? 0)));
+                            new(queuedRelease.Path, GogStagingCleanupStatus.Deferred)));
                 }
                 else
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));

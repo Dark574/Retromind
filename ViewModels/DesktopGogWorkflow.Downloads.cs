@@ -104,7 +104,7 @@ internal sealed partial class DesktopGogWorkflow
                         GogArchivePendingAfterInstall: result.ArchivePending),
                 GogInstallationPhase.Confirmed =>
                     new(DownloadState.Completed, PayloadReady: true, Installation: result.Installation,
-                        GogArchivePendingAfterInstall: result.ArchivePending),
+                        GogArchivePendingAfterInstall: result.ArchivePending, GogStagingRelease: result.QueuedStagingRelease),
                 _ => throw new ArgumentOutOfRangeException(nameof(result))
             };
         }

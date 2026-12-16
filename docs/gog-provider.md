@@ -463,8 +463,11 @@ is prepared. It binds the staging directory and every verified part to its origi
 filesystem identity, size and timestamps, the exact package revision and, for queued
 transfers, the download job. Retromind checks the complete set and the still-confirmed
 archive copy before removing any file. Another queue job can reuse the same verified
-bytes without taking over the staging receipt. Foreign entries, extra folders, missing
-parts and altered receipts keep the staging in place. Historical staged files can still
+bytes without taking over the staging receipt. The queue retains the owner's confirmed
+cleanup request while another prepared job still needs that directory. The request
+survives a restart or removal of the owner's completed job from the queue. After the
+last use ends, the queue checks the original receipt and any archive replacement again.
+Foreign entries, extra folders, missing parts and altered receipts keep the staging in place. Historical staged files can still
 serve as verified sources where applicable. Retromind preserves those source files
 when their original filesystem identity was never recorded.
 

@@ -13,7 +13,8 @@ internal enum GogStagingCleanupStatus { Removed, Missing, Retained, Deferred, In
 internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus Status, string? Error = null)
 {
     internal static GogStagingCleanup RemoveDirectory(string path, GogInstallerPackage? package = null,
-        Guid? evidenceId = null, GogStagingArchiveProof? archive = null, Guid? queueJobId = null)
+        Guid? evidenceId = null, GogStagingArchiveProof? archive = null, Guid? queueJobId = null,
+        GogQueuedStagingRelease? approved = null)
     {
         try
         {
@@ -25,16 +26,16 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
             using var directory = new DirectoryHandle(path, identity.Entry);
             if (archive == null && directory.ReadEntry(GogInstallerPayload.ArchiveRetryName, out _) != null)
                 return new(path, GogStagingCleanupStatus.Retained);
-            if (package == null || GogStagingEvidence.Read(directory) is not { } stored ||
-                evidenceId.HasValue && stored.Evidence.Id != evidenceId || !stored.Evidence.MatchesPackage(package) ||
-                queueJobId.HasValue && stored.Evidence.QueueJobId != queueJobId ||
+            if (GogStagingEvidence.Read(directory) is not { } stored ||
+                evidenceId.HasValue && stored.Evidence.Id != evidenceId ||
+                stored.Evidence.QueueJobId != queueJobId ||
                 stored.Evidence.PayloadRevision == null || stored.Evidence.Transfers is { Count: > 0 } ||
-                stored.Evidence.Parts.Count != GogInstallerArchive.GetSafeFileNames(package).Length ||
+                !MatchesApproval(stored.Evidence, stored.Stamp) ||
                 archive != null && (stored.Evidence.PayloadRevision != archive.PayloadRevision ||
                     stored.Evidence.PackageRevision != archive.PackageRevision))
                 return new(path, GogStagingCleanupStatus.Protected);
 
-            var removalOrder = GogInstallerArchive.GetSafeFileNames(package).ToList();
+            var removalOrder = package == null ? stored.Evidence.Parts.Keys.ToList() : GogInstallerArchive.GetSafeFileNames(package).ToList();
             var remaining = new Dictionary<string, FileStamp>(stored.Evidence.Parts, StringComparer.Ordinal);
             var payloadName = System.IO.Path.GetFileName(GogInstallerPayload.ReceiptPath(path, stored.Evidence.PackageRevision));
             if (stored.Evidence.PayloadReceipt is { } local)
@@ -99,6 +100,12 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 return directory.EnumerateNames().ToHashSet(StringComparer.Ordinal).SetEquals(remaining.Keys) &&
                     remaining.All(part => directory.ObserveFile(part.Key) == part.Value);
             }
+
+            bool MatchesApproval(GogStagingEvidence evidence, FileStamp stamp) => approved != null
+                ? approved.EvidenceStamp == stamp && approved.Revision == evidence.PackageRevision &&
+                    approved.PayloadRevision == evidence.PayloadRevision && evidence.Parts.Count != 0
+                : package != null && evidence.MatchesPackage(package) &&
+                    evidence.Parts.Count == GogInstallerArchive.GetSafeFileNames(package).Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

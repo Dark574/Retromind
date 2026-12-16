@@ -565,7 +565,9 @@ public sealed class GogArchiveDownloadTests
             var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync("11", GogInstallPlatform.Linux));
             var staging = GogInstallerArchive.GetStagingDirectory(package);
             Assert.Equal("new", await File.ReadAllTextAsync(Path.Combine(staging, "setup.sh")));
-            Assert.Equal(GogStagingCleanupStatus.Removed, (await api.Installer.DeleteInstalledQueuedStagingAsync(package)).Status);
+            Assert.Equal(GogStagingCleanupStatus.Protected, (await api.Installer.DeleteInstalledQueuedStagingAsync(package)).Status);
+            Assert.Equal(GogStagingCleanupStatus.Removed,
+                (await api.Installer.DeleteInstalledQueuedStagingAsync(package, queueJobId: installed.Job.Id)).Status);
         }
     }
 

@@ -10,6 +10,8 @@ namespace Retromind.Services.Stores.Gog;
 
 public sealed class GogQueuedDownloadService(GogInstallService installer)
 {
+    internal Task WithInstallerTransferAsync(Action action) => installer.WithInstallerTransferAsync(action);
+
     internal event Action? ArchivePublished
     {
         add => installer.ArchivePublished += value;
@@ -115,6 +117,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         var order = request.Job.ArchiveDownload;
         string? publishedGeneration = null;
         GogStagingCleanup? stagingCleanup = null;
+        GogQueuedStagingRelease? stagingRelease = null;
         GogDownloadedInstallerPackage? downloaded = null;
         var publishing = false;
         DownloadReason? deferredArchive = null;
@@ -187,18 +190,20 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             if (archive != null)
             {
                 publishing = true;
-                await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: true,
+                await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: !request.QueueManagesGogStaging,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
                     publishedReceipt: receipt => publishedGeneration = receipt.GenerationId, installedRevision: installedRevision,
                     installAuthorization: request.Job.ArchiveInstallAuthorization,
                     stagingCleanup: cleanup => stagingCleanup = cleanup, queueJobId: request.Job.Id,
-                    recoveryAttempt: attempt).ConfigureAwait(false);
+                    recoveryAttempt: attempt, confirmedStaging: request.QueueManagesGogStaging
+                        ? proof => PrepareRelease(proof, downloaded.StagingEvidenceId ?? Guid.Empty)
+                        : null).ConfigureAwait(false);
             }
 
             return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
                 offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null, deferredArchive,
-                KeptStaging(stagingCleanup));
+                KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
@@ -289,13 +294,26 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         .ConfigureAwait(false);
                 }
                 if (confirmed != null)
-                    stagingCleanup = await installer.ReleaseConfirmedQueuedArchiveAsync(package, confirmed, request.Job.Id, attempt).ConfigureAwait(false);
+                {
+                    if (request.QueueManagesGogStaging)
+                        PrepareRelease(confirmed);
+                    else
+                        stagingCleanup = await installer.ReleaseConfirmedQueuedArchiveAsync(package, confirmed, request.Job.Id, attempt).ConfigureAwait(false);
+                }
                 return Ready(offlineOnly, revision, verified.PayloadRevision,
                     offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null,
-                    stagingProtected: KeptStaging(stagingCleanup));
+                    stagingProtected: KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease };
             }
             publishing = false;
             return null;
+        }
+
+        void PrepareRelease(GogStagingArchiveProof proof, Guid? evidence = null)
+        {
+            stagingRelease = GogQueuedStagingRelease.Capture(package, request.Job.Id, attempt, evidence,
+                proof.PayloadRevision, proof, request.Settings);
+            if (stagingRelease == null && Directory.Exists(staging))
+                stagingCleanup = new(staging, GogStagingCleanupStatus.Protected);
         }
 
         Task<GogDownloadedInstallerPackage> PrepareDownloadAsync() => installer.DownloadInstallerPackageAsync(package,

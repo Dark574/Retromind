@@ -75,7 +75,7 @@ internal sealed partial class DesktopDownloadWorkflow(
                     errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,
                         nameof(DesktopDownloadWorkflow), "GOG archive cleanup could not safely record its progress."));
                 return result;
-            });
+            }, gogStagingTransfer: gogDownloads.WithInstallerTransferAsync);
         gog.UpdateFound += EnqueueKnownUpdate;
         epic.UpdateFound += EnqueueKnownUpdate;
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;

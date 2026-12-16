@@ -768,6 +768,13 @@ public sealed partial class GogInstallService
 
     internal event Action? ArchivePublished;
 
+    internal async Task WithInstallerTransferAsync(Action action)
+    {
+        await _transfer.WaitAsync().ConfigureAwait(false);
+        try { action(); }
+        finally { _transfer.Release(); }
+    }
+
     internal async Task<DownloadOutcome> UseQueuedStagingAsync(GogInstallerPackage package,
         Func<Task<DownloadOutcome>> transfer)
     {
@@ -802,7 +809,7 @@ public sealed partial class GogInstallService
     {
         var logicalStage = GogInstallerArchive.GetStagingDirectory(package);
         var staging = GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt);
-        evidenceId ??= GogStagingEvidence.ReadId(staging, package) ?? Guid.Empty;
+        evidenceId ??= GogStagingEvidence.ReadId(staging, package, queueJobId: queueJobId) ?? Guid.Empty;
         lock (_queuedStagingGate)
         {
             if (DeferQueuedStagingCleanup(logicalStage, (evidenceId.Value, queueJobId, recoveryAttempt)))
