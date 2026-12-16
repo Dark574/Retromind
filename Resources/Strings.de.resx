@@ -3729,6 +3729,9 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
     <value>Installerordner fehlt oder ist nicht zugänglich · {0}</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckIssue.MediumUnconfirmed" xml:space="preserve">
+    <value>Die Einbindung für „{0}“ hat sich geändert. Die Kontinuität des Archivmediums konnte nicht bestätigt werden.</value>
+  </data>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryChanged" xml:space="preserve">
     <value>Der Nachweis der Ordneridentität fehlt oder stimmt nicht überein · {0}</value>
   </data>
@@ -4058,7 +4061,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>Die Identität des Installer-Ordners weicht vom Paketbeleg ab.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zu den ursprünglichen Dateirechten.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zur ursprünglichen Identität des Installer-Ordners.</value></data>
-  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>Die Mount-ID weicht ab und das Medium konnte für die Bereinigung nicht bestätigt werden.</value></data>
+  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>Die gespeicherte Mount-ID weicht ab. Die aktuelle Einbindung ist für diese Löschfreigabe nicht bestätigt.</value></data>
   <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>Das Archivmedium stimmt nicht mit der gespeicherten Bindung für die Bereinigung überein. Die Bereinigung ist gesperrt.</value></data>
   <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Vollständig</value></data>
   <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>Dateimerkmale weichen ab</value></data>

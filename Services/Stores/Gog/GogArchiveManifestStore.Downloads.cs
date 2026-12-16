@@ -106,7 +106,7 @@ internal sealed partial class GogArchiveManifestStore
                         (item.Evidence == GogArchiveReceiptEvidence.Provider ? revision : item.PayloadRevision) == payloadRevision))
                     {
                         using var source = archive.OpenDirectory(receipt.SourceDirectory);
-                        if (source != null && MatchesFiles(archive, source, receipt) &&
+                        if (source != null && MatchesFiles(archive, source, receipt, historicalReceipt: true) &&
                             IsCurrentReceiptAssignment(archive, manifest, receipt))
                             return true;
                     }
@@ -187,7 +187,7 @@ internal sealed partial class GogArchiveManifestStore
             throw new IOException("The staged installer receipt does not match the requested package.");
 
         destination.Volume.VerifyPath(destination.Volume.Root);
-        using var archive = Open(destination.Settings);
+        using var archive = Open(destination.Volume);
         using var lease = archive.TryLease() ?? throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
         RequireCurrent();
         GogArchivePublication.RequirePersistentFileSystem(archive.Directory);
@@ -246,8 +246,10 @@ internal sealed partial class GogArchiveManifestStore
 
         var files = new List<GogArchiveReceiptPart>(names.Length);
         var existingGeneration = versions.ReadEntry(generation, out _);
-        if (confirmation != null && (confirmation.SourceDirectory != source || existingGeneration != confirmation.SourceIdentity ||
-            existingGeneration == null))
+        var allowHistoricalMountChange = existingGeneration != null && archive.Directory.ReadExtFileSystemBinding() != null;
+        if (confirmation != null && (confirmation.SourceDirectory != source ||
+            confirmation.SourceIdentity is not { } recorded || existingGeneration is not { } observed ||
+            !GogArchiveRecordedFileStamp.MatchesArchiveIdentity(recorded, observed, allowHistoricalMountChange)))
             throw new GogArchiveOfferChanged();
         var localPayloadName = Path.GetFileName(GogInstallerPayload.ReceiptPath(".", revision));
         if (existingGeneration is { } existing)
@@ -365,12 +367,13 @@ internal sealed partial class GogArchiveManifestStore
         var priorStamp = directory.ObserveFile(receipt.FileName);
         var prior = FindReceipt(archive, assignment.RelativePath, receipt.FileName);
         if (confirmation != null && (prior == null || prior.VerifiedUtc != confirmation.VerifiedUtc ||
-            prior.GenerationId != confirmation.GenerationId || !prior.Files.SequenceEqual(confirmation.Files)))
+            prior.GenerationId != confirmation.GenerationId || prior.SourceIdentity != confirmation.SourceIdentity ||
+            !prior.Files.SequenceEqual(confirmation.Files)))
             throw new GogArchiveOfferChanged();
         if (prior != null)
         {
             if (priorStamp is not { } expectedReceipt ||
-                !MatchesPublishedPackage(prior, receipt) ||
+                !MatchesPublishedPackage(prior, receipt, allowHistoricalMountChange) ||
                 !final.EnumerateNames().ToHashSet(StringComparer.Ordinal).SetEquals(provider ? names : [.. names, localPayloadName]))
                 throw new IOException("A receipt for different installer files already exists.");
             using var stream = directory.OpenRegularFile(receipt.FileName, FileMode.Open, FileAccess.Read, expectedReceipt.Identity, out _);
@@ -593,24 +596,24 @@ internal sealed partial class GogArchiveManifestStore
         }
     }
 
-    private static bool MatchesPublishedPackage(GogArchivePackageReceipt prior, GogArchivePackageReceipt current)
+    private static bool MatchesPublishedPackage(GogArchivePackageReceipt prior, GogArchivePackageReceipt current,
+        bool allowHistoricalMountChange)
     {
         if (prior.ArchiveId != current.ArchiveId || !SameBinding(prior.Assignment, current.Assignment) ||
             prior.Platform != current.Platform || prior.Language != current.Language || prior.GroupId != current.GroupId ||
             prior.VersionLabel != current.VersionLabel || prior.PackageRevision != current.PackageRevision ||
             prior.PayloadRevision != current.PayloadRevision || prior.GenerationId != current.GenerationId ||
-            prior.SourceDirectory != current.SourceDirectory || prior.SourceIdentity != current.SourceIdentity ||
+            prior.SourceDirectory != current.SourceDirectory ||
+            prior.SourceIdentity is not { } recordedSource || current.SourceIdentity is not { } currentSource ||
+            !GogArchiveRecordedFileStamp.MatchesArchiveIdentity(recordedSource, currentSource, allowHistoricalMountChange) ||
             prior.Evidence != current.Evidence || prior.HasRemoval || prior.Files.Length != current.Files.Length)
             return false;
 
         return prior.Files.Zip(current.Files).All(pair =>
         {
             var (recorded, observed) = pair;
-            // Legacy receipts document every field except mode. Keep the exception local to confirming
-            // identical archived bytes. The recorded stamp and cleanup authority stay unchanged.
-            if (!recorded.RecordedFileIdentity.HasMode)
-                observed = observed with { RecordedFileIdentity = new(observed.FileIdentity with { Mode = 0 }, HasMode: false) };
-            return recorded == observed;
+            return recorded.RecordedFileIdentity.MatchesArchiveObservation(observed.FileIdentity, allowHistoricalMountChange) &&
+                recorded == observed with { RecordedFileIdentity = recorded.RecordedFileIdentity };
         });
     }
 }

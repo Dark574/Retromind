@@ -105,12 +105,21 @@ internal sealed partial class GogArchiveManifestStore
                     archive.VerifyLease();
                     actual = null;
                 }
-                if (actual == null || directory is { } expectedDirectory && !SameCleanupEntry(expectedDirectory, source!.Identity, mayRebind) ||
+                if (actual == null || directory is { } expectedDirectory && !DirectoryMatches(expectedDirectory, source!, step, mayRebind) ||
                     (step.ReviewedStamp ?? part.Stamp) is not { } stamp || !SameCleanupStamp(stamp, actual.Value, mayRebind))
                     steps[index] = step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null };
             }
             return steps.SequenceEqual(progress.Steps) ? progress : progress with { Steps = steps.ToImmutable() };
         }
+
+        bool DirectoryMatches(LinuxFileSystemHelper.EntryIdentity historical, LinuxFileSystemHelper.DirectoryHandle source,
+            GogArchiveCleanupStep step, bool mayRebind) =>
+            SameCleanupEntry(historical, source.Identity, mayRebind) ||
+            // The journal can carry a newer mount than the receipt. Recovery still compares the
+            // exact Pending file stamp below and a fresh manual check is required to resume.
+            step.ReviewedStamp is { } reviewed && reviewed.Identity.MountId == source.Identity.MountId &&
+            archive.Directory.ReadExtFileSystemBinding() != null &&
+            GogArchiveRecordedFileStamp.SameLocalIdentity(historical, source.Identity);
     }
 
     private static HashSet<string> CleanupProtectedReplacements(IEnumerable<GogArchivePackageReceipt> receipts)

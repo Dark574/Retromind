@@ -116,6 +116,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        ClearCheckedCleanup();
         ClearArchiveRefresh();
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
         CancelWork(GogArchiveVerificationCancellationReason.ViewModelDisposed);

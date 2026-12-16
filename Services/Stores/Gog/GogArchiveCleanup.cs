@@ -22,7 +22,7 @@ internal enum GogArchiveCleanupReason
 internal enum GogArchiveCleanupCheckIssue
 {
     None, DirectoryMissing, DirectoryChanged, PartMissing, FileIdentityChanged,
-    ModeChanged, HistoricalModeMissing, StampChanged, DigestMismatch, Unreadable
+    ModeChanged, HistoricalModeMissing, StampChanged, DigestMismatch, Unreadable, MediumUnconfirmed
 }
 
 internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, GogArchivePackageReceipt? Replacement,
@@ -43,7 +43,15 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
 internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Preview, GogArchiveManualCleanupRow Candidate,
     LinuxFileSystemHelper.FileStamp ReplacementDirectory, ImmutableArray<GogArchiveCleanupFile> ReplacementFiles,
     ulong? UniqueMount, string? FileSystem, bool MissingHistoricalModes,
-    GogOriginalDecision? OriginalDecision = null);
+    GogOriginalDecision? OriginalDecision = null, LinuxFileSystemHelper.DirectoryHandle? LegacyMountPin = null) : IDisposable
+{
+    internal bool MatchesMount(LinuxFileSystemHelper.DirectoryHandle directory) =>
+        (UniqueMount is { } mount ? directory.ReadUniqueMountId() == mount :
+            LegacyMountPin is { IsClosed: false } pin && directory.Identity == pin.Identity) &&
+        directory.ReadExtFileSystemBinding() == FileSystem;
+
+    public void Dispose() => LegacyMountPin?.Dispose();
+}
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed)

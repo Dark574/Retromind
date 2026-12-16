@@ -248,7 +248,7 @@ public sealed partial class GogArchiveInventoryViewModel
             _originalApprovals.Clear();
         }
         SetManifest(manifest, resetOverview: false);
-        _checkedCleanup = null;
+        ClearCheckedCleanup();
         _cleanupPreview = preview;
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
@@ -346,7 +346,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         _overview = null;
         _storedChecks = StoredChecks.Empty;
-        _checkedCleanup = null;
+        ClearCheckedCleanup();
         _cleanupPreview = null;
         _cleanupFeedback = null;
         _manualCleanupOutcome = null;

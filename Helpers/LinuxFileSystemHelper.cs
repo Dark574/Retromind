@@ -12,6 +12,7 @@ internal static partial class LinuxFileSystemHelper
     private const uint LinkCount = 0x0004; // STATX_NLINK
     private const uint Inode = 0x0100; // STATX_INO
     private const uint Mount = 0x1000; // STATX_MNT_ID
+    private const uint UniqueMount = 0x4000; // STATX_MNT_ID_UNIQUE, available since Linux 6.8
     private const int NoFollowNoAutomount = 0x900; // AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT
     private const int EmptyPath = 0x1000; // AT_EMPTY_PATH
     private const ushort FileTypeMask = 0xF000;
@@ -29,6 +30,12 @@ internal static partial class LinuxFileSystemHelper
 
     internal static EntryIdentity? ReadEntryIdentity(string path, out uint linkCount) =>
         ReadEntryIdentity(path, requireLinkCount: true, out linkCount);
+
+    internal static ulong? ReadUniqueMountId(string path) => ReadUniqueMountId(CurrentDirectory, path, NoFollowNoAutomount);
+
+    private static ulong? ReadUniqueMountId(int fd, string path, int flags) =>
+        Statx(fd, path, flags, UniqueMount, out var status) == 0 && (status.Mask & UniqueMount) != 0
+            ? status.MountId : null;
 
     private static EntryIdentity? ReadEntryIdentity(string path, bool requireLinkCount, out uint linkCount)
     {

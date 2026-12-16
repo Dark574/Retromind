@@ -16,6 +16,7 @@ internal static partial class LinuxFileSystemHelper
         private readonly SafeFileHandle _handle;
 
         internal EntryIdentity Identity { get; }
+        internal bool IsClosed => _handle.IsClosed;
 
         internal DirectoryHandle(string path, EntryIdentity expected)
             : this(Open(path, DirectoryFlags, 0), expected, path) { }
@@ -267,13 +268,8 @@ internal static partial class LinuxFileSystemHelper
             return status.Type is 0x01021994 or 0x858458f6; // tmpfs or ramfs
         }
 
-        internal ulong? ReadUniqueMountId()
-        {
-            const uint uniqueMountId = 0x4000; // STATX_MNT_ID_UNIQUE, available since Linux 6.8
-            var fd = _handle.DangerousGetHandle().ToInt32();
-            return Statx(fd, "", EmptyPath, uniqueMountId, out var status) == 0 && (status.Mask & uniqueMountId) != 0
-                ? status.MountId : null;
-        }
+        internal ulong? ReadUniqueMountId() =>
+            LinuxFileSystemHelper.ReadUniqueMountId(_handle.DangerousGetHandle().ToInt32(), "", EmptyPath);
 
         internal void Flush() => Synchronize(_handle, "the archive directory");
 

@@ -317,11 +317,18 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static bool MatchesFiles(Archive archive, LinuxFileSystemHelper.DirectoryHandle source,
-        GogArchivePackageReceipt receipt)
+        GogArchivePackageReceipt receipt, bool historicalReceipt = false)
     {
         archive.Verify();
+        var allowMountChange = historicalReceipt && receipt.SourceIdentity != null &&
+            archive.Directory.ReadExtFileSystemBinding() != null;
+        if (historicalReceipt && receipt.SourceIdentity is { } recorded &&
+            !GogArchiveRecordedFileStamp.MatchesArchiveIdentity(recorded, source.Identity, allowMountChange))
+            return false;
         foreach (var file in receipt.Files)
-            if (source.ObserveFile(file.RelativePath) != file.FileIdentity)
+            if (source.ObserveFile(file.RelativePath) is not { } current ||
+                (historicalReceipt ? !file.RecordedFileIdentity.MatchesArchiveObservation(current, allowMountChange) :
+                    current != file.FileIdentity))
                 return false;
         return archive.FindDirectory(receipt.SourceDirectory) == source.Identity;
     }
@@ -508,7 +515,8 @@ internal sealed partial class GogArchiveManifestStore
                 step.ReviewedStamp is { } reviewed && (step.State != GogArchiveCleanupStepState.Pending ||
                     cleanup.JobId != cleanup.Consent || cleanup.OriginalRevision != null ||
                     !cleanup.ReviewedOriginal && !IsManagedPublishedGeneration(receipt) ||
-                    ((int)reviewed.Mode & ~0x0fff) != 0 || !MatchesReviewedStamp(receipt.Files[step.Index], reviewed)) ||
+                    ((int)reviewed.Mode & ~0x0fff) != 0 ||
+                    !receipt.Files[step.Index].RecordedFileIdentity.MatchesArchiveObservation(reviewed, allowMountChange: true)) ||
                 cleanup.ReviewedOriginal && (step.OriginalFile != null ||
                     step.State == GogArchiveCleanupStepState.Pending && step.ReviewedStamp == null) ||
                 step.Failure != GogArchiveCleanupFailure.None && step.State != GogArchiveCleanupStepState.Failed) ||

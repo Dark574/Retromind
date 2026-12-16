@@ -365,10 +365,10 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static void TryRemoveCleanedGenerationDirectory(Archive archive, GogArchivePackageReceipt receipt,
-        LinuxFileSystemHelper.DirectoryHandle source, bool canRebind)
+        LinuxFileSystemHelper.DirectoryHandle source, bool canRebind, LinuxFileSystemHelper.EntryIdentity? reviewedSource = null)
     {
         if (!receipt.IsFullyRemoved || !IsManagedPublishedGeneration(receipt) ||
-            receipt.SourceIdentity is not { } expected || !SameCleanupEntry(expected, source.Identity, canRebind))
+            receipt.SourceIdentity is not { } expected || !SameCleanupEntry(reviewedSource ?? expected, source.Identity, canRebind))
             return;
 
         try
@@ -441,12 +441,13 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static LinuxFileSystemHelper.DirectoryHandle? OpenCleanupSource(Archive archive,
-        GogArchivePackageReceipt receipt, bool canRebind)
+        GogArchivePackageReceipt receipt, bool canRebind, LinuxFileSystemHelper.EntryIdentity? reviewedSource = null)
     {
         LinuxFileSystemHelper.DirectoryHandle? source;
         try { source = archive.OpenDirectory(receipt.SourceDirectory); }
         catch (IOException) { archive.VerifyLease(); return null; }
-        if (source != null && receipt.SourceIdentity is { } expected && SameCleanupEntry(expected, source.Identity, canRebind))
+        if (source != null && receipt.SourceIdentity is { } expected &&
+            SameCleanupEntry(reviewedSource ?? expected, source.Identity, canRebind))
             return source;
         source?.Dispose();
         return null;
@@ -472,7 +473,8 @@ internal sealed partial class GogArchiveManifestStore
             if (_verified.HasValue)
                 return _verified.Value && IsCurrent();
             _verified = false;
-            if (receipt.HasRemoval || (_directory = OpenCleanupSource(archive, receipt, canRebind)) == null)
+            if (receipt.HasRemoval || (_directory = OpenCleanupSource(archive, receipt, canRebind,
+                    proof?.ReplacementDirectory.Identity)) == null)
                 return false;
             if (proof != null && (_directory.ObserveDirectory() != proof.ReplacementDirectory ||
                 proof.ReplacementFiles.Length != receipt.Files.Length))

@@ -117,6 +117,7 @@ public sealed partial class GogArchiveInventoryViewModel
             if (remove && manual != null)
             {
                 _checkedCleanup = null;
+                using var usedProof = proof;
                 var result = proof == null
                     ? await _manifestStore.RemoveReviewedInstallerAsync(settings, preview, manual, Current, ct)
                     : await _manifestStore.RemoveCheckedGenerationAsync(settings, preview, proof, Current, ct);
@@ -157,7 +158,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!CanEditCleanup() || _cleanupPreview is not { } preview || SelectedOverviewGeneration is not { } selected ||
             ConfirmedSelectionFor(Root) is not { } settings) return;
-        _checkedCleanup = null;
+        ClearCheckedCleanup();
         SetManualCleanupOutcome(null);
         IsPackageBusy = true;
         var total = selected.Cleanup is { Replacement: { } replacement } pair ? replacement.Files.Aggregate(pair.DocumentedBytes,
@@ -196,6 +197,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 SetCleanupFeedback(selected.Key, status + " · " +
                     Format("Cleanup.Checked", "{0} read for verification", GogInstallSpaceService.FormatByteSize(result.CheckedBytes)));
             }
+            else
+                result.ManualProof?.Dispose();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { if (!_disposed) SetCleanupFeedback(selected.Key, GogArchiveStrings.Get("Cancelled", "Check cancelled.")); }
@@ -204,6 +207,12 @@ public sealed partial class GogArchiveInventoryViewModel
         void ShowProgress(long bytes) => SetCleanupFeedback(selected.Key, Format("Cleanup.PairProgress",
             "Checking predecessor and replacement · {0} of {1} read", GogInstallSpaceService.FormatByteSize(bytes),
             GogInstallSpaceService.FormatByteSize(total)));
+    }
+
+    private void ClearCheckedCleanup()
+    {
+        _checkedCleanup?.Dispose();
+        _checkedCleanup = null;
     }
 
     internal void RefreshCleanupResults(GogArchiveCleanupRun result)

@@ -79,6 +79,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Check a GOG installer and its replacement again after reconnecting the same ext4 archive. Previously archived packages can also be reused and pending archive confirmations retried after reconnecting the drive.
 - Update native GOG Linux games whose MojoSetup manifests contain unescaped ampersands in file paths. Installer logs include the specific XML error when a manifest is invalid.
 - GOG archive settings and the overview show when saved cleanup approval is inactive on the connected drive. Matching package receipts can be confirmed on disk after an interrupted metadata restore.
 - Retry a GOG download after an abrupt exit even when its partial files cannot be verified. Retromind creates a separate download directory and shows where the earlier files were kept.

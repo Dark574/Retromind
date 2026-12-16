@@ -200,6 +200,79 @@ public sealed class GogArchiveConfirmationTests
     }
 
     [Fact]
+    public async Task PrivateMount_RemountedHistoricalArchiveCanBeReusedAndConfirmedWithProtectedStaging()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var archive = root.CreateDirectory("Offline");
+        var backing = root.CreateDirectory("backing");
+        var spacer = root.CreateDirectory("spare-mount");
+        GogArchiveManifestTests.MountCommand("mount", "--bind", backing, archive);
+        var mounted = true;
+        try
+        {
+            using var fixture = await Fixture.CreateAsync(root, "1446930743", "windows", 2);
+            fixture.SetHistoricalReceipt(3);
+            var before = File.ReadAllBytes(fixture.Marker);
+            var staged = await fixture.PrepareLocalAsync();
+            var requested = fixture.Api.RequestPaths.Count;
+            fixture.SaveCompletedJob();
+            var original = LinuxFileSystemHelper.ReadEntryIdentity(archive)!.Value;
+            GogArchiveManifestTests.MountCommand("umount", archive);
+            mounted = false;
+            GogArchiveManifestTests.MountCommand("mount", "--bind", spacer, spacer);
+            try
+            {
+                GogArchiveManifestTests.MountCommand("mount", "--bind", backing, archive);
+                mounted = true;
+            }
+            finally { GogArchiveManifestTests.MountCommand("umount", spacer); }
+            var current = LinuxFileSystemHelper.ReadEntryIdentity(archive)!.Value;
+            Assert.NotEqual(original.MountId, current.MountId);
+            Assert.Equal(original, current with { MountId = original.MountId });
+            Assert.True(await fixture.Store.HasQueuedInstallerAsync(fixture.Settings, fixture.Package.GameId, fixture.Package.InstallerName,
+                fixture.Package.Platform, fixture.Job.Revision, fixture.Job.PayloadRevision!));
+
+            var destination = fixture.Destination with { Volume = GogArchiveVolume.Validate(fixture.Settings) };
+            await fixture.Store.PublishDownloadAsync(destination, fixture.Package, staged, null, null, default);
+            Assert.Equal(before, File.ReadAllBytes(fixture.Marker));
+            Assert.All(staged.DownloadedFiles, path => Assert.True(File.Exists(path)));
+
+            foreach (var failure in new[] { GogArchivePublicationStep.SyncFile, GogArchivePublicationStep.SyncDirectory })
+            {
+                var reached = false;
+                fixture.Api.Installer.ArchivePublicationCheckpoint = (step, _) =>
+                {
+                    if (step != failure) return;
+                    reached = true;
+                    throw new IOException("Synthetic synchronization failure.");
+                };
+                await Assert.ThrowsAnyAsync<IOException>(() => fixture.RetryAsync());
+                Assert.True(reached);
+                Assert.All(staged.DownloadedFiles, path => Assert.True(File.Exists(path)));
+                Assert.Equal(before, File.ReadAllBytes(fixture.Marker));
+            }
+            fixture.Api.Installer.ArchivePublicationCheckpoint = null;
+            var restarted = fixture.StartManager();
+            try
+            {
+                var job = Assert.Single(restarted.Snapshot()).Job;
+                Assert.True(await restarted.RetryCompletedGogArchiveAsync(job,
+                    (settings, active) => fixture.NewWorkflow().RetryCompletedArchiveAsync(job, settings, fixture.Installation, active, default)));
+                var updated = Assert.Single(restarted.Snapshot()).Job;
+                Assert.False(updated.GogArchivePendingAfterInstall);
+                Assert.Equal(GogArchiveRetryStatus.Confirmed, updated.GogArchiveRetry);
+            }
+            finally { await restarted.StopAsync(); restarted.Release(); }
+            Assert.False(Directory.Exists(staged.StagingDirectory));
+            Assert.Equal(before, File.ReadAllBytes(fixture.Marker));
+            Assert.Equal(requested, fixture.Api.RequestPaths.Count);
+        }
+        finally { if (mounted) GogArchiveManifestTests.MountCommand("umount", archive); }
+    }
+
+    [Fact]
     public async Task MissingArchiveIsPublishedFromProtectedStagingWithoutInstallerTransfer()
     {
         using var root = new TemporaryDirectory();

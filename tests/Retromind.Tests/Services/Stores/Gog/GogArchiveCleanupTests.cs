@@ -646,15 +646,19 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 
     private sealed class Fixture : IDisposable
     {
-        internal TemporaryDirectory Root { get; } = new();
+        internal TemporaryDirectory Root { get; }
         internal GogArchiveManifestStore Store { get; } = new();
         internal DownloadSettings Settings { get; }
         internal string Archive { get; }
         private readonly EnvironmentVariableScope _environment;
+        private readonly bool _ownsRoot;
         private bool _mounted;
 
-        internal Fixture(bool useMount = false, bool enableCleanup = true)
+        internal Fixture(bool useMount = false, bool enableCleanup = true, TemporaryDirectory? root = null,
+            DownloadSettings? confirmed = null)
         {
+            Root = root ?? new();
+            _ownsRoot = root == null;
             _environment = new EnvironmentVariableScope(("APPIMAGE", Root.GetPath("Retromind.AppImage")));
             Archive = Root.CreateDirectory("Archive");
             if (useMount)
@@ -663,7 +667,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
                 GogArchiveManifestTests.MountCommand("mount", "--bind", volume, Archive);
                 _mounted = true;
             }
-            var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive" });
+            var settings = confirmed ?? GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive" });
             var volumeBinding = GogArchiveVolume.Validate(settings);
             Settings = enableCleanup ? volumeBinding.AllowFutureCleanup(settings) : settings;
         }
@@ -778,7 +782,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         {
             Unmount();
             _environment.Dispose();
-            Root.Dispose();
+            if (_ownsRoot)
+                Root.Dispose();
         }
     }
 }

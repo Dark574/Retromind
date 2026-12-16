@@ -3727,6 +3727,9 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
     <value>Installer directory is missing or inaccessible · {0}</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckIssue.MediumUnconfirmed" xml:space="preserve">
+    <value>The mount for “{0}” has changed. Continuity of the archive medium could not be confirmed.</value>
+  </data>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryChanged" xml:space="preserve">
     <value>The recorded directory identity is missing or does not match · {0}</value>
   </data>
@@ -4056,7 +4059,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>The installer folder identity differs from the package receipt.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>The historical package receipt does not record the original file permissions.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>The historical package receipt does not record the original installer folder identity.</value></data>
-  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>The mount ID differs and the medium could not be confirmed for cleanup.</value></data>
+  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>The recorded mount ID differs. The current mount is unconfirmed for this removal approval.</value></data>
   <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>The archive medium does not match the stored cleanup binding. Cleanup is blocked.</value></data>
   <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Complete</value></data>
   <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>File metadata differs</value></data>

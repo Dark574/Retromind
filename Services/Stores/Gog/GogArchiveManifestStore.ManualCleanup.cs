@@ -253,8 +253,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 using var archive = Open(selection);
                 if (proof != null && (!IsSameArchive(archive, preview.Overview.Manifest) ||
-                    archive.Directory.ReadUniqueMountId() != proof.UniqueMount ||
-                    archive.Directory.ReadExtFileSystemBinding() != proof.FileSystem))
+                    !proof.MatchesMount(archive.Directory)))
                     return Result(GogArchiveCleanupRun.VolumeUnavailable);
                 using var lease = archive.TryExistingLease(exclusive: true, out var exists);
                 if (lease == null)
@@ -333,7 +332,8 @@ internal sealed partial class GogArchiveManifestStore
                     removed.Add(label);
                 }
                 if (!reviewedOriginal)
-                    TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind: false);
+                    TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind: false,
+                        reviewedSource: proof?.Candidate.Source.Identity);
                 return Result(GogArchiveCleanupRun.Finished);
 
                 bool MatchesSource((GogArchiveCleanupFile Part, FileStream Input) file) =>

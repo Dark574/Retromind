@@ -275,8 +275,9 @@ public sealed partial class GogArchiveCleanupTests
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
         using var fixture = new Fixture(useMount: true, enableCleanup: false);
         var (old, _) = await PublishPair(fixture);
-        var (preview, proof) = await CheckPair(fixture.Store, fixture.Settings, old);
-        fixture.Unmount();
+        var (preview, checkedProof) = await CheckPair(fixture.Store, fixture.Settings, old);
+        using var proof = checkedProof;
+        fixture.Unmount(lazy: true);
         var foreign = fixture.Root.CreateDirectory("Foreign");
         GogArchiveManifestTests.MountCommand("mount", "--bind", foreign, fixture.Archive);
         try

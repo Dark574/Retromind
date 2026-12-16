@@ -11,9 +11,15 @@ namespace Retromind.Services.Stores.Gog;
 internal readonly record struct GogArchiveRecordedFileStamp(FileStamp Stamp, bool HasMode)
 {
     internal bool MatchesLocalObservation(FileStamp current) =>
-        SameLocalIdentity(Stamp.Identity, current.Identity) &&
+        MatchesArchiveObservation(current, allowMountChange: true);
+
+    internal bool MatchesArchiveObservation(FileStamp current, bool allowMountChange) =>
+        MatchesArchiveIdentity(Stamp.Identity, current.Identity, allowMountChange) &&
         (!HasMode || Stamp.Mode == current.Mode) &&
         (current with { Identity = Stamp.Identity, Mode = Stamp.Mode }) == Stamp;
+
+    internal static bool MatchesArchiveIdentity(EntryIdentity recorded, EntryIdentity current, bool allowMountChange) =>
+        recorded == current || allowMountChange && SameLocalIdentity(recorded, current);
 
     internal static bool SameLocalIdentity(EntryIdentity recorded, EntryIdentity current) =>
         (recorded with { MountId = current.MountId }) == current;

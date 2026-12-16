@@ -30,14 +30,16 @@ internal sealed class GogArchiveVolume
     private readonly StoreDirectoryDeletionHelper.DirectoryIdentity _anchor;
     private readonly string? _token;
     private readonly string? _mountBoundary;
+    private readonly ulong? _uniqueMount;
 
     private GogArchiveVolume(string root, StoreDirectoryDeletionHelper.DirectoryIdentity anchor, string? token,
-        string? mountBoundary = null)
+        string? mountBoundary = null, ulong? uniqueMount = null)
     {
         Root = root;
         _anchor = anchor;
         _token = token;
         _mountBoundary = mountBoundary;
+        _uniqueMount = uniqueMount;
     }
 
     internal string Root { get; }
@@ -140,13 +142,17 @@ internal sealed class GogArchiveVolume
                 throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeMissing);
 
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(root);
+            using var handle = new LinuxFileSystemHelper.DirectoryHandle(root, directory.Entry);
+            var uniqueMount = handle.ReadUniqueMountId();
             if (ReadToken(directory) != token)
             {
                 throw new GogArchiveVolumeException(IsUnavailable(BoundaryPath(root, depth))
                     ? DownloadReason.ArchiveVolumeMissing : DownloadReason.ArchiveVolumeDifferent);
             }
 
-            return new GogArchiveVolume(root, directory, token, BoundaryPath(root, MountBoundaryDepth(directory)));
+            var confirmed = new GogArchiveVolume(root, directory, token, BoundaryPath(root, MountBoundaryDepth(directory)), uniqueMount);
+            confirmed.VerifyMount(root);
+            return confirmed;
         }
         catch (Exception ex) when (ex is not GogArchiveVolumeException &&
                                    ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -217,6 +223,7 @@ internal sealed class GogArchiveVolume
                 }
                 if (ReadToken(_anchor) != _token)
                     throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
+                VerifyMount(Root);
             }
 
             StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(_anchor, path);
@@ -226,6 +233,12 @@ internal sealed class GogArchiveVolume
         {
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
         }
+    }
+
+    private void VerifyMount(string path)
+    {
+        if (_uniqueMount is { } expected && LinuxFileSystemHelper.ReadUniqueMountId(path) != expected)
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
     }
 
     internal static string Message(DownloadReason reason) =>
