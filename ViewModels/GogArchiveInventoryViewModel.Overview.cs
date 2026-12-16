@@ -229,10 +229,12 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             _lastComparison = null;
             _cleanupFeedback = null;
+            _manualCleanupOutcome = null;
             _lastAutomaticCleanupFailure = null;
             _originalApprovals.Clear();
         }
         SetManifest(manifest, resetOverview: false);
+        _checkedCleanup = null;
         _cleanupPreview = preview;
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
@@ -325,8 +327,10 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ResetOverview()
     {
         _overview = null;
+        _checkedCleanup = null;
         _cleanupPreview = null;
         _cleanupFeedback = null;
+        _manualCleanupOutcome = null;
         _originalApprovals.Clear();
         _lastAutomaticCleanupFailure = null;
         OnPropertyChanged(nameof(CleanupNotice));

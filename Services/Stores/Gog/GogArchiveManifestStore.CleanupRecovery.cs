@@ -97,6 +97,7 @@ internal sealed partial class GogArchiveManifestStore
                 var step = steps[index];
                 if (step.State != GogArchiveCleanupStepState.Pending) continue;
                 var part = expected(step);
+                var mayRebind = canRebind && step.ReviewedStamp == null;
                 LinuxFileSystemHelper.FileStamp? actual;
                 try { actual = source?.ObserveFile(part.Name); }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
@@ -104,9 +105,9 @@ internal sealed partial class GogArchiveManifestStore
                     archive.VerifyLease();
                     actual = null;
                 }
-                if (actual == null || directory is { } expectedDirectory && !SameCleanupEntry(expectedDirectory, source!.Identity, canRebind) ||
-                    part.Stamp is not { } stamp || !SameCleanupStamp(stamp, actual.Value, canRebind))
-                    steps[index] = step with { State = GogArchiveCleanupStepState.Uncertain };
+                if (actual == null || directory is { } expectedDirectory && !SameCleanupEntry(expectedDirectory, source!.Identity, mayRebind) ||
+                    (step.ReviewedStamp ?? part.Stamp) is not { } stamp || !SameCleanupStamp(stamp, actual.Value, mayRebind))
+                    steps[index] = step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null };
             }
             return steps.SequenceEqual(progress.Steps) ? progress : progress with { Steps = steps.ToImmutable() };
         }
@@ -131,7 +132,8 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static IReadOnlyDictionary<string, GogCleanupPartPresence> ObserveCleanupParts(Archive archive, string path,
-        IEnumerable<(string Name, LinuxFileSystemHelper.FileStamp? Expected)> files, bool canRebind)
+        IEnumerable<(string Name, LinuxFileSystemHelper.FileStamp? Expected)> files, bool canRebind,
+        IReadOnlySet<string>? missingHistoricalModes = null)
     {
         var result = new Dictionary<string, GogCleanupPartPresence>(StringComparer.Ordinal);
         LinuxFileSystemHelper.DirectoryHandle? directory;
@@ -147,7 +149,8 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var actual = source?.ObserveFile(name);
                 result[name] = actual == null ? GogCleanupPartPresence.Missing :
-                    expected is { } stamp && !SameCleanupStamp(stamp, actual.Value, canRebind) ? GogCleanupPartPresence.Changed :
+                    expected is { } stamp && !SameCleanupStamp(missingHistoricalModes?.Contains(name) == true
+                        ? stamp with { Mode = actual.Value.Mode } : stamp, actual.Value, canRebind) ? GogCleanupPartPresence.Changed :
                     GogCleanupPartPresence.Present;
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)

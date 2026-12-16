@@ -501,6 +501,9 @@ internal sealed partial class GogArchiveManifestStore
              !Enum.IsDefined(cleanup.Block) || cleanup.Steps.IsDefault || cleanup.Steps.Length > receipt.Files.Length ||
              cleanup.Steps.Any(step => step == null || step.Index < 0 || step.Index >= receipt.Files.Length ||
                 !Enum.IsDefined(step.State) || !Enum.IsDefined(step.Failure) ||
+                step.ReviewedStamp is { } reviewed && (step.State != GogArchiveCleanupStepState.Pending ||
+                    cleanup.JobId != cleanup.Consent || cleanup.OriginalRevision != null || !IsManagedPublishedGeneration(receipt) ||
+                    ((int)reviewed.Mode & ~0x0fff) != 0 || !MatchesReviewedStamp(receipt.Files[step.Index], reviewed)) ||
                 step.Failure != GogArchiveCleanupFailure.None && step.State != GogArchiveCleanupStepState.Failed) ||
              cleanup.Steps.Select(step => step.Index).Distinct().Count() != cleanup.Steps.Length ||
              cleanup.Steps.Count(step => step.State == GogArchiveCleanupStepState.Pending) > 1 ||
@@ -595,7 +598,7 @@ internal sealed partial class GogArchiveManifestStore
                     link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == (publication.PreparedConsent ?? receipt.CleanupConsent) &&
                     link.Progress.JobId == publication.Operation && !link.Progress.OriginalApproved && !link.Progress.Steps.IsDefault &&
                     Enum.IsDefined(link.Progress.Block) && link.Progress.Steps.All(s => s != null &&
-                        s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) &&
+                        s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) && s.ReviewedStamp == null &&
                         (link.Reviewed == null || s.OriginalFile == link.Reviewed.Parts[s.Index].Name) &&
                         Enum.IsDefined(s.State) && Enum.IsDefined(s.Failure) &&
                         (s.Failure == GogArchiveCleanupFailure.None || s.State == GogArchiveCleanupStepState.Failed)) &&

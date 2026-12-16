@@ -3683,6 +3683,54 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} zur Prüfung gelesen</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckedHistorical" xml:space="preserve">
+    <value>Beide Installersätze wurden geprüft. Historische Dateirechte fehlten. Der geprüfte Vorgänger kann jetzt manuell entfernt werden.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
+    <value>Beide Installersätze wurden geprüft. Der geprüfte Vorgänger kann jetzt manuell entfernt werden.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
+    <value>{0} Dateien von {1} wurden entfernt. Die Ersatzversion {2} bleibt erhalten.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
+    <value>Den geprüften Vorgänger endgültig entfernen? Die Ersatzversion bleibt erhalten.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmFiles" xml:space="preserve">
+    <value>{0} Dateien · {1} voraussichtlich freizugebender Speicherplatz</value>
+  </data>
+  <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
+    <value>Vorgänger und Ersatz werden geprüft · {0} von {1} gelesen</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckAgain" xml:space="preserve">
+    <value>Prüfe Vorgänger und Ersatz vor einem neuen Versuch erneut.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
+    <value>Installerordner fehlt oder ist nicht zugänglich · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DirectoryChanged" xml:space="preserve">
+    <value>Der Nachweis der Ordneridentität fehlt oder stimmt nicht überein · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.PartMissing" xml:space="preserve">
+    <value>Ein Bestandteil des Installers fehlt · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.FileIdentityChanged" xml:space="preserve">
+    <value>Die Dateiidentität stimmt nicht überein oder die Datei ist verlinkt · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.ModeChanged" xml:space="preserve">
+    <value>Die Dateirechte weichen vom Paketbeleg ab · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.HistoricalModeMissing" xml:space="preserve">
+    <value>Die historischen Dateirechte für diesen Installer fehlen · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.StampChanged" xml:space="preserve">
+    <value>Dateigröße oder Zeitstempel weichen von den geprüften oder gespeicherten Werten ab · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DigestMismatch" xml:space="preserve">
+    <value>Der Dateiinhalt stimmt nicht mit den gespeicherten Prüfsummen überein · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.Unreadable" xml:space="preserve">
+    <value>Der Bestandteil konnte nicht sicher gelesen werden · {0}</value>
+  </data>
   <data name="GogArchive.Cleanup.Status.Pending" xml:space="preserve">
     <value>Potenziell bereinigbar · Sicherheitsprüfung ausstehend</value>
   </data>

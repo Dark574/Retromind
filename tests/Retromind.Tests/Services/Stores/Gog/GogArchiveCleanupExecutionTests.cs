@@ -531,6 +531,7 @@ public sealed partial class GogArchiveCleanupTests
         if (args is [_, _, "intent-durability", _, _, _])
             return await RunCleanupIntentDurabilityProbeAsync(args, root, selection);
         var reviewed = args.Length > 3 && args[3] == "reviewed";
+        var reviewedPair = args.Length > 3 && args[3] == "reviewed-pair";
         var store = new GogArchiveManifestStore((phase, path) =>
         {
             if (phase.ToString() != args[2] ||
@@ -539,6 +540,14 @@ public sealed partial class GogArchiveCleanupTests
             Console.WriteLine("checkpoint");
             Console.ReadLine();
         });
+        if (reviewedPair)
+        {
+            var preview = await store.PreviewReviewedCleanupAsync(selection, default);
+            var row = Assert.Single(preview.Rows, row => row.CanCheck);
+            var check = await store.CheckCleanupAsync(selection, preview, row);
+            return (await store.RemoveCheckedGenerationAsync(selection, preview, Assert.IsType<GogArchiveManualCleanupProof>(check.ManualProof),
+                () => true, default)).Status == GogArchiveCleanupRun.Finished ? 0 : 1;
+        }
         if (reviewed)
         {
             var preview = await store.PreviewReviewedCleanupAsync(selection, default);

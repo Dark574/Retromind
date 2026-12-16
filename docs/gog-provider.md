@@ -2,7 +2,7 @@
 
 [Documentation index](documentation.md)
 
-Last updated: 2026-12-13
+Last updated: 2026-12-16
 
 This document tracks the current state and target architecture of Retromind's native GOG integration.
 It must be updated whenever implementation details, contracts, or security behavior change.
@@ -19,6 +19,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 
 - Store abstraction interfaces
 - GOG provider facade and service skeletons
+- Explicit offline verification and removal of selected managed GOG archive predecessors, including historical V2 and V3 receipts with missing permission fields.
 - Secret-store abstraction with:
   - Secret Service integration on Linux (via `secret-tool` / libsecret)
   - In-memory session fallback
@@ -674,6 +675,23 @@ byte-identical copy. Versions and filenames can help identify candidates for rev
 rights. The central update view queues game and archive updates. The archive's download dialog queues selected
 installer variants.
 [Completion handoff](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.InstallCleanup.cs) · [Manual review](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.ManualCleanup.cs) · [Cleanup execution](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
+
+### Manually remove a checked managed predecessor
+
+**Upcoming in 0.2.6-alpha.** Select the old generation and choose **Check predecessor and replacement**.
+The check verifies the documented relationship, archive and file identities, permissions recorded in the
+receipts, and the checksums of both complete installer sets. For managed V2 and V3 generations, a missing
+historical permission field allows the check to record the current permissions for this pair only.
+
+A successful check enables **Remove old installer** for the selected predecessor, including with
+**Keep all installer versions**. Review the game, variant, both versions, file count and space estimate before
+confirming. Retromind checks the same pair again before removing the listed predecessor files. The replacement
+and unrelated files stay in the archive. A changed receipt, path, file or storage identity requires a fresh check.
+
+The check is kept in memory and grants no automatic removal approval. After an interruption, a new check and
+confirmation may resume an identifiable pending step or the remaining files after confirmed removals. An
+uncertain removal protects the surviving files and the replacement. The journal saves the observed file stamp
+with a pending manual step. Historic file identities remain in the original receipts. [Pair verification](../Services/Stores/Gog/GogArchiveManifestStore.Cleanup.cs) · [Manual removal](../Services/Stores/Gog/GogArchiveManifestStore.ManualCleanup.cs)
 
 ### Automatic cleanup consent
 

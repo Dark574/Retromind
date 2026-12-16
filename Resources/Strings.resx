@@ -3681,6 +3681,54 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} read for verification</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckedHistorical" xml:space="preserve">
+    <value>Both installer sets verified. Historical permissions were missing. The checked predecessor can now be removed manually.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
+    <value>Both installer sets verified. The checked predecessor can now be removed manually.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
+    <value>{0} files removed from {1}. Replacement {2} was kept.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
+    <value>Permanently remove the checked predecessor? The replacement will be kept.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmFiles" xml:space="preserve">
+    <value>{0} files · {1} potentially reclaimable</value>
+  </data>
+  <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
+    <value>Checking predecessor and replacement · {0} of {1} read</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckAgain" xml:space="preserve">
+    <value>Check predecessor and replacement again before retrying.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
+    <value>Installer directory is missing or inaccessible · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DirectoryChanged" xml:space="preserve">
+    <value>The recorded directory identity is missing or does not match · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.PartMissing" xml:space="preserve">
+    <value>An installer part is missing · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.FileIdentityChanged" xml:space="preserve">
+    <value>File identity does not match or the file is linked · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.ModeChanged" xml:space="preserve">
+    <value>File permissions differ from the receipt · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.HistoricalModeMissing" xml:space="preserve">
+    <value>Historical permissions are missing for this installer · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.StampChanged" xml:space="preserve">
+    <value>File size or timestamps differ from the checked or recorded values · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.DigestMismatch" xml:space="preserve">
+    <value>The contents fail the recorded checksum verification · {0}</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckIssue.Unreadable" xml:space="preserve">
+    <value>The installer part could not be read safely · {0}</value>
+  </data>
   <data name="GogArchive.Cleanup.Status.Pending" xml:space="preserve">
     <value>Potential candidate · safety check pending</value>
   </data>

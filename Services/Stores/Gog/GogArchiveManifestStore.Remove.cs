@@ -458,7 +458,8 @@ internal sealed partial class GogArchiveManifestStore
         bool canRebind) => SameCleanupEntry(expected.Identity, current.Identity, canRebind) &&
         expected with { Identity = current.Identity } == current;
 
-    private sealed class HeldCleanupReplacement(Archive archive, GogArchivePackageReceipt receipt, bool canRebind) : IDisposable
+    private sealed class HeldCleanupReplacement(Archive archive, GogArchivePackageReceipt receipt, bool canRebind,
+        GogArchiveManualCleanupProof? proof = null) : IDisposable
     {
         private LinuxFileSystemHelper.DirectoryHandle? _directory;
         private readonly List<(string Name, LinuxFileSystemHelper.FileStamp Stamp, FileStream Input)> _files = [];
@@ -472,13 +473,18 @@ internal sealed partial class GogArchiveManifestStore
             _verified = false;
             if (receipt.HasRemoval || (_directory = OpenCleanupSource(archive, receipt, canRebind)) == null)
                 return false;
+            if (proof != null && (_directory.ObserveDirectory() != proof.ReplacementDirectory ||
+                proof.ReplacementFiles.Length != receipt.Files.Length))
+                return false;
             try
             {
-                foreach (var part in receipt.Files)
+                for (var index = 0; index < receipt.Files.Length; index++)
                 {
+                    var part = receipt.Files[index];
                     current();
                     if (_directory.ObserveFile(part.RelativePath) is not { } stamp ||
-                        !SameCleanupStamp(part.FileIdentity, stamp, canRebind))
+                        (proof == null ? !SameCleanupStamp(part.FileIdentity, stamp, canRebind) :
+                            proof.ReplacementFiles[index] != new GogArchiveCleanupFile(receipt.SourceDirectory, part.RelativePath, stamp)))
                         return false;
                     var stream = _directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
                     _files.Add((part.RelativePath, stamp, stream));
@@ -501,6 +507,7 @@ internal sealed partial class GogArchiveManifestStore
             try
             {
                 return _directory != null && archive.FindDirectory(receipt.SourceDirectory) == _directory.Identity &&
+                    (proof == null || _directory.ObserveDirectory() == proof.ReplacementDirectory) &&
                     _files.All(file => _directory.ObserveOpenedFile(file.Input) == file.Stamp &&
                         _directory.ObserveFile(file.Name) == file.Stamp);
             }

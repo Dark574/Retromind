@@ -24,7 +24,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
         Func<string, CancellationToken, Task<bool>>? openFolder = null,
         MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null,
-        AppSettings? profileSettings = null, Action? saveProfileSettings = null, LibraryHealthService? libraryHealth = null)
+        AppSettings? profileSettings = null, Action? saveProfileSettings = null, LibraryHealthService? libraryHealth = null,
+        Func<string, Task<bool>>? confirmRemoval = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -56,7 +57,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             row => _openFolder != null && CanManageProductFolder(row));
         ConfigureRecovery(backupService, openBackupRestore);
         ConfigureImport();
-        ConfigureCleanup(runCleanup);
+        ConfigureCleanup(runCleanup, confirmRemoval ?? confirm);
         OpenLocalImport = new RelayCommand(() => OpenImportFromOverview());
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);

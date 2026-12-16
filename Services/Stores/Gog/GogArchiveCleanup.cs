@@ -19,17 +19,30 @@ internal enum GogArchiveCleanupReason
     UncertainOutcome, ReplacementInUse
 }
 
+internal enum GogArchiveCleanupCheckIssue
+{
+    None, DirectoryMissing, DirectoryChanged, PartMissing, FileIdentityChanged,
+    ModeChanged, HistoricalModeMissing, StampChanged, DigestMismatch, Unreadable
+}
+
 internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, GogArchivePackageReceipt? Replacement,
     GogArchiveCleanupStatus Status, GogArchiveCleanupReason Reason, long DocumentedBytes, bool CanCheck = false,
     long CheckedBytes = 0)
 {
     internal IReadOnlyDictionary<string, GogCleanupPartPresence>? Presence { get; init; }
+    internal GogArchiveCleanupCheckIssue CheckIssue { get; init; }
+    internal string? CheckPath { get; init; }
+    internal GogArchiveManualCleanupProof? ManualProof { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
         Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
         (Previous.Cleanup == null || Previous.Cleanup.Block == GogArchiveCleanupBlock.None &&
             (Previous.Cleanup.Steps.Length < Previous.Files.Length ||
                 Previous.Cleanup.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending)));
 }
+
+internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Preview, GogArchiveManualCleanupRow Candidate,
+    LinuxFileSystemHelper.FileStamp ReplacementDirectory, ImmutableArray<GogArchiveCleanupFile> ReplacementFiles,
+    ulong? UniqueMount, string? FileSystem, bool MissingHistoricalModes);
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
@@ -70,7 +83,9 @@ internal enum GogArchiveCleanupBlock { None, Replacement, Source, Binding, Parts
 internal enum GogArchiveCleanupFailure { None, AccessDenied, Busy, Read, Unlink, Replacement }
 internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepState State,
     GogArchiveCleanupFailure Failure = GogArchiveCleanupFailure.None,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OriginalFile = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OriginalFile = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    LinuxFileSystemHelper.FileStamp? ReviewedStamp = null);
 internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement, Guid Consent, bool OriginalApproved,
     ImmutableArray<GogArchiveCleanupStep> Steps, GogArchiveCleanupBlock Block = GogArchiveCleanupBlock.None,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? OriginalRevision = null)

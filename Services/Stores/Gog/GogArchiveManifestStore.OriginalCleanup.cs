@@ -502,8 +502,12 @@ internal sealed partial class GogArchiveManifestStore
             {
                 if (row.Previous.Cleanup is not { Steps.IsEmpty: false } && row.Previous.RemovalHistory is not { UncertainParts.IsDefaultOrEmpty: false })
                     return row;
-                var presence = ObserveCleanupParts(archive, row.Previous.SourceDirectory, row.Previous.Files.Select(part =>
-                    (part.RelativePath, (LinuxFileSystemHelper.FileStamp?)part.FileIdentity)), canRebind);
+                var inspected = row.Previous.Cleanup?.Steps.Where(step => step.ReviewedStamp != null).ToDictionary(step => step.Index);
+                var historical = row.Previous.Files.Where((part, index) => !part.RecordedFileIdentity.HasMode &&
+                    inspected?.ContainsKey(index) != true).Select(part => part.RelativePath).ToHashSet(StringComparer.Ordinal);
+                var presence = ObserveCleanupParts(archive, row.Previous.SourceDirectory, row.Previous.Files.Select((part, index) =>
+                    (part.RelativePath, (LinuxFileSystemHelper.FileStamp?)(inspected?.GetValueOrDefault(index)?.ReviewedStamp ?? part.FileIdentity))),
+                    canRebind, historical);
                 return row with { Presence = presence };
             }).ToArray();
             preview = preview with { RemovedGenerations = removedGenerations, RemovedOriginals = removedOriginals, Rows = journalRows };
