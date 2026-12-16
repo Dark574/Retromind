@@ -11,6 +11,69 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveBackupFailureTests
 {
     [Theory]
+    [InlineData("file-sync")]
+    [InlineData("directory-sync")]
+    [InlineData("replaced")]
+    public async Task VisibleRestoredReceiptCanBeConfirmedWithoutBeingRewritten(string obstacle)
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var backup = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var stored = fixture.Files.First(file => Path.GetFileName(file.Path).StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
+        var path = PathInArchive(root, stored.Path);
+        File.Delete(path);
+        var restore = await Review(fixture, backup);
+        var failedPublisher = new GogArchiveManifestStore(checkpoint: (step, name) =>
+        {
+            if (step == GogArchiveManifestCheckpoint.BeforeDirectorySync && name == Path.GetFileName(path))
+                throw new IOException("Simulated receipt directory I/O failure.", 5);
+        });
+        var interrupted = await failedPublisher.RestoreBackupAsync(fixture.Settings, restore.Plan, [stored.Path], default);
+        Assert.Equal(GogArchiveRestoreOutcome.Uncertain, Assert.Single(interrupted.Entries).Outcome);
+        Assert.True(File.Exists(path));
+        File.SetUnixFileMode(path, UnixFileMode.UserRead);
+        var bytes = await File.ReadAllBytesAsync(path);
+        var identity = LinuxFileSystemHelper.ReadEntryIdentity(path);
+
+        var preview = await Review(fixture, backup);
+        var row = Assert.Single(preview.Plan.Entries, entry => entry.Key == stored.Path);
+        Assert.Equal(GogArchiveRestoreState.Identical, row.State);
+        Assert.NotNull(row.ReceiptToConfirm);
+        Assert.False(row.CanSelect); // “Select missing” must never include existing receipts.
+        if (obstacle == "replaced")
+        {
+            var replacement = root.CreateFile("replacement", "");
+            await File.WriteAllBytesAsync(replacement, bytes);
+            File.Move(replacement, path, overwrite: true);
+            identity = LinuxFileSystemHelper.ReadEntryIdentity(path);
+        }
+        var writes = 0;
+        var faulty = new GogArchiveManifestStore(checkpoint: (step, name) =>
+        {
+            if (name != Path.GetFileName(path))
+                return;
+            if (step is GogArchiveManifestCheckpoint.BeforeRename or GogArchiveManifestCheckpoint.AfterRename)
+                writes++;
+            if (obstacle == "file-sync" && step == GogArchiveManifestCheckpoint.BeforeFileSync ||
+                obstacle == "directory-sync" && step == GogArchiveManifestCheckpoint.BeforeDirectorySync)
+                throw new IOException("Simulated re-confirmation I/O failure.", 5);
+        });
+        var failed = await faulty.RestoreBackupAsync(fixture.Settings, preview.Plan, [stored.Path], default);
+        Assert.Equal(obstacle == "replaced" ? GogArchiveRestoreOutcome.Skipped : GogArchiveRestoreOutcome.Uncertain,
+            Assert.Single(failed.Entries).Outcome);
+        Assert.Equal(0, writes);
+
+        var fresh = await Review(fixture, backup);
+        var confirmed = await fixture.Service.RestoreArchiveMetadataAsync(fresh, fixture.Settings, [stored.Path]);
+        Assert.Equal(GogArchiveRestoreStatus.Finished, confirmed.Status);
+        Assert.Equal(GogArchiveRestoreOutcome.Confirmed, Assert.Single(confirmed.Entries).Outcome);
+        Assert.Equal(identity, LinuxFileSystemHelper.ReadEntryIdentity(path));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        if (obstacle != "replaced")
+            Assert.Equal(UnixFileMode.UserRead, File.GetUnixFileMode(path));
+    }
+
+    [Theory]
     [InlineData("BeforeFileSync", false)]
     [InlineData("BeforeDirectorySync", true)]
     public async Task BackupIoFailureKeepsThePreviousCompleteZip(string failure, bool visible)
@@ -107,6 +170,11 @@ public sealed class GogArchiveBackupFailureTests
             var review = await Review(fixture, before);
             Assert.Equal(published ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Missing,
                 review.Plan.Entries.Single(row => row.Key == package.Path).State);
+            if (published)
+            {
+                var result = await fixture.Service.RestoreArchiveMetadataAsync(review, fixture.Settings, [package.Path]);
+                Assert.Equal(GogArchiveRestoreOutcome.Confirmed, Assert.Single(result.Entries).Outcome);
+            }
         }
         else
             Assert.Equal(published ? 2 : 1, (await fixture.Service.GetBackupsAsync()).Count);

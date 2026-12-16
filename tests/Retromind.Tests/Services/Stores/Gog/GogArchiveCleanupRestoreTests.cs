@@ -85,7 +85,14 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(MetadataArchiveBackupStatus.Complete,
             (await fixture.Store.CaptureBackupAsync(fixture.Settings, () => DateTimeOffset.UtcNow, default)).Status);
         var repeated = await fixture.Store.PreviewBackupRestoreAsync(fixture.Settings, capture.Data!, default);
-        Assert.Equal(GogArchiveRestoreState.Identical, Assert.Single(repeated.Entries, item => item.Key == row.Key).State);
+        var confirm = Assert.Single(repeated.Entries, item => item.Key == row.Key);
+        Assert.Equal(GogArchiveRestoreState.Identical, confirm.State);
+        Assert.NotNull(confirm.ReceiptToConfirm);
+        Assert.Null(Assert.Single(repeated.Entries, item => item.Key.EndsWith(replacement.FileName, StringComparison.Ordinal)).ReceiptToConfirm);
+        var originalReceipt = File.ReadAllBytes(receiptPath);
+        Assert.Equal(GogArchiveRestoreOutcome.Confirmed, Assert.Single((await fixture.Store.RestoreBackupAsync(fixture.Settings,
+            repeated, [confirm.Key], default)).Entries).Outcome);
+        Assert.Equal(originalReceipt, File.ReadAllBytes(receiptPath));
 
         Directory.CreateDirectory(source);
         File.WriteAllText(fixture.PartPath(old), "new payload at the old path");

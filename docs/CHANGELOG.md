@@ -74,6 +74,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- GOG archive settings and the overview show when saved cleanup approval is inactive on the connected drive. Matching package receipts can be confirmed on disk after an interrupted metadata restore.
+- Retry a GOG download after an abrupt exit even when its partial files cannot be verified. Retromind creates a separate download directory and shows where the earlier files were kept.
 - The GOG import assistant shows each confirmed managed installer once when it represents a folder-only assignment. Version rows and independent folder assignments remain visible.
 - The library check honors installer sets ignored in the GOG archive import assistant and continues to report other installers in the same folder.
 - GOG archives with older package receipts no longer report an installer as changed solely because its receipt predates recorded file permissions.

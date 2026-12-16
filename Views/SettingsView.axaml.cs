@@ -20,6 +20,7 @@ public partial class SettingsView : Window
         InitializeComponent();
         AddHandler(KeyDownEvent, OnKeyboardCaptureKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += OnDataContextChanged;
+        Activated += (_, _) => _viewModel?.RefreshGogRetentionStatus();
         Closed += OnClosed;
     }
 

@@ -146,6 +146,51 @@ public sealed class GogArchiveVolumeTests
 
 public sealed partial class GogInstallServiceDownloadIntegrityTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrivateMount_RetentionStatusFollowsTheCurrentCleanupMedium(bool useTmpfs)
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
+            return;
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var storage = root.CreateDirectory("storage");
+        var replacement = root.CreateDirectory("replacement");
+        var portal = root.CreateDirectory("portal");
+        using var volatileStorage = useTmpfs ? new MountedFixture(storage, "tmpfs", "none") : null;
+        Directory.CreateDirectory(Path.Combine(storage, "Offline"));
+        Directory.CreateDirectory(Path.Combine(replacement, "Offline"));
+        DownloadSettings original;
+        using (new MountedFixture(portal, null, storage))
+        {
+            var selection = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = Path.Combine(portal, "Offline") });
+            Assert.Equal(GogArchiveRetentionStatus.KeepAll, GogArchiveVolume.ReadRetentionStatus(selection));
+            original = GogArchiveVolume.Validate(selection).AllowFutureCleanup(selection);
+            Assert.Equal(GogArchiveRetentionStatus.CleanupEffective, GogArchiveVolume.ReadRetentionStatus(original));
+        }
+
+        var consent = original.ConfirmedGogCleanupConsent;
+        Assert.NotNull(consent);
+        Assert.Equal(GogArchiveRetentionStatus.VolumeUnavailable, GogArchiveVolume.ReadRetentionStatus(original));
+        using (new MountedFixture(portal, null, replacement))
+            Assert.Equal(GogArchiveRetentionStatus.ConsentInactive, GogArchiveVolume.ReadRetentionStatus(original));
+        using (new MountedFixture(portal, null, storage))
+        {
+            Assert.Equal(useTmpfs ? GogArchiveRetentionStatus.ConsentInactive : GogArchiveRetentionStatus.CleanupEffective,
+                GogArchiveVolume.ReadRetentionStatus(original));
+            Assert.Equal(!useTmpfs, GogArchiveVolume.Validate(original).HasCleanupConsent(original));
+            Assert.Equal(consent, original.ConfirmedGogCleanupConsent);
+            if (useTmpfs)
+            {
+                var newlyApproved = GogArchiveVolume.Validate(original).AllowFutureCleanup(original);
+                Assert.NotEqual(consent, newlyApproved.ConfirmedGogCleanupConsent);
+                Assert.Equal(GogArchiveRetentionStatus.CleanupEffective, GogArchiveVolume.ReadRetentionStatus(newlyApproved));
+                Assert.Equal(GogArchiveRetentionStatus.ConsentInactive, GogArchiveVolume.ReadRetentionStatus(original));
+            }
+        }
+    }
+
     [Fact]
     public async Task PrivateMount_QueueRejectsFallbackAndReplacementAndReusesStagingAfterRemount()
     {

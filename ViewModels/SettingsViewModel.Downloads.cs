@@ -175,9 +175,9 @@ public partial class SettingsViewModel
         set => DownloadOptions = DownloadOptions with { KeepGogInstallers = value };
     }
 
-    public string GogRetentionStatus => DownloadOptions.ConfirmedGogCleanupConsent != null
-        ? GogArchiveStrings.Get("Cleanup.Remove", "Remove superseded installers after successful replacement")
-        : GogArchiveStrings.Get("Cleanup.Keep", "Keep all installer versions");
+    public string GogRetentionStatus => GogArchiveStrings.DescribeRetention(DownloadOptions);
+
+    internal void RefreshGogRetentionStatus() => OnPropertyChanged(nameof(GogRetentionStatus));
 
     [RelayCommand]
     private void KeepAllGogInstallerVersions()

@@ -357,16 +357,32 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         WriteMetadata(directory, GogArchiveVolume.MarkerName, null, bytes, () => { }, verify, publishNew: true);
 
     private void SynchronizeExistingMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string name,
-        LinuxFileSystemHelper.FileStamp stamp)
+        LinuxFileSystemHelper.FileStamp stamp, byte[]? expectedBytes = null, Action? verifyLocation = null)
     {
         using var file = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
-        if (directory.ObserveOpenedFile(file) != stamp)
-            throw new IOException("Archive metadata changed before synchronization.");
+        var actualBytes = expectedBytes == null ? null : new byte[expectedBytes.Length];
+        Verify();
+        if (expectedBytes != null)
+            checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, name);
         GogArchivePublication.FlushFile(file, name, null);
         checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeDirectorySync, name);
+        verifyLocation?.Invoke();
         directory.Flush();
-        if (directory.ObserveFile(name) != stamp)
-            throw new IOException("Archive metadata changed during synchronization.");
+        Verify();
+
+        void Verify()
+        {
+            verifyLocation?.Invoke();
+            if (actualBytes != null)
+            {
+                file.Position = 0;
+                file.ReadExactly(actualBytes);
+                if (file.ReadByte() != -1 || !actualBytes.AsSpan().SequenceEqual(expectedBytes))
+                    throw new IOException("Archive metadata no longer matches the backup.");
+            }
+            if (directory.ObserveOpenedFile(file) != stamp || directory.ObserveFile(name) != stamp)
+                throw new IOException("Archive metadata changed during synchronization.");
+        }
     }
 
     private void WriteMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string target,

@@ -453,6 +453,11 @@ installation requests automatic staging cleanup. A retry verifies and reuses mat
 parts already in the archive and copies only missing parts. A different existing package
 uses the existing conflict destination rules. The retry remains user-triggered.
 
+After an abrupt exit, a partial transfer may have no current identity record. Retromind
+can restart the download in a separate directory and shows the path of the retained
+partial files. Ordinary pauses can still resume from a matching checkpoint. A restarted
+transfer verifies its own downloaded bytes before installation or archiving.
+
 Automatic staging cleanup requires a separate identity receipt recorded as the download
 is prepared. It binds the staging directory and every verified part to its original
 filesystem identity, size and timestamps, the exact package revision and, for queued
@@ -486,6 +491,12 @@ A failure after an atomic rename can leave the complete metadata visible before 
 durability is confirmed. Reload the archive before retrying an assignment or opening a
 new metadata restore preview. A restore reports confirmed, uncertain and skipped entries
 separately and can end with only some entries restored.
+
+If a failed restore left a package receipt visible, open a fresh restore preview using
+the same backup. Select the matching receipt to confirm that it was written to disk.
+Retromind verifies the existing file and its assignment and synchronizes it in place.
+**Select missing metadata** is for adding missing entries. Confirming a matching receipt
+preserves its contents and grants no cleanup approvals.
 
 Successful file and directory synchronization depends on Linux, the filesystem and the
 device. ext4 supports this publication sequence on a correctly functioning local disk.

@@ -25,7 +25,7 @@ internal sealed record GogArchiveBackupBinding(string Directory, string Name, IR
 internal sealed record GogArchiveBackupCapture(MetadataArchiveBackupStatus Status, GogArchiveBackupData? Data = null);
 
 internal enum GogArchiveRestoreState { Missing, NeedsAssignment, Identical, Conflict, MissingDirectory, Protected }
-internal enum GogArchiveRestoreOutcome { Restored, Skipped, Failed, Uncertain, Cancelled }
+internal enum GogArchiveRestoreOutcome { Restored, Skipped, Failed, Uncertain, Cancelled, Confirmed }
 internal enum GogArchiveRestoreStatus { Finished, Stale, Busy, Cancelled, Failed, RetentionNotSaved }
 internal enum GogArchiveEmergencyState
 {
@@ -39,7 +39,8 @@ internal sealed record GogArchiveEmergencyReview(GogArchiveEmergencyState State,
 }
 
 internal sealed record GogArchiveRestoreEntry(string Key, string Path, GogArchiveRestoreState State,
-    GogArchiveAssignment? Assignment = null, GogArchiveIgnoredImport? IgnoredImport = null)
+    GogArchiveAssignment? Assignment = null, GogArchiveIgnoredImport? IgnoredImport = null,
+    LinuxFileSystemHelper.FileStamp? ReceiptToConfirm = null)
 {
     internal bool CanSelect => State is GogArchiveRestoreState.Missing or GogArchiveRestoreState.NeedsAssignment;
 }

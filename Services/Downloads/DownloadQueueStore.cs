@@ -131,6 +131,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
             : job.Itch == null && job.Kind != DownloadKind.Installation) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
         (!(job.GogArchivePendingAfterInstall || job.GogStagingCleanupProtected) || job.Store == DownloadStore.Gog) &&
+        (job.GogRecoveryAttempt == 0 || job.GogRecoveryAttempt > 0 && job.Store == DownloadStore.Gog) &&
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&

@@ -39,6 +39,7 @@ public partial class GogArchiveInventoryView : Window
             };
         }
         DataContextChanged += (_, _) => ObserveModel(DataContext as GogArchiveInventoryViewModel);
+        Activated += (_, _) => _model?.RefreshArchiveCleanupPolicy();
         Closed += (_, _) => ObserveModel(null);
     }
 

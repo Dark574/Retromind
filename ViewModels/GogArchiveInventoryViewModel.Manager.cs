@@ -74,8 +74,9 @@ public sealed partial class GogArchiveInventoryViewModel
             AffectedArchiveProducts, UnassignedInstallerCount, ArchiveProblemCount)
         : string.Empty;
     public string ArchiveFilterTotal => Format("Manager.FilterTotal", "Matching products {0:N0}", MatchingArchiveProducts);
-    public string ArchiveCleanupPolicy => _settings().ConfirmedGogCleanupConsent != null
-        ? GogArchiveStrings.CleanupRemove : GogArchiveStrings.CleanupKeep;
+    public string ArchiveCleanupPolicy => GogArchiveStrings.DescribeRetention(_settings());
+
+    internal void RefreshArchiveCleanupPolicy() => OnPropertyChanged(nameof(ArchiveCleanupPolicy));
     public string ArchiveSetupError => _overview?.Manifest is
         { Status: not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing or GogArchiveManifestStatus.Unconfirmed) } manifest
         ? Describe(manifest) : string.Empty;
@@ -240,6 +241,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshArchiveNavigation()
     {
         OnPropertyChanged(nameof(IsArchiveHome));
+        RefreshArchiveCleanupPolicy();
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsRecoveryPage));

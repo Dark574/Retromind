@@ -142,7 +142,7 @@ public sealed partial class GogInstallService
     private readonly SemaphoreSlim _transfer = new(1, 1);
     internal Action<GogArchivePublicationStep, string>? ArchivePublicationCheckpoint { get; set; }
     private readonly object _queuedStagingGate = new();
-    private readonly Dictionary<string, Guid?> _activeQueuedStaging = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Guid Evidence, Guid? Job, int Attempt)?> _activeQueuedStaging = new(StringComparer.Ordinal);
 
     public GogInstallService(
         GogAuthService authService,
@@ -712,7 +712,8 @@ public sealed partial class GogInstallService
         GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
         GogArchiveDownload? order = null, Func<bool>? accountCurrent = null, Action<GogArchivePackageReceipt>? publishedReceipt = null,
         string? installedRevision = null, GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
-        Action<GogStagingArchiveProof>? confirmedStaging = null, Action<GogStagingCleanup>? stagingCleanup = null)
+        Action<GogStagingArchiveProof>? confirmedStaging = null, Action<GogStagingCleanup>? stagingCleanup = null,
+        Guid? queueJobId = null, int recoveryAttempt = 0)
     {
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
         string directory;
@@ -727,9 +728,10 @@ public sealed partial class GogInstallService
                 : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
                     publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm)
                     .ConfigureAwait(false);
-            if (releaseQueueStaging && downloaded.StagingDirectory == GogInstallerArchive.GetStagingDirectory(package) && archive != null)
+            if (releaseQueueStaging && downloaded.StagingDirectory ==
+                GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt) && archive != null)
             {
-                var result = ReleasePublishedStaging(package, archive, downloaded.StagingEvidenceId ?? Guid.Empty);
+                var result = ReleasePublishedStaging(package, archive, downloaded.StagingEvidenceId ?? Guid.Empty, queueJobId, recoveryAttempt);
                 stagingCleanup?.Invoke(result);
             }
         }
@@ -743,12 +745,12 @@ public sealed partial class GogInstallService
     }
 
     internal async Task<GogStagingCleanup> ReleaseConfirmedQueuedArchiveAsync(GogInstallerPackage package,
-        GogStagingArchiveProof archive, Guid? queueJobId = null)
+        GogStagingArchiveProof archive, Guid? queueJobId = null, int recoveryAttempt = 0)
     {
         await _transfer.WaitAsync().ConfigureAwait(false);
         try
         {
-            return ReleasePublishedStaging(package, archive, queueJobId: queueJobId);
+            return ReleasePublishedStaging(package, archive, queueJobId: queueJobId, recoveryAttempt: recoveryAttempt);
         }
         finally
         {
@@ -757,9 +759,9 @@ public sealed partial class GogInstallService
     }
 
     private GogStagingCleanup ReleasePublishedStaging(GogInstallerPackage package, GogStagingArchiveProof archive,
-        Guid? evidenceId = null, Guid? queueJobId = null)
+        Guid? evidenceId = null, Guid? queueJobId = null, int recoveryAttempt = 0)
     {
-        var staging = GogInstallerArchive.GetStagingDirectory(package);
+        var staging = GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt);
         ArchivePublicationCheckpoint?.Invoke(GogArchivePublicationStep.ReleasingStaging, staging);
         return GogStagingCleanup.RemoveDirectory(staging, package, evidenceId, archive, queueJobId);
     }
@@ -774,7 +776,7 @@ public sealed partial class GogInstallService
             _activeQueuedStaging.Add(staging, null);
 
         DownloadOutcome outcome;
-        Guid? cleanupRequested;
+        (Guid Evidence, Guid? Job, int Attempt)? cleanupRequested;
         try
         {
             outcome = await transfer().ConfigureAwait(false);
@@ -785,23 +787,25 @@ public sealed partial class GogInstallService
                 _activeQueuedStaging.Remove(staging, out cleanupRequested);
         }
         // Incomplete transfers and failed archive writes keep their files for retry.
-        if (cleanupRequested is { } evidenceId &&
+        if (cleanupRequested is { } cleanup &&
             outcome.State is DownloadState.Completed or DownloadState.InstallationPending && outcome.PayloadReady)
         {
-            var cleaned = await DeleteInstalledQueuedStagingAsync(package, evidenceId).ConfigureAwait(false);
+            var cleaned = await DeleteInstalledQueuedStagingAsync(package, cleanup.Evidence, cleanup.Job, cleanup.Attempt).ConfigureAwait(false);
             if (cleaned.Status is GogStagingCleanupStatus.Protected or GogStagingCleanupStatus.Incomplete)
                 outcome = outcome with { GogStagingCleanupProtected = true };
         }
         return outcome;
     }
 
-    internal async Task<GogStagingCleanup> DeleteInstalledQueuedStagingAsync(GogInstallerPackage package, Guid? evidenceId = null)
+    internal async Task<GogStagingCleanup> DeleteInstalledQueuedStagingAsync(GogInstallerPackage package,
+        Guid? evidenceId = null, Guid? queueJobId = null, int recoveryAttempt = 0)
     {
-        var staging = GogInstallerArchive.GetStagingDirectory(package);
+        var logicalStage = GogInstallerArchive.GetStagingDirectory(package);
+        var staging = GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt);
         evidenceId ??= GogStagingEvidence.ReadId(staging, package) ?? Guid.Empty;
         lock (_queuedStagingGate)
         {
-            if (DeferQueuedStagingCleanup(staging, evidenceId.Value))
+            if (DeferQueuedStagingCleanup(logicalStage, (evidenceId.Value, queueJobId, recoveryAttempt)))
                 return new(staging, GogStagingCleanupStatus.Deferred);
         }
 
@@ -811,9 +815,9 @@ public sealed partial class GogInstallService
         {
             lock (_queuedStagingGate)
             {
-                return DeferQueuedStagingCleanup(staging, evidenceId.Value)
+                return DeferQueuedStagingCleanup(logicalStage, (evidenceId.Value, queueJobId, recoveryAttempt))
                     ? new(staging, GogStagingCleanupStatus.Deferred)
-                    : GogInstallerArchive.DeleteQueuedStagingBestEffort(package, evidenceId);
+                    : GogInstallerArchive.DeleteQueuedStagingBestEffort(package, evidenceId, queueJobId, recoveryAttempt);
             }
         }
         finally
@@ -822,12 +826,12 @@ public sealed partial class GogInstallService
         }
     }
 
-    private bool DeferQueuedStagingCleanup(string staging, Guid evidenceId)
+    private bool DeferQueuedStagingCleanup(string staging, (Guid Evidence, Guid? Job, int Attempt) cleanup)
     {
         if (!_activeQueuedStaging.TryGetValue(staging, out var current))
             return false;
-        if (current == null || current == Guid.Empty)
-            _activeQueuedStaging[staging] = evidenceId;
+        if (current == null || current.Value.Evidence == Guid.Empty)
+            _activeQueuedStaging[staging] = cleanup;
         return true;
     }
 

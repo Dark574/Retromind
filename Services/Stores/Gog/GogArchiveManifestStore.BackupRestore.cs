@@ -134,9 +134,10 @@ internal sealed partial class GogArchiveManifestStore
             ct.ThrowIfCancellationRequested();
             var binding = backup.Bindings[file.Path];
             GogArchiveRestoreState state;
-            try { state = CheckFile(file, binding); }
+            LinuxFileSystemHelper.FileStamp? confirm = null;
+            try { state = CheckFile(file, binding, out confirm); }
             catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { state = GogArchiveRestoreState.Protected; }
-            rows.Add(new(file.Path, file.Path, state));
+            rows.Add(new(file.Path, file.Path, state, ReceiptToConfirm: confirm));
         }
         var emergency = current.Status == GogArchiveManifestStatus.Damaged && manifestStamp is { } damaged
             ? ReviewEmergencyRestore(archive, backup, damaged, directories, ct) : null;
@@ -170,8 +171,10 @@ internal sealed partial class GogArchiveManifestStore
             catch (Exception ex) when (IsFileError(ex)) { return GogArchiveRestoreState.Protected; }
         }
 
-        GogArchiveRestoreState CheckFile(GogArchiveBackupFile file, GogArchiveBackupBinding binding)
+        GogArchiveRestoreState CheckFile(GogArchiveBackupFile file, GogArchiveBackupBinding binding,
+            out LinuxFileSystemHelper.FileStamp? confirm)
         {
+            confirm = null;
             // Inspect the named metadata only. In particular, never open files listed inside a receipt.
             var sourceMissing = FindDirectory(binding.SourceDirectory) == null;
             if (FindDirectory(binding.Directory) is not { } expected ||
@@ -187,7 +190,13 @@ internal sealed partial class GogArchiveManifestStore
                 if (existing.Size != file.Bytes.Length && existing.Size != restored.Length)
                     return GogArchiveRestoreState.Conflict;
                 var current = ReadStableMetadata(directory, binding.Name, Math.Max(file.Bytes.Length, restored.Length), existing);
-                return current.AsSpan().SequenceEqual(file.Bytes) || current.AsSpan().SequenceEqual(restored)
+                var matchesRestored = current.AsSpan().SequenceEqual(restored);
+                // A live receipt that carries authority from before the restore can compare equal to the backup,
+                // but only the exact, authority-stripped restore representation can be re-confirmed here.
+                if (matchesRestored && binding.Receipt != null &&
+                    binding.Assignments.All(assignment => assignmentRows[assignment.ProductId].State == GogArchiveRestoreState.Identical))
+                    confirm = existing;
+                return matchesRestored || current.AsSpan().SequenceEqual(file.Bytes)
                     ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
             }
             return assignmentRows[binding.Assignments[0].ProductId].State switch
@@ -213,7 +222,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         var results = new List<GogArchiveRestoredEntry>();
         DownloadReason? storageFailure = null;
-        var reviewed = plan.Entries.Where(row => row.CanSelect && selected.Contains(row.Key)).ToArray();
+        var reviewed = plan.Entries.Where(row => (row.CanSelect || row.ReceiptToConfirm != null) && selected.Contains(row.Key)).ToArray();
         var emergency = selected.Contains(GogArchiveEmergencyReview.EntryKey);
         var volumeMarker = selected.Contains(RestoreVolumeMarkerKey);
         if (reviewed.Length == 0 || reviewed.Length != selected.Count || (emergency || volumeMarker) && selected.Count != 1)
@@ -302,7 +311,10 @@ internal sealed partial class GogArchiveManifestStore
                 ct.ThrowIfCancellationRequested();
                 var binding = plan.Backup.Bindings[row.Key];
                 var mayBeMissing = CanRestoreWithoutSource(binding);
-                if (!now[row.Key].CanSelect || !DirectoryStillReviewed(binding.Directory) ||
+                var confirming = row.ReceiptToConfirm is { };
+                var current = now[row.Key];
+                if ((confirming ? current.ReceiptToConfirm != row.ReceiptToConfirm : !current.CanSelect) ||
+                    !DirectoryStillReviewed(binding.Directory) ||
                     !DirectoryStillReviewed(binding.SourceDirectory, mayBeMissing) ||
                     binding.Assignments.Any(assignment =>
                     !committed.TryGetValue(assignment.ProductId, out var entry) || !SameBinding(assignment, entry)))
@@ -317,6 +329,16 @@ internal sealed partial class GogArchiveManifestStore
                     using var directory = archive.OpenDirectory(binding.Directory);
                     if (directory == null || directory.Identity != latest.Directories.GetValueOrDefault(binding.Directory))
                         throw new IOException("The archive restore directory changed.");
+                    if (row.ReceiptToConfirm is { } receipt)
+                    {
+                        // Failure leaves a visible receipt with unconfirmed durability.
+                        visible = true;
+                        GogArchivePublication.RequirePersistentFileSystem(directory);
+                        SynchronizeExistingMetadata(directory, binding.Name, receipt, RestoredMetadata(files[row.Key], binding),
+                            VerifyReceiptLocation);
+                        results.Add(new(row.Key, GogArchiveRestoreOutcome.Confirmed));
+                        continue;
+                    }
                     RevokeOriginals(archive, decision => decision.Key.ProductId == binding.Receipt?.Assignment.ProductId);
                     Write(archive, binding.Name, null, RestoredMetadata(files[row.Key], binding), () => visible = true, () =>
                     {
@@ -342,6 +364,13 @@ internal sealed partial class GogArchiveManifestStore
                     storageFailure = GogArchivePublication.StorageFailure(ex);
                     if (storageFailure != null)
                         return Finish(GogArchiveRestoreStatus.Failed);
+                }
+
+                void VerifyReceiptLocation()
+                {
+                    VerifyManifest(observeCancellation: false);
+                    VerifyDirectory(binding.Directory);
+                    VerifyDirectory(binding.SourceDirectory, mayBeMissing);
                 }
             }
             return Finish(results.Any(result => result.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain)

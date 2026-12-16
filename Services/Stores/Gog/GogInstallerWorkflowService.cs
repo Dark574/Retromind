@@ -50,7 +50,8 @@ internal sealed record GogInstallerWorkflowRequest(
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
     string? PreparedPayloadRevision = null,
     string? InstalledArchiveRevision = null,
-    GogArchiveInstallAuthorization? ArchiveInstallAuthorization = null, Guid? PreparedOriginalOperation = null)
+    GogArchiveInstallAuthorization? ArchiveInstallAuthorization = null, Guid? PreparedOriginalOperation = null,
+    Guid? QueuedJob = null, int QueuedRecoveryAttempt = 0)
 {
     internal bool IsDlc => !string.Equals(StoreGameId, InstallerPackage.GameId, StringComparison.Ordinal);
 }
@@ -117,7 +118,10 @@ public sealed class GogInstallerWorkflowService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            request = request with { StagingDirectory = GetInstallStaging(request) };
+            request = request with { StagingDirectory = GetInstallStaging(request, out var interrupted) };
+            if (interrupted != null)
+                appendLog(string.Format(CultureInfo.CurrentCulture, Strings.ResourceManager.GetString("Gog.Staging.Restarted", Strings.Culture) ??
+                    "A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.\n{0}", interrupted));
             stagingUse = GogInstallerStagingUse.Begin(request.StagingDirectory);
             if (request.IsDlc && (request.TrackBaseGameInstallation || request.CleanInstall || request.UseTemporaryLinuxDestination))
                 throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
@@ -261,7 +265,7 @@ public sealed class GogInstallerWorkflowService
         Guid queuedEvidenceId = Guid.Empty;
         try
         {
-            var queuedStaging = GogInstallerArchive.GetStagingDirectory(package);
+            var queuedStaging = GogInstallerArchive.GetStagingDirectory(package, request.QueuedJob, request.QueuedRecoveryAttempt);
             queuedEvidenceId = GogStagingEvidence.ReadId(queuedStaging, package, request.PreparedPayloadRevision) ?? Guid.Empty;
             var priorStagingRoot = Path.Combine(request.InstallPath, ".retromind-gog-installers",
                 package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
@@ -384,8 +388,9 @@ public sealed class GogInstallerWorkflowService
     }
 
     // A fresh install can reuse provider-verified files, but cannot replace a different retained snapshot.
-    private static string GetInstallStaging(GogInstallerWorkflowRequest request)
+    private static string GetInstallStaging(GogInstallerWorkflowRequest request, out string? interrupted)
     {
+        interrupted = null;
         var revision = GogInstallerArchive.GetRevision(request.InstallerPackage);
         var providerIdentified = GogInstallerFingerprint.HasProviderIdentity(request.InstallerPackage);
         var reusablePayload = request.RequireCachedPayload ? request.PreparedPayloadRevision
@@ -393,7 +398,11 @@ public sealed class GogInstallerWorkflowService
         var directory = request.StagingDirectory;
         for (var attempt = 1; ; attempt++)
         {
-            if (GogInstallerPayload.HasArchiveRetry(directory))
+            if (GogInterruptedStaging.RequiresFreshAttempt(request.InstallerPackage, directory))
+            {
+                interrupted = directory;
+            }
+            else if (GogInstallerPayload.HasArchiveRetry(directory))
             {
                 if (reusablePayload != null && GogInstallerPayload.ReadArchiveRetryRevision(directory) == reusablePayload)
                     return directory;

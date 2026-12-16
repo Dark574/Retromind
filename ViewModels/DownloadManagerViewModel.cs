@@ -338,12 +338,17 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             {
                 var protectedStaging = Job.GogStagingCleanupProtected && GogInstallerArchive.GetKnownStagingDirectory(Job) is { } stage
                     ? string.Format(CultureInfo.CurrentCulture, T("Gog.Staging.Protected",
-                        "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}."), stage)
+                        "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.\n{0}"), stage)
+                    : null;
+                var previousAttempt = Job.GogRecoveryAttempt > 0 &&
+                    GogInstallerArchive.GetKnownStagingDirectory(Job with { GogRecoveryAttempt = Job.GogRecoveryAttempt - 1 }) is { } previous
+                    ? string.Format(CultureInfo.CurrentCulture, T("Gog.Staging.Restarted",
+                        "A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.\n{0}"), previous)
                     : null;
                 if (Job.Reason == DownloadReason.None)
-                    return Job.GogArchivePendingAfterInstall
+                    return JoinNotices(Job.GogArchivePendingAfterInstall
                         ? T("Downloads.Gog.ArchivePendingAtCompletion", "Archiving was still pending when this installation finished. The installer files were kept for retry.")
-                        : protectedStaging;
+                        : protectedStaging, previousAttempt);
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
@@ -358,10 +363,13 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                     Job.PayloadReady && Job.Reason is DownloadReason.ArchiveSpace or DownloadReason.GogArchiveReadOnly or DownloadReason.GogArchiveIoError) &&
                     GogInstallerArchive.GetKnownStagingDirectory(Job) is { } path)
                     reason += "\n" + string.Format(CultureInfo.CurrentCulture,
-                        T("Downloads.Gog.ArchiveStagingPath", "Installer download directory: {0}"), path);
-                return protectedStaging == null ? reason : reason + "\n" + protectedStaging;
+                        T("Downloads.Gog.ArchiveStagingPath", "Installer download directory\n{0}"), path);
+                return JoinNotices(JoinNotices(reason, protectedStaging), previousAttempt);
             }
         }
+
+        private static string? JoinNotices(string? first, string? second) =>
+            first == null ? second : second == null ? first : first + "\n" + second;
         public bool IsActive => Job.State is DownloadState.Installing or DownloadState.Downloading;
         public bool Indeterminate => IsActive && !_progress.Fraction.HasValue && !_progress.Total.HasValue;
         public double Percent => Math.Clamp(100d * (_progress.Fraction ??

@@ -173,6 +173,7 @@
                             <TextBlock Text="{Binding ArchiveSetupError}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
                                        IsVisible="{Binding ArchiveSetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <TextBlock Text="{Binding ArchiveSetupNotice}" TextWrapping="Wrap" TextAlignment="Center" />
+                            <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75" />
                             <StackPanel Spacing="3" IsVisible="{Binding HasLocalArchiveCheck}">
                                 <TextBlock Text="{Binding LocalArchiveSummary}" TextWrapping="Wrap" TextAlignment="Center" />
                                 <TextBlock Text="{Binding LastSuccessfulLocalCheck}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75"

@@ -480,13 +480,22 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         Assert.NotEmpty(view.LastArchiveBackup);
         await view.PreviewArchiveCommand.ExecuteAsync(null);
         Assert.All(view.ArchiveRows, item => Assert.False(item.Chosen));
-        var row = Assert.Single(view.ArchiveRows, item => item.CanSelect);
-        row.Chosen = true;
+        var row = Assert.Single(view.ArchiveRows, item => item.Entry.CanSelect);
+        Assert.Contains(view.ArchiveRows, item => item.Entry.ReceiptToConfirm != null && item.CanSelect);
+        view.SelectMissingArchiveEntriesCommand.Execute(null);
+        Assert.Same(row, Assert.Single(view.ArchiveRows, item => item.Chosen));
         await view.ApplyArchiveCommand.ExecuteAsync(null);
         Assert.False(File.Exists(PathInArchive(root, chosen.Path)));
         confirm = true;
         await view.ApplyArchiveCommand.ExecuteAsync(null);
         Assert.True(File.Exists(PathInArchive(root, chosen.Path)));
+        await view.PreviewArchiveCommand.ExecuteAsync(null);
+        Assert.False(view.SelectMissingArchiveEntriesCommand.CanExecute(null));
+        var restored = Assert.Single(view.ArchiveRows, item => item.Entry.Key == chosen.Path);
+        Assert.True(restored.CanSelect);
+        restored.Chosen = true;
+        await view.ApplyArchiveCommand.ExecuteAsync(null);
+        Assert.Contains("1 confirmed", view.ArchiveReviewText);
         Assert.False(guard.HasActivity());
     }
 

@@ -2254,8 +2254,9 @@ This action cannot be undone.</value>
   </data>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Removed installer staging at {0}.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Installer staging was already absent at {0}.</value></data>
-  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installer files were kept at {0}.</value></data>
-  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}.</value></data>
+  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installer files were kept in this directory.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Restarted" xml:space="preserve"><value>A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.&#xA;{0}</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Installer staging at {0} is in use by the download queue. Cleanup was deferred.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Installer staging cleanup did not finish at {0}. {1}</value></data>
   <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Game removal is incomplete. You can retry removal of {0}.
@@ -2297,7 +2298,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>The download directory contains files whose identity could not be verified. Retromind kept the existing files.</value></data>
     <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archived</value></data>
     <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Archiving was still pending when this installation finished. The installer files were kept for retry.</value></data>
-    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer download directory: {0}</value></data>
+    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer download directory&#xA;{0}</value></data>
     <data name="GogArchive.Publication.ProviderVerified" xml:space="preserve"><value>Installer download complete. GOG checksums match.</value></data>
     <data name="GogArchive.Publication.LocallyVerified" xml:space="preserve"><value>Installer download complete. Local SHA-256 evidence recorded.</value></data>
     <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>The archive is still pending. The installer files were kept for retry.</value></data>
@@ -3071,6 +3072,13 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="MetadataBackup.Archive.Apply" xml:space="preserve">
     <value>Restore selected archive metadata</value>
   </data>
+  <data name="MetadataBackup.Archive.ApplyOrConfirm" xml:space="preserve"><value>Restore or confirm selected metadata</value></data>
+  <data name="MetadataBackup.Archive.ConfirmNotice" xml:space="preserve"><value>Select a matching package receipt to confirm that it was written to disk.</value></data>
+  <data name="MetadataBackup.Archive.ConfirmDurability" xml:space="preserve"><value>Confirm that {0} matching package receipts are written to disk?</value></data>
+  <data name="MetadataBackup.Archive.ConfirmMixed" xml:space="preserve"><value>Restore {0} missing entries and confirm {1} matching package receipts?</value></data>
+  <data name="MetadataBackup.Archive.ResultSummaryWithConfirmation" xml:space="preserve"><value>{0} restored · {1} confirmed · {2} failed or uncertain · {3} skipped or cancelled</value></data>
+  <data name="MetadataBackup.Archive.Entry.ConfirmReceipt" xml:space="preserve"><value>Matching receipt · confirm on disk</value></data>
+  <data name="MetadataBackup.Archive.Outcome.Confirmed" xml:space="preserve"><value>Confirmed on disk</value></data>
   <data name="MetadataBackup.Archive.SelectMissing" xml:space="preserve">
     <value>Select missing metadata</value>
   </data>
@@ -3587,6 +3595,8 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Keep all installer versions</value>
   </data>
+  <data name="GogArchive.Cleanup.ConsentInactive" xml:space="preserve"><value>Cleanup approval is saved. It does not apply to the currently connected archive drive.</value></data>
+  <data name="GogArchive.Cleanup.VolumeUnavailable" xml:space="preserve"><value>The archive drive is unavailable or could not be verified. Automatic cleanup is paused.</value></data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
     <value>Remove superseded installers after successful replacement</value>
   </data>

@@ -30,7 +30,8 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
-        GogPreparedOriginalInstall? Originals = null, GogPreparedDlcApprovals? Dlcs = null);
+        GogPreparedOriginalInstall? Originals = null, GogPreparedDlcApprovals? Dlcs = null,
+        Guid? Job = null, int RecoveryAttempt = 0);
 
     internal enum GogInstallationPhase
     {
@@ -372,7 +373,8 @@ internal sealed partial class DesktopGogWorkflow
                         PreparedPayloadRevision: queuedPayload?.PayloadRevision,
                         InstalledArchiveRevision: previousArchiveRevision,
                         ArchiveInstallAuthorization: archiveAuthorization,
-                        PreparedOriginalOperation: queuedPayload?.Originals?.Generation == null ? preparedOperation : null),
+                        PreparedOriginalOperation: queuedPayload?.Originals?.Generation == null ? preparedOperation : null,
+                        QueuedJob: queuedPayload?.Job, QueuedRecoveryAttempt: queuedPayload?.RecoveryAttempt ?? 0),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
                     () => failurePhase = GogInstallationPhase.MayBeIncomplete);
@@ -574,7 +576,7 @@ internal sealed partial class DesktopGogWorkflow
                     if (queuedPayload != null || GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage))
                         AppendProcessLog(progressLogVm, FormatStagingCleanup(
                             await _gogInstallService.DeleteInstalledQueuedStagingAsync(selectedInstallerPackage,
-                                workflowResult.QueuedStagingEvidenceId)));
+                                workflowResult.QueuedStagingEvidenceId, queuedPayload?.Job, queuedPayload?.RecoveryAttempt ?? 0)));
                 }
                 else
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
@@ -627,9 +629,9 @@ internal sealed partial class DesktopGogWorkflow
         {
             GogStagingCleanupStatus.Removed => T("Gog.Staging.Removed", "Removed installer staging at {0}."),
             GogStagingCleanupStatus.Missing => T("Gog.Staging.Missing", "Installer staging was already absent at {0}."),
-            GogStagingCleanupStatus.Retained => T("Gog.Staging.Retained", "Installer files were kept at {0}."),
+            GogStagingCleanupStatus.Retained => T("Gog.Staging.Retained", "Installer files were kept in this directory.\n{0}"),
             GogStagingCleanupStatus.Protected => T("Gog.Staging.Protected",
-                "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept at {0}."),
+                "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.\n{0}"),
             GogStagingCleanupStatus.Deferred => T("Gog.Staging.Deferred", "Installer staging at {0} is in use by the download queue. Cleanup was deferred."),
             _ => T("Gog.Staging.Incomplete", "Installer staging cleanup did not finish at {0}. {1}")
         }, cleanup.Path, cleanup.Error);

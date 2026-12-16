@@ -25,7 +25,9 @@ public sealed partial class MetadataBackupViewModel
     private IReadOnlyList<ArchiveRestoreRow> _archiveRows = [];
 
     public string ArchivePreviewText => T("MetadataBackup.Archive.Preview", "Preview GOG archive restore");
-    public string ApplyArchiveText => T("MetadataBackup.Archive.Apply", "Restore selected archive metadata");
+    public string ApplyArchiveText => ArchiveRows.Any(row => row.Entry.ReceiptToConfirm != null && row.CanSelect)
+        ? T("MetadataBackup.Archive.ApplyOrConfirm", "Restore or confirm selected metadata")
+        : T("MetadataBackup.Archive.Apply", "Restore selected archive metadata");
     public string SelectMissingText => T("MetadataBackup.Archive.SelectMissing", "Select missing metadata");
     public string CancelArchiveText => T("Button.Cancel", "Cancel");
     public bool HasArchiveReview => ArchiveReviewText.Length > 0;
@@ -61,6 +63,7 @@ public sealed partial class MetadataBackupViewModel
         OnPropertyChanged(nameof(HasArchiveRows));
         OnPropertyChanged(nameof(HasSelectableArchiveEntries));
         OnPropertyChanged(nameof(HasOrdinaryArchiveEntries));
+        OnPropertyChanged(nameof(ApplyArchiveText));
     }
 
     private bool CanPreviewArchive() => !IsBusy && CanRestoreArchiveInSession && SelectedBackup is { IsValid: true } selected &&
@@ -70,7 +73,7 @@ public sealed partial class MetadataBackupViewModel
         ArchiveRows.Any(CanSelectMissing);
     private bool CanApplyArchive() => !IsBusy && _archiveReview != null && ArchiveRows.Any(row => row.Chosen);
 
-    private static bool CanSelectMissing(ArchiveRestoreRow row) => row.CanSelect &&
+    private static bool CanSelectMissing(ArchiveRestoreRow row) => row.CanSelect && row.Entry.CanSelect &&
         row.Entry.Key is not (GogArchiveEmergencyReview.EntryKey or GogArchiveManifestStore.RestoreVolumeMarkerKey);
 
     private void SelectMissingArchiveEntries()
@@ -132,6 +135,9 @@ public sealed partial class MetadataBackupViewModel
                 else if (ArchiveRows.Count > 0)
                     ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.ReviewNotice",
                         "Select entries to add. The backup may contain assignments that were deliberately removed later. Restored receipts retain their original verification date.");
+                if (ArchiveRows.Any(row => row.Entry.ReceiptToConfirm != null))
+                    ArchiveReviewText += Environment.NewLine + T("MetadataBackup.Archive.ConfirmNotice",
+                        "Select a matching package receipt to confirm that it was written to disk.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -146,14 +152,18 @@ public sealed partial class MetadataBackupViewModel
             return;
         var choices = ArchiveRows.Where(row => row.Chosen).Select(row => row.Entry.Key).ToArray();
         var emergency = choices.Contains(GogArchiveEmergencyReview.EntryKey, StringComparer.Ordinal);
+        var confirmations = ArchiveRows.Count(row => row.Chosen && row.Entry.ReceiptToConfirm != null);
         await RunBusyAsync(async () =>
         {
             var prompt = emergency
                 ? T("MetadataBackup.Archive.Emergency.Confirm", "Replace the damaged manifest with the entire archived assignment list? The damaged original will be kept. Assignments removed since the backup may return.")
                 : choices.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey, StringComparer.Ordinal)
                 ? F("VolumeMarker.Confirm", "Restore the missing GOG archive volume marker at {0}?", reviewed.Plan.Root)
-                : F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length);
-            prompt += Environment.NewLine + Environment.NewLine + (emergency
+                : confirmations == 0 ? F("Confirm", "Restore the {0} selected GOG archive metadata entries?", choices.Length)
+                : confirmations == choices.Length ? F("ConfirmDurability", "Confirm that {0} matching package receipts are written to disk?", confirmations)
+                : F("ConfirmMixed", "Restore {0} missing entries and confirm {1} matching package receipts?", choices.Length - confirmations, confirmations);
+            if (confirmations != choices.Length)
+                prompt += Environment.NewLine + Environment.NewLine + (emergency
                 ? T("GogArchive.Recovery.RevokeAll", "Existing automatic removal approvals will be invalidated.")
                 : choices.Contains(GogArchiveManifestStore.RestoreVolumeMarkerKey, StringComparer.Ordinal)
                 ? T("GogArchive.Recovery.KeepVersions", "The archive keeps all installer versions after restoring the marker.")
@@ -165,12 +175,14 @@ public sealed partial class MetadataBackupViewModel
             if (_currentArchiveSelection?.Invoke() is not { } selection)
                 return;
             var result = await _backupService.RestoreArchiveMetadataAsync(reviewed, selection, choices, ct);
+            var restored = result.Entries.Count(row => row.Outcome == GogArchiveRestoreOutcome.Restored);
+            var confirmed = result.Entries.Count(row => row.Outcome == GogArchiveRestoreOutcome.Confirmed);
+            var uncertain = result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain);
+            var skipped = choices.Length - restored - confirmed - uncertain;
             ArchiveReviewText = T("MetadataBackup.Archive.Result." + result.Status, result.Status.ToString()) + " · " +
-                F("ResultSummary", "{0} restored · {1} failed or uncertain · {2} skipped or cancelled",
-                    result.Entries.Count(row => row.Outcome == GogArchiveRestoreOutcome.Restored),
-                    result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain),
-                    choices.Length - result.Entries.Count(row => row.Outcome is GogArchiveRestoreOutcome.Restored or
-                        GogArchiveRestoreOutcome.Failed or GogArchiveRestoreOutcome.Uncertain));
+                (confirmations == 0 ? F("ResultSummary", "{0} restored · {1} failed or uncertain · {2} skipped or cancelled",
+                    restored, uncertain, skipped) : F("ResultSummaryWithConfirmation",
+                    "{0} restored · {1} confirmed · {2} failed or uncertain · {3} skipped or cancelled", restored, confirmed, uncertain, skipped));
             if (result.StorageFailure is { } storageFailure)
                 ArchiveReviewText += Environment.NewLine + GogArchiveVolume.Message(storageFailure);
             if (result.QuarantinePath is { } quarantine)
@@ -212,8 +224,9 @@ public sealed partial class MetadataBackupViewModel
                 ? F("IgnoredImport", "Ignored import · {0}", entry.Path)
                 : entry.Path;
             Status = outcome is { } result ? T("MetadataBackup.Archive.Outcome." + result, result.ToString())
+                : entry.ReceiptToConfirm != null ? T("MetadataBackup.Archive.Entry.ConfirmReceipt", "Matching receipt · confirm on disk")
                 : T("MetadataBackup.Archive.Entry." + entry.State, entry.State.ToString());
-            CanSelect = selectable && entry.CanSelect;
+            CanSelect = selectable && (entry.CanSelect || entry.ReceiptToConfirm != null);
         }
 
         internal GogArchiveRestoreEntry Entry { get; }

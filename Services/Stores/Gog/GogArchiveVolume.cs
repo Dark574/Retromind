@@ -19,6 +19,8 @@ internal sealed class GogArchiveVolumeException(DownloadReason reason)
 internal sealed class GogArchiveMarkerMissingException() : IOException(GogArchiveStrings.Get("VolumeMarkerMissing",
     "This folder contains a GOG archive manifest, but its volume marker is missing. Copy the original marker with the archive or restore it on the original medium from a metadata backup."));
 
+internal enum GogArchiveRetentionStatus { KeepAll, CleanupEffective, ConsentInactive, VolumeUnavailable }
+
 // The persisted token identifies a confirmed archive root. The current kernel mount and inode
 // pin one operation, including space checks and publication, to the directory that was verified.
 internal sealed class GogArchiveVolume
@@ -42,13 +44,37 @@ internal sealed class GogArchiveVolume
     internal string? ArchiveId => _token;
     internal ulong MountId => _anchor.Entry.MountId;
 
-    internal bool HasCleanupConsent(DownloadSettings selection)
+    internal bool HasCleanupConsent(DownloadSettings selection) =>
+        CheckCleanupConsent(selection) == GogArchiveRetentionStatus.CleanupEffective;
+
+    internal static GogArchiveRetentionStatus ReadRetentionStatus(DownloadSettings selection)
     {
+        try { return Validate(selection).CheckCleanupConsent(selection); }
+        catch (GogArchiveVolumeException ex) when (ex.Reason == DownloadReason.ArchiveVolumeDifferent &&
+            selection.ConfirmedGogCleanupConsent != null)
+        {
+            return GogArchiveRetentionStatus.ConsentInactive;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return GogArchiveRetentionStatus.VolumeUnavailable;
+        }
+    }
+
+    private GogArchiveRetentionStatus CheckCleanupConsent(DownloadSettings selection)
+    {
+        if (selection.ConfirmedGogCleanupConsent == null)
+            return GogArchiveRetentionStatus.KeepAll;
         if (ArchiveId == null || selection.CleanupConsentFor(ArchiveId) == null)
-            return false;
+            return GogArchiveRetentionStatus.ConsentInactive;
         VerifyPath(Root);
         using var root = new LinuxFileSystemHelper.DirectoryHandle(Root, _anchor.Entry);
-        return MatchesCleanupMedium(selection, root, root.ReadExtFileSystemBinding());
+        var fileSystem = root.ReadExtFileSystemBinding();
+        var medium = CleanupMedium(root, fileSystem);
+        if (medium == null)
+            return GogArchiveRetentionStatus.VolumeUnavailable;
+        return MatchesCleanupMedium(selection, fileSystem, medium)
+            ? GogArchiveRetentionStatus.CleanupEffective : GogArchiveRetentionStatus.ConsentInactive;
     }
 
     internal DownloadSettings AllowFutureCleanup(DownloadSettings selection)
@@ -65,8 +91,11 @@ internal sealed class GogArchiveVolume
 
     internal static bool MatchesCleanupMedium(DownloadSettings selection,
         LinuxFileSystemHelper.DirectoryHandle root, string? fileSystem) =>
+        MatchesCleanupMedium(selection, fileSystem, CleanupMedium(root, fileSystem));
+
+    private static bool MatchesCleanupMedium(DownloadSettings selection, string? fileSystem, string? medium) =>
         selection.GogCleanupFileSystem == fileSystem &&
-        selection.GogCleanupExplicitConfirmation?.Medium == CleanupMedium(root, fileSystem);
+        medium != null && selection.GogCleanupExplicitConfirmation?.Medium == medium;
 
     private static string? CleanupMedium(LinuxFileSystemHelper.DirectoryHandle root, string? fileSystem)
     {

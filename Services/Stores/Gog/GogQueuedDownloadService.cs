@@ -50,9 +50,13 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 GogInstallerFingerprint.HasProviderIdentity(package))
                 return new(DownloadState.Completed, ResolvedRevision: revision, PayloadUnavailable: true);
 
-            return await installer.UseQueuedStagingAsync(package,
+            var originalStage = GogInstallerArchive.GetStagingDirectory(package);
+            var attempt = GogInterruptedStaging.LatestAttempt(originalStage, request.Job.Id,
+                request.Job.Revision == revision ? request.Job.GogRecoveryAttempt : 0);
+            var outcome = await installer.UseQueuedStagingAsync(package,
                 () => DownloadPackageAsync(request, package, revision, installPath, gameTitle, archiveSession, pinnedDestination, ct,
-                    installedRevision)).ConfigureAwait(false);
+                    installedRevision, attempt, next => attempt = next)).ConfigureAwait(false);
+            return outcome with { GogRecoveryAttempt = attempt };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -97,10 +101,12 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
 
     private async Task<DownloadOutcome> DownloadPackageAsync(DownloadExecution request, GogInstallerPackage package,
         string revision, string? installPath, string? gameTitle, GogAuthService.CatalogSession? archiveSession,
-        GogArchiveDestination? registeredArchive, CancellationToken ct, string? installedRevision)
+        GogArchiveDestination? registeredArchive, CancellationToken ct, string? installedRevision, int attempt,
+        Action<int> recordAttempt)
     {
         var offlineOnly = request.Job.Kind == DownloadKind.OfflineInstaller;
-        var staging = GogInstallerArchive.GetStagingDirectory(package);
+        var originalStage = GogInstallerArchive.GetStagingDirectory(package);
+        var staging = GogInterruptedStaging.PathForAttempt(originalStage, request.Job.Id, attempt);
         var pendingPayload = request.Job.Revision == revision ? request.Job.PayloadRevision : null;
         string? archive = null;
         string? readOnlyArchive = null;
@@ -150,6 +156,13 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 }
             }
 
+            if (GogInterruptedStaging.RequiresFreshAttempt(package, staging, request.Job.Id))
+            {
+                attempt = GogInterruptedStaging.CreateNextAttempt(originalStage, request.Job.Id, attempt);
+                staging = GogInterruptedStaging.PathForAttempt(originalStage, request.Job.Id, attempt);
+                recordAttempt(attempt);
+            }
+
             var space = GogInstallSpaceService.Assess(package, staging, staging);
             if (space.Status is GogInstallSpaceStatus.InsufficientForDownload or GogInstallSpaceStatus.FreeSpaceUnavailable)
                 return await RetainedPayloadAsync(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace).ConfigureAwait(false);
@@ -179,7 +192,8 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
                     publishedReceipt: receipt => publishedGeneration = receipt.GenerationId, installedRevision: installedRevision,
                     installAuthorization: request.Job.ArchiveInstallAuthorization,
-                    stagingCleanup: cleanup => stagingCleanup = cleanup).ConfigureAwait(false);
+                    stagingCleanup: cleanup => stagingCleanup = cleanup, queueJobId: request.Job.Id,
+                    recoveryAttempt: attempt).ConfigureAwait(false);
             }
 
             return Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
@@ -275,7 +289,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                         .ConfigureAwait(false);
                 }
                 if (confirmed != null)
-                    stagingCleanup = await installer.ReleaseConfirmedQueuedArchiveAsync(package, confirmed, request.Job.Id).ConfigureAwait(false);
+                    stagingCleanup = await installer.ReleaseConfirmedQueuedArchiveAsync(package, confirmed, request.Job.Id, attempt).ConfigureAwait(false);
                 return Ready(offlineOnly, revision, verified.PayloadRevision,
                     offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null,
                     stagingProtected: KeptStaging(stagingCleanup));

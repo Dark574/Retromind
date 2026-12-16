@@ -128,18 +128,20 @@ internal static class GogInstallerArchive
             throw new IOException("The installer archive overlaps the game installation.");
     }
 
-    internal static string GetStagingDirectory(GogInstallerPackage package) =>
-        Path.Combine(QueueRoot,
-            GetGameDirectoryName(package), GetPlatformName(package.Platform), GetRevision(package));
+    internal static string GetStagingDirectory(GogInstallerPackage package, Guid? job = null, int recoveryAttempt = 0) =>
+        GogInterruptedStaging.PathForAttempt(Path.Combine(QueueRoot,
+            GetGameDirectoryName(package), GetPlatformName(package.Platform), GetRevision(package)), job, recoveryAttempt);
 
     internal static string? GetKnownStagingDirectory(DownloadJob job) =>
         job is { Store: DownloadStore.Gog, StoreGameId: { Length: > 0 } id,
             Platform: "windows" or "linux", Revision.Length: 64 } && job.Revision.All(Uri.IsHexDigit)
-            ? Path.Combine(QueueRoot, GetGameDirectoryName(id), job.Platform!, job.Revision)
+            ? GogInterruptedStaging.PathForAttempt(Path.Combine(QueueRoot, GetGameDirectoryName(id), job.Platform!, job.Revision),
+                job.Id, job.GogRecoveryAttempt)
             : null;
 
-    internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package, Guid? evidenceId = null) =>
-        GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package), package, evidenceId);
+    internal static GogStagingCleanup DeleteQueuedStagingBestEffort(GogInstallerPackage package, Guid? evidenceId = null,
+        Guid? job = null, int recoveryAttempt = 0) =>
+        GogStagingCleanup.RemoveDirectory(GetStagingDirectory(package, job, recoveryAttempt), package, evidenceId);
 
     internal static string GetRevision(GogInstallerPackage package) =>
         GetRevision(package.Version, GogInstallerFingerprint.BuildSignature(package));

@@ -67,6 +67,8 @@ Please test it carefully and expect rough edges or breaking behavior between alp
 
 **Upcoming in 0.2.6-alpha:** the archive adds a management view, installer import and folder assignments, offline integrity verification, generation history, recovery, and controlled cleanup of superseded installers. See the [archive workflow and safeguards](../gog-provider.md#offline-installer-archive) and the [complete unreleased changes](../CHANGELOG.md#026-alpha---unreleased).
 
+While Retromind is cleaning up the archive or installer downloads, wait before moving, editing, synchronizing or restoring files in those folders. Retromind checks the files before removing them. Linux can still resolve a changed filename between that final check and removal. This is the known limitation GOG-09. Run older Retromind versions with their own data directory and installer archive so they cannot act on newer download or cleanup records. [Archive safeguards](../gog-provider.md#archive-audit-closeout-for-026-alpha)
+
 **Before rolling back to 0.2.5-alpha**, use a separate installer folder and keep a metadata backup created with 0.2.5. See [GOG archive compatibility](../CHANGELOG.md#gog-archive-compatibility) for the receipt and backup format differences.
 
 See [GOG achievements](achievements.md#gog-achievements-experimental) for the optional Comet integration and the [GOG provider design](../gog-provider.md) for implementation details.

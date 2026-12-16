@@ -2256,8 +2256,9 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
   </data>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Installer-Zwischenspeicher unter {0} entfernt.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Unter {0} war bereits kein Installer-Zwischenspeicher mehr vorhanden.</value></data>
-  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installerdateien wurden unter {0} aufbewahrt.</value></data>
-  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Die automatische Bereinigung wurde übersprungen, weil sich die ursprünglichen Installerdateien nicht eindeutig nachweisen ließen. Die Dateien bleiben unter {0} erhalten.</value></data>
+  <data name="Gog.Staging.Retained" xml:space="preserve"><value>Die Installerdateien wurden in diesem Ordner aufbewahrt.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Die automatische Bereinigung wurde übersprungen, weil sich die ursprünglichen Installerdateien nicht eindeutig nachweisen ließen. Die Dateien bleiben hier erhalten.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Restarted" xml:space="preserve"><value>Der Download wurde neu gestartet, weil sich die unterbrochene Übertragung nicht eindeutig nachweisen ließ. Die bisherigen Dateien bleiben hier erhalten.&#xA;{0}</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Die Download-Warteschlange verwendet den Installer-Zwischenspeicher unter {0}. Die Bereinigung wurde aufgeschoben.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Der Installer-Zwischenspeicher unter {0} konnte nicht vollständig bereinigt werden. {1}</value></data>
   <data name="Gog.Uninstall.IncompleteFormat" xml:space="preserve"><value>Die Deinstallation ist unvollständig. Du kannst die Entfernung von {0} erneut versuchen.
@@ -2299,7 +2300,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Die Identität vorhandener Dateien im Downloadordner ließ sich nicht bestätigen. Retromind hat die Dateien beibehalten.</value></data>
     <data name="Downloads.Gog.Archived" xml:space="preserve"><value>Archiviert</value></data>
     <data name="Downloads.Gog.ArchivePendingAtCompletion" xml:space="preserve"><value>Beim Abschluss der Installation stand die Archivierung noch aus. Die Installer-Dateien wurden für einen erneuten Versuch beibehalten.</value></data>
-    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer-Downloadordner: {0}</value></data>
+    <data name="Downloads.Gog.ArchiveStagingPath" xml:space="preserve"><value>Installer-Downloadordner&#xA;{0}</value></data>
     <data name="GogArchive.Publication.ProviderVerified" xml:space="preserve"><value>Installer heruntergeladen. Die GOG-Prüfsummen stimmen überein.</value></data>
     <data name="GogArchive.Publication.LocallyVerified" xml:space="preserve"><value>Installer heruntergeladen. Lokale SHA-256-Nachweise wurden erfasst.</value></data>
     <data name="GogArchive.Publication.InstallationArchivePending" xml:space="preserve"><value>Die Archivierung steht noch aus. Die Installer-Dateien bleiben für einen erneuten Versuch erhalten.</value></data>
@@ -3073,6 +3074,13 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="MetadataBackup.Archive.Apply" xml:space="preserve">
     <value>Ausgewählte Archivmetadaten wiederherstellen</value>
   </data>
+  <data name="MetadataBackup.Archive.ApplyOrConfirm" xml:space="preserve"><value>Auswahl wiederherstellen oder bestätigen</value></data>
+  <data name="MetadataBackup.Archive.ConfirmNotice" xml:space="preserve"><value>Wähle einen übereinstimmenden Paketbeleg aus, um seine Speicherung auf dem Datenträger zu bestätigen.</value></data>
+  <data name="MetadataBackup.Archive.ConfirmDurability" xml:space="preserve"><value>Die Speicherung von {0} übereinstimmenden Paketbelegen auf dem Datenträger bestätigen?</value></data>
+  <data name="MetadataBackup.Archive.ConfirmMixed" xml:space="preserve"><value>{0} fehlende Einträge wiederherstellen und {1} übereinstimmende Paketbelege bestätigen?</value></data>
+  <data name="MetadataBackup.Archive.ResultSummaryWithConfirmation" xml:space="preserve"><value>{0} wiederhergestellt · {1} bestätigt · {2} fehlgeschlagen oder unklar · {3} übersprungen oder abgebrochen</value></data>
+  <data name="MetadataBackup.Archive.Entry.ConfirmReceipt" xml:space="preserve"><value>Übereinstimmender Beleg · Speicherung bestätigen</value></data>
+  <data name="MetadataBackup.Archive.Outcome.Confirmed" xml:space="preserve"><value>Speicherung bestätigt</value></data>
   <data name="MetadataBackup.Archive.SelectMissing" xml:space="preserve">
     <value>Fehlende Metadaten auswählen</value>
   </data>
@@ -3589,6 +3597,8 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Cleanup.Keep" xml:space="preserve">
     <value>Alle Installer-Versionen behalten</value>
   </data>
+  <data name="GogArchive.Cleanup.ConsentInactive" xml:space="preserve"><value>Die Zustimmung zur Bereinigung ist gespeichert. Sie gilt für den aktuell eingebundenen Archivdatenträger nicht.</value></data>
+  <data name="GogArchive.Cleanup.VolumeUnavailable" xml:space="preserve"><value>Der Archivdatenträger ist nicht verfügbar oder lässt sich nicht prüfen. Die automatische Bereinigung pausiert.</value></data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
     <value>Veraltete Installer nach erfolgreichem Ersatz automatisch entfernen</value>
   </data>
