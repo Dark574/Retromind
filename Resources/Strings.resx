@@ -3706,6 +3706,12 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
     <value>Permanently remove the checked predecessor? The replacement will be kept.</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckedImportedConfirm" xml:space="preserve">
+    <value>Permanently remove the listed files of this previously imported installer? The replacement will be kept.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
+    <value>A saved decision protects this imported installer.</value>
+  </data>
   <data name="GogArchive.Cleanup.ConfirmFiles" xml:space="preserve">
     <value>{0} files · {1} potentially reclaimable</value>
   </data>

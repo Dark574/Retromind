@@ -110,7 +110,8 @@ public sealed partial class GogArchiveInventoryViewModel
         IsPackageBusy = true;
         try
         {
-            if (remove && (!await _confirmRemoval(RemovalPrompt(row, manual, proof != null)) || ct.IsCancellationRequested || !Current() ||
+            if (remove && (!await _confirmRemoval(RemovalPrompt(row, manual, proof != null, preview.Overview.Manifest.Root ?? Root)) ||
+                ct.IsCancellationRequested || !Current() ||
                 SelectedOverviewGeneration?.Key != row.Key)) return;
             SetManualCleanupOutcome(null);
             if (remove && manual != null)
@@ -240,27 +241,30 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static bool CanApproveRemoval(GogArchiveCleanupRow? row) =>
         row is { Reason: GogArchiveCleanupReason.AdoptedConsentRequired, Previous.Origin: GogArchiveReceiptOrigin.Adopted,
-            Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null } progress } &&
+            Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null, ReviewedOriginal: false } progress } &&
         progress.Replacement == row.Replacement?.GenerationId;
 
     private static bool CanRetryRecorded(GogArchiveCleanupRow? row) =>
         row is { Reason: GogArchiveCleanupReason.None, Previous.IsFullyRemoved: false } &&
-        row.Previous.Cleanup?.OriginalRevision == null &&
+        row.Previous.Cleanup is not ({ OriginalRevision: not null } or { ReviewedOriginal: true }) &&
         (row.Previous.Cleanup == null || row.Previous.Cleanup.Steps.All(s => s.State != GogArchiveCleanupStepState.Uncertain));
 
     private static string DescribeCleanupRun(GogArchiveCleanupRun result) =>
         GogArchiveStrings.Get("Cleanup.Run." + result, result == GogArchiveCleanupRun.Finished ? "Cleanup finished." : result.ToString());
 
-    private static string RemovalPrompt(OverviewGenerationRow row, GogArchiveManualCleanupRow? manual, bool checkedPair)
+    private static string RemovalPrompt(OverviewGenerationRow row, GogArchiveManualCleanupRow? manual, bool checkedPair, string root)
     {
         var replacement = manual?.Replacement ?? row.Cleanup!.Replacement!;
         var previous = manual?.Previous ?? row.Cleanup?.Previous;
         var files = manual?.Files.Select(file => (file.Directory, file.Name, file.Stamp.Size)) ??
             row.Cleanup!.Previous.Files.Select(file => (row.Cleanup.Previous.SourceDirectory, file.RelativePath, file.Size));
         var all = files.ToArray();
-        var introduction = checkedPair ? GogArchiveStrings.Get("Cleanup.CheckedConfirm",
-            "Permanently remove the checked predecessor? The replacement will be kept.") :
-            GogArchiveStrings.Get("Cleanup.ManualConfirm", "Remove only the files listed below once the replacement has been fully verified?");
+        var imported = checkedPair && previous?.Origin == GogArchiveReceiptOrigin.Adopted;
+        var introduction = imported ? GogArchiveStrings.Get("Cleanup.CheckedImportedConfirm",
+            "Permanently remove the listed files of this previously imported installer? The replacement will be kept.") :
+            checkedPair ? GogArchiveStrings.Get("Cleanup.CheckedConfirm",
+                "Permanently remove the checked predecessor? The replacement will be kept.") :
+                GogArchiveStrings.Get("Cleanup.ManualConfirm", "Remove only the files listed below once the replacement has been fully verified?");
         var title = manual?.Assignment.ProductTitle ?? previous?.Assignment.ProductTitle ?? replacement.Assignment.ProductId;
         var variant = string.Join(" · ", new[] { title, replacement.Platform.ToString(), replacement.Language, replacement.GroupId }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -271,7 +275,7 @@ public sealed partial class GogArchiveInventoryViewModel
             Format("Cleanup.ConfirmFiles", "{0} files · {1} potentially reclaimable", all.Length,
                 GogInstallSpaceService.FormatByteSize(all.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Item3)))),
             string.Empty, GogArchiveStrings.CleanupPrevious,
-            string.Join(Environment.NewLine, all.Select(f => FileLabel(f.Item1, f.Item2, f.Item3))),
+            string.Join(Environment.NewLine, all.Select(f => FileLabel(imported ? Path.Combine(root, f.Item1) : f.Item1, f.Item2, f.Item3))),
             string.Empty, GogArchiveStrings.CleanupReplacement,
             string.Join(Environment.NewLine, replacement.Files.Select(f => FileLabel(replacement.SourceDirectory, f.RelativePath, f.Size))));
 

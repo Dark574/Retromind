@@ -16,7 +16,7 @@ internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
     AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles, AwaitingInstallation,
-    UncertainOutcome, ReplacementInUse
+    UncertainOutcome, ReplacementInUse, OriginalDecisionProtected
 }
 
 internal enum GogArchiveCleanupCheckIssue
@@ -42,7 +42,8 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
 
 internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Preview, GogArchiveManualCleanupRow Candidate,
     LinuxFileSystemHelper.FileStamp ReplacementDirectory, ImmutableArray<GogArchiveCleanupFile> ReplacementFiles,
-    ulong? UniqueMount, string? FileSystem, bool MissingHistoricalModes);
+    ulong? UniqueMount, string? FileSystem, bool MissingHistoricalModes,
+    GogOriginalDecision? OriginalDecision = null);
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
@@ -88,7 +89,9 @@ internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepSta
     LinuxFileSystemHelper.FileStamp? ReviewedStamp = null);
 internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement, Guid Consent, bool OriginalApproved,
     ImmutableArray<GogArchiveCleanupStep> Steps, GogArchiveCleanupBlock Block = GogArchiveCleanupBlock.None,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? OriginalRevision = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? OriginalRevision = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool ReviewedOriginal = false)
 {
     internal bool HasRemoval => Steps.Any(step => step.State is GogArchiveCleanupStepState.Pending or
         GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain);

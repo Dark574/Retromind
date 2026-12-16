@@ -89,7 +89,7 @@ internal sealed partial class GogArchiveManifestStore
                     previous.SourceDirectory != key.Installer.Directory || !SameBinding(previous.Assignment, receipt.Assignment) ||
                     previous.Files.Any(file => !file.RecordedFileIdentity.HasMode))) continue;
                 var progress = previous?.Cleanup ?? original.Progress;
-                if (progress is { OriginalRevision: null, OriginalApproved: false, Steps.IsEmpty: true } &&
+                if (progress is { OriginalRevision: null, OriginalApproved: false, ReviewedOriginal: false, Steps.IsEmpty: true } &&
                     progress.Replacement == receipt.GenerationId && progress.Consent == operationConsent) progress = null;
                 if (progress != null && (progress.Replacement != receipt.GenerationId || progress.Consent != operationConsent ||
                     progress.OriginalRevision != original.Revision || progress.JobId != publication.Operation)) continue;

@@ -3708,6 +3708,12 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
     <value>Den geprüften Vorgänger endgültig entfernen? Die Ersatzversion bleibt erhalten.</value>
   </data>
+  <data name="GogArchive.Cleanup.CheckedImportedConfirm" xml:space="preserve">
+    <value>Die aufgeführten Dateien dieses ursprünglich importierten Installers endgültig entfernen? Der Ersatz bleibt erhalten.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
+    <value>Eine gespeicherte Entscheidung schützt diesen importierten Installer.</value>
+  </data>
   <data name="GogArchive.Cleanup.ConfirmFiles" xml:space="preserve">
     <value>{0} Dateien · {1} voraussichtlich freizugebender Speicherplatz</value>
   </data>

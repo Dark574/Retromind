@@ -48,7 +48,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Changed
 - Keep GOG archive check results across restarts. See previous offer and content checks, and which local results became out of date after an archive change.
 - See which phase of the Download Manager’s update search is running, how many games or archive products have been checked, and how long the search has been waiting for progress.
-- Check and manually remove selected superseded GOG archive installers even when their historical receipts lack file permissions. Retromind checks both versions and keeps the replacement.
+- Check and manually remove selected superseded GOG archive installers, including previously imported installers whose receipts lack historical file permissions. Retromind verifies both versions and keeps the replacement and the original folder structure.
 - GOG archive updates can check the matching predecessor's files and show a dated file-permission observation in its installer details.
 - Show confirmed and uncertain GOG installer removals after an interruption. Keep unfinished installer sets and their verified replacements protected, and prevent archive recovery from reactivating old removal approvals.
 - Keep verified GOG downloads in staging until the installer archive is durably saved. Retry archiving a completed installation directly from the Download Manager, including compatible packages archived by older Retromind builds, without reinstalling or downloading the installer again.

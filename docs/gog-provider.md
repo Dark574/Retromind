@@ -683,10 +683,18 @@ The check verifies the documented relationship, archive and file identities, per
 receipts, and the checksums of both complete installer sets. For managed V2 and V3 generations, a missing
 historical permission field allows the check to record the current permissions for this pair only.
 
+The same action can check a historically imported installer with missing permission metadata when a
+downloaded managed generation explicitly documents it as its direct predecessor. Retromind checks the
+product and variant, the file assignment and the current storage identity, then verifies SHA-256 and
+the recorded GOG checksums and sizes. An earlier permission observation does not authorize removal.
+Exclusions, deferrals and revocations continue to protect the original.
+
 A successful check enables **Remove old installer** for the selected predecessor, including with
 **Keep all installer versions**. Review the game, variant, both versions, file count and space estimate before
 confirming. Retromind checks the same pair again before removing the listed predecessor files. The replacement
 and unrelated files stay in the archive. A changed receipt, path, file or storage identity requires a fresh check.
+For imported installers the confirmation names the original path and warns about permanent removal.
+Retromind removes only the confirmed installer parts and preserves the original folder structure.
 
 The check is kept in memory and grants no automatic removal approval. After an interruption, a new check and
 confirmation may resume an identifiable pending step or the remaining files after confirmed removals. An

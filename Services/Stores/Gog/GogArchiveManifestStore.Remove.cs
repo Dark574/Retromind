@@ -85,6 +85,7 @@ internal sealed partial class GogArchiveManifestStore
             var chosen = approvals?.ToHashSet();
             var preview = BuildCleanupPreview(selection, overview, clock, ct);
             var candidates = preview.Rows.Where(row => row.Replacement != null && row.Previous.Cleanup?.OriginalRevision == null &&
+                row.Previous.Cleanup?.ReviewedOriginal != true &&
                 row.Previous.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
                 row.Reason is GogArchiveCleanupReason.None or GogArchiveCleanupReason.AdoptedConsentRequired &&
                 (retry == null || row.Previous.GenerationId == retry))
@@ -117,7 +118,7 @@ internal sealed partial class GogArchiveManifestStore
                     {
                         RequireCurrent();
                         var previous = receipts.First(r => r.GenerationId == row.Previous.GenerationId);
-                        if (previous.Cleanup?.OriginalRevision != null) continue;
+                        if (previous.Cleanup is { OriginalRevision: not null } or { ReviewedOriginal: true }) continue;
                         var state = previous.Cleanup;
                         if (state == null)
                         {
