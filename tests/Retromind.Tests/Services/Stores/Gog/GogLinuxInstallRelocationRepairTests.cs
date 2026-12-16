@@ -75,6 +75,39 @@ public sealed class GogLinuxInstallRelocationRepairTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepairFromManifest_AcceptsLiteralAmpersandsInMojoSetupFilePaths(bool relocated)
+    {
+        using var root = new TemporaryDirectory();
+        var installRoot = root.CreateDirectory("Bibliothek", "Neues Spiel in Köln");
+        var previousRoot = relocated ? root.GetPath("Altes Spiel in München") : installRoot;
+        const string manifest = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <product name="Test & Spiel" xmlversion="1.6" root="{0}">
+              <component name="Default" version="1" default="yes"><option name="Spiel">
+                <file crc32="49927250" mode="0644">game/media/DEPTH_books&misc_02.png</file>
+                <file mode="0644">{0}/bücher&karten.png</file>
+                <file mode="0644">game/media/Natur & Technik.png</file>
+                <file mode="0644">game/media/layout&amp;colors&#46;png</file>
+              </option></component>
+            </product>
+            """;
+        var xmlPath = Path.Combine(Directory.CreateDirectory(Path.Combine(installRoot, ".mojosetup", "manifest")).FullName,
+            "Test.xml");
+        File.WriteAllText(xmlPath, string.Format(manifest, previousRoot));
+        File.SetLastWriteTimeUtc(xmlPath, DateTime.UnixEpoch);
+
+        var changed = GogLinuxInstallRelocationRepair.RepairFromManifest(installRoot);
+
+        Assert.Equal(relocated ? 1 : 0, changed);
+        Assert.Equal(string.Format(manifest, installRoot), File.ReadAllText(xmlPath));
+        if (!relocated)
+            Assert.Equal(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(xmlPath));
+        Assert.Equal(0, GogLinuxInstallRelocationRepair.RepairFromManifest(installRoot));
+    }
+
+    [Theory]
     [InlineData("M&#xFC;nchen&#38;東京", "A&amp;B")]
     [InlineData("M&#xFC;nchen&#38;東京", "A&B")]
     [InlineData("München&東京", "A&amp;B")]
@@ -114,6 +147,10 @@ public sealed class GogLinuxInstallRelocationRepairTests
     [InlineData("""<option>A&B</option></product>""")]
     [InlineData("""<option name="&undefined;" /></product>""")]
     [InlineData("""<option name="&#0;" /></product>""")]
+    [InlineData("""<file>game/A&B&amp;C&#0;.dat</file></product>""")]
+    [InlineData("""<file>game/A&B&undefined;.dat</file></product>""")]
+    [InlineData("""<file>game/A&B.dat</option></product>""")]
+    [InlineData("""<file>game/A&B.dat</file>""")]
     public void RepairFromManifest_RejectsOtherMalformedXml(string tail)
     {
         using var root = new TemporaryDirectory();

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 
@@ -216,6 +217,8 @@ public sealed partial class GogInstallerExecutionService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (ex.InnerException is XmlException xmlError)
+                appendLog($"[MojoSetup] {nameof(XmlException)}: {xmlError.Message}");
             LogRecovery();
             return Fail(ex.Message);
         }

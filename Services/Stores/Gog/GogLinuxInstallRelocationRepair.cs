@@ -22,13 +22,13 @@ internal static partial class GogLinuxInstallRelocationRepair
     [GeneratedRegex("\\broot\\s*=\\s*\"((?:[^\"\\\\]|\\\\[\"\\\\])*)\"")]
     private static partial Regex LuaRootRegex();
 
-    // Skip comments, CDATA and processing instructions when locating quoted start-tag attributes.
+    // Skip comments, CDATA and processing instructions. Only capture plain file-entry text.
     [GeneratedRegex("""
         <!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|
         <(?<element>[^\s<>=!?/"'&]+)
         (?:[\x20\t\r\n]+(?<attribute>[^\s<>=!?/"'&]+)[\x20\t\r\n]*=[\x20\t\r\n]*
            (?:"(?<value>[^"<]*)"|'(?<value>[^'<]*)'))*
-        [\x20\t\r\n]*/?>
+        [\x20\t\r\n]*(?:/>|>(?:(?<filePath>[^<]+)(?=</file[\x20\t\r\n]*>))?)
         """, RegexOptions.IgnorePatternWhitespace | RegexOptions.Singleline)]
     private static partial Regex XmlMarkupRegex();
 
@@ -155,9 +155,9 @@ internal static partial class GogLinuxInstallRelocationRepair
         }
         catch (XmlException) when (text.Contains('&'))
         {
-            // Some MojoSetup installers emit literal ampersands in quoted attributes.
+            // Some MojoSetup installers emit literal ampersands in attributes and file paths.
             // Leave reference-like text to the XML reader and normalize only the copy used to read the root.
-            var escaped = XmlMarkupRegex().Replace(text, EscapeLiteralAttributeAmpersands);
+            var escaped = XmlMarkupRegex().Replace(text, EscapeLiteralManifestAmpersands);
             if (escaped == text)
                 throw;
             return LoadXmlManifest(escaped);
@@ -175,20 +175,29 @@ internal static partial class GogLinuxInstallRelocationRepair
         return XDocument.Load(reader);
     }
 
-    private static string EscapeLiteralAttributeAmpersands(Match tag)
+    private static string EscapeLiteralManifestAmpersands(Match tag)
     {
-        var values = tag.Groups["value"].Captures;
         StringBuilder? edited = null;
+        var filePath = tag.Groups["filePath"];
+        if (filePath.Success && tag.Groups["element"].ValueSpan.SequenceEqual("file"))
+            Escape(filePath);
+
+        var values = tag.Groups["value"].Captures;
         for (var index = values.Count - 1; index >= 0; index--)
+            Escape(values[index]);
+        return edited?.ToString() ?? tag.Value;
+
+        // Apply replacements from right to left to keep the offsets in the original match.
+        void Escape(Capture value)
         {
-            var value = values[index];
+            if (value.ValueSpan.IndexOf('&') < 0)
+                return;
             var escaped = LiteralAmpersandRegex().Replace(value.Value, "&amp;");
             if (escaped == value.Value)
-                continue;
+                return;
             edited ??= new StringBuilder(tag.Value);
             edited.Remove(value.Index - tag.Index, value.Length).Insert(value.Index - tag.Index, escaped);
         }
-        return edited?.ToString() ?? tag.Value;
     }
 
     private static IEnumerable<string> XmlPathSpellings(string text, string path)

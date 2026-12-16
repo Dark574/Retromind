@@ -1541,6 +1541,77 @@ public sealed class GogInstallerWorkflowServiceTests
         }
     }
 
+    [Fact]
+    public async Task LinuxPreparedUpdateLogsBrokenManifestAndRetriesWithLiteralAmpersandsInFilePaths()
+    {
+        using var root = new TemporaryDirectory();
+        using var env = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var target = root.CreateDirectory("Library", "Spiele", "Natives Spiel in Köln");
+        var payload = root.CreateFile("Library/Spiele/Natives Spiel in Köln/game.x86_64", "original payload");
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, target, payload);
+        var partialManifest = $"""<product root="{target}"><file>game/bücher&karten.png</file>""";
+        var manifest = root.CreateFile("Library/Spiele/Natives Spiel in Köln/.mojosetup/manifest/game.xml",
+            partialManifest);
+        var request = PrepareRequest(item, target);
+        var installer = Path.Combine(request.StagingDirectory, "installer.sh");
+        await File.AppendAllTextAsync(installer, """
+
+            mkdir -p "$destination/.mojosetup/manifest"
+            printf '<product root="%s"><file>game/Neue Bücher&Karten.png</file></product>' "$destination" > "$destination/.mojosetup/manifest/game.xml"
+            """);
+        var prepared = request.InstallerPackage with
+        {
+            Files = [VerifiedInstallerFile("https://invalid.example/installer.sh", installer)]
+        };
+        request = request with
+        {
+            InstallerPackage = prepared,
+            RequireCachedPayload = true,
+            PreparedPayloadRevision = GogInstallerArchive.GetRevision(prepared)
+        };
+        var installerBytes = File.ReadAllBytes(installer);
+        var service = CreateService(root.RootPath);
+        var logs = new List<string>();
+        try
+        {
+            var failure = await service.RunAsync(request, logs.Add);
+
+            Assert.False(failure.Success);
+            Assert.False(failure.PayloadMayBeIncomplete);
+            Assert.Contains("Invalid MojoSetup product manifest", failure.ErrorMessage, StringComparison.Ordinal);
+            Assert.Equal("original payload", File.ReadAllText(payload));
+            Assert.Equal(partialManifest, File.ReadAllText(manifest));
+            Assert.Equal(installerBytes, File.ReadAllBytes(installer));
+            Assert.True(GogInstallDirectorySafety.IsIncomplete(target, item));
+            Assert.DoesNotContain(logs, line => line.StartsWith("[Linux installer] Attempt", StringComparison.Ordinal));
+            var logPath = Assert.Single(Directory.GetFiles(root.GetPath("installer-logs"), "retromind-install.log",
+                SearchOption.AllDirectories));
+            var log = File.ReadAllText(logPath);
+            Assert.Matches(@"\[MojoSetup\] XmlException: .+ Line 1, position \d+\.", log);
+
+            File.WriteAllText(manifest, partialManifest + "</product>");
+            var retry = await service.RunAsync(request, logs.Add);
+
+            Assert.True(retry.Success, retry.ErrorMessage);
+            Assert.Equal("installed", File.ReadAllText(payload));
+            Assert.Equal($"""<product root="{target}"><file>game/Neue Bücher&Karten.png</file></product>""",
+                File.ReadAllText(manifest));
+            Assert.Equal(installerBytes, File.ReadAllBytes(installer));
+            Assert.NotNull(retry.InstallDirectory);
+        }
+        finally
+        {
+            const string temporaryPrefix = "Installer destination (temporary): ";
+            foreach (var line in logs.Where(line => line.StartsWith(temporaryPrefix, StringComparison.Ordinal)))
+            {
+                var path = line[temporaryPrefix.Length..];
+                if (Directory.Exists(path))
+                    GogInstallDirectorySafety.DeleteDirectoryTreeWithoutFollowingLinks(path);
+            }
+        }
+    }
+
     private static GogInstallerWorkflowRequest PrepareRequest(MediaItem item,
         string path, bool dlc = false, bool clean = false, string? stagingSuffix = null)
     {
