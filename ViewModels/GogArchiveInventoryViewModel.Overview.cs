@@ -229,12 +229,14 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private bool CanCheckArchive() => !_disposed && !IsTargetLocked && _overview?.CanCompare == true;
 
-    private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct, bool readOnly = false)
+    private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct, bool readOnly = false,
+        GogArchiveOverview? observed = null, bool onlyIfIdle = false)
     {
-        var preview = settings == null ? null : readOnly ? await _manifestStore.PreviewReviewedCleanupAsync(settings, ct) :
+        var preview = settings == null ? null : readOnly ? await _manifestStore.PreviewReviewedCleanupAsync(settings, ct, observed) :
             await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
         var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, ct);
-        if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root))
+        if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root) ||
+            onlyIfIdle && (IsTargetLocked || _checkedCleanup != null || !IsArchiveHome))
             return;
         var manifest = preview?.Overview.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
         if (_overview?.Manifest.ArchiveId != manifest.ArchiveId)

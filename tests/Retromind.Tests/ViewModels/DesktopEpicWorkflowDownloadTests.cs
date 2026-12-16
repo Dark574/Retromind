@@ -4,9 +4,12 @@ using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
+using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
+using Retromind.Services.Stores.Gog;
+using Retromind.Tests.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 using static Retromind.Tests.Services.Stores.Gog.GogArchiveAdoptionTests;
@@ -15,8 +18,10 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopEpicWorkflowDownloadTests
 {
-    [Fact]
-    public async Task CentralSearchSeparatesCatalogLoadingAndGameChecksWithoutRequestingAutomaticQueueing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CentralSearchSeparatesCatalogLoadingAndGameChecksWithoutRequestingAutomaticQueueing(bool archiveMissing)
     {
         using var temp = new TemporaryDirectory();
         var path = temp.CreateDirectory("installed");
@@ -30,12 +35,17 @@ public sealed class DesktopEpicWorkflowDownloadTests
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = path;
         installer.WriteMarker(path, item);
         var node = new MediaNode("Fixture") { Items = [item] };
-        var workspace = new DesktopStoreWorkspace(new(), () => null, () => null, () => [node],
+        var settings = archiveMissing ? GogArchiveManifestTests.Confirm(temp) : new DownloadSettings();
+        if (archiveMissing)
+            Directory.Move(temp.GetPath("archive"), temp.GetPath("unplugged"));
+        var workspace = new DesktopStoreWorkspace(new() { Downloads = settings }, () => null, () => null, () => [node],
             () => false, () => false, _ => { }, _ => node, _ => null, () => Task.FromResult(true),
             () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
         var epic = new DesktopEpicWorkflow(workspace, provider, provider, installer, new EpicLaunchService(cli));
         epic.UpdateFound += (_, _) => throw new InvalidOperationException("Central search requested automatic queueing.");
-        var workflow = new DesktopDownloadWorkflow(workspace, null!, epic, null!, null!, new RecordingErrorService());
+        using var gog = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var health = new LibraryHealthService(temp.RootPath, temp.GetPath("Library"));
+        var workflow = new DesktopDownloadWorkflow(workspace, null!, epic, null!, null!, new RecordingErrorService(), gog.Inventory, health);
         var telemetry = new List<DownloadUpdateProgress>();
         runner.DelayFirstCatalog = ct => Task.Delay(150, ct);
         DownloadUpdateCheck? result = null;
@@ -49,7 +59,13 @@ public sealed class DesktopEpicWorkflowDownloadTests
         Assert.Equal(DownloadStore.Epic, Assert.Single(result.Games).Store);
         Assert.Equal(
             [new(DownloadUpdatePhase.EpicCatalog), new(DownloadUpdatePhase.EpicGames, 0, 1, item.Title),
-                new DownloadUpdateProgress(DownloadUpdatePhase.EpicGames, 1, 1)], telemetry);
+                new DownloadUpdateProgress(DownloadUpdatePhase.EpicGames, 1, 1)],
+            telemetry.Where(update => update.Phase < DownloadUpdatePhase.ArchiveMetadata));
+        if (archiveMissing)
+        {
+            Assert.Equal(GogArchiveLocalStatus.Unavailable, result.LocalArchive!.Status);
+            Assert.Equal(0, gog.MetadataRequests);
+        }
     }
 
     [Theory]

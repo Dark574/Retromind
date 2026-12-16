@@ -5,7 +5,7 @@ using Retromind.Resources;
 
 namespace Retromind.ViewModels;
 
-internal enum DownloadUpdatePhase { Starting, GogGames, EpicCatalog, EpicGames, ItchGames, ArchiveMetadata, ArchiveComparison, Results }
+internal enum DownloadUpdatePhase { Starting, GogGames, EpicCatalog, EpicGames, ItchGames, ArchiveMetadata, ArchiveLocal, ArchiveComparison, Results }
 
 internal readonly record struct DownloadUpdateProgress(DownloadUpdatePhase Phase, int Checked = 0, int? Total = null,
     string? Title = null, int? Requests = null);
@@ -65,6 +65,7 @@ public sealed partial class DownloadUpdatesViewModel
             DownloadUpdatePhase.EpicGames => ("EpicGames", "Checking installed Epic games…"),
             DownloadUpdatePhase.ItchGames => ("ItchGames", "Checking itch.io updates…"),
             DownloadUpdatePhase.ArchiveMetadata => ("ArchiveMetadata", "Loading GOG archive metadata…"),
+            DownloadUpdatePhase.ArchiveLocal => ("ArchiveLocal", "Checking the local GOG archive…"),
             DownloadUpdatePhase.ArchiveComparison => ("ArchiveComparison", "Comparing GOG offline installers…"),
             DownloadUpdatePhase.Results => ("Results", "Preparing results…"),
             _ => ("Starting", "Checking for updates…")
@@ -75,12 +76,14 @@ public sealed partial class DownloadUpdatesViewModel
         if (value.Requests is { } requests)
             activity = Format("Requests", "{0:N0} GOG requests", requests) + " · " + activity;
 
+        var counts = value.Phase == DownloadUpdatePhase.ArchiveLocal && value.Checked > 0
+            ? Format("Directories", "Directories checked: {0:N0}", value.Checked)
+            : determination ? Format(value.Phase == DownloadUpdatePhase.ArchiveComparison ? "Products" : "Games",
+                value.Phase == DownloadUpdatePhase.ArchiveComparison ? "{0:N0} of {1:N0} products checked · {2:N0}%" :
+                    "{0:N0} of {1:N0} games checked · {2:N0}%", value.Checked, value.Total, percent) : string.Empty;
         SearchProgress = new(
             name == "Starting" ? GogArchiveStrings.Get("Updates.Checking", fallback) : GogArchiveStrings.Get("Updates.Progress." + name, fallback),
-            !determination, percent,
-            determination ? Format(value.Phase == DownloadUpdatePhase.ArchiveComparison ? "Products" : "Games",
-                value.Phase == DownloadUpdatePhase.ArchiveComparison ? "{0:N0} of {1:N0} products checked · {2:N0}%" :
-                    "{0:N0} of {1:N0} games checked · {2:N0}%", value.Checked, value.Total, percent) : string.Empty,
+            !determination, percent, counts,
             string.IsNullOrWhiteSpace(value.Title) ? string.Empty : Format("Current", "Current: {0}", value.Title),
             activity,
             idle.TotalSeconds < 30 ? string.Empty : Format("Idle", "No new progress for {0:N0} seconds", (long)idle.TotalSeconds));

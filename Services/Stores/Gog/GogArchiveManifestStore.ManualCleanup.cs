@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,9 +13,12 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    internal async Task<GogArchiveCleanupPreview> PreviewReviewedCleanupAsync(DownloadSettings selection, CancellationToken ct)
+    internal async Task<GogArchiveCleanupPreview> PreviewReviewedCleanupAsync(DownloadSettings selection, CancellationToken ct,
+        GogArchiveOverview? observed = null)
     {
-        var preview = await PreviewCleanupAsync(selection, ct).ConfigureAwait(false);
+        var preview = observed == null ? null : await Task.Run(() => IsCurrentOverview(selection, observed, ct)
+            ? BuildCleanupPreview(selection, observed, Stopwatch.StartNew(), ct) : null, ct).ConfigureAwait(false);
+        preview ??= await PreviewCleanupAsync(selection, ct).ConfigureAwait(false);
         if (preview.Overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             return preview;
         var manual = await Task.Run(() => FindManualCleanupRows(selection, preview, ct), ct).ConfigureAwait(false);

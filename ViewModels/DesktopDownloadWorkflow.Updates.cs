@@ -109,11 +109,16 @@ internal sealed partial class DesktopDownloadWorkflow
 
         ct.ThrowIfCancellationRequested();
         progress.Report(new(DownloadUpdatePhase.ArchiveMetadata));
-        var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
+        var local = await _archiveHealth.CheckArchiveAsync(settings, ct, new LocalArchiveUpdateProgress(progress));
+        var overview = local.Overview ?? await _cleanupArchive.LoadOverviewAsync(settings, ct);
         if (!overview.CanCompare)
-            return new(games, null, incomplete, GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()), itchChecks);
+            return await FinishArchiveAsync(null,
+                GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()));
         if (overview.Manifest.Assignments.IsEmpty)
-            return new(games, null, incomplete, GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."), itchChecks);
+            return await FinishArchiveAsync(null,
+                GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."));
+        if (workspace.Settings.Downloads != settings)
+            return new(games, null, incomplete, GogArchiveStrings.Get("Comparison.ArchiveChanged", "The archive changed."), itchChecks, local);
 
         ct.ThrowIfCancellationRequested();
         progress.Report(new(DownloadUpdatePhase.ArchiveComparison));
@@ -123,12 +128,28 @@ internal sealed partial class DesktopDownloadWorkflow
         var statusText = GogArchiveStrings.Get("Comparison." + resultArchive.Status, resultArchive.Status.ToString());
         if (resultArchive.RetryAt is { } retry)
             statusText += " · " + string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", "Retry after {0:g}"), retry.ToLocalTime());
-        _knownArchiveUpdates = workspace.Settings.Downloads == settings &&
-            resultArchive.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial &&
+        var snapshot = resultArchive.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial &&
             ReferenceEquals(resultArchive.AccountGeneration, gogArchive.ComparisonAccountGeneration) ?
-            new(settings, overview, resultArchive) : null;
-        (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.SetKnownArchiveUpdates(_knownArchiveUpdates);
-        return new(games, _knownArchiveUpdates, incomplete, statusText, itchChecks);
+            new GogArchiveOfferSnapshot(settings, overview, resultArchive) : null;
+        return await FinishArchiveAsync(snapshot, statusText);
+
+        async Task<DownloadUpdateCheck> FinishArchiveAsync(GogArchiveOfferSnapshot? offers, string status)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (workspace.Settings.Downloads == settings)
+            {
+                _knownArchiveUpdates = offers;
+                if (_gogArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+                    await archive.ApplyUpdateSearchAsync(settings, overview, offers, _archiveHealth.ArchiveChecks, ct);
+                ct.ThrowIfCancellationRequested();
+                if (workspace.Settings.Downloads != settings ||
+                    offers != null && !ReferenceEquals(offers.Comparison.AccountGeneration, gogArchive.ComparisonAccountGeneration))
+                    offers = null;
+            }
+            else
+                offers = null;
+            return new(games, offers, incomplete, status, itchChecks, local);
+        }
 
         async ValueTask YieldIfNeededAsync()
         {
@@ -138,6 +159,14 @@ internal sealed partial class DesktopDownloadWorkflow
             ct.ThrowIfCancellationRequested();
             uiSlice.Restart();
         }
+    }
+
+    private sealed class LocalArchiveUpdateProgress(IProgress<DownloadUpdateProgress> progress) : IProgress<GogArchiveLocalProgress>
+    {
+        public void Report(GogArchiveLocalProgress value) =>
+            progress.Report(value.CheckingFiles
+                ? new(DownloadUpdatePhase.ArchiveLocal, value.Directories, Title: value.ProductTitle)
+                : new(DownloadUpdatePhase.ArchiveMetadata));
     }
 
     private sealed class ArchiveUpdateProgress(IProgress<DownloadUpdateProgress> progress) : IProgress<GogArchiveComparisonProgress>

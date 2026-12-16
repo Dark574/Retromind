@@ -348,7 +348,7 @@ internal sealed partial class GogArchiveManifestStore
 
     private static void ReadPackagesInDirectory(Archive archive, string relative,
         List<GogArchivePackageReceipt> found, List<GogArchiveReceiptIssue> issues, CancellationToken ct,
-        Dictionary<string, GogArchiveDirectoryObservation>? observations = null)
+        Dictionary<string, GogArchiveDirectoryObservation>? observations = null, List<string>? names = null)
     {
         using var directory = archive.OpenDirectory(relative);
         if (directory == null)
@@ -365,6 +365,7 @@ internal sealed partial class GogArchiveManifestStore
         foreach (var name in directory.EnumerateNames())
         {
             ct.ThrowIfCancellationRequested();
+            names?.Add(name);
             if (!IsReceiptName(name))
             {
                 if (installers != null && GogArchiveInventory.LooksLikeInstaller(name))

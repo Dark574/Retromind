@@ -584,14 +584,16 @@ and removal history for the selected set. A provider receipt records evidence at
 time. Only an offer comparison can establish that a variant was current with GOG at the time
 of comparison. A current offer can coexist with missing or changed local files.
 
-The overview starts with no local check. Run **Check local archive** in the overview or run
-the library check. The overview identifies running, completed, partial, cancelled, unavailable
-and outdated results. It retains the time of the last complete check for the current archive
-in the session. A partial check only reports what was observed and leaves unchecked products
-open. When archive metadata or observed directory entries change, the overview discards the
-old findings from its current totals and actions until the next check. Publication and confirmed
-file removal also invalidate the open overview. Detection uses metadata from the existing
-overview, so external changes outside those observations may require a new explicit check.
+**Check for updates** in the Download Manager checks the local archive as well as current GOG
+offers. The local result remains available offline or when GOG limits requests. **Check local
+archive** in the overview and the library check can still check the archive on their own.
+The local phase shows how many directories it has checked as it discovers the archive tree.
+
+The overview identifies running, completed, partial, cancelled, unavailable and outdated
+results. It restores the last complete check for the current archive across restarts. A
+partial check only reports what it observed and leaves unchecked products open. Changes to
+observed archive files or metadata invalidate the affected findings. Use the separate
+**Check installer** action when you want to verify file contents.
 
 The totals use different units. Registered products include DLCs. Known GOG updates count
 compared installer variants with an update. Affected products count each product once across

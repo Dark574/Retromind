@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -19,6 +20,8 @@ internal sealed record GogArchiveLocalFinding(GogArchiveLocalFindingKind Kind, s
 
 internal sealed record GogArchiveLocalSet(IReadOnlyList<string> Parts, bool HasExplicitBinding, bool AdditionalPart, bool HasNumberingGap);
 
+internal readonly record struct GogArchiveLocalProgress(bool CheckingFiles, int Directories = 0, string? ProductTitle = null);
+
 internal sealed record GogArchiveLocalCheck(GogArchiveTarget Target, GogArchiveLocalStatus Status,
     DateTimeOffset CheckedAt, IReadOnlyList<GogArchiveLocalFinding> Findings, int ProductCount = 0,
     GogArchiveManifestStatus? ManifestStatus = null, GogArchiveOverview? Overview = null)
@@ -30,16 +33,19 @@ internal sealed partial class GogArchiveManifestStore
 {
     // Called by the library check on its background thread. Only the manifest and receipt
     // documents are opened for reading. Installer observations use handle-relative statx.
-    internal GogArchiveLocalCheck CheckLocalInventory(DownloadSettings selection, CancellationToken ct, bool captureObservation = false)
+    internal GogArchiveLocalCheck CheckLocalInventory(DownloadSettings selection, CancellationToken ct, bool captureObservation = false,
+        IProgress<GogArchiveLocalProgress>? progress = null)
     {
         var target = GogArchiveTarget.Capture(selection);
+        GogArchiveOverview? overview = null;
         try
         {
             ct.ThrowIfCancellationRequested();
             using var archive = Open(selection);
             if (!WriterIdle(archive))
                 return Result(GogArchiveLocalStatus.Busy);
-            var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
+            var directoryEntries = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            overview = ReadOverview(archive, ct, checkMissingReceipts: false, directoryEntries: directoryEntries);
             if (!overview.CanCompare)
                 return Result(GogArchiveLocalStatus.Unavailable, manifest: overview.Manifest.Status);
 
@@ -57,6 +63,11 @@ internal sealed partial class GogArchiveManifestStore
             foreach (var issue in overview.Issues.Where(item => item.Problem != GogArchiveReceiptProblem.MissingDirectory))
                 AddUnreadable(issue.RelativePath);
 
+            var hasOrphanedReceipts = false;
+            var checkedDirectories = 0;
+            var reportedProduct = false;
+            var lastProgress = Stopwatch.GetTimestamp();
+            progress?.Report(new(true));
             var pending = new Stack<string>();
             pending.Push(".");
             while (pending.TryPop(out var path))
@@ -68,7 +79,21 @@ internal sealed partial class GogArchiveManifestStore
                     if (directory == null)
                         return Result(GogArchiveLocalStatus.Changed);
                     var before = directory.ObserveDirectory();
+                    if (overview.Directories.TryGetValue(path, out var initial) && before != initial.Stamp)
+                        return Result(GogArchiveLocalStatus.Changed);
                     directories.Add(path, before);
+                    var scope = FindDirectoryScope(path);
+                    if (progress != null && (!reportedProduct || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 125))
+                    {
+                        var product = assignments[path].FirstOrDefault() ?? explicitlyBound[path].FirstOrDefault().assignment ??
+                            receipts[path].FirstOrDefault()?.Assignment ?? scope.FirstOrDefault();
+                        if (product != null || reportedProduct)
+                        {
+                            progress.Report(new(true, checkedDirectories, product?.ProductTitle ?? product?.ProductId));
+                            reportedProduct = true;
+                            lastProgress = Stopwatch.GetTimestamp();
+                        }
+                    }
                     var recorded = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var receipt in receipts[path])
                     {
@@ -85,12 +110,13 @@ internal sealed partial class GogArchiveManifestStore
                     var ignoredHere = ignoredFiles.Contains(path)
                         ? ignoredFiles[path].ToHashSet(FileSystemPathIdentity.Comparer) : null;
                     CheckBindings(path, directory);
-                    var scope = FindDirectoryScope(path);
                     var candidates = new Dictionary<string, long>(StringComparer.Ordinal);
                     var unsafeInstallers = new List<string>();
-                    foreach (var name in directory.EnumerateNames())
+                    foreach (var name in directoryEntries.Remove(path, out var cached) ? cached : directory.EnumerateNames())
                     {
                         ct.ThrowIfCancellationRequested();
+                        if (overview.Manifest.Status == GogArchiveManifestStatus.Missing && IsReceiptName(name))
+                            hasOrphanedReceipts = true;
                         if (IsReserved(name) || recorded.Contains(name))
                             continue;
                         var relative = FromDirectory(path, name);
@@ -165,7 +191,11 @@ internal sealed partial class GogArchiveManifestStore
                         return Result(GogArchiveLocalStatus.Changed);
                 }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { AddUnreadable(path); }
+                checkedDirectories++;
             }
+            if (hasOrphanedReceipts)
+                overview = overview with { RequiresRecovery = true };
+            progress?.Report(new(true, checkedDirectories));
 
             foreach (var assignment in overview.Manifest.Assignments)
             {
@@ -205,11 +235,13 @@ internal sealed partial class GogArchiveManifestStore
             // publishers and changes to the manifest, receipts or visited directory entries.
             if (!WriterIdle(archive))
                 return Result(GogArchiveLocalStatus.Busy);
-            if (!MatchesOverview(archive, overview, ct))
+            if (!MatchesOverview(archive, overview, ct, directories))
                 return Result(GogArchiveLocalStatus.Changed);
             foreach (var (path, stamp) in directories)
             {
                 ct.ThrowIfCancellationRequested();
+                if (overview.Directories.ContainsKey(path))
+                    continue;
                 using var directory = archive.OpenDirectory(path);
                 if (directory?.ObserveDirectory() != stamp)
                     return Result(GogArchiveLocalStatus.Changed);
@@ -223,7 +255,7 @@ internal sealed partial class GogArchiveManifestStore
             var result = Result(unreadable.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
                 findings.DistinctBy(item => (item.Kind, item.Path, item.Assignment?.ProductId))
                     .OrderBy(item => item.Kind).ThenBy(item => item.Path, StringComparer.Ordinal).ToArray(),
-                overview.Manifest.Assignments.Length, observed: overview);
+                overview.Manifest.Assignments.Length);
             if (captureObservation && overview.CheckBinding is { } checkBinding)
             {
                 var context = new LocalCheckScope(overview);
@@ -311,8 +343,8 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         GogArchiveLocalCheck Result(GogArchiveLocalStatus status, IReadOnlyList<GogArchiveLocalFinding>? findings = null,
-            int count = 0, GogArchiveManifestStatus? manifest = null, GogArchiveOverview? observed = null) =>
-            new(target, status, DateTimeOffset.Now, findings ?? [], count, manifest, observed);
+            int count = 0, GogArchiveManifestStatus? manifest = null) =>
+            new(target, status, DateTimeOffset.Now, findings ?? [], count, manifest, overview);
     }
 
     private static bool WriterIdle(Archive archive)

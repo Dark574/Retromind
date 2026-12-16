@@ -6,6 +6,7 @@ using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
+using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
@@ -36,6 +37,13 @@ public sealed class DownloadUpdatesProgressTests
             await UntilAsync(() => vm.SearchProgress?.Phase == GogArchiveStrings.Get("Updates.Progress.EpicCatalog", ""));
             Assert.True(vm.SearchProgress!.Indeterminate);
             Assert.Empty(vm.SearchProgress.Counts);
+
+            report.Report(new(DownloadUpdatePhase.ArchiveLocal, 525, Title: "Project Zomboid"));
+            await UntilAsync(() => vm.SearchProgress?.Phase == GogArchiveStrings.Get("Updates.Progress.ArchiveLocal", ""));
+            Assert.True(vm.SearchProgress!.Indeterminate);
+            Assert.Contains("525", vm.SearchProgress.Counts);
+            Assert.Contains("Project Zomboid", vm.SearchProgress.Current);
+            Assert.DoesNotContain("GOG requests", vm.SearchProgress.Activity);
 
             var archive = new DownloadUpdateProgress(DownloadUpdatePhase.ArchiveComparison, 526, 862, "Project Zomboid", 548);
             await Task.Run(() => report.Report(archive));
@@ -80,6 +88,7 @@ public sealed class DownloadUpdatesProgressTests
     [InlineData("GogGames", false)]
     [InlineData("EpicCatalog", false)]
     [InlineData("ItchGames", true)]
+    [InlineData("ArchiveLocal", false)]
     [InlineData("ArchiveComparison", true)]
     public Task CancelAndCloseStopOldReports(string phase, bool close) => OnUi(async () =>
     {
@@ -133,19 +142,24 @@ public sealed class DownloadUpdatesProgressTests
 
     [Theory]
     [InlineData("large", 862)]
+    [InlineData("success", 2)]
     [InlineData("limited", 2)]
+    [InlineData("offline", 2)]
     [InlineData("empty", 0)]
     [InlineData("missing", 0)]
+    [InlineData("unreachable", 0)]
     [InlineData("disabled", 0)]
     public async Task CentralSearchUsesArchiveEvidenceWithoutAddingRequests(string scenario, int count)
     {
         using var root = new TemporaryDirectory();
         var ids = Enumerable.Range(10000, count).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-        using var api = new Api(ids, ids);
-        await api.SignInAsync();
+        var savedChecks = new GogArchiveCheckStore(root.RootPath);
+        using var api = new Api(ids, ids, signedIn: scenario != "offline", checkStore: savedChecks);
+        if (scenario != "offline")
+            await api.SignInAsync();
         var settings = scenario == "disabled" ? new DownloadSettings() : GogArchiveManifestTests.Confirm(root);
         var store = new GogArchiveManifestStore();
-        if (scenario is not ("disabled" or "missing"))
+        if (scenario is not ("disabled" or "missing" or "unreachable"))
         {
             var manifest = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, (await store.LoadAsync(settings)).ArchiveId!,
                 ids.Select(id => new GogArchiveAssignment(id, "Product " + id, "Product " + id)).ToImmutableArray());
@@ -157,6 +171,8 @@ public sealed class DownloadUpdatesProgressTests
             root.CreateDirectory("archive", "Product " + id);
             api.AddProduct(id, "Product " + id, []);
         }
+        if (scenario == "unreachable")
+            Directory.Move(root.GetPath("archive"), root.GetPath("unplugged"));
         if (scenario == "large")
             api.Failures["/products/10861"] = HttpStatusCode.ServiceUnavailable;
         var retryAt = DateTimeOffset.UtcNow.AddMinutes(2);
@@ -180,7 +196,8 @@ public sealed class DownloadUpdatesProgressTests
         var workspace = new DesktopStoreWorkspace(new() { Downloads = settings },
             () => null, () => null, () => [], () => false, () => false, _ => { }, _ => null, _ => null,
             () => Task.FromResult(true), () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
-        var workflow = new DesktopDownloadWorkflow(workspace, null!, null!, null!, null!, new RecordingErrorService(), api.Inventory);
+        var health = new LibraryHealthService(root.RootPath, root.GetPath("Library"), savedChecks);
+        var workflow = new DesktopDownloadWorkflow(workspace, null!, null!, null!, null!, new RecordingErrorService(), api.Inventory, health);
         var observer = new InlineProgress<DownloadUpdateProgress>(updates.Enqueue);
         var before = api.MetadataRequests;
         await OnUi(async () =>
@@ -188,17 +205,37 @@ public sealed class DownloadUpdatesProgressTests
             var result = await workflow.CheckUpdatesAsync(observer, default);
             Assert.Empty(result.Games);
             Assert.Empty(result.ItchChecks!);
+            var isLocalAvailable = scenario is not ("disabled" or "unreachable");
+            if (isLocalAvailable)
+            {
+                var local = Assert.IsType<GogArchiveLocalCheck>(result.LocalArchive);
+                Assert.Equal(GogArchiveLocalStatus.Complete, local.Status);
+                Assert.Equal(count, local.ProductCount);
+                Assert.Equal(count + 1, updates.Last(update => update.Phase == DownloadUpdatePhase.ArchiveLocal).Checked);
+                var restored = await new GogArchiveCheckStore(root.RootPath).ReadAsync(GogArchiveTarget.Capture(settings), default);
+                Assert.Equal(count, restored.Local!.Observation!.Products.Length);
+            }
             if (count == 0)
             {
-                Assert.Equal(scenario == "disabled" ? [] : [DownloadUpdatePhase.ArchiveMetadata], updates.Select(p => p.Phase));
+                Assert.Equal(scenario == "disabled" ? [] : scenario == "unreachable" ? [DownloadUpdatePhase.ArchiveMetadata] :
+                    [DownloadUpdatePhase.ArchiveMetadata, DownloadUpdatePhase.ArchiveLocal], updates.Select(p => p.Phase).Distinct());
                 Assert.Null(result.Archive);
                 Assert.Equal(before, api.MetadataRequests);
+                if (scenario == "unreachable")
+                    Assert.Equal(GogArchiveLocalStatus.Unavailable, result.LocalArchive!.Status);
                 return;
             }
 
             var snapshots = updates.ToArray();
-            Assert.Equal(new[] { DownloadUpdatePhase.ArchiveMetadata, DownloadUpdatePhase.ArchiveComparison },
+            Assert.Equal(new[] { DownloadUpdatePhase.ArchiveMetadata, DownloadUpdatePhase.ArchiveLocal, DownloadUpdatePhase.ArchiveComparison },
                 snapshots.Select(value => value.Phase).Distinct());
+            if (scenario == "offline")
+            {
+                Assert.Equal(before, api.MetadataRequests);
+                Assert.Null(result.Archive);
+                Assert.Contains(GogArchiveStrings.Get("Comparison.SignInRequired", ""), result.ArchiveStatus);
+                return;
+            }
             var done = snapshots[^1];
             Assert.Equal(count, done.Total);
             Assert.Equal(api.MetadataRequests - before, done.Requests);
@@ -217,7 +254,8 @@ public sealed class DownloadUpdatesProgressTests
                 return;
             }
 
-            Assert.Equal(GogArchiveComparisonStatus.Partial, result.Archive!.Comparison.Status);
+            Assert.Equal(scenario == "large" ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete,
+                result.Archive!.Comparison.Status);
             Assert.Equal(count, done.Checked);
             Assert.Null(done.Title);
             Assert.Equal(count + 2, done.Requests);

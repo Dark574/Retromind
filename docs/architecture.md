@@ -1540,8 +1540,11 @@ using their own current handles, package receipts and approval documents.
   and the existing game-session guard. `DownloadManagerService` owns queue transitions, timing,
   cancellation and recovery. The download view displays snapshots and submits commands.
   The explicit update action in the Download Manager presents installed-game updates separately from
-  GOG archive updates. It uses the installed-game provider checkers and the archive comparison against
-  registered receipts. The archive comparison does not require library items. One action queues the
+  GOG archive updates. It uses the installed-game provider checkers, the shared read-only local archive
+  scan and the archive offer comparison. The local scan reuses assigned directory listings from receipt
+  discovery and shares the validated receipt overview with the comparison, which rechecks its currency.
+  The local and provider results persist independently through the archive check store. The archive check
+  does not require library items. One action queues the
   selected updates through the existing queue. Archive orders have no installation request. For the
   same verifiable package, GOG jobs reuse the existing download staging or the verified archive copy.
   The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned

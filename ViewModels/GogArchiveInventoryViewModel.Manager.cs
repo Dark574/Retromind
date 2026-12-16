@@ -222,9 +222,9 @@ public sealed partial class GogArchiveInventoryViewModel
         var root = Root;
         try
         {
-            await _libraryHealth.CheckArchiveAsync(selection, ct);
+            var report = await _libraryHealth.CheckArchiveAsync(selection, ct);
             if (!_disposed && root == Root && !IsTargetLocked)
-                await ReadOverviewAsync(selection, root, ct, readOnly: true);
+                await ReadOverviewAsync(selection, root, ct, readOnly: true, observed: report.Overview);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
@@ -240,6 +240,22 @@ public sealed partial class GogArchiveInventoryViewModel
         RebuildOverview();
         if (_overview is { } overview && ConfirmedSelectionFor(Root) is { } settings)
             _ = ReloadStoredChecksAsync(settings, overview, CancellationToken.None);
+    }
+
+    internal async Task ApplyUpdateSearchAsync(DownloadSettings settings, GogArchiveOverview overview, GogArchiveOfferSnapshot? offers,
+        (GogArchiveLocalCheck? Latest, GogArchiveLocalCheck? Successful) checks, CancellationToken ct)
+    {
+        if (LoadAssignments.IsRunning && LoadAssignments.ExecutionTask is { } loading)
+            await loading.WaitAsync(ct);
+        if (_disposed || settings != ConfirmedSelectionFor(Root) || ct.IsCancellationRequested)
+            return;
+
+        SetLocalArchiveCheck(checks.Latest, successful: checks.Successful);
+        _knownUpdates = offers;
+        if (!IsTargetLocked && IsArchiveHome && _checkedCleanup == null)
+            await ReadOverviewAsync(settings, Root, ct, readOnly: true, observed: overview, onlyIfIdle: true);
+        else if (_overview is { } current)
+            await ReloadStoredChecksAsync(settings, current, ct);
     }
 
     private void RefreshArchiveNavigation()

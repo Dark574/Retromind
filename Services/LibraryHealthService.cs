@@ -75,6 +75,7 @@ public sealed class LibraryHealthService
     private readonly GogArchiveManifestStore _archive = new();
     private readonly GogArchiveCheckStore? _checkStore;
     private readonly object _archiveCheckLock = new();
+    private readonly Dictionary<GogArchiveTarget, ArchiveScan> _archiveScans = [];
     private (GogArchiveLocalCheck? Latest, GogArchiveLocalCheck? Successful) _archiveChecks;
     private long _archiveCheckRun;
 
@@ -115,48 +116,100 @@ public sealed class LibraryHealthService
         return ScanWithArchiveAsync(snapshot, downloadSettings, cancellationToken);
     }
 
-    private Task<LibraryHealthReport> ScanWithArchiveAsync(LibrarySnapshot snapshot, DownloadSettings settings, CancellationToken ct) =>
-        RunArchiveCheckAsync(settings, ct, () =>
+    private async Task<LibraryHealthReport> ScanWithArchiveAsync(LibrarySnapshot snapshot, DownloadSettings settings, CancellationToken ct)
+    {
+        var library = Task.Run(() => ScanCore(snapshot, ct), ct);
+        var local = CheckArchiveAsync(settings, ct);
+        await Task.WhenAll(library, local).ConfigureAwait(false);
+        var report = await library.ConfigureAwait(false);
+        var archive = await local.ConfigureAwait(false);
+        return report with
         {
-            var report = ScanCore(snapshot, ct);
-            var archive = _archive.CheckLocalInventory(settings, ct, captureObservation: _checkStore != null);
-            return (report with
-            {
-                Archive = archive,
-                Issues = report.Issues.Concat(archive.Findings.Select(finding => new LibraryHealthIssue(
-                    LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
-                    finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
-                    settings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
-                    { ArchiveFinding = finding })).ToArray()
-            }, archive);
-        });
+            Archive = archive,
+            Issues = report.Issues.Concat(archive.Findings.Select(finding => new LibraryHealthIssue(
+                LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
+                finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
+                settings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
+                { ArchiveFinding = finding })).ToArray()
+        };
+    }
 
-    internal Task<GogArchiveLocalCheck> CheckArchiveAsync(DownloadSettings settings, CancellationToken ct) =>
-        RunArchiveCheckAsync(settings, ct, () =>
-        {
-            var result = _archive.CheckLocalInventory(settings, ct, captureObservation: _checkStore != null);
-            return (result, result);
-        });
-
-    private async Task<T> RunArchiveCheckAsync<T>(DownloadSettings settings, CancellationToken ct,
-        Func<(T Result, GogArchiveLocalCheck Archive)> scan)
+    internal async Task<GogArchiveLocalCheck> CheckArchiveAsync(DownloadSettings settings, CancellationToken ct,
+        IProgress<GogArchiveLocalProgress>? progress = null)
     {
         var target = GogArchiveTarget.Capture(settings);
-        long run;
+        ArchiveScan scan;
         lock (_archiveCheckLock)
         {
-            run = ++_archiveCheckRun;
-            _archiveChecks.Latest = new(target, GogArchiveLocalStatus.Running, DateTimeOffset.Now, []);
+            if (!_archiveScans.TryGetValue(target, out scan!) || scan.Result.IsCompleted || scan.Stop.IsCancellationRequested)
+            {
+                scan = new(_archiveCheckLock);
+                if (ct.IsCancellationRequested)
+                    scan.Stop.Cancel();
+                var run = ++_archiveCheckRun;
+                _archiveChecks.Latest = new(target, GogArchiveLocalStatus.Running, DateTimeOffset.Now, []);
+                var started = scan;
+                scan.Result = Task.Run(() => RunArchiveCheckAsync(settings, run, started, started.Stop.Token));
+                _archiveScans[target] = scan;
+            }
+            scan.Followers.Add(progress);
         }
+
+        try { return await scan.Result.WaitAsync(ct).ConfigureAwait(false); }
+        finally
+        {
+            bool last;
+            lock (_archiveCheckLock)
+            {
+                scan.Followers.Remove(progress);
+                last = scan.Followers.Count == 0;
+                if (last && _archiveScans.GetValueOrDefault(target) == scan)
+                    _archiveScans.Remove(target);
+            }
+            if (last)
+            {
+                using (scan.Stop)
+                {
+                    if (!scan.Result.IsCompleted)
+                    {
+                        await scan.Stop.CancelAsync().ConfigureAwait(false);
+                        try { await scan.Result.ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (scan.Stop.IsCancellationRequested) { }
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed class ArchiveScan(object gate) : IProgress<GogArchiveLocalProgress>
+    {
+        internal CancellationTokenSource Stop { get; } = new();
+        internal List<IProgress<GogArchiveLocalProgress>?> Followers { get; } = [];
+        internal Task<GogArchiveLocalCheck> Result { get; set; } = null!;
+
+        public void Report(GogArchiveLocalProgress value)
+        {
+            IProgress<GogArchiveLocalProgress>?[] followers;
+            lock (gate) followers = [.. Followers];
+            foreach (var follower in followers)
+                follower?.Report(value);
+        }
+    }
+
+    private async Task<GogArchiveLocalCheck> RunArchiveCheckAsync(DownloadSettings settings, long run, ArchiveScan scan, CancellationToken ct)
+    {
+        var target = GogArchiveTarget.Capture(settings);
         ArchiveChecked?.Invoke();
 
         try
         {
-            var (result, archive) = await Task.Run(scan, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            scan.Report(new(false));
+            var archive = _archive.CheckLocalInventory(settings, ct, captureObservation: _checkStore != null, progress: scan);
             ct.ThrowIfCancellationRequested();
             await RecordAsync(archive).ConfigureAwait(false);
             PublishArchiveCheck(run, archive);
-            return result;
+            return archive;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

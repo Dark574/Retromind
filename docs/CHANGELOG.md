@@ -46,6 +46,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Check the local GOG installer archive when you manually search for updates. The local and GOG offer results are shown separately in the Download Manager and saved for the archive overview.
 - Keep GOG archive check results across restarts. See previous offer and content checks, and which local results became out of date after an archive change.
 - See which phase of the Download Manager’s update search is running, how many games or archive products have been checked, and how long the search has been waiting for progress.
 - Check and manually remove selected superseded GOG archive installers, including previously imported installers whose receipts lack historical file permissions. Retromind verifies both versions and keeps the replacement and the original folder structure.

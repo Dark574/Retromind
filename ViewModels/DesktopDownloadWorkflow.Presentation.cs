@@ -73,7 +73,7 @@ internal sealed partial class DesktopDownloadWorkflow
             downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
-            profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: libraryHealth,
+            profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: _archiveHealth,
             confirmRemoval: message => DesktopDialogs.ShowConfirmAsync(dialog, message, preferCancel: true));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
@@ -82,8 +82,7 @@ internal sealed partial class DesktopDownloadWorkflow
             if (ReferenceEquals(_gogArchiveWindow, dialog))
                 ApplyLocalCheck(model, false);
         });
-        if (libraryHealth != null)
-            libraryHealth.ArchiveChecked += RefreshLocalCheck;
+        _archiveHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
         StartOnFirstOpen(dialog, () => model.LoadAssignments.Execute(null));
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
@@ -124,8 +123,7 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closed += (_, _) =>
         {
             gogDownloads.ArchivePublished -= RefreshPublished;
-            if (libraryHealth != null)
-                libraryHealth.ArchiveChecked -= RefreshLocalCheck;
+            _archiveHealth.ArchiveChecked -= RefreshLocalCheck;
             CleanupChanged -= RefreshCleanup;
             model.Dispose();
             _gogArchiveWindow = null;
@@ -134,7 +132,7 @@ internal sealed partial class DesktopDownloadWorkflow
 
         void ApplyLocalCheck(GogArchiveInventoryViewModel archive, bool show)
         {
-            var checks = libraryHealth?.ArchiveChecks ?? default;
+            var checks = _archiveHealth.ArchiveChecks;
             archive.SetLocalArchiveCheck(checks.Latest, show, checks.Successful);
         }
     }

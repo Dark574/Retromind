@@ -49,7 +49,11 @@
         <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*" RowSpacing="5" IsEnabled="{Binding !Busy}">
             <CheckBox Content="{x:Static p:GogArchiveStrings.ArchiveUpdates}" FontWeight="SemiBold"
                       IsChecked="{Binding AllArchiveMarked, Mode=TwoWay}" IsEnabled="{Binding HasArchiveUpdates}" />
-            <TextBlock Grid.Row="1" Text="{Binding ArchiveStatus}" TextWrapping="Wrap" Opacity="0.8" />
+            <StackPanel Grid.Row="1" Spacing="4">
+                <TextBlock Text="{Binding ArchiveStatus}" TextWrapping="Wrap" Opacity="0.8" />
+                <TextBlock Text="{Binding LocalArchiveStatus}" TextWrapping="Wrap" Opacity="0.8"
+                           IsVisible="{Binding LocalArchiveStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
             <ListBox Grid.Row="2" ItemsSource="{Binding ArchiveRows}"
                      ItemTemplate="{StaticResource UpdateRow}" />
         </Grid>

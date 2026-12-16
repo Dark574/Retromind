@@ -32,6 +32,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private bool _running;
     private AutomaticUpdateMode _automaticUpdateMode;
     private readonly GogArchiveManifestStore _cleanupArchive = new();
+    private readonly LibraryHealthService _archiveHealth = libraryHealth ??
+        new(AppPaths.DataRoot, AppPaths.LibraryRoot, gogArchive?.CheckStore);
     private event Action<GogArchiveCleanupRun>? CleanupChanged;
 
     internal void OnLibraryPublished(int version, ObservableCollection<MediaNode> roots)

@@ -15,7 +15,8 @@ namespace Retromind.ViewModels;
 
 internal sealed record InstalledUpdateOffer(MediaItem Item, string Title, DownloadStore Store, string StoreId, string Revision);
 internal sealed record DownloadUpdateCheck(IReadOnlyList<InstalledUpdateOffer> Games, GogArchiveOfferSnapshot? Archive,
-    bool GamesIncomplete = false, string? ArchiveStatus = null, IReadOnlyList<ItchUpdateCheckRow>? ItchChecks = null);
+    bool GamesIncomplete = false, string? ArchiveStatus = null, IReadOnlyList<ItchUpdateCheckRow>? ItchChecks = null,
+    GogArchiveLocalCheck? LocalArchive = null);
 
 public sealed partial class DownloadUpdatesViewModel : ViewModelBase
 {
@@ -24,7 +25,7 @@ public sealed partial class DownloadUpdatesViewModel : ViewModelBase
     private readonly TimeProvider _clock;
     private DownloadUpdateCheck? _result;
     private IReadOnlyList<Row> _games = [], _archive = [];
-    private string _status = string.Empty, _archiveStatus = string.Empty;
+    private string _status = string.Empty, _archiveStatus = string.Empty, _localArchiveStatus = string.Empty;
     private bool _changingSelection, _closed;
 
     internal DownloadUpdatesViewModel(Func<IProgress<DownloadUpdateProgress>, CancellationToken, Task<DownloadUpdateCheck>> check,
@@ -58,6 +59,7 @@ public sealed partial class DownloadUpdatesViewModel : ViewModelBase
     public IReadOnlyList<Row> ArchiveRows { get => _archive; private set => SetProperty(ref _archive, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public string ArchiveStatus { get => _archiveStatus; private set => SetProperty(ref _archiveStatus, value); }
+    public string LocalArchiveStatus { get => _localArchiveStatus; private set => SetProperty(ref _localArchiveStatus, value); }
     public bool CanSelectGames => GameRows.Any(row => row.CanQueue);
     public bool HasArchiveUpdates => ArchiveRows.Count != 0;
     public bool? AllGamesMarked { get => Marked(GameRows); set => Mark(GameRows, value != false); }
@@ -89,6 +91,7 @@ public sealed partial class DownloadUpdatesViewModel : ViewModelBase
             return;
         Status = string.Empty;
         ArchiveStatus = string.Empty;
+        LocalArchiveStatus = string.Empty;
         _result = null;
         GameRows = [];
         ArchiveRows = [];
@@ -125,6 +128,9 @@ public sealed partial class DownloadUpdatesViewModel : ViewModelBase
             if (_result.GamesIncomplete)
                 Status += " · " + GogArchiveStrings.Get("Updates.GamesIncomplete", "Some installed games could not be checked.");
             ArchiveStatus = _result.ArchiveStatus ?? string.Empty;
+            if (_result.LocalArchive is { } local)
+                LocalArchiveStatus = string.Format(GogArchiveStrings.Get("Updates.LocalResult", "Local archive: {0}"),
+                    GogArchiveStrings.DescribeLocalCheck(local));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

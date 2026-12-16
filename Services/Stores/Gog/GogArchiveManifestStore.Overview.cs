@@ -52,7 +52,7 @@ internal sealed partial class GogArchiveManifestStore
         }, ct);
 
     private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true,
-        IReadOnlySet<string>? integrityProducts = null)
+        IReadOnlySet<string>? integrityProducts = null, Dictionary<string, List<string>>? directoryEntries = null)
     {
         var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
         var manifest = Read(archive);
@@ -73,7 +73,10 @@ internal sealed partial class GogArchiveManifestStore
         foreach (var path in selected.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories);
+            List<string>? names = directoryEntries == null ? null : [];
+            ReadPackagesInDirectory(archive, path, receipts, issues, ct, directories, names);
+            if (names != null && directories[path].Stamp != null)
+                directoryEntries!.Add(path, names);
         }
         var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
         var bindings = integrityProducts == null ? new GogArchiveInstallerBindingIndex(manifest) : null;
@@ -128,7 +131,8 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (IsFileError(ex)) { return false; }
     }
 
-    private static bool MatchesOverview(Archive archive, GogArchiveOverview overview, CancellationToken ct)
+    private static bool MatchesOverview(Archive archive, GogArchiveOverview overview, CancellationToken ct,
+        IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp>? scannedDirectories = null)
     {
         archive.Verify();
         if (!IsSameArchive(archive, overview.Manifest) ||
@@ -138,7 +142,9 @@ internal sealed partial class GogArchiveManifestStore
         {
             ct.ThrowIfCancellationRequested();
             using var directory = archive.OpenDirectory(path);
-            if (directory?.ObserveDirectory() != observed.Stamp)
+            var actual = directory?.ObserveDirectory();
+            if (actual != observed.Stamp ||
+                scannedDirectories != null && scannedDirectories.TryGetValue(path, out var scanned) && actual != scanned)
                 return false;
             if (directory != null && observed.Metadata.Any(entry => directory.ObserveFile(entry.Name) != entry.Stamp))
                 return false;

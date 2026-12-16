@@ -2753,6 +2753,9 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Updates.Progress.EpicGames" xml:space="preserve"><value>Checking installed Epic games…</value></data>
   <data name="GogArchive.Updates.Progress.ItchGames" xml:space="preserve"><value>Checking itch.io updates…</value></data>
   <data name="GogArchive.Updates.Progress.ArchiveMetadata" xml:space="preserve"><value>Loading GOG archive metadata…</value></data>
+  <data name="GogArchive.Updates.Progress.ArchiveLocal" xml:space="preserve"><value>Checking the local GOG archive…</value></data>
+  <data name="GogArchive.Updates.Progress.Directories" xml:space="preserve"><value>Directories checked: {0:N0}</value></data>
+  <data name="GogArchive.Updates.LocalResult" xml:space="preserve"><value>Local archive: {0}</value></data>
   <data name="GogArchive.Updates.Progress.ArchiveComparison" xml:space="preserve"><value>Comparing GOG offline installers…</value></data>
   <data name="GogArchive.Updates.Progress.Results" xml:space="preserve"><value>Preparing results…</value></data>
   <data name="GogArchive.Updates.Progress.Products" xml:space="preserve"><value>{0:N0} of {1:N0} products checked · {2:N0}%</value></data>
