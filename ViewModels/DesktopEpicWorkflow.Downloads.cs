@@ -21,11 +21,11 @@ internal sealed partial class DesktopEpicWorkflow
 
     internal event Action<MediaItem, string>? UpdateFound;
 
-    internal bool ApplyEpicUpdateCheckMetadata(MediaItem item, LegendaryUpdateStatus status)
+    internal bool ApplyEpicUpdateCheckMetadata(MediaItem item, LegendaryUpdateStatus status, bool notifyUpdateFound = true)
     {
         var revision = status.IsUpdateAvailable ? GetAvailableRevision(status.AvailableVersion) : null;
         var changed = SetEpicUpdateAvailability(item, status.IsUpdateAvailable, revision);
-        if (revision != null)
+        if (notifyUpdateFound && revision != null)
             UpdateFound?.Invoke(item, revision);
         return changed;
     }

@@ -93,10 +93,13 @@ public sealed class ItchUpdateCheckTests
                 _ => JsonSerializer.SerializeToElement(new { })
             };
         }, () => started++, () => stopped++);
-        var result = await provider.CheckInstalledUploadsAsync(root.RootPath, targets, default);
+        var progress = new List<(int Checked, int Total, long? Current)>();
+        var result = await provider.CheckInstalledUploadsAsync(root.RootPath, targets, default,
+            (completed, total, target) => progress.Add((completed, total, target?.GameId)));
         Assert.Equal(1, started);
         Assert.Equal(1, stopped);
         Assert.Equal(new long[] { 101, 102, 103, 104 }, calls);
+        Assert.Equal([(2, 8, null), (2, 8, 101L), (5, 8, 102L), (6, 8, 103L), (7, 8, 104L), (8, 8, null)], progress);
         Assert.Equal(new[] { ItchUpdateState.Current, ItchUpdateState.Available, ItchUpdateState.UploadUnavailable,
             ItchUpdateState.ManualPackage, ItchUpdateState.ExternalPackage, ItchUpdateState.UploadUnavailable,
             ItchUpdateState.AccessDenied, ItchUpdateState.Failed }, targets.Select(target => result[target].State));
@@ -194,12 +197,13 @@ public sealed class ItchUpdateCheckTests
             itch: new DesktopItchWorkflow(workspace, provider, null, null!, null!));
         workflow.SetExcluded(item, true);
         Assert.True(CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields));
-        var model = new DownloadUpdatesViewModel(async ct => new([], null, ItchChecks:
+        var model = new DownloadUpdatesViewModel(async (_, ct) => new([], null, ItchChecks:
             (await workflow.CheckItchUpdatesAsync([item], force: true, ct)).Concat([
                 new ItchUpdateCheckRow("A different game", new(ItchUpdateState.Available, 44, 45))]).ToArray()),
             (_, _, _) => throw new InvalidOperationException("itch.io detection queued an update."));
 
-        await model.Check.ExecuteAsync(null);
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(() => model.Check.ExecuteAsync(null));
         Assert.Equal(2, model.GameRows.Count);
         Assert.All(model.GameRows, row => Assert.False(row.CanQueue));
         Assert.False(model.CanSelectGames);

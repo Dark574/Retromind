@@ -26,7 +26,7 @@ internal sealed record GogArchiveComparisonMetrics(int LibraryRequests, int Owne
 {
     internal int Requests => LibraryRequests + OwnershipRequests + ProductRequests + DownlinkRequests + ChecksumRequests;
 }
-internal sealed record GogArchiveComparisonProgress(int ProductsCompared, int ProductsToCompare, int Requests);
+internal sealed record GogArchiveComparisonProgress(int ProductsCompared, int ProductsToCompare, int Requests, string? ProductTitle = null);
 internal sealed record GogArchiveComparison(GogArchiveComparisonStatus Status, object AccountGeneration,
     IReadOnlyList<GogArchiveProduct> AccountProducts, IReadOnlyList<GogArchiveVariantComparison> Variants,
     GogArchiveComparisonMetrics Metrics, DateTimeOffset? RetryAt = null);

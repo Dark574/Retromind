@@ -10,9 +10,12 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed partial class ItchProvider
 {
     internal async Task<IReadOnlyDictionary<ItchUpdateTarget, ItchUpdateResult>> CheckInstalledUploadsAsync(
-        string dataRoot, IReadOnlyCollection<ItchUpdateTarget> targets, CancellationToken ct)
+        string dataRoot, IReadOnlyCollection<ItchUpdateTarget> targets, CancellationToken ct,
+        Action<int, int, ItchUpdateTarget?>? reportProgress = null)
     {
         var (results, pending) = await Task.Run(() => ReadUpdateTargets(dataRoot, targets, ct), ct).ConfigureAwait(false);
+        var total = results.Count + pending.Count;
+        reportProgress?.Invoke(results.Count, total, null);
         if (pending.Count == 0)
             return results;
 
@@ -29,6 +32,7 @@ internal sealed partial class ItchProvider
                 connect.CancelAfter(Timeout.InfiniteTimeSpan);
                 foreach (var group in pending.GroupBy(entry => entry.Target.GameId))
                 {
+                    reportProgress?.Invoke(results.Count, total, group.First().Target);
                     using var game = CancellationTokenSource.CreateLinkedTokenSource(token);
                     game.CancelAfter(TimeSpan.FromSeconds(30));
                     try
@@ -43,6 +47,7 @@ internal sealed partial class ItchProvider
                             results.TryAdd(entry.Target, ItchUpdateResult.FromFailure(ex.Failure));
                     }
                 }
+                reportProgress?.Invoke(results.Count, total, null);
                 return true;
             }, ct).ConfigureAwait(false);
         }

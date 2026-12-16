@@ -23,8 +23,22 @@
             </WrapPanel>
         </Grid>
         <StackPanel Grid.Row="1" Spacing="6">
-            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" />
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap"
+                       IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsQueueing}" />
+            <StackPanel Spacing="5" IsVisible="{Binding SearchProgress, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Text="{Binding SearchProgress.Phase}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <ProgressBar Height="5" IsIndeterminate="{Binding SearchProgress.Indeterminate}"
+                             Value="{Binding SearchProgress.Percent}" AutomationProperties.Name="{Binding SearchProgress.Phase}" />
+                <TextBlock Text="{Binding SearchProgress.Counts}" TextWrapping="Wrap"
+                           IsVisible="{Binding SearchProgress.Counts, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
+                <TextBlock Text="{Binding SearchProgress.Current}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding SearchProgress.Current}"
+                           IsVisible="{Binding SearchProgress.Current, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
+                <TextBlock Text="{Binding SearchProgress.Activity}" TextWrapping="Wrap" Opacity="0.8" />
+                <TextBlock Text="{Binding SearchProgress.Waiting}" TextWrapping="Wrap" Opacity="0.8"
+                           IsVisible="{Binding SearchProgress.Waiting, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
+            </StackPanel>
         </StackPanel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsEnabled="{Binding !Busy}">
             <CheckBox Content="{x:Static p:GogArchiveStrings.InstalledUpdates}" FontWeight="SemiBold"

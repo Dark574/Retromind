@@ -50,7 +50,7 @@ internal sealed partial class DesktopDownloadWorkflow
     }
 
     internal async Task<IReadOnlyList<ItchUpdateCheckRow>> CheckItchUpdatesAsync(IEnumerable<MediaItem> items,
-        bool force, CancellationToken ct)
+        bool force, CancellationToken ct, IProgress<DownloadUpdateProgress>? progress = null)
     {
         if (itch == null)
             return [];
@@ -81,10 +81,18 @@ internal sealed partial class DesktopDownloadWorkflow
             if (pending.Count == 0)
                 return rows;
 
+            progress?.Report(new(DownloadUpdatePhase.ItchGames));
+            Action<int, int, ItchUpdateTarget?>? report = null;
+            if (progress != null)
+            {
+                var titles = pending.ToLookup(entry => entry.Target, entry => entry.Item.Title);
+                report = (completed, total, target) => progress.Report(new(DownloadUpdatePhase.ItchGames,
+                    completed, total, target == null ? null : titles[target].FirstOrDefault()));
+            }
             var provider = itch.UpdateProvider;
             var accountRevision = provider?.AccountRevision;
             var results = provider == null ? null : await provider.CheckInstalledUploadsAsync(AppPaths.DataRoot,
-                pending.Select(entry => entry.Target).ToArray(), ct);
+                pending.Select(entry => entry.Target).ToArray(), ct, report);
             ct.ThrowIfCancellationRequested();
 
             if (!force && !IsAutoEnabled)

@@ -9,11 +9,49 @@ using Retromind.Services.Stores.Epic;
 using Retromind.Services.Stores.Epic.Legendary;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
+using static Retromind.Tests.Services.Stores.Gog.GogArchiveAdoptionTests;
 
 namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopEpicWorkflowDownloadTests
 {
+    [Fact]
+    public async Task CentralSearchSeparatesCatalogLoadingAndGameChecksWithoutRequestingAutomaticQueueing()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = temp.CreateDirectory("installed");
+        var runner = new CurrentGameRunner(path) { InstalledVersion = "1" };
+        var cli = new LegendaryCliClient(runner);
+        var provider = new EpicProvider(cli, new EpicLibraryService(cli));
+        var installer = new EpicInstallService(cli, new RecordingErrorService());
+        var item = new MediaItem("Example Epic Game");
+        item.CustomFields[CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Epic;
+        item.CustomFields[CustomFieldKeyHelper.StoreGameId] = "FixtureEpic";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = path;
+        installer.WriteMarker(path, item);
+        var node = new MediaNode("Fixture") { Items = [item] };
+        var workspace = new DesktopStoreWorkspace(new(), () => null, () => null, () => [node],
+            () => false, () => false, _ => { }, _ => node, _ => null, () => Task.FromResult(true),
+            () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
+        var epic = new DesktopEpicWorkflow(workspace, provider, provider, installer, new EpicLaunchService(cli));
+        epic.UpdateFound += (_, _) => throw new InvalidOperationException("Central search requested automatic queueing.");
+        var workflow = new DesktopDownloadWorkflow(workspace, null!, epic, null!, null!, new RecordingErrorService());
+        var telemetry = new List<DownloadUpdateProgress>();
+        runner.DelayFirstCatalog = ct => Task.Delay(150, ct);
+        DownloadUpdateCheck? result = null;
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            result = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(telemetry.Add), default);
+        });
+
+        Assert.False(result!.GamesIncomplete);
+        Assert.Equal(DownloadStore.Epic, Assert.Single(result.Games).Store);
+        Assert.Equal(
+            [new(DownloadUpdatePhase.EpicCatalog), new(DownloadUpdatePhase.EpicGames, 0, 1, item.Title),
+                new DownloadUpdateProgress(DownloadUpdatePhase.EpicGames, 1, 1)], telemetry);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

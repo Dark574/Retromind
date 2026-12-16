@@ -12,11 +12,50 @@ using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Services.Stores.Security;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
+using static Retromind.Tests.Services.Stores.Gog.GogArchiveAdoptionTests;
 
 namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopGogStoreAuditTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(350)]
+    public async Task CentralSearchChecksInstalledGamesWithoutPublishingAutomaticQueueEvents(int games)
+    {
+        using var temp = new TemporaryDirectory();
+        using var handler = new GogResponses();
+        using var fixture = await CreateFixtureAsync(temp, handler);
+        for (var index = 0; index < games; index++)
+        {
+            var (item, _) = CreateInstalledItem(temp, "game-" + index);
+            item.CustomFields[CustomFieldKeyHelper.StoreGameId] = "456";
+            item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "0.9";
+            fixture.Category.Items.Add(item);
+        }
+        fixture.Desktop.UpdateFound += (_, _) => throw new InvalidOperationException("The update search requested automatic queueing.");
+        var updates = new List<DownloadUpdateProgress>();
+        var workflow = new DesktopDownloadWorkflow(fixture.Workspace, fixture.Desktop, null!, null!, null!, new RecordingErrorService());
+        DownloadUpdateCheck? result = null;
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            result = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(updates.Add), default);
+        });
+
+        Assert.False(result!.GamesIncomplete);
+        Assert.Equal(games, result.Games.Count);
+        Assert.Equal(games, handler.ProductReads);
+        Assert.Equal(Enumerable.Range(0, games + 1), updates.Select(value => value.Checked));
+        Assert.All(updates, update =>
+        {
+            Assert.Equal(DownloadUpdatePhase.GogGames, update.Phase);
+            Assert.Equal(games, update.Total);
+        });
+        Assert.Equal("GOG DLC fixture", updates[0].Title);
+        Assert.Null(updates[^1].Title);
+    }
+
     [Fact]
     public async Task GogIntervalChangesApplyToInstalledItemsAndPreserveManualChecksForExcludedGames()
     {
@@ -480,9 +519,9 @@ public sealed class DesktopGogStoreAuditTests
         Assert.Single(File.ReadAllLines(Path.Combine(installPath, "456.runs")));
     }
 
-    private static (MediaItem Item, string InstallPath) CreateInstalledItem(TemporaryDirectory temp)
+    private static (MediaItem Item, string InstallPath) CreateInstalledItem(TemporaryDirectory temp, string folder = "fixture")
     {
-        var installPath = temp.CreateDirectory("Library", "Games", "fixture");
+        var installPath = temp.CreateDirectory("Library", "Games", folder);
         var item = new MediaItem("GOG DLC fixture")
         {
             CustomFields =
@@ -492,7 +531,7 @@ public sealed class DesktopGogStoreAuditTests
                 [CustomFieldKeyHelper.StoreInstallPath] = installPath,
                 [CustomFieldKeyHelper.StoreInstallPlatform] = "linux"
             },
-            Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = temp.CreateFile("Library/Games/fixture/game.sh") }]
+            Files = [new MediaFileRef { Kind = MediaFileKind.Absolute, Path = temp.CreateFile($"Library/Games/{folder}/game.sh") }]
         };
         GogInstallDirectorySafety.WriteMarker(installPath, item);
         return (item, installPath);

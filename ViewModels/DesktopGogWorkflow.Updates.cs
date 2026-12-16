@@ -112,7 +112,7 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal async Task<GogUpdateResult> CheckGogUpdatesForItemCoreAsync(
-        MediaItem item, bool force, CancellationToken ct)
+        MediaItem item, bool force, CancellationToken ct, bool notifyUpdateFound = true)
     {
         var snapshot = await UiThreadHelper.InvokeAsync(() =>
                 force || !CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields) ? CreateInstalledGogSnapshot(item) : null)
@@ -122,7 +122,7 @@ internal sealed partial class DesktopGogWorkflow
 
         return await _gogUpdateChecks.CheckAsync(
                 snapshot, force,
-                metadata => ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata),
+                metadata => ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound),
                 available => UiThreadHelper.InvokeAsync(() =>
                 {
                     if (IsCurrentGogInstallation(item, snapshot))
@@ -199,7 +199,8 @@ internal sealed partial class DesktopGogWorkflow
         item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion) == snapshot.InstalledVersion &&
         item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature) == snapshot.InstalledSignature;
 
-    private async Task ApplyGogUpdateCheckMetadataAsync(MediaItem item, GogInstalledSnapshot snapshot, GogUpdateMetadata metadata)
+    private async Task ApplyGogUpdateCheckMetadataAsync(MediaItem item, GogInstalledSnapshot snapshot, GogUpdateMetadata metadata,
+        bool notifyUpdateFound)
     {
         var changed = await UiThreadHelper.InvokeAsync(() =>
         {
@@ -235,7 +236,7 @@ internal sealed partial class DesktopGogWorkflow
                 item.CustomFields = fields;
                 NotifyPlayAvailabilityChanged();
             }
-            if (availableRevision != null)
+            if (notifyUpdateFound && availableRevision != null)
                 UpdateFound?.Invoke(item, availableRevision);
             return hasChanged;
         }).ConfigureAwait(false);

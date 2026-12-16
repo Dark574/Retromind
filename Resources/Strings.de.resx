@@ -2750,6 +2750,19 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Updates.Checking" xml:space="preserve">
     <value>Suche nach Updates …</value>
   </data>
+  <data name="GogArchive.Updates.Progress.GogGames" xml:space="preserve"><value>Installierte GOG-Spiele werden geprüft …</value></data>
+  <data name="GogArchive.Updates.Progress.EpicCatalog" xml:space="preserve"><value>Epic-Aktualisierungskatalog wird geladen …</value></data>
+  <data name="GogArchive.Updates.Progress.EpicGames" xml:space="preserve"><value>Installierte Epic-Spiele werden geprüft …</value></data>
+  <data name="GogArchive.Updates.Progress.ItchGames" xml:space="preserve"><value>itch.io-Updates werden geprüft …</value></data>
+  <data name="GogArchive.Updates.Progress.ArchiveMetadata" xml:space="preserve"><value>GOG-Archivmetadaten werden geladen …</value></data>
+  <data name="GogArchive.Updates.Progress.ArchiveComparison" xml:space="preserve"><value>GOG-Offline-Installer werden verglichen …</value></data>
+  <data name="GogArchive.Updates.Progress.Results" xml:space="preserve"><value>Ergebnisse werden aufbereitet …</value></data>
+  <data name="GogArchive.Updates.Progress.Products" xml:space="preserve"><value>{0:N0} von {1:N0} Produkten geprüft · {2:N0} %</value></data>
+  <data name="GogArchive.Updates.Progress.Games" xml:space="preserve"><value>{0:N0} von {1:N0} Spielen geprüft · {2:N0} %</value></data>
+  <data name="GogArchive.Updates.Progress.Current" xml:space="preserve"><value>Aktuell: {0}</value></data>
+  <data name="GogArchive.Updates.Progress.Requests" xml:space="preserve"><value>{0:N0} GOG-Anfragen</value></data>
+  <data name="GogArchive.Updates.Progress.Elapsed" xml:space="preserve"><value>Laufzeit {0}</value></data>
+  <data name="GogArchive.Updates.Progress.Idle" xml:space="preserve"><value>Seit {0:N0} Sekunden kein neuer Fortschritt</value></data>
   <data name="GogArchive.Updates.Found" xml:space="preserve">
     <value>{0} Spielupdates · {1} Installer-Updates</value>
   </data>

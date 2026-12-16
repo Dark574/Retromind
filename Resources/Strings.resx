@@ -2748,6 +2748,19 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Updates.Checking" xml:space="preserve">
     <value>Checking for updates…</value>
   </data>
+  <data name="GogArchive.Updates.Progress.GogGames" xml:space="preserve"><value>Checking installed GOG games…</value></data>
+  <data name="GogArchive.Updates.Progress.EpicCatalog" xml:space="preserve"><value>Loading the Epic update catalogue…</value></data>
+  <data name="GogArchive.Updates.Progress.EpicGames" xml:space="preserve"><value>Checking installed Epic games…</value></data>
+  <data name="GogArchive.Updates.Progress.ItchGames" xml:space="preserve"><value>Checking itch.io updates…</value></data>
+  <data name="GogArchive.Updates.Progress.ArchiveMetadata" xml:space="preserve"><value>Loading GOG archive metadata…</value></data>
+  <data name="GogArchive.Updates.Progress.ArchiveComparison" xml:space="preserve"><value>Comparing GOG offline installers…</value></data>
+  <data name="GogArchive.Updates.Progress.Results" xml:space="preserve"><value>Preparing results…</value></data>
+  <data name="GogArchive.Updates.Progress.Products" xml:space="preserve"><value>{0:N0} of {1:N0} products checked · {2:N0}%</value></data>
+  <data name="GogArchive.Updates.Progress.Games" xml:space="preserve"><value>{0:N0} of {1:N0} games checked · {2:N0}%</value></data>
+  <data name="GogArchive.Updates.Progress.Current" xml:space="preserve"><value>Current: {0}</value></data>
+  <data name="GogArchive.Updates.Progress.Requests" xml:space="preserve"><value>{0:N0} GOG requests</value></data>
+  <data name="GogArchive.Updates.Progress.Elapsed" xml:space="preserve"><value>Elapsed {0}</value></data>
+  <data name="GogArchive.Updates.Progress.Idle" xml:space="preserve"><value>No new progress for {0:N0} seconds</value></data>
   <data name="GogArchive.Updates.Found" xml:space="preserve">
     <value>{0} game updates · {1} installer updates</value>
   </data>

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
@@ -35,27 +37,35 @@ internal sealed partial class DesktopDownloadWorkflow
             QueueUpdatesAsync(dialog, result, chosen, ct));
         dialog.DataContext = model;
         StartOnFirstOpen(dialog, () => model.Check.Execute(null));
-        dialog.Closed += (_, _) => { model.Cancel.Execute(null); _updateWindow = null; };
+        dialog.Closed += (_, _) => _updateWindow = null;
         _updateWindow = dialog;
         dialog.Show(owner);
     }
 
-    private async Task<DownloadUpdateCheck> CheckUpdatesAsync(CancellationToken ct)
+    internal async Task<DownloadUpdateCheck> CheckUpdatesAsync(IProgress<DownloadUpdateProgress> progress, CancellationToken ct)
     {
         var items = AllItems().Where(item => workspace.FindParentNode(item) != null).ToArray();
         var gogs = items.Where(GogMediaItemStateHelper.CanCheckUpdates).ToArray();
         var epics = items.Where(EpicMediaItemStateHelper.CanCheckUpdates).ToArray();
         var incomplete = false;
-        foreach (var item in gogs)
+        var uiSlice = Stopwatch.StartNew();
+        for (var index = 0; index < gogs.Length; index++)
         {
             ct.ThrowIfCancellationRequested();
-            var result = await gog.CheckGogUpdatesForItemCoreAsync(item, force: true, ct);
+            var item = gogs[index];
+            progress.Report(new(DownloadUpdatePhase.GogGames, index, gogs.Length, item.Title));
+            await YieldIfNeededAsync();
+            var result = await gog.CheckGogUpdatesForItemCoreAsync(item, force: true, ct, notifyUpdateFound: false);
             if (result is not (GogUpdateResult.UpToDate or GogUpdateResult.UpdateAvailable))
                 incomplete = true;
         }
+        if (gogs.Length != 0)
+            progress.Report(new(DownloadUpdatePhase.GogGames, gogs.Length, gogs.Length));
 
         if (epics.Length != 0)
         {
+            ct.ThrowIfCancellationRequested();
+            progress.Report(new(DownloadUpdatePhase.EpicCatalog));
             try
             {
                 if (!await epic.HasUpdateSessionAsync(ct))
@@ -64,17 +74,21 @@ internal sealed partial class DesktopDownloadWorkflow
                 {
                     var updates = await epic.GetQueuedUpdateCatalogAsync(ct);
                     var changed = false;
-                    foreach (var item in epics)
+                    for (var index = 0; index < epics.Length; index++)
                     {
                         ct.ThrowIfCancellationRequested();
+                        var item = epics[index];
+                        progress.Report(new(DownloadUpdatePhase.EpicGames, index, epics.Length, item.Title));
+                        await YieldIfNeededAsync();
                         if (workspace.FindParentNode(item) == null || EpicMediaItemStateHelper.TryGetGameId(item) is not { } id ||
                             !updates.TryGetValue(id, out var status) || !epic.IsCurrentUpdateCatalog(updates))
                         {
                             incomplete = true;
                             continue;
                         }
-                        changed |= epic.ApplyEpicUpdateCheckMetadata(item, status);
+                        changed |= epic.ApplyEpicUpdateCheckMetadata(item, status, notifyUpdateFound: false);
                     }
+                    progress.Report(new(DownloadUpdatePhase.EpicGames, epics.Length, epics.Length));
                     if (changed)
                     {
                         workspace.MarkLibraryDirtyAndSaveSoon();
@@ -87,18 +101,24 @@ internal sealed partial class DesktopDownloadWorkflow
 
         var games = gogs.Concat(epics).Select(InstalledOffer).OfType<InstalledUpdateOffer>()
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        var itchChecks = await CheckItchUpdatesAsync(items, force: true, ct);
+        ct.ThrowIfCancellationRequested();
+        var itchChecks = await CheckItchUpdatesAsync(items, force: true, ct, progress);
         incomplete |= itchChecks.Any(check => check.Result.IsIncomplete);
         if (gogArchive == null || workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
             return new(games, null, incomplete, ItchChecks: itchChecks);
 
+        ct.ThrowIfCancellationRequested();
+        progress.Report(new(DownloadUpdatePhase.ArchiveMetadata));
         var overview = await _cleanupArchive.LoadOverviewAsync(settings, ct);
         if (!overview.CanCompare)
             return new(games, null, incomplete, GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()), itchChecks);
         if (overview.Manifest.Assignments.IsEmpty)
             return new(games, null, incomplete, GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."), itchChecks);
 
-        var resultArchive = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview, ct: ct);
+        ct.ThrowIfCancellationRequested();
+        progress.Report(new(DownloadUpdatePhase.ArchiveComparison));
+        var resultArchive = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview,
+            progress: new ArchiveUpdateProgress(progress), ct: ct);
         ct.ThrowIfCancellationRequested();
         var statusText = GogArchiveStrings.Get("Comparison." + resultArchive.Status, resultArchive.Status.ToString());
         if (resultArchive.RetryAt is { } retry)
@@ -109,6 +129,22 @@ internal sealed partial class DesktopDownloadWorkflow
             new(settings, overview, resultArchive) : null;
         (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.SetKnownArchiveUpdates(_knownArchiveUpdates);
         return new(games, _knownArchiveUpdates, incomplete, statusText, itchChecks);
+
+        async ValueTask YieldIfNeededAsync()
+        {
+            if (uiSlice.ElapsedMilliseconds < 100)
+                return;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            ct.ThrowIfCancellationRequested();
+            uiSlice.Restart();
+        }
+    }
+
+    private sealed class ArchiveUpdateProgress(IProgress<DownloadUpdateProgress> progress) : IProgress<GogArchiveComparisonProgress>
+    {
+        public void Report(GogArchiveComparisonProgress value) =>
+            progress.Report(new(DownloadUpdatePhase.ArchiveComparison, value.ProductsCompared, value.ProductsToCompare,
+                value.ProductTitle, value.Requests));
     }
 
     private static InstalledUpdateOffer? InstalledOffer(MediaItem item)

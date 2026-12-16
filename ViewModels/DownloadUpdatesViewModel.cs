@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
 using Retromind.Resources;
@@ -16,26 +17,28 @@ internal sealed record InstalledUpdateOffer(MediaItem Item, string Title, Downlo
 internal sealed record DownloadUpdateCheck(IReadOnlyList<InstalledUpdateOffer> Games, GogArchiveOfferSnapshot? Archive,
     bool GamesIncomplete = false, string? ArchiveStatus = null, IReadOnlyList<ItchUpdateCheckRow>? ItchChecks = null);
 
-public sealed class DownloadUpdatesViewModel : ViewModelBase
+public sealed partial class DownloadUpdatesViewModel : ViewModelBase
 {
-    private readonly Func<CancellationToken, Task<DownloadUpdateCheck>> _check;
+    private readonly Func<IProgress<DownloadUpdateProgress>, CancellationToken, Task<DownloadUpdateCheck>> _check;
     private readonly Func<DownloadUpdateCheck, IReadOnlyList<Row>, CancellationToken, Task<int>> _queue;
+    private readonly TimeProvider _clock;
     private DownloadUpdateCheck? _result;
     private IReadOnlyList<Row> _games = [], _archive = [];
     private string _status = string.Empty, _archiveStatus = string.Empty;
-    private bool _changingSelection;
+    private bool _changingSelection, _closed;
 
-    internal DownloadUpdatesViewModel(Func<CancellationToken, Task<DownloadUpdateCheck>> check,
-        Func<DownloadUpdateCheck, IReadOnlyList<Row>, CancellationToken, Task<int>> queue)
+    internal DownloadUpdatesViewModel(Func<IProgress<DownloadUpdateProgress>, CancellationToken, Task<DownloadUpdateCheck>> check,
+        Func<DownloadUpdateCheck, IReadOnlyList<Row>, CancellationToken, Task<int>> queue, TimeProvider? clock = null)
     {
         _check = check;
         _queue = queue;
-        Check = new AsyncRelayCommand(CheckAsync, () => !Busy);
+        _clock = clock ?? TimeProvider.System;
+        Check = new AsyncRelayCommand(CheckAsync, () => !_closed && !Busy);
         QueueSelected = new AsyncRelayCommand(ct => EnqueueAsync(GameRows.Concat(ArchiveRows).Where(row => row.Marked).ToArray(), ct),
-            () => !Busy && SelectedCount != 0);
+            () => !_closed && !Busy && SelectedCount != 0);
         SelectAll = new RelayCommand(() => Mark(GameRows.Concat(ArchiveRows), true),
             () => !Busy && SelectedCount < GameRows.Count(row => row.CanQueue) + ArchiveRows.Count);
-        Cancel = new RelayCommand(() => { Check.Cancel(); QueueSelected.Cancel(); }, () => Busy);
+        Cancel = new RelayCommand(CancelWork, () => Busy);
         foreach (var command in Commands)
             command.PropertyChanged += (_, change) =>
             {
@@ -50,6 +53,7 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
     public IRelayCommand SelectAll { get; }
     public IRelayCommand Cancel { get; }
     public bool Busy => Commands.Any(command => command.IsRunning);
+    public bool IsQueueing => QueueSelected.IsRunning;
     public IReadOnlyList<Row> GameRows { get => _games; private set => SetProperty(ref _games, value); }
     public IReadOnlyList<Row> ArchiveRows { get => _archive; private set => SetProperty(ref _archive, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
@@ -81,15 +85,25 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
 
     private async Task CheckAsync(CancellationToken ct)
     {
-        Status = GogArchiveStrings.Get("Updates.Checking", "Checking for updates…");
+        if (_closed)
+            return;
+        Status = string.Empty;
         ArchiveStatus = string.Empty;
         _result = null;
         GameRows = [];
         ArchiveRows = [];
+        var progress = StartSearchProgress(ct);
         try
         {
-            _result = await _check(ct);
+            await Dispatcher.Yield(DispatcherPriority.Background);
             ct.ThrowIfCancellationRequested();
+            var result = await _check(progress, ct);
+            ct.ThrowIfCancellationRequested();
+            progress.Report(new(DownloadUpdatePhase.Results));
+            RefreshSearchProgress();
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            ct.ThrowIfCancellationRequested();
+            _result = result;
             var itchChecks = _result.ItchChecks ?? [];
             GameRows = _result.Games.Select(offer => new Row(offer.Title, offer.Store == DownloadStore.Gog ? "GOG" : "Epic Games",
                 Refresh, game: offer)).Concat(itchChecks.Where(check => check.Result.State != ItchUpdateState.Current)
@@ -118,10 +132,26 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
         }
         finally
         {
+            if (ReferenceEquals(_checkProgress, progress))
+                StopSearchProgress();
             OnPropertyChanged(nameof(CanSelectGames));
             OnPropertyChanged(nameof(HasArchiveUpdates));
             Refresh();
         }
+    }
+
+    internal void Close()
+    {
+        _closed = true;
+        CancelWork();
+        Refresh();
+    }
+
+    private void CancelWork()
+    {
+        StopSearchProgress();
+        Check.Cancel();
+        QueueSelected.Cancel();
     }
 
     private static string ItchDetails(ItchUpdateResult result)
@@ -151,6 +181,7 @@ public sealed class DownloadUpdatesViewModel : ViewModelBase
         if (_changingSelection)
             return;
         OnPropertyChanged(nameof(Busy));
+        OnPropertyChanged(nameof(IsQueueing));
         OnPropertyChanged(nameof(AllGamesMarked));
         OnPropertyChanged(nameof(AllArchiveMarked));
         OnPropertyChanged(nameof(SelectedCount));

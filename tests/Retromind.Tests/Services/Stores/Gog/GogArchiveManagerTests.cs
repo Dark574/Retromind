@@ -1,4 +1,5 @@
 using System.Globalization;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
@@ -160,7 +161,7 @@ public sealed class GogArchiveManagerTests
         manager.ToggleQueuePause();
         try
         {
-            var vm = new DownloadUpdatesViewModel(async ct =>
+            var vm = new DownloadUpdatesViewModel(async (_, ct) =>
             {
                 var overview = await context.Store.LoadOverviewAsync(context.Settings, ct);
                 var comparison = await api.Inventory.CompareArchiveAsync(context.Store, context.Settings, overview, ct: ct);
@@ -188,7 +189,8 @@ public sealed class GogArchiveManagerTests
                 }
                 return added + manager.EnqueueArchives(jobs.Select(item => item.Download), games);
             });
-            await vm.Check.ExecuteAsync(null);
+            AvaloniaTestDispatcher.EnsureStarted();
+            await UiThreadHelper.InvokeAsync(() => vm.Check.ExecuteAsync(null));
             Assert.Equal(0, vm.SelectedCount);
             Assert.False(vm.QueueSelected.CanExecute(null));
             vm.GameRows[0].Marked = true;

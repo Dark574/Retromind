@@ -91,6 +91,7 @@ public sealed partial class GogArchiveInventory
         private readonly List<GogArchiveVariantComparison> _results = [];
         private int _libraryRequests, _ownershipRequests, _productRequests, _downlinks, _checksumRequests;
         private int _processed, _total;
+        private string? _currentProductTitle;
         private long _lastReport;
         private bool _partial;
         private object _generation = account.Generation;
@@ -117,8 +118,10 @@ public sealed partial class GogArchiveInventory
             {
                 var games = await library.GetOwnedGamesAsync(session, ct, () => { _libraryRequests++; Report(); }, refresh: true)
                     .ConfigureAwait(false);
+                var token = await TokenAsync().ConfigureAwait(false);
                 _ownershipRequests++;
-                owned = await installer.ReadOwnedProductIdsAsync(await TokenAsync().ConfigureAwait(false), ct,
+                Report();
+                owned = await installer.ReadOwnedProductIdsAsync(token, ct,
                     requireOwnedList: true, metadataOnly: true).ConfigureAwait(false);
                 titles = games.Where(game => GogInstallService.IsArchiveProductId(game.StoreGameId))
                     .ToDictionary(game => game.StoreGameId, game => game.Title, StringComparer.Ordinal);
@@ -137,12 +140,12 @@ public sealed partial class GogArchiveInventory
                 assigned.GetValueOrDefault(id)?.BaseProductId) : assigned.Values.Select(entry => entry.BaseProductId);
             foreach (var id in inspected.Concat(parentIds.OfType<string>())
                 .Distinct(StringComparer.Ordinal).Where(owned.Contains).Order(StringComparer.Ordinal))
-                if (await ProductAsync(id).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
+                if (await ProductAsync(id, TitleFor(id)).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
                     titles[id] = data.Title;
 
             foreach (var parent in _products.Values.Where(data => data?.BaseProductId != null)
                 .Select(data => data!.BaseProductId!).Where(owned.Contains).Distinct(StringComparer.Ordinal).ToArray())
-                if (await ProductAsync(parent).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
+                if (await ProductAsync(parent, TitleFor(parent)).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
                     titles[parent] = data.Title;
 
             if (onlySelected && extraProductId != null && _products.GetValueOrDefault(extraProductId) is { } selected)
@@ -151,7 +154,7 @@ public sealed partial class GogArchiveInventory
                     if (selected.DlcTitles?.GetValueOrDefault(child) is { } title &&
                         GogArchiveProduct.IsKnownTitle(child, title))
                         titles[child] = title;
-                    else if (!titles.ContainsKey(child) && await ProductAsync(child).ConfigureAwait(false) is { } detail)
+                    else if (!titles.ContainsKey(child) && await ProductAsync(child, TitleFor(child)).ConfigureAwait(false) is { } detail)
                         titles[child] = detail.Title;
                 }
 
@@ -163,6 +166,8 @@ public sealed partial class GogArchiveInventory
 
             foreach (var id in inspected.Order(StringComparer.Ordinal))
             {
+                _currentProductTitle = TitleFor(id);
+                Report();
                 var assignment = assigned.GetValueOrDefault(id);
                 var history = receipts[id].ToArray();
                 var candidates = parents[id].Distinct(StringComparer.Ordinal).ToArray();
@@ -182,7 +187,6 @@ public sealed partial class GogArchiveInventory
                     await CompareProductAsync(id, assignment, candidates.SingleOrDefault(), metadata, history,
                         extraProductId == id, includeCurrentDownload).ConfigureAwait(false);
                 _processed++;
-                Report();
             }
 
             var products = owned.Select(id => new GogArchiveProduct(id, titles.GetValueOrDefault(id) ?? $"GOG {id}",
@@ -192,9 +196,11 @@ public sealed partial class GogArchiveInventory
                     [] => known.GetValueOrDefault(id)?.BaseProductId,
                     _ => null
                 })).ToArray();
-            Report(force: true);
+            _currentProductTitle = null;
             return Finish(_partial ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete,
                 products: products, variants: _results.ToArray());
+
+            string TitleFor(string id) => titles.GetValueOrDefault(id) ?? assigned.GetValueOrDefault(id)?.ProductTitle ?? $"GOG {id}";
         }
 
         private async Task CompareProductAsync(string id, GogArchiveAssignment? assignment, string? parent,
@@ -310,7 +316,7 @@ public sealed partial class GogArchiveInventory
                 _results.Add(new(id, platform, language, status));
         }
 
-        private async Task<GogInstallService.ArchiveProductMetadata?> ProductAsync(string id)
+        private async Task<GogInstallService.ArchiveProductMetadata?> ProductAsync(string id, string title)
         {
             if (_products.TryGetValue(id, out var cached))
                 return cached;
@@ -318,8 +324,10 @@ public sealed partial class GogArchiveInventory
             try
             {
                 var token = await TokenAsync().ConfigureAwait(false);
+                var firstProduct = _currentProductTitle == null;
+                _currentProductTitle = title;
                 _productRequests++;
-                Report();
+                Report(force: firstProduct);
                 result = await installer.ReadArchiveProductAsync(id, token, ct, metadataOnly: true).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsComparisonMetadataError(ex, ct) && !IsAccessDenied(ex) && ex is not GogArchiveRateLimit)
@@ -372,12 +380,17 @@ public sealed partial class GogArchiveInventory
             if (progress == null || !force && _clock.ElapsedMilliseconds - _lastReport < 120)
                 return;
             _lastReport = _clock.ElapsedMilliseconds;
-            progress.Report(new(_processed, _total, _libraryRequests + _ownershipRequests + _productRequests + _downlinks + _checksumRequests));
+            progress.Report(new(_processed, _total, _libraryRequests + _ownershipRequests + _productRequests + _downlinks + _checksumRequests,
+                _currentProductTitle));
         }
 
         internal GogArchiveComparison Finish(GogArchiveComparisonStatus status, DateTimeOffset? retry = null,
-            IReadOnlyList<GogArchiveProduct>? products = null, IReadOnlyList<GogArchiveVariantComparison>? variants = null) =>
-            new(status, _generation, products ?? [], variants ?? [], new(_libraryRequests, _ownershipRequests, _productRequests,
+            IReadOnlyList<GogArchiveProduct>? products = null, IReadOnlyList<GogArchiveVariantComparison>? variants = null)
+        {
+            if (!ct.IsCancellationRequested)
+                Report(force: true);
+            return new(status, _generation, products ?? [], variants ?? [], new(_libraryRequests, _ownershipRequests, _productRequests,
                 _downlinks, _checksumRequests, _clock.Elapsed), retry);
+        }
     }
 }
