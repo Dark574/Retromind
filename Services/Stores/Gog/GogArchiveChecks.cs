@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Services.Stores;
+using static Retromind.Helpers.LinuxFileSystemHelper;
+
+namespace Retromind.Services.Stores.Gog;
+
+// These records are presentation data. In particular, they contain neither download plans nor cleanup proofs.
+internal sealed record GogArchiveCheckBinding(string ArchiveId, EntryIdentity Directory, ulong? Mount, string Boot);
+internal sealed record GogArchiveCheckPart(string Name, FileStamp? Stamp, GogArchiveIntegrityFinding Finding);
+internal sealed record GogArchiveContentObservation(string ProductId, string Generation, string ReceiptKey,
+    EntryIdentity? Directory, DateTimeOffset AttemptedAt, DateTimeOffset? SucceededAt, GogArchiveCheckPart[] Parts,
+    GogArchiveIntegrityStatus Status);
+internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPlatform? Platform, string? Language,
+    string? GroupId, string? Version, string? Revision, string Basis, string[] Generations, string? MatchingGeneration,
+    GogArchiveUpdateStatus Status, DateTimeOffset AttemptedAt, DateTimeOffset? SucceededAt);
+internal sealed record GogArchiveLocalDirectory(FileStamp? Stamp, string Scope, string[] Products, Dictionary<string, FileStamp?> Files);
+internal sealed record GogArchiveLocalObservation(GogArchiveCheckBinding Binding, DateTimeOffset CheckedAt,
+    GogArchiveLocalStatus Status, string[] Products, Dictionary<string, GogArchiveLocalDirectory> Directories,
+    GogArchiveLocalFinding[] Findings);
+internal sealed record GogArchiveLocalHistory(DateTimeOffset AttemptedAt, GogArchiveLocalStatus Status,
+    DateTimeOffset? CompletedAt, GogArchiveLocalObservation? Observation);
+internal sealed record GogArchiveCheckShard(string? Account, GogArchiveCheckBinding? OfferBinding,
+    GogArchiveOfferObservation[] Offers, GogArchiveCheckBinding? ContentBinding, GogArchiveContentObservation[] Content);
+internal sealed record GogArchiveCheckSnapshot(GogArchiveLocalHistory? Local, GogArchiveCheckShard[] Shards)
+{
+    internal static readonly GogArchiveCheckSnapshot Empty = new(null, []);
+}
+
+// Separate from both the archive and the queue. A scan writes one local snapshot. On-demand results
+// touch only the product buckets involved in that run. Each document is independently replaceable.
+internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublish = null)
+{
+    private const int BucketCount = 16;
+    private const int MaximumBytes = 16 * 1024 * 1024;
+    private readonly object _gate = new();
+    private readonly string _root = Path.Combine(dataRoot, "State", "GogArchiveChecks");
+
+    private sealed record Document<T>(int Version, T Data);
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    internal Task<GogArchiveCheckSnapshot> ReadAsync(GogArchiveTarget target, CancellationToken ct) =>
+        Task.Run(() =>
+        {
+            if (!target.IsConfirmed)
+                return GogArchiveCheckSnapshot.Empty;
+            lock (_gate)
+            {
+                var directory = DirectoryFor(target);
+                var local = ReadLocal(directory);
+                var shards = new List<GogArchiveCheckShard>();
+                for (var index = 0; index < BucketCount; index++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (ReadShard(directory, $"products-{index:X}") is { } shard)
+                        shards.Add(shard);
+                }
+                return new(local, shards.ToArray());
+            }
+        }, ct);
+
+    internal void RecordLocal(GogArchiveLocalCheck result)
+    {
+        if (!result.Target.IsConfirmed || result.Status == GogArchiveLocalStatus.Running)
+            return;
+        lock (_gate)
+        {
+            var directory = DirectoryFor(result.Target);
+            try
+            {
+                using var lease = Lease(directory);
+                var prior = ReadLocal(directory);
+                if (prior?.AttemptedAt > result.CheckedAt)
+                    return;
+                Write(directory, "local", new GogArchiveLocalHistory(result.CheckedAt, result.Status,
+                    result.Status == GogArchiveLocalStatus.Complete ? result.CheckedAt : prior?.CompletedAt,
+                    result.Observation ?? prior?.Observation));
+            }
+            catch (Exception ex) when (IsCacheError(ex)) { }
+        }
+    }
+
+    internal void RecordOffers(GogArchiveTarget target, GogArchiveCheckBinding binding, string account,
+        IEnumerable<GogArchiveOfferObservation> observations)
+    {
+        UpdateBuckets(target, observations, row => row.ProductId, (prior, rows) =>
+        {
+            var previous = prior.Account == account && prior.OfferBinding == binding ? prior.Offers : [];
+            var byVariant = previous.ToDictionary(OfferKey);
+            foreach (var row in rows)
+            {
+                var key = OfferKey(row);
+                var old = byVariant.GetValueOrDefault(key);
+                if (old?.AttemptedAt > row.AttemptedAt)
+                    continue;
+                byVariant[key] = row with { SucceededAt = row.SucceededAt ?? old?.SucceededAt };
+            }
+            return prior with { Account = account, OfferBinding = binding, Offers = byVariant.Values.ToArray() };
+        });
+
+        static (string, GogInstallPlatform?, string?) OfferKey(GogArchiveOfferObservation row) =>
+            (row.ProductId, row.Platform, row.Language);
+    }
+
+    internal Task RecordContentAsync(GogArchiveTarget target, GogArchiveCheckBinding binding,
+        IReadOnlyList<GogArchiveContentObservation> observations) => Task.Run(() =>
+        UpdateBuckets(target, observations, row => row.ProductId, (prior, rows) =>
+        {
+            var previous = prior.ContentBinding == binding ? prior.Content : [];
+            var byGeneration = previous.ToDictionary(row => (row.ProductId, row.Generation));
+            foreach (var row in rows)
+            {
+                var key = (row.ProductId, row.Generation);
+                var old = byGeneration.GetValueOrDefault(key);
+                if (old?.AttemptedAt > row.AttemptedAt)
+                    continue;
+                byGeneration[key] = row with { SucceededAt = row.SucceededAt ?? old?.SucceededAt };
+            }
+            return prior with { ContentBinding = binding, Content = byGeneration.Values.ToArray() };
+        }));
+
+    private void UpdateBuckets<T>(GogArchiveTarget target, IEnumerable<T> observations, Func<T, string> product,
+        Func<GogArchiveCheckShard, IEnumerable<T>, GogArchiveCheckShard> update)
+    {
+        if (!target.IsConfirmed)
+            return;
+        lock (_gate)
+        {
+            var directory = DirectoryFor(target);
+            var groups = observations.GroupBy(row => Bucket(product(row))).ToArray();
+            if (groups.Length == 0)
+                return;
+            try
+            {
+                using var lease = Lease(directory);
+                foreach (var bucket in groups)
+                {
+                    var name = $"products-{bucket.Key:X}";
+                    var prior = ReadShard(directory, name) ?? new(null, null, [], null, []);
+                    Write(directory, name, update(prior, bucket));
+                }
+            }
+            catch (Exception ex) when (IsCacheError(ex)) { }
+        }
+    }
+
+    private static FileStream Lease(string path)
+    {
+        var directory = StoreDirectoryDeletionHelper.PrepareDirectory(path);
+        var file = Path.Combine(path, "write.lock");
+        var entry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, file, singleLink: true);
+        return OpenRegularFile(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, entry, out _, exclusiveLease: true);
+    }
+
+    private string DirectoryFor(GogArchiveTarget target) => Path.Combine(_root, GogArchiveImportCheckpoint.Hash(target.Identity!));
+
+    private static int Bucket(string product)
+    {
+        uint hash = 0;
+        foreach (var digit in product)
+            hash = unchecked(hash * 31 + digit);
+        return (int)(hash % BucketCount);
+    }
+
+    private static GogArchiveLocalHistory? ReadLocal(string path)
+    {
+        var local = Read<GogArchiveLocalHistory>(path, "local");
+        if (local == null || !Enum.IsDefined(local.Status))
+            return null;
+        if (local.Observation is { } existing && (existing.Binding == null || existing.Products == null || existing.Directories == null ||
+            existing.Findings == null || existing.Findings.Any(row => row?.Path == null)))
+            return null;
+        return local;
+    }
+
+    private static GogArchiveCheckShard? ReadShard(string path, string name)
+    {
+        var shard = Read<GogArchiveCheckShard>(path, name);
+        if (shard is not { Offers: not null, Content: not null })
+            return null;
+        return shard with
+        {
+            Offers = shard.Offers.Where(row => row is { ProductId: not null, Generations: not null } && Enum.IsDefined(row.Status))
+                .DistinctBy(row => (row.ProductId, row.Platform, row.Language)).ToArray(),
+            Content = shard.Content.Where(row => row is { ProductId: not null, Generation: not null, Parts: not null } &&
+                    Enum.IsDefined(row.Status) && row.Parts.All(part => part?.Name != null && Enum.IsDefined(part.Finding)))
+                .DistinctBy(row => (row.ProductId, row.Generation)).ToArray()
+        };
+    }
+
+    private static T? Read<T>(string path, string name) where T : class
+    {
+        try
+        {
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(path);
+            var file = Path.Combine(path, name + ".json");
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, file, singleLink: true) is not { } entry)
+                return null;
+            using var stream = OpenRegularFile(file, FileMode.Open, FileAccess.Read, entry);
+            var length = stream.Length;
+            if (length <= 0 || length > MaximumBytes)
+                return null;
+            var bytes = new byte[(int)length];
+            stream.ReadExactly(bytes);
+            return stream.ReadByte() == -1 && JsonSerializer.Deserialize<Document<T>>(bytes, Json) is { Version: 1 } doc
+                ? doc.Data : null;
+        }
+        catch (Exception ex) when (IsCacheError(ex)) { return null; }
+    }
+
+    private void Write<T>(string path, string name, T data)
+    {
+        try
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document<T>(1, data), Json);
+            if (bytes.Length > MaximumBytes)
+                return;
+            var directory = StoreDirectoryDeletionHelper.PrepareDirectory(path);
+            StoreDirectoryDeletionHelper.WriteRegularChildAtomically(directory, Path.Combine(path, name + ".json"), stream =>
+            {
+                stream.Write(bytes);
+                ((FileStream)stream).Flush(flushToDisk: true);
+                beforePublish?.Invoke();
+            }, singleLink: true);
+            using var handle = new DirectoryHandle(directory.Path, directory.Entry);
+            handle.Flush();
+        }
+        catch (Exception ex) when (IsCacheError(ex)) { }
+    }
+
+    private static bool IsCacheError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException;
+}

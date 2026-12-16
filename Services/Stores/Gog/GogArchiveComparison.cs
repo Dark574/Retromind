@@ -7,7 +7,7 @@ namespace Retromind.Services.Stores.Gog;
 internal enum GogArchiveUpdateStatus
 {
     Unchecked, Current, UpdateAvailable, Historical, NoInstallerProven, OfferWithoutReceipt, Unverifiable,
-    PossibleChange, Ambiguous, NotOffered, NotInAccount, NotRegistered, MetadataError
+    PossibleChange, Ambiguous, NotOffered, NotInAccount, NotRegistered, MetadataError, Stale
 }
 
 internal enum GogArchiveComparisonStatus { Complete, Partial, SignInRequired, AccessDenied, RateLimited, AccountChanged, ArchiveChanged, Unavailable }
@@ -20,7 +20,11 @@ internal sealed record GogArchiveUpdatePlan(string ArchiveId, string ProductId, 
     string? RelativeDirectory, GogArchiveOffer Offer, ImmutableArray<string> GenerationIds, GogArchivePlanKind Kind);
 
 internal sealed record GogArchiveVariantComparison(string ProductId, GogInstallPlatform? Platform, string? Language,
-    GogArchiveUpdateStatus Status, string? CurrentVersion = null, GogArchiveUpdatePlan? Plan = null);
+    GogArchiveUpdateStatus Status, string? CurrentVersion = null, GogArchiveUpdatePlan? Plan = null)
+{
+    internal GogArchiveOffer? ObservedOffer { get; init; }
+    internal string? MatchingGeneration { get; init; }
+}
 internal sealed record GogArchiveComparisonMetrics(int LibraryRequests, int OwnershipRequests, int ProductRequests,
     int DownlinkRequests, int ChecksumRequests, TimeSpan Elapsed)
 {
@@ -29,4 +33,7 @@ internal sealed record GogArchiveComparisonMetrics(int LibraryRequests, int Owne
 internal sealed record GogArchiveComparisonProgress(int ProductsCompared, int ProductsToCompare, int Requests, string? ProductTitle = null);
 internal sealed record GogArchiveComparison(GogArchiveComparisonStatus Status, object AccountGeneration,
     IReadOnlyList<GogArchiveProduct> AccountProducts, IReadOnlyList<GogArchiveVariantComparison> Variants,
-    GogArchiveComparisonMetrics Metrics, DateTimeOffset? RetryAt = null);
+    GogArchiveComparisonMetrics Metrics, DateTimeOffset? RetryAt = null)
+{
+    internal IReadOnlyList<GogArchiveVariantComparison>? ObservedVariants { get; init; }
+}

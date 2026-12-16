@@ -73,6 +73,7 @@ public sealed class LibraryHealthService
     private readonly string _libraryRoot;
     private readonly StringComparer _pathComparer;
     private readonly GogArchiveManifestStore _archive = new();
+    private readonly GogArchiveCheckStore? _checkStore;
     private readonly object _archiveCheckLock = new();
     private (GogArchiveLocalCheck? Latest, GogArchiveLocalCheck? Successful) _archiveChecks;
     private long _archiveCheckRun;
@@ -89,10 +90,11 @@ public sealed class LibraryHealthService
     {
     }
 
-    internal LibraryHealthService(string dataRoot, string libraryRoot)
+    internal LibraryHealthService(string dataRoot, string libraryRoot, GogArchiveCheckStore? checkStore = null)
     {
         _dataRoot = Path.GetFullPath(dataRoot);
         _libraryRoot = Path.GetFullPath(libraryRoot);
+        _checkStore = checkStore;
         _pathComparer = OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
@@ -117,7 +119,7 @@ public sealed class LibraryHealthService
         RunArchiveCheckAsync(settings, ct, () =>
         {
             var report = ScanCore(snapshot, ct);
-            var archive = _archive.CheckLocalInventory(settings, ct);
+            var archive = _archive.CheckLocalInventory(settings, ct, captureObservation: _checkStore != null);
             return (report with
             {
                 Archive = archive,
@@ -132,7 +134,7 @@ public sealed class LibraryHealthService
     internal Task<GogArchiveLocalCheck> CheckArchiveAsync(DownloadSettings settings, CancellationToken ct) =>
         RunArchiveCheckAsync(settings, ct, () =>
         {
-            var result = _archive.CheckLocalInventory(settings, ct);
+            var result = _archive.CheckLocalInventory(settings, ct, captureObservation: _checkStore != null);
             return (result, result);
         });
 
@@ -152,19 +154,33 @@ public sealed class LibraryHealthService
         {
             var (result, archive) = await Task.Run(scan, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            await RecordAsync(archive).ConfigureAwait(false);
             PublishArchiveCheck(run, archive);
             return result;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            PublishArchiveCheck(run, new(target, GogArchiveLocalStatus.Cancelled, DateTimeOffset.Now, []));
+            var attempt = new GogArchiveLocalCheck(target, GogArchiveLocalStatus.Cancelled, DateTimeOffset.Now, []);
+            await RecordAsync(attempt).ConfigureAwait(false);
+            PublishArchiveCheck(run, attempt);
             throw;
         }
         catch
         {
-            PublishArchiveCheck(run, new(target, GogArchiveLocalStatus.Unavailable, DateTimeOffset.Now, []));
+            var attempt = new GogArchiveLocalCheck(target, GogArchiveLocalStatus.Unavailable, DateTimeOffset.Now, []);
+            await RecordAsync(attempt).ConfigureAwait(false);
+            PublishArchiveCheck(run, attempt);
             throw;
         }
+
+        Task RecordAsync(GogArchiveLocalCheck result) => _checkStore == null ? Task.CompletedTask
+            : Task.Run(() =>
+            {
+                lock (_archiveCheckLock)
+                    if (run != _archiveCheckRun)
+                        return;
+                _checkStore.RecordLocal(result);
+            });
     }
 
     private void PublishArchiveCheck(long run, GogArchiveLocalCheck archive)

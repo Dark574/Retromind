@@ -1352,9 +1352,10 @@ or possibly changed installers and unrecorded candidates, including directories 
 Candidate findings respect the import assistant's file-level exclusions. Explicit installer bindings
 and package receipts take precedence, and the same safety checks apply to excluded filenames.
 The archive overview can start the same archive-only check on demand. The library health service shares
-the latest attempt and the last complete check with the overview for the session. The overview checks
-result validity against the observations it already loads and uses the existing import and verification
-flows for candidate actions. The local check makes no provider requests and hashes no installer files.
+the latest attempt and the last complete check with the overview. Explicit local checks record observations
+in the portable profile under `State/GogArchiveChecks`. The overview checks registered and previously
+observed scopes using file and directory metadata. It uses the existing import and verification flows
+for candidate actions. The local check makes no provider requests and hashes no installer files.
 See [archive status and filters](gog-provider.md#status-filters-and-local-check-results).
 
 The archive overview can run an explicitly started offline integrity check for the selected installer
@@ -1368,6 +1369,15 @@ it can update complete unshared sets using the observations from that check. The
 stamps under the archive lease and atomically writes each receipt. It preserves provider evidence and completed
 removal history, and revokes copied original approvals before recording new file identities.
 See the [GOG archive contracts and audit closeout](gog-provider.md#offline-installer-archive).
+
+The same profile state retains completed provider observations by product and variant and content
+observations by installer generation. A snapshot binds these observations to the confirmed archive
+identity and the observed mount. Provider results also bind to the account fingerprint and the
+relevant receipts. The configured GOG check interval limits how long a provider result is shown as
+current. The overview labels older or incompatible observations and does not request new provider
+data or read installer contents to restore these results. The independently replaceable profile
+documents contain display evidence only. Archive authorization, verification and recovery continue
+using their own current handles, package receipts and approval documents.
 
 ## Import and metadata flow
 - `ImportService`: recursive local file import with multi-disc grouping/labeling

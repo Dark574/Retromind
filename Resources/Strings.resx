@@ -4576,4 +4576,13 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
     <value>The package is already registered at this path or under a different association. Check the existing archive entry.</value>
   </data>
+  <data name="GogArchive.Update.Stale" xml:space="preserve"><value>Previous comparison is out of date</value></data>
+  <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Some local results are out of date.</value></data>
+  <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Local result out of date</value></data>
+  <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Contents not checked</value></data>
+  <data name="GogArchive.Manager.IntegrityStale" xml:space="preserve"><value>Previous content check is out of date</value></data>
+  <data name="GogArchive.Manager.CheckedAt" xml:space="preserve"><value>{0} · checked {1:g}</value></data>
+  <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Last successful check {0:g}</value></data>
+  <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Last successful comparison {0:g}</value></data>
+  <data name="GogArchive.Manager.PreviousOffer" xml:space="preserve"><value>Previous result: {0}</value></data>
 </root>

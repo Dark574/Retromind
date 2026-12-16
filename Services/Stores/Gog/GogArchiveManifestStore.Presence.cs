@@ -14,6 +14,8 @@ internal sealed record GogArchiveInstallerPresence(string ProductId, string Dire
     IReadOnlyList<string>? MissingParts = null, GogArchivePackageReceipt? Receipt = null)
 {
     internal IReadOnlyList<GogOriginalProtectionReason> ReceiptProtection { get; init; } = [];
+    internal IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp?>? CheckedParts { get; init; }
+    internal LinuxFileSystemHelper.EntryIdentity? CheckedDirectory { get; init; }
 }
 
 internal sealed class GogArchivePresence(GogArchiveOverview? overview, IEnumerable<GogArchiveInstallerPresence> sets)
@@ -27,6 +29,8 @@ internal sealed class GogArchivePresence(GogArchiveOverview? overview, IEnumerab
         manifest.ArchiveId == current.Manifest.ArchiveId && manifest.DirectoryIdentity == current.Manifest.DirectoryIdentity;
     internal bool AllComplete(string product) => _sets.Contains(product) &&
         _sets[product].All(set => set.State == GogArchivePresenceState.Complete);
+    internal IEnumerable<GogArchiveInstallerPresence> DocumentedSets => _sets.SelectMany(group => group)
+        .Where(set => set.Receipt != null);
 
     internal bool HasCompleteOffer(GogArchiveUpdatePlan plan)
     {
@@ -64,7 +68,8 @@ internal sealed partial class GogArchiveManifestStore
                     for (var index = start; index < result.Count; index++)
                         result[index] = result[index] with
                         {
-                            State = GogArchivePresenceState.Unassessable, MissingParts = null, ReceiptProtection = []
+                            State = GogArchivePresenceState.Unassessable, MissingParts = null, ReceiptProtection = [],
+                            CheckedParts = null, CheckedDirectory = null
                         };
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
@@ -141,6 +146,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             var missing = new List<string>();
             var protection = new List<GogOriginalProtectionReason>();
+            var observed = new Dictionary<string, LinuxFileSystemHelper.FileStamp?>(StringComparer.Ordinal);
             var different = false;
             var unsafeFile = HasPresenceIssue(receipt.SourceDirectory, receipt.Assignment.RelativePath) ||
                 receipt.IsFullyRemoved ||
@@ -153,7 +159,9 @@ internal sealed partial class GogArchiveManifestStore
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    if (source?.ObserveFile(part.RelativePath) is not { } actual)
+                    var stamp = source?.ObserveFile(part.RelativePath);
+                    observed.Add(part.RelativePath, stamp);
+                    if (stamp is not { } actual)
                         missing.Add(part.RelativePath);
                     else
                     {
@@ -173,7 +181,7 @@ internal sealed partial class GogArchiveManifestStore
                 missing.Count == receipt.Files.Length ? GogArchivePresenceState.Missing :
                 missing.Count != 0 || different ? GogArchivePresenceState.Incomplete :
                 receipt.HasRemoval ? GogArchivePresenceState.Unassessable : GogArchivePresenceState.Complete, missing)
-                with { ReceiptProtection = protection };
+                with { ReceiptProtection = protection, CheckedParts = observed, CheckedDirectory = source?.Identity };
         }
 
         bool HasPresenceIssue(string source, string assigned) => overview.Issues.Any(issue =>

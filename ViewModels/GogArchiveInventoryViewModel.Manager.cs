@@ -58,13 +58,15 @@ public sealed partial class GogArchiveInventoryViewModel
         GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.Unavailable;
     public int RegisteredArchiveProducts => _overview?.Manifest.Status == GogArchiveManifestStatus.Ready
         ? _overview.Manifest.Assignments.Length : 0;
-    public int KnownArchiveUpdates => DisplayedComparison?.Variants.Count(row => row.Status == GogArchiveUpdateStatus.UpdateAvailable) ?? 0;
+    public int KnownArchiveUpdates => _overviewProducts.SelectMany(row => row.Variants)
+        .Count(row => row.Status == GogArchiveUpdateStatus.UpdateAvailable);
     public int AffectedArchiveProducts => _overviewProducts.Count(row => row.Registered && HasAttention(row));
     public int UnassignedInstallerCount => UnassignedArchiveFindings.Count;
     public int ArchiveProblemCount => ArchiveProblems.Count;
     public int MatchingArchiveProducts => OverviewProducts.Count(row => row.Registered);
     public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts) + " · " +
-        (DisplayedComparison?.Variants.Count > 0
+        (_overviewProducts.Any(row => row.Variants.Any(variant =>
+                variant.Status is not (GogArchiveUpdateStatus.Unchecked or GogArchiveUpdateStatus.Stale)))
             ? Format("Manager.UpdatesKnown", "Known installer variant updates {0:N0}", KnownArchiveUpdates)
             : GogArchiveStrings.Get("Manager.UpdatesUnknown", "Installer variant updates not checked"));
     public string LocalTotals => LocalArchive != null || AffectedArchiveProducts != 0 || ArchiveProblemCount != 0
@@ -236,6 +238,8 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         _knownUpdates = snapshot;
         RebuildOverview();
+        if (_overview is { } overview && ConfirmedSelectionFor(Root) is { } settings)
+            _ = ReloadStoredChecksAsync(settings, overview, CancellationToken.None);
     }
 
     private void RefreshArchiveNavigation()
@@ -277,12 +281,15 @@ public sealed partial class GogArchiveInventoryViewModel
     private IEnumerable<GogArchiveLocalFinding> FindingsFor(OverviewProductRow row) => _localByProduct[row.Id];
 
     private string LocalState(OverviewProductRow row) => HasAttention(row) ? "Attention" :
+        _storedChecks.Local is { } stored
+            ? stored.Stale.Contains(row.Id) ? "Stale" : stored.Checked.Contains(row.Id) ? "Clear" : "Unknown" :
         LocalArchive?.Status == GogArchiveLocalStatus.Complete ? "Clear" : "Unknown";
 
     private string DescribeLocalState(OverviewProductRow row) => LocalState(row) switch
     {
         "Attention" => GogArchiveStrings.Attention,
         "Clear" => GogArchiveStrings.Get("Manager.LocalClear", "No local findings"),
+        "Stale" => GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date"),
         _ => GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown")
     };
 

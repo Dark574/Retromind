@@ -724,6 +724,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         private bool _initialized;
         internal GogArchiveInventory Inventory { get; }
         internal GogInstallService Installer { get; }
+        internal GogLibraryService Library { get; }
         internal GogAuthService Auth { get; }
         internal Dictionary<string, HttpStatusCode> Failures { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, Func<HttpResponseMessage>> Responses { get; } = new(StringComparer.Ordinal);
@@ -737,7 +738,7 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
         internal Action<HttpRequestMessage>? InspectRequest { get; set; }
         internal RecordingErrorService InventoryErrors { get; } = new();
 
-        internal Fixture(string[] owned, string[] games, bool signedIn = true)
+        internal Fixture(string[] owned, string[] games, bool signedIn = true, GogArchiveCheckStore? checkStore = null)
         {
             _owned = owned;
             _games = games;
@@ -745,7 +746,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             _client = new HttpClient(this, disposeHandler: false);
             Auth = new GogAuthService(_secrets, new GogOAuthClient(_client), new GogPkceService(), new RecordingErrorService());
             Installer = new GogInstallService(Auth, _client, _client, _client);
-            Inventory = new GogArchiveInventory(Auth, new GogLibraryService(Auth, _client), Installer, InventoryErrors);
+            Library = new GogLibraryService(Auth, _client);
+            Inventory = new GogArchiveInventory(Auth, Library, Installer, InventoryErrors) { CheckStore = checkStore };
         }
 
         internal async Task SignInAsync(string account = "primary")

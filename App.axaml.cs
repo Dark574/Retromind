@@ -300,7 +300,9 @@ public partial class App : Application
         services.AddSingleton<SoundEffectService>();
         services.AddSingleton<MediaDataService>();
         services.AddSingleton<MetadataBackupService>();
-        services.AddSingleton<LibraryHealthService>();
+        services.AddSingleton(provider => new GogArchiveCheckStore(AppPaths.DataRoot));
+        services.AddSingleton(provider => new LibraryHealthService(AppPaths.DataRoot, AppPaths.LibraryRoot,
+            provider.GetRequiredService<GogArchiveCheckStore>()));
         services.AddSingleton<IErrorService>(_ => new ErrorService(
             Path.Combine(AppPaths.DataRoot, "Logs", "Exceptions")));
         services.AddSingleton<FileManagementService>(provider => new FileManagementService(
@@ -378,7 +380,9 @@ public partial class App : Application
         services.AddSingleton<IGogAchievementsProgressService, GogAchievementsProgressService>();
         services.AddSingleton<GogLibraryService>();
         services.AddSingleton<GogInstallService>();
-        services.AddSingleton<GogArchiveInventory>();
+        services.AddSingleton(provider => new GogArchiveInventory(provider.GetRequiredService<GogAuthService>(),
+            provider.GetRequiredService<GogLibraryService>(), provider.GetRequiredService<GogInstallService>(),
+            provider.GetRequiredService<IErrorService>()) { CheckStore = provider.GetRequiredService<GogArchiveCheckStore>() });
         services.AddSingleton<GogLaunchDetectionService>();
         services.AddSingleton<GogInstallerProcessService>();
         services.AddSingleton(provider => new GogInstallerExecutionService(

@@ -46,20 +46,29 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveLocalCheck? LatestLocalAttempt => _lastLocalCheck is { } report &&
         ConfirmedSelectionFor(Root) is { } settings && report.Target == GogArchiveTarget.Capture(settings) ? report : null;
 
-    private GogArchiveLocalCheck? LocalArchive => !_localCheckStale &&
-        LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report ? report : null;
+    private GogArchiveLocalCheck? LocalArchive => _storedChecks.Local is { History.Observation: { } observed } stored &&
+        _overview?.CanCompare == true && ConfirmedSelectionFor(Root) is { } selection
+            ? new(GogArchiveTarget.Capture(selection), observed.Status, observed.CheckedAt, stored.Findings, observed.Products.Length)
+            : !_localCheckStale && LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report
+                ? report : null;
 
-    public bool HasLocalArchiveCheck => LatestLocalAttempt != null;
-    public string LocalArchiveSummary => _localCheckStale ? GogArchiveStrings.Get("Manager.LocalStale", "Local check is out of date. Run it again.") :
-        LatestLocalAttempt?.Status switch
+    public bool HasLocalArchiveCheck => LatestLocalAttempt != null || _storedChecks.Local != null;
+    public string LocalArchiveSummary => _localCheckStale
+        ? GogArchiveStrings.Get("Manager.LocalStale", "Local check is out of date. Run it again.")
+        : _storedChecks.Local?.HasStaleDirectories == true && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running
+        ? GogArchiveStrings.Get("Manager.LocalPartlyStale", "Some local results are out of date.") :
+        (LatestLocalAttempt?.Status ?? _storedChecks.Local?.History.Status) switch
         {
             GogArchiveLocalStatus.Complete => GogArchiveStrings.Get("Manager.LocalComplete", "Local archive check complete"),
             GogArchiveLocalStatus.Partial => GogArchiveStrings.Get("Manager.LocalPartial", "Local archive check partial"),
-            { } => GogArchiveStrings.DescribeLocalCheck(LatestLocalAttempt!),
+            { } status => GogArchiveStrings.DescribeLocalCheck(LatestLocalAttempt ??
+                new(new(null, null), status, _storedChecks.Local!.History.AttemptedAt, [])),
             _ => GogArchiveStrings.Get("Manager.LocalNotChecked", "Local archive not yet checked")
         };
     public string LocalArchiveDetails => LocalArchive is { } report ? GogArchiveStrings.DescribeLocalCheck(report) : LocalArchiveSummary;
-    public string LastSuccessfulLocalCheck => _lastSuccessfulLocalCheck is { } report &&
+    public string LastSuccessfulLocalCheck => _storedChecks.Local?.History.CompletedAt is { } stored
+        ? Format("Manager.LastLocalCheck", "Last complete check {0:g}", stored.ToLocalTime())
+        : _lastSuccessfulLocalCheck is { } report &&
         ConfirmedSelectionFor(Root) is { } settings && report.Target == GogArchiveTarget.Capture(settings) &&
         (_overview?.Manifest.DirectoryIdentity is not { } identity || report.Overview?.Manifest.DirectoryIdentity == identity)
             ? Format("Manager.LastLocalCheck", "Last complete check {0:g}", report.CheckedAt.ToLocalTime()) : string.Empty;
@@ -84,7 +93,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshLocalArchiveCheck()
     {
-        _localCheckStale = LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report &&
+        _localCheckStale = _storedChecks.Local == null &&
+            LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report &&
             (_localCheckInvalidated || report.Overview is { } observed && _archiveOverviewLoaded &&
                 (_overview == null || !observed.SameObservedMetadata(_overview)));
         OnPropertyChanged(nameof(HasLocalArchiveCheck));
@@ -97,7 +107,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void InvalidateLocalArchiveCheck()
     {
-        if (LocalArchive == null)
+        if (_inventory.CheckStore != null || LocalArchive == null)
             return;
         _localCheckInvalidated = true;
         RefreshLocalArchiveCheck();
@@ -119,6 +129,7 @@ public sealed partial class GogArchiveInventoryViewModel
         [AllFilter("Manager.AnyLocal", "All local statuses"),
             new("Attention", GogArchiveStrings.Attention),
             new("Clear", GogArchiveStrings.Get("Manager.LocalClear", "No local findings")),
+            new("Stale", GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date")),
             new("Unknown", GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown"))];
     public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
         .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
@@ -222,6 +233,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         var preview = settings == null ? null : readOnly ? await _manifestStore.PreviewReviewedCleanupAsync(settings, ct) :
             await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
+        var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, ct);
         if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root))
             return;
         var manifest = preview?.Overview.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
@@ -239,6 +251,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
         _overview = preview?.Overview;
+        _storedChecks = stored;
         OnPropertyChanged(nameof(CleanupNotice));
         OnPropertyChanged(nameof(InstallerPresence));
         _archiveOverviewLoaded = true;
@@ -296,6 +309,7 @@ public sealed partial class GogArchiveInventoryViewModel
             OverviewStatus = ComparisonName(sameAccount ? result.Status : GogArchiveComparisonStatus.AccountChanged);
             if (result.RetryAt is { } retry && sameAccount)
                 OverviewStatus += " · " + Format("ComparisonRetryAfter", "Retry after {0:g}", retry.ToLocalTime());
+            await ReloadStoredChecksAsync(settings, overview, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -322,11 +336,14 @@ public sealed partial class GogArchiveInventoryViewModel
             OverviewStatus = ComparisonName(GogArchiveComparisonStatus.AccountChanged);
         }
         RebuildOverview();
+        if (_overview is { } overview && ConfirmedSelectionFor(Root) is { } settings)
+            _ = ReloadStoredChecksAsync(settings, overview, CancellationToken.None);
     });
 
     private void ResetOverview()
     {
         _overview = null;
+        _storedChecks = StoredChecks.Empty;
         _checkedCleanup = null;
         _cleanupPreview = null;
         _cleanupFeedback = null;
@@ -356,6 +373,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var history = (_cleanupPreview?.Originals ?? []).Where(row => row.Key != null)
             .ToLookup(row => row.Key!.ProductId, StringComparer.Ordinal);
         var comparisons = (DisplayedComparison?.Variants ?? []).ToLookup(comparison => comparison.ProductId, StringComparer.Ordinal);
+        var accountChanged = !ReferenceEquals(_storedChecks.AccountGeneration, _inventory.ComparisonAccountGeneration);
         var issues = _overview?.Issues ?? [];
         var singleOwnerByPath = assignments.GroupBy(assignment => assignment.RelativePath, StringComparer.Ordinal)
             .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().ProductId, StringComparer.Ordinal);
@@ -384,22 +402,35 @@ public sealed partial class GogArchiveInventoryViewModel
             var parent = assignment != null ? assignment.BaseProductId : account[id].BaseProductId;
             var title = Title(id);
             var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
+            var stored = _storedChecks.Offers[id].ToDictionary(item => (item.Observation.Platform, item.Observation.Language),
+                item => accountChanged ? item with { Stale = true } : item);
             var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
             var productComparison = listed.GetValueOrDefault((null, null));
-            var variants = prior.Select(group => group.Key).Concat(listed.Keys).Distinct().Select(key =>
-                new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key) ?? productComparison, prior[key])).ToList();
+            var storedProduct = stored.GetValueOrDefault((null, null));
+            var variants = prior.Select(group => group.Key).Concat(listed.Keys).Concat(stored.Keys).Distinct().Select(key =>
+            {
+                var matching = stored.GetValueOrDefault(key);
+                var cached = storedProduct is { } product && (matching == null || product.Observation.AttemptedAt > matching.Observation.AttemptedAt)
+                    ? product with { Observation = product.Observation with
+                        { SucceededAt = product.Observation.SucceededAt ?? matching?.Observation.SucceededAt } }
+                    : matching;
+                return new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key) ?? productComparison, prior[key], cached);
+            }).ToList();
             var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id])
                 .Where(installer => installer.Receipt is { } receipt
                     ? _cleanupPreview?.RemovedGenerations.Contains(receipt.GenerationId) != true
                     : installer.Reference is not { } reference || _cleanupPreview?.RemovedOriginals.Contains(new(id, reference)) != true)
                 .ToArray();
+            foreach (var installer in installers)
+                if (installer.Receipt is { } receipt)
+                    installer.ContentCheck = StoredIntegrityText(receipt);
             var keys = variants.Select(variant => (variant.Platform, variant.Language)).ToHashSet();
             foreach (var set in installers.Where(set => !set.HasCompletedRemoval))
                 if (Enum.TryParse<GogInstallPlatform>(set.Platform, out var platform) && keys.Add((platform, set.Language)))
                     variants.Add(new(platform, set.Language, productComparison, []));
             if (variants.Count == 0)
                 variants.Add(new(null, null, null, []));
-            else if (variants.Any(variant => variant.Platform != null) && productComparison != null)
+            else if (variants.Any(variant => variant.Platform != null) && (productComparison != null || storedProduct != null))
                 variants.RemoveAll(variant => variant.Platform == null && variant.Language == null);
             var presence = InstallerPresence[id].ToArray();
             foreach (var installer in installers)
@@ -543,7 +574,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public sealed class OverviewVariantRow
     {
         internal OverviewVariantRow(GogInstallPlatform? platform, string? language, GogArchiveVariantComparison? comparison,
-            IEnumerable<GogArchivePackageReceipt> receipts)
+            IEnumerable<GogArchivePackageReceipt> receipts, StoredOffer? stored = null)
         {
             Platform = platform;
             Language = language;
@@ -553,14 +584,26 @@ public sealed partial class GogArchiveInventoryViewModel
                 { Evidence: GogArchiveReceiptEvidence.Provider, Origin: GogArchiveReceiptOrigin.Adopted or GogArchiveReceiptOrigin.Downloaded } checkedReceipt &&
                 checkedReceipt.Cleanup?.HasRemoval != true
                 ? checkedReceipt.VerifiedUtc : (DateTimeOffset?)null;
-            Status = comparison?.Status ?? GogArchiveUpdateStatus.Unchecked;
+            Status = comparison?.Status ?? (stored is { Stale: false } ? stored.Observation.Status :
+                stored != null ? GogArchiveUpdateStatus.Stale : GogArchiveUpdateStatus.Unchecked);
             Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
                 (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
             StatusLabel = StatusName(Status);
             Details = StatusLabel;
             if (comparison?.CurrentVersion is { Length: > 0 } current)
                 Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", current);
-            if (comparison == null && providerChecked is { } when)
+            if (stored is { Observation: { } observation } &&
+                (comparison == null || !stored.Stale && comparison.Status == observation.Status))
+            {
+                var name = stored.Stale ? Format("Manager.PreviousOffer", "Previous result: {0}", StatusName(observation.Status))
+                    : StatusName(observation.Status);
+                Details = Format("Manager.CheckedAt", "{0} · checked {1:g}", name, observation.AttemptedAt.ToLocalTime());
+                if (observation.Version is { Length: > 0 } version)
+                    Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", version);
+                if (observation.SucceededAt is { } success && success != observation.AttemptedAt)
+                    Details += " · " + Format("Manager.LastOfferSuccess", "Last successful comparison {0:g}", success.ToLocalTime());
+            }
+            else if (comparison == null && providerChecked is { } when)
                 Details += " · " + Format("Manager.ProviderEvidenceAt", "Provider evidence recorded {0:g}", when.ToLocalTime());
         }
 
@@ -605,6 +648,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public sealed class OverviewGenerationRow
     {
+        public string ContentCheck { get; internal set; } = string.Empty;
         internal OverviewGenerationRow(GogArchivePackageReceipt receipt)
         {
             Receipt = receipt;

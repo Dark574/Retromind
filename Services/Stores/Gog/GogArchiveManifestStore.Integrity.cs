@@ -17,7 +17,11 @@ internal sealed record GogArchiveIntegrityFile(string Product, string RelativePa
     string? Generation = null, string? Version = null, GogArchiveReceiptProblem? ReceiptProblem = null);
 internal sealed record GogArchiveIntegrityProgress(int CheckedFiles, int TotalFiles, long BytesRead);
 internal sealed record GogArchiveIntegrityResult(GogArchiveIntegrityStatus Status,
-    IReadOnlyList<GogArchiveIntegrityFile> Files, GogArchiveIntegrityProgress Progress, GogArchiveRebindingPlan? Rebinding = null);
+    IReadOnlyList<GogArchiveIntegrityFile> Files, GogArchiveIntegrityProgress Progress, GogArchiveRebindingPlan? Rebinding = null)
+{
+    internal GogArchiveCheckBinding? CheckBinding { get; init; }
+    internal IReadOnlyList<GogArchiveContentObservation> Observations { get; init; } = [];
+}
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -39,6 +43,7 @@ internal sealed partial class GogArchiveManifestStore
         var completed = 0;
         var total = 0;
         var reading = false;
+        GogArchiveCheckBinding? binding = null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -52,6 +57,7 @@ internal sealed partial class GogArchiveManifestStore
             }
             if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
                 return Result(GogArchiveIntegrityStatus.Unavailable);
+            binding = overview.CheckBinding;
 
             reading = true;
             var assignments = overview.Manifest.Assignments.Where(assignment =>
@@ -94,6 +100,7 @@ internal sealed partial class GogArchiveManifestStore
             var buffer = new byte[128 * 1024];
             var timer = Stopwatch.StartNew();
             var verified = new Dictionary<(string Directory, string Name), GogArchiveVerifiedPart>();
+            var observed = new List<(string Generation, LinuxFileSystemHelper.EntryIdentity? Directory, GogArchiveCheckPart Part)>();
 
             foreach (var file in files)
             {
@@ -143,6 +150,7 @@ internal sealed partial class GogArchiveManifestStore
                 foreach (var (receipt, part, removed) in file)
                 {
                     var finding = failure ?? ClassifyIntegrityFile(part, receipt.SourceIdentity, directoryIdentity, stamp, sha256, removed);
+                    observed.Add((receipt.GenerationId, directoryIdentity, new(part.RelativePath, stamp, finding)));
                     findings.Add(new(receipt.Assignment.ProductTitle ?? receipt.Assignment.ProductId, FromDirectory(source, name), finding,
                         receipt.GenerationId, receipt.VersionLabel));
                 }
@@ -157,6 +165,22 @@ internal sealed partial class GogArchiveManifestStore
                 recorded.Count != assignments.Length ||
                 findings.Any(file => file.Finding is GogArchiveIntegrityFinding.ReceiptIssue or GogArchiveIntegrityFinding.Unreadable);
             var result = Result(incomplete ? GogArchiveIntegrityStatus.Incomplete : GogArchiveIntegrityStatus.Complete);
+            var byGeneration = observed.ToLookup(entry => entry.Generation, StringComparer.Ordinal);
+            var checkedAt = DateTimeOffset.UtcNow;
+            result = result with { Observations = receipts.Select(receipt =>
+            {
+                var parts = byGeneration[receipt.GenerationId].ToArray();
+                var identities = parts.Select(entry => entry.Directory).Distinct().Take(2).ToArray();
+                var directory = identities.Length == 1 ? identities[0] : null;
+                var successful = directory != null && parts.Length == receipt.Files.Length &&
+                    parts.All(entry => entry.Part.Finding == GogArchiveIntegrityFinding.Match);
+                var status = directory == null || parts.Length != receipt.Files.Length ||
+                    parts.Any(entry => entry.Part.Finding == GogArchiveIntegrityFinding.Unreadable)
+                    ? GogArchiveIntegrityStatus.Incomplete : GogArchiveIntegrityStatus.Complete;
+                return new GogArchiveContentObservation(receipt.Assignment.ProductId, receipt.GenerationId,
+                    CheckReceiptKey(receipt), directory, checkedAt, successful ? checkedAt : null,
+                    parts.Select(entry => entry.Part).ToArray(), status);
+            }).ToArray() };
             return findings.Any(file => file.Finding == GogArchiveIntegrityFinding.IdentityChanged)
                 ? result with { Rebinding = PlanRebinding(archive, selection, overview, receipts, findings, verified, ct) }
                 : result;
@@ -179,7 +203,17 @@ internal sealed partial class GogArchiveManifestStore
             return Result(reading ? GogArchiveIntegrityStatus.Changed : GogArchiveIntegrityStatus.Unavailable);
         }
 
-        GogArchiveIntegrityResult Result(GogArchiveIntegrityStatus status) => new(status, findings, new(completed, total, bytes));
+        GogArchiveIntegrityResult Result(GogArchiveIntegrityStatus status)
+        {
+            var result = new GogArchiveIntegrityResult(status, findings, new(completed, total, bytes)) { CheckBinding = binding };
+            if (binding != null && expected != null)
+                result = result with
+                {
+                    Observations = [new(expected.Assignment.ProductId, expected.GenerationId, CheckReceiptKey(expected), null,
+                        DateTimeOffset.UtcNow, null, [], status)]
+                };
+            return result;
+        }
     }
 
     private static GogArchiveIntegrityFinding ClassifyIntegrityFile(GogArchiveReceiptPart part,

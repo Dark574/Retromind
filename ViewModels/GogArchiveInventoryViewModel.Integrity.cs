@@ -60,6 +60,7 @@ public sealed partial class GogArchiveInventoryViewModel
             return;
 
         var receipt = generation?.Receipt;
+        var observedBinding = _overview?.CheckBinding;
         var panel = new IntegrityPanel(_overview!.Manifest.ArchiveId!, receipt == null ? GogArchiveStrings.CheckAllIntegrity
             : Format("Integrity.Generation", "Installer check · {0} · {1} · {2}",
                 receipt.Assignment.ProductTitle ?? receipt.Assignment.ProductId, generation!.Version,
@@ -88,6 +89,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 : await _manifestStore.CheckGenerationIntegrityAsync(settings, receipt, progress, ct);
             if (!_disposed)
                 panel.Complete(result, Equals(settings, ConfirmedSelectionFor(Root)) ? result.Status : GogArchiveIntegrityStatus.Changed);
+            if (_inventory.CheckStore is { } store && (result.CheckBinding ?? observedBinding) is { } binding)
+            {
+                var observations = result.Observations;
+                if (observations.Count == 0 && receipt != null)
+                    observations = [new(receipt.Assignment.ProductId, receipt.GenerationId,
+                        GogArchiveManifestStore.CheckReceiptKey(receipt), null, DateTimeOffset.UtcNow, null, [], result.Status)];
+                await store.RecordContentAsync(GogArchiveTarget.Capture(settings), binding, observations);
+                if (!_disposed && _overview is { } overview && Equals(settings, ConfirmedSelectionFor(Root)))
+                    await ReloadStoredChecksAsync(settings, overview, CancellationToken.None);
+            }
         }
         finally
         {

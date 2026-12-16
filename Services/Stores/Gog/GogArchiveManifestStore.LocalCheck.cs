@@ -21,13 +21,16 @@ internal sealed record GogArchiveLocalSet(IReadOnlyList<string> Parts, bool HasE
 
 internal sealed record GogArchiveLocalCheck(GogArchiveTarget Target, GogArchiveLocalStatus Status,
     DateTimeOffset CheckedAt, IReadOnlyList<GogArchiveLocalFinding> Findings, int ProductCount = 0,
-    GogArchiveManifestStatus? ManifestStatus = null, GogArchiveOverview? Overview = null);
+    GogArchiveManifestStatus? ManifestStatus = null, GogArchiveOverview? Overview = null)
+{
+    internal GogArchiveLocalObservation? Observation { get; init; }
+}
 
 internal sealed partial class GogArchiveManifestStore
 {
     // Called by the library check on its background thread. Only the manifest and receipt
     // documents are opened for reading. Installer observations use handle-relative statx.
-    internal GogArchiveLocalCheck CheckLocalInventory(DownloadSettings selection, CancellationToken ct)
+    internal GogArchiveLocalCheck CheckLocalInventory(DownloadSettings selection, CancellationToken ct, bool captureObservation = false)
     {
         var target = GogArchiveTarget.Capture(selection);
         try
@@ -49,6 +52,7 @@ internal sealed partial class GogArchiveManifestStore
             var ignoredFiles = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
             var findings = new List<GogArchiveLocalFinding>();
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
+            var observedFiles = new Dictionary<string, Dictionary<string, LinuxFileSystemHelper.FileStamp?>>(StringComparer.Ordinal);
             var unreadable = new HashSet<string>(StringComparer.Ordinal);
             foreach (var issue in overview.Issues.Where(item => item.Problem != GogArchiveReceiptProblem.MissingDirectory))
                 AddUnreadable(issue.RelativePath);
@@ -116,6 +120,7 @@ internal sealed partial class GogArchiveManifestStore
                                     return Result(GogArchiveLocalStatus.Changed);
                                 if (ignoredHere?.Contains(name) == true)
                                     continue;
+                                Observe(path, name, stamp);
                                 candidates.Add(name, stamp.Value.Size);
                             }
                         }
@@ -215,10 +220,22 @@ internal sealed partial class GogArchiveManifestStore
             if (!WriterIdle(archive))
                 return Result(GogArchiveLocalStatus.Busy);
 
-            return Result(unreadable.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
+            var result = Result(unreadable.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
                 findings.DistinctBy(item => (item.Kind, item.Path, item.Assignment?.ProductId))
                     .OrderBy(item => item.Kind).ThenBy(item => item.Path, StringComparer.Ordinal).ToArray(),
                 overview.Manifest.Assignments.Length, observed: overview);
+            if (captureObservation && overview.CheckBinding is { } checkBinding)
+            {
+                var context = new LocalCheckScope(overview);
+                var observations = directories.Keys.Concat(assignments.Select(group => group.Key))
+                    .Concat(explicitlyBound.Select(group => group.Key)).Concat(receipts.Select(group => group.Key))
+                    .Distinct(StringComparer.Ordinal).ToDictionary(path => path, path => new GogArchiveLocalDirectory(
+                        directories.TryGetValue(path, out var stamp) ? stamp : null, context.Key(path), context.Products(path),
+                        observedFiles.GetValueOrDefault(path) ?? new(StringComparer.Ordinal)), StringComparer.Ordinal);
+                result = result with { Observation = new(checkBinding, result.CheckedAt, result.Status,
+                    overview.Manifest.Assignments.Select(assignment => assignment.ProductId).ToArray(), observations, result.Findings.ToArray()) };
+            }
+            return result;
 
             void CheckPart(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt, GogArchiveReceiptPart part)
             {
@@ -226,11 +243,13 @@ internal sealed partial class GogArchiveManifestStore
                 try
                 {
                     var entry = directory.ReadEntry(part.RelativePath, out var links);
+                    var current = entry is { IsRegularFile: true } && links == 1 && entry.Value.MountId == directory.Identity.MountId
+                        ? directory.ObserveFile(part.RelativePath) : null;
+                    Observe(receipt.SourceDirectory, part.RelativePath, current);
                     if (entry == null)
                         findings.Add(new(GogArchiveLocalFindingKind.MissingInstaller, relative, receipt.Assignment, part.Size));
                     else if (!entry.Value.IsRegularFile || links != 1 || entry.Value.MountId != directory.Identity.MountId ||
-                        directory.ObserveFile(part.RelativePath) is not { } current ||
-                        !part.RecordedFileIdentity.MatchesLocalObservation(current) ||
+                        current is not { } stamp || !part.RecordedFileIdentity.MatchesLocalObservation(stamp) ||
                         receipt.SourceIdentity is { } source && !GogArchiveRecordedFileStamp.SameLocalIdentity(source, directory.Identity))
                         findings.Add(new(GogArchiveLocalFindingKind.ChangedInstaller, relative, receipt.Assignment, part.Size));
                 }
@@ -248,6 +267,8 @@ internal sealed partial class GogArchiveManifestStore
                     var relative = FromDirectory(path, name);
                     try
                     {
+                        if (captureObservation)
+                            Observe(path, name, directory?.ObserveFile(name));
                         if (directory?.ReadEntry(name, out _) == null &&
                             (!removedOriginals.TryGetValue(new(assignment.ProductId, reference), out var files) ||
                                 directory != null && files.Any(file => directory.ReadEntry(file, out _) != null)))
@@ -255,6 +276,15 @@ internal sealed partial class GogArchiveManifestStore
                     }
                     catch (Exception ex) when (IsFileError(ex)) { AddUnreadable(relative); }
                 }
+            }
+
+            void Observe(string directory, string name, LinuxFileSystemHelper.FileStamp? stamp)
+            {
+                if (!captureObservation)
+                    return;
+                if (!observedFiles.TryGetValue(directory, out var files))
+                    observedFiles.Add(directory, files = new(StringComparer.Ordinal));
+                files[name] = stamp;
             }
 
             GogArchiveAssignment[] FindDirectoryScope(string path)

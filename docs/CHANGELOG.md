@@ -46,6 +46,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Keep GOG archive check results across restarts. See previous offer and content checks, and which local results became out of date after an archive change.
 - See which phase of the Download Manager’s update search is running, how many games or archive products have been checked, and how long the search has been waiting for progress.
 - Check and manually remove selected superseded GOG archive installers even when their historical receipts lack file permissions. Retromind checks both versions and keeps the replacement.
 - GOG archive updates can check the matching predecessor's files and show a dated file-permission observation in its installer details.

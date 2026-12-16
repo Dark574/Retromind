@@ -4578,4 +4578,13 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
     <value>Das Paket ist bereits an diesem Pfad oder mit einer anderen Zuordnung registriert. Prüfe den vorhandenen Archiveintrag.</value>
   </data>
+  <data name="GogArchive.Update.Stale" xml:space="preserve"><value>Früherer Abgleich ist veraltet</value></data>
+  <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Einige lokale Prüfergebnisse sind veraltet.</value></data>
+  <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Lokales Prüfergebnis veraltet</value></data>
+  <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Inhalt noch nicht geprüft</value></data>
+  <data name="GogArchive.Manager.IntegrityStale" xml:space="preserve"><value>Frühere Inhaltsprüfung ist veraltet</value></data>
+  <data name="GogArchive.Manager.CheckedAt" xml:space="preserve"><value>{0} · geprüft am {1:g}</value></data>
+  <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Letzte erfolgreiche Prüfung {0:g}</value></data>
+  <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Letzter erfolgreicher Abgleich {0:g}</value></data>
+  <data name="GogArchive.Manager.PreviousOffer" xml:space="preserve"><value>Früheres Ergebnis: {0}</value></data>
 </root>

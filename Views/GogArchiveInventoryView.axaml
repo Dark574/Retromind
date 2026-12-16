@@ -372,6 +372,8 @@
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Source}" TextTrimming="CharacterEllipsis"
                                                    ToolTip.Tip="{Binding SelectedOverviewGeneration.Source}" />
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Verification}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SelectedOverviewGeneration.ContentCheck}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding SelectedOverviewGeneration.ContentCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Management}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedOverviewGeneration.Management, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                         <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.ReceiptModeDetails}" TextWrapping="Wrap"

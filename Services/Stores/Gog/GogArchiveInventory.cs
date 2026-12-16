@@ -51,6 +51,8 @@ internal sealed record GogArchiveInventoryResult(GogArchiveReadStatus ReadStatus
 public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryService library, GogInstallService installer,
     IErrorService? errorService = null)
 {
+    internal GogArchiveCheckStore? CheckStore { get; init; }
+
     internal Task<GogArchiveInventoryResult> ScanAsync(DownloadSettings selection,
         IReadOnlyDictionary<string, string>? manualMappings = null,
         IProgress<GogArchiveInventoryProgress>? progress = null, CancellationToken ct = default,

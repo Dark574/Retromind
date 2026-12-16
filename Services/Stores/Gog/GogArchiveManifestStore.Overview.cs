@@ -17,6 +17,7 @@ internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
     IReadOnlyDictionary<string, GogArchiveDirectoryObservation> Directories,
     LinuxFileSystemHelper.FileStamp? ManifestStamp = null, bool RequiresRecovery = false)
 {
+    internal GogArchiveCheckBinding? CheckBinding { get; init; }
     internal bool CanCompare => !RequiresRecovery &&
         Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
     internal int ReceiptReads => Directories.Values.Sum(directory => directory.Metadata.Count);
@@ -59,7 +60,11 @@ internal sealed partial class GogArchiveManifestStore
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
         var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp,
-            checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct));
+            checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
+        {
+            CheckBinding = manifest.ArchiveId is { } id && ArchiveCheckBoot.Value is { } boot
+                ? new(id, archive.Directory.Identity, archive.Directory.ReadUniqueMountId(), boot) : null
+        };
         if (!result.CanCompare)
             return result;
 
