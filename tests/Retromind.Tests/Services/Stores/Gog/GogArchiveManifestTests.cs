@@ -455,6 +455,7 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
     internal sealed class OpenMonitor : IDisposable
     {
         private readonly int _fd = InotifyInit(0x80000); // IN_CLOEXEC
+        private readonly Dictionary<int, string> _paths = [];
 
         internal OpenMonitor(IEnumerable<string> paths)
         {
@@ -462,7 +463,12 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
             try
             {
                 foreach (var path in paths)
-                    Assert.True(InotifyWatch(_fd, path, 0x20) >= 0); // IN_OPEN
+                {
+                    // A close event between opens prevents inotify from coalescing repeated reads.
+                    var watch = InotifyWatch(_fd, path, 0x20 | 0x10); // IN_OPEN | IN_CLOSE_NOWRITE
+                    Assert.True(watch >= 0);
+                    _paths.Add(watch, path);
+                }
             }
             catch
             {
@@ -475,6 +481,25 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
         {
             var poll = new PollDescriptor { FileDescriptor = _fd, Events = 1 };
             return Poll(ref poll, 1, 0) switch { 0 => false, 1 => true, _ => throw new IOException("inotify poll failed") };
+        }
+
+        internal IReadOnlyDictionary<string, int> CountOpens()
+        {
+            var opens = _paths.Values.ToDictionary(path => path, _ => 0, StringComparer.Ordinal);
+            var buffer = new byte[4096];
+            while (HasActivity())
+            {
+                var length = (int)Read(_fd, buffer, (nuint)buffer.Length);
+                Assert.True(length > 0);
+                for (var offset = 0; offset < length; offset += 16 + BitConverter.ToInt32(buffer, offset + 12))
+                {
+                    var mask = BitConverter.ToUInt32(buffer, offset + 4);
+                    Assert.Equal(0U, mask & 0x4000); // IN_Q_OVERFLOW
+                    if ((mask & 0x20) != 0)
+                        opens[_paths[BitConverter.ToInt32(buffer, offset)]]++;
+                }
+            }
+            return opens;
         }
 
         public void Dispose() => Close(_fd);
@@ -498,5 +523,8 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
 
         [DllImport("libc", EntryPoint = "close")]
         private static extern int Close(int fd);
+
+        [DllImport("libc", EntryPoint = "read", SetLastError = true)]
+        private static extern nint Read(int fd, [Out] byte[] buffer, nuint count);
     }
 }

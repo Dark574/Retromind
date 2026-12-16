@@ -11,9 +11,11 @@ public partial class ConfirmView : Window
         InitializeComponent();
     }
 
-    internal void ShowDetails(IReadOnlyList<string> details)
+    internal void ShowDetails(IReadOnlyList<string> details, bool constrainWidth)
     {
         Width = 620;
+        if (constrainWidth)
+            SizeToContent = SizeToContent.Height;
         Message.MaxWidth = 580;
         DetailsList.ItemsSource = details;
         DetailsList.IsVisible = true;

@@ -294,26 +294,31 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
-    public async Task HistoricalPairRequiresCompletedCheckAndAnExplicitConfirmationInTheOverview()
+    public async Task HistoricalPairOffersRemovalBeforeAnyContentCheckAndRequiresConfirmation()
     {
         using var fixture = new Fixture(enableCleanup: false);
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
         var (old, replacement) = await PublishPair(fixture);
+        using var reads = new GogArchiveManifestTests.OpenMonitor(PartPaths(fixture, old).Concat(PartPaths(fixture, replacement)));
         string? confirmation = null;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
             message => { confirmation = message; return Task.FromResult(false); }, fixture.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.False(model.CanRemoveReviewedInstaller);
-        await model.CheckCleanup.ExecuteAsync(null);
-        Assert.Contains(GogArchiveStrings.Get("Cleanup.CheckedHistorical", ""), model.CleanupStatus);
         Assert.True(model.CanRemoveReviewedInstaller);
+        Assert.False(reads.HasActivity());
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
-        Assert.Contains(GogArchiveStrings.Get("Cleanup.CheckedConfirm", ""), confirmation);
+        Assert.False(reads.HasActivity());
+        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmRemoval", ""), confirmation);
+        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmVerification", ""), confirmation);
         Assert.Contains("Game 1446930743 · Windows · en · fixture-group", confirmation);
         Assert.Contains(old.VersionLabel!, confirmation);
         Assert.Contains(replacement.VersionLabel!, confirmation);
+        Assert.All(PartPaths(fixture, old), part => Assert.Contains(part, confirmation));
         Assert.All(PartPaths(fixture, old), part => Assert.True(File.Exists(part)));
+        await model.CheckCleanup.ExecuteAsync(null);
+        Assert.Contains(GogArchiveStrings.Get("Cleanup.CheckedHistorical", ""), model.CleanupStatus);
+        Assert.All(reads.CountOpens(), file => Assert.Equal(1, file.Value));
         Assert.Empty(api.RequestPaths);
     }
 

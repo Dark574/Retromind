@@ -210,12 +210,13 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     internal async Task<GogArchiveManualCleanupResult> RemoveReviewedInstallerAsync(DownloadSettings selection,
-        GogArchiveCleanupPreview preview, GogArchiveManualCleanupRow candidate, Func<bool> current, CancellationToken ct)
+        GogArchiveCleanupPreview preview, GogArchiveManualCleanupRow candidate, Func<bool> current, CancellationToken ct,
+        IProgress<long>? progress = null)
     {
         if (!preview.ManualRows.Contains(candidate))
             return new(GogArchiveCleanupRun.Protected, []);
         if (candidate.Previous != null && candidate.OriginalRevision == null)
-            return await RemoveReviewedFilesAsync(selection, preview, candidate, current, ct).ConfigureAwait(false);
+            return await RemoveReviewedFilesAsync(selection, preview, candidate, current, ct, progress: progress).ConfigureAwait(false);
 
         var status = await RunReviewedOriginalCleanupAsync(selection, candidate, current, ct).ConfigureAwait(false);
         var removed = status == GogArchiveCleanupRun.Finished
@@ -227,24 +228,28 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     internal Task<GogArchiveManualCleanupResult> RemoveCheckedGenerationAsync(DownloadSettings selection,
-        GogArchiveCleanupPreview preview, GogArchiveManualCleanupProof proof, Func<bool> current, CancellationToken ct)
+        GogArchiveCleanupPreview preview, GogArchiveManualCleanupProof proof, Func<bool> current, CancellationToken ct,
+        IProgress<long>? progress = null)
     {
         if (!ReferenceEquals(preview, proof.Preview))
             return Task.FromResult(new GogArchiveManualCleanupResult(GogArchiveCleanupRun.Protected, []));
-        return RemoveReviewedFilesAsync(selection, preview, proof.Candidate, current, ct, proof);
+        return RemoveReviewedFilesAsync(selection, preview, proof.Candidate, current, ct, proof, progress);
     }
 
     private Task<GogArchiveManualCleanupResult> RemoveReviewedFilesAsync(DownloadSettings selection,
         GogArchiveCleanupPreview preview, GogArchiveManualCleanupRow candidate, Func<bool> current, CancellationToken ct,
-        GogArchiveManualCleanupProof? proof = null) =>
+        GogArchiveManualCleanupProof? proof = null, IProgress<long>? progress = null) =>
         Task.Run(async () =>
         {
             var removed = new List<string>();
-            GogArchiveManualCleanupResult Result(GogArchiveCleanupRun status) => new(status, removed);
+            var bytes = 0L;
+            var lastProgress = Stopwatch.GetTimestamp();
+            GogArchiveManualCleanupResult Result(GogArchiveCleanupRun status) => new(status, removed, bytes, ct.IsCancellationRequested);
             if (candidate.Previous is not { } previous || !current() || ct.IsCancellationRequested)
                 return Result(GogArchiveCleanupRun.Protected);
 
-            var reviewedOriginal = proof != null && previous.Origin == GogArchiveReceiptOrigin.Adopted;
+            var reviewedPair = proof is { LegacyConfirmation: false };
+            var reviewedOriginal = reviewedPair && previous.Origin == GogArchiveReceiptOrigin.Adopted;
             OriginalCleanupInterruption? interrupt = null;
             string? interruptedArchive = null;
             var files = new List<(GogArchiveCleanupFile Part, FileStream Input)>();
@@ -262,7 +267,9 @@ internal sealed partial class GogArchiveManifestStore
                 var overview = preview.Overview with { Directories = directories };
                 var folder = candidate.Installer.Directory;
                 using var source = archive.OpenDirectory(folder);
-                if (source == null || source.ObserveDirectory() != candidate.Source || !MatchesOverview(archive, overview, ct))
+                if (source == null || source.ObserveDirectory() != candidate.Source ||
+                    selection.CleanupConsentFor(archive.Id) != preview.Consent || !MatchesOverview(archive, overview, ct) ||
+                    candidate.Files.Any(part => source.ObserveFile(part.Name) != part.Stamp))
                     return Result(GogArchiveCleanupRun.Protected);
                 LinuxFileSystemHelper.FileStamp? decisions = null, authority = null;
                 if (reviewedOriginal)
@@ -275,11 +282,12 @@ internal sealed partial class GogArchiveManifestStore
                     ActiveOriginalCleanup[archive.Id] = interrupt;
                     var decision = ReadDecisions(archive, out decisions, out authority)
                         .GetValueOrDefault(new(candidate.Assignment.ProductId, candidate.Installer));
-                    if (IsReviewProtectedByDecision(decision) || !SameDecision(decision, proof!.OriginalDecision))
+                    if (IsReviewProtectedByDecision(decision) || !SameDecision(decision, proof!.OriginalDecision) ||
+                        decisions != proof.DecisionsStamp || authority != proof.AuthorityStamp)
                         return Result(GogArchiveCleanupRun.Protected);
                 }
                 using var replacement = new HeldCleanupReplacement(archive, candidate.Replacement, canRebind: false, proof);
-                if (!await replacement.VerifyAsync(buffer, RequireCurrent, RequireRequested, checkpoint, ct).ConfigureAwait(false))
+                if (!await replacement.VerifyAsync(buffer, RequireCurrent, RequireRequested, checkpoint, ct, ReportBytes).ConfigureAwait(false))
                     return Result(GogArchiveCleanupRun.Protected);
 
                 foreach (var part in candidate.Files)
@@ -289,20 +297,24 @@ internal sealed partial class GogArchiveManifestStore
                         return Result(GogArchiveCleanupRun.Protected);
                     var input = source.OpenRegularFile(part.Name, FileMode.Open, FileAccess.Read, part.Stamp.Identity, out _);
                     files.Add((part, input));
-                    if (!await VerifyCleanupDigestsAsync(input, previous.Files.Single(file => file.RelativePath == part.Name),
-                            buffer, _ => RequireRequested(), ct).ConfigureAwait(false))
+                    if (source.ObserveOpenedFile(input) != part.Stamp ||
+                        !await VerifyCleanupDigestsAsync(input, previous.Files.Single(file => file.RelativePath == part.Name),
+                            buffer, ReportBytes, ct).ConfigureAwait(false))
                         return Result(GogArchiveCleanupRun.Protected);
+                    checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(folder, part.Name));
                 }
 
-                if (source.ObserveDirectory() != candidate.Source || !files.All(MatchesSource))
+                progress?.Report(bytes);
+                RequireCurrent();
+                var remaining = files.Select(file => file.Part.Name).ToHashSet(StringComparer.Ordinal);
+                if (source.ObserveDirectory() != candidate.Source || !files.All(MatchesSource) || !ScopeIsCurrent())
                     return Result(GogArchiveCleanupRun.Protected);
                 // Manual progress uses its own consent value. It never authorizes queue-driven removal.
                 var operation = Guid.NewGuid();
                 var state = new GogArchiveCleanupProgress(operation,
                     candidate.Replacement.GenerationId, operation, !reviewedOriginal && previous.Origin == GogArchiveReceiptOrigin.Adopted,
                     previous.Cleanup?.Steps ?? [], ReviewedOriginal: reviewedOriginal);
-                var remaining = files.Select(file => file.Part.Name).ToHashSet(StringComparer.Ordinal);
-                var pending = proof == null ? null : state.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending);
+                var pending = reviewedPair ? state.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending) : null;
                 foreach (var file in files.OrderBy(item => pending == null || item.Part.Name != previous.Files[pending.Index].RelativePath)
                     .ThenBy(item => item.Part.Name == candidate.Installer.FileName))
                 {
@@ -313,11 +325,7 @@ internal sealed partial class GogArchiveManifestStore
                         () => SaveStep(file.Part, GogArchiveCleanupStepState.Pending), () =>
                         {
                             RequireCurrent();
-                            if (!MatchesOverview(archive, overview, ct) || !replacement.IsCurrent() ||
-                                archive.FindDirectory(folder) != source.Identity ||
-                                reviewedOriginal && (!SameDecisionFiles(archive, decisions, authority) ||
-                                    !MatchesAdoptedParts(source, candidate.Installer,
-                                        candidate.Files.Where(part => remaining.Contains(part.Name)))))
+                            if (!ScopeIsCurrent())
                                 throw new CleanupStateException();
                             return MatchesSource(file) &&
                                 (proof == null || files.Where(part => remaining.Contains(part.Part.Name)).All(MatchesSource))
@@ -338,11 +346,25 @@ internal sealed partial class GogArchiveManifestStore
 
                 bool MatchesSource((GogArchiveCleanupFile Part, FileStream Input) file) =>
                     source.ObserveOpenedFile(file.Input) == file.Part.Stamp && source.ObserveFile(file.Part.Name) == file.Part.Stamp;
+                bool ScopeIsCurrent() => MatchesOverview(archive, overview, ct) && replacement.IsCurrent() &&
+                    archive.FindDirectory(folder) == source.Identity &&
+                    (!reviewedOriginal || SameDecisionFiles(archive, decisions, authority) &&
+                        MatchesAdoptedParts(source, candidate.Installer, candidate.Files.Where(part => remaining.Contains(part.Name))));
+                void ReportBytes(long count)
+                {
+                    bytes = StoreDiskSpaceHelper.SaturatingAdd(bytes, count);
+                    RequireRequested();
+                    if (progress != null && Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 125)
+                    {
+                        progress.Report(bytes);
+                        lastProgress = Stopwatch.GetTimestamp();
+                    }
+                }
                 void SaveStep(GogArchiveCleanupFile part, GogArchiveCleanupStepState step,
                     GogArchiveCleanupFailure failure = GogArchiveCleanupFailure.None)
                 {
                     var index = previous.Files.IndexOf(previous.Files.Single(file => file.RelativePath == part.Name));
-                    var reviewed = proof != null && step == GogArchiveCleanupStepState.Pending ? part.Stamp : (LinuxFileSystemHelper.FileStamp?)null;
+                    var reviewed = reviewedPair && step == GogArchiveCleanupStepState.Pending ? part.Stamp : (LinuxFileSystemHelper.FileStamp?)null;
                     state = state with { Steps = [.. state.Steps.Where(item => item.Index != index), new(index, step, failure, ReviewedStamp: reviewed)] };
                     previous = WriteCleanupProgress(archive, overview, directories, previous, state);
                 }

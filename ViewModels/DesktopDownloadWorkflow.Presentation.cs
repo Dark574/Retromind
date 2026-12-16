@@ -74,7 +74,8 @@ internal sealed partial class DesktopDownloadWorkflow
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
             profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: _archiveHealth,
-            confirmRemoval: message => DesktopDialogs.ShowConfirmAsync(dialog, message, preferCancel: true));
+            confirmRemoval: (message, files) => DesktopDialogs.ShowConfirmAsync(dialog, message, details: files,
+                preferCancel: true, constrainDetailsWidth: true));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>

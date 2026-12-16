@@ -252,7 +252,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
         SetLocalArchiveCheck(checks.Latest, successful: checks.Successful);
         _knownUpdates = offers;
-        if (!IsTargetLocked && IsArchiveHome && _checkedCleanup == null)
+        if (!IsTargetLocked && IsArchiveHome)
             await ReadOverviewAsync(settings, Root, ct, readOnly: true, observed: overview, onlyIfIdle: true);
         else if (_overview is { } current)
             await ReloadStoredChecksAsync(settings, current, ct);

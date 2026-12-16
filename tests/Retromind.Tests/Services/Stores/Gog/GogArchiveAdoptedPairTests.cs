@@ -261,11 +261,10 @@ public sealed partial class GogArchiveCleanupTests
             message => { confirmation = message; return Task.FromResult(false); }, fixture.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.False(model.CanRemoveReviewedInstaller);
-        await model.CheckCleanup.ExecuteAsync(null);
         Assert.True(model.CanRemoveReviewedInstaller);
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
-        Assert.Contains(GogArchiveStrings.Get("Cleanup.CheckedImportedConfirm", ""), confirmation);
+        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmImportedRemoval", ""), confirmation);
+        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmVerification", ""), confirmation);
         Assert.Contains("Project Zomboid · Linux · en", confirmation);
         Assert.Contains(old.VersionLabel!, confirmation);
         Assert.Contains(replacement.VersionLabel!, confirmation);

@@ -241,15 +241,16 @@ public sealed partial class GogArchiveCleanupTests
             return 0;
         }
         if (action != "remove") return 2;
-        var check = await store.CheckCleanupAsync(settings, preview, row);
-        Assert.Equal(GogArchiveCleanupStatus.Passed, check.Status);
-        Assert.Equal(old.Files.Sum(part => part.Size) + row.Replacement!.Files.Sum(part => part.Size), check.CheckedBytes);
+        var check = await store.PrepareCleanupAsync(settings, preview, row, default);
+        Assert.Equal(GogArchiveCleanupStatus.Pending, check.Status);
+        Assert.Equal(0, check.CheckedBytes);
         using var proof = Assert.IsType<GogArchiveManualCleanupProof>(check.ManualProof);
         Console.WriteLine("verified");
         if (Console.ReadLine() != "confirm removal") return 2;
         var result = await store.RemoveCheckedGenerationAsync(settings, preview, proof, () => true, default);
         Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
         Assert.Equal(old.Files.Length, result.Removed.Count);
+        Assert.Equal(old.Files.Sum(part => part.Size) + row.Replacement!.Files.Sum(part => part.Size), result.CheckedBytes);
         return 0;
     }
 }

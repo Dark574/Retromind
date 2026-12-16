@@ -228,6 +228,11 @@
                             <Button Content="{x:Static p:GogArchiveStrings.OriginalCancel}" Command="{Binding Cancel}"
                                     IsVisible="{Binding CanCancelApprovals}" />
                         </StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                              IsVisible="{Binding RemovalProgress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding RemovalProgress}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="{x:Static p:GogArchiveStrings.OriginalCancel}" Command="{Binding Cancel}" />
+                        </Grid>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />

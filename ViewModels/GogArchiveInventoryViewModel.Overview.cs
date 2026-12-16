@@ -236,7 +236,7 @@ public sealed partial class GogArchiveInventoryViewModel
             await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
         var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, ct);
         if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root) ||
-            onlyIfIdle && (IsTargetLocked || _checkedCleanup != null || !IsArchiveHome))
+            onlyIfIdle && (IsTargetLocked || !IsArchiveHome))
             return;
         var manifest = preview?.Overview.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
         if (_overview?.Manifest.ArchiveId != manifest.ArchiveId)
@@ -248,7 +248,6 @@ public sealed partial class GogArchiveInventoryViewModel
             _originalApprovals.Clear();
         }
         SetManifest(manifest, resetOverview: false);
-        ClearCheckedCleanup();
         _cleanupPreview = preview;
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
@@ -346,7 +345,6 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         _overview = null;
         _storedChecks = StoredChecks.Empty;
-        ClearCheckedCleanup();
         _cleanupPreview = null;
         _cleanupFeedback = null;
         _manualCleanupOutcome = null;
@@ -717,7 +715,8 @@ public sealed partial class GogArchiveInventoryViewModel
         internal GogArchiveManualCleanupRow? Manual { get; set; }
         internal IReadOnlyList<GogOriginalCleanupStatus> History { get; set; } = [];
         internal bool HasCompletedRemoval => Receipt?.IsFullyRemoved == true || History.Any(row => row.State == "Cleaned");
-        internal bool IsCleanupCandidate => Manual != null || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
+        private bool HasManualRemoval => Manual != null || Cleanup?.RemovalReplacement != null;
+        internal bool IsCleanupCandidate => HasManualRemoval || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
             History.Any(row => row.State == "Pending" && row.RetryRevision.HasValue);
         internal bool CleanupNeedsAttention => HasCompletedRemoval || Receipt?.RemovalHistory is { RemovedParts.IsEmpty: false } ||
             CanApproveRemoval(Cleanup) || HasInterruptedCleanup || ProtectionReasons.Any(reason => IsReceiptDifference(reason.Kind)) ||
@@ -803,12 +802,12 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 if (HasUncertainCleanup || HasCompletedRemoval)
                     return null;
-                if (Manual != null && History.All(row => row.State == "Waiting"))
+                if (HasManualRemoval && History.All(row => row.State == "Waiting"))
                     return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (History.Count > 0) return string.Join(Environment.NewLine, History.Select(row =>
                     GogArchiveStrings.Get("Original.Cleanup." + row.State, row.State) +
                     (row.Reason == null ? string.Empty : " · " + GogArchiveStrings.Get(row.Reason, row.Reason))).Distinct());
-                if (Manual != null) return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
+                if (HasManualRemoval) return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (Cleanup is not { } row) return null;
                 if (row.Previous.Cleanup is { Block: not GogArchiveCleanupBlock.None } progress)
                     return GogArchiveStrings.Get("Cleanup.Block." + progress.Block, progress.Block.ToString());

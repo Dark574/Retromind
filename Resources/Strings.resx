@@ -3676,7 +3676,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>Old installer</value>
   </data>
   <data name="GogArchive.Cleanup.Replacement" xml:space="preserve">
-    <value>Verified replacement</value>
+    <value>Proposed replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
     <value>For future jobs, Retromind can remove superseded installers once a verified replacement is saved in the archive and the required download or installation has completed.
@@ -3694,23 +3694,26 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>
   </data>
+  <data name="GogArchive.Cleanup.Cancelled" xml:space="preserve">
+    <value>Installer operation cancelled.</value>
+  </data>
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} read for verification</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedHistorical" xml:space="preserve">
-    <value>Both installer sets verified. Historical permissions were missing. The checked predecessor can now be removed manually.</value>
+    <value>Both installer sets verified. Historical permissions were missing.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
-    <value>Both installer sets verified. The checked predecessor can now be removed manually.</value>
+    <value>Both installer sets verified.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
     <value>{0} files removed from {1}. Replacement {2} was kept.</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
-    <value>Permanently remove the checked predecessor? The replacement will be kept.</value>
+  <data name="GogArchive.Cleanup.ConfirmRemoval" xml:space="preserve">
+    <value>Permanently remove the listed predecessor files?</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckedImportedConfirm" xml:space="preserve">
-    <value>Permanently remove the listed files of this previously imported installer? The replacement will be kept.</value>
+  <data name="GogArchive.Cleanup.ConfirmImportedRemoval" xml:space="preserve">
+    <value>Permanently remove the listed files of this previously imported installer?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
     <value>A saved decision protects this imported installer.</value>
@@ -3721,8 +3724,11 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
     <value>Checking predecessor and replacement · {0} of {1} read</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckAgain" xml:space="preserve">
-    <value>Check predecessor and replacement again before retrying.</value>
+  <data name="GogArchive.Cleanup.ConfirmVerification" xml:space="preserve">
+    <value>Retromind will fully verify both installer sets after confirmation. The replacement will be kept.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmAgain" xml:space="preserve">
+    <value>Review the current installer details and confirm removal again.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
     <value>Installer directory is missing or inaccessible · {0}</value>

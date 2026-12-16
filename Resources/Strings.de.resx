@@ -3678,7 +3678,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Vorhandener alter Installer</value>
   </data>
   <data name="GogArchive.Cleanup.Replacement" xml:space="preserve">
-    <value>Verifizierter Ersatz</value>
+    <value>Vorgesehener Ersatz</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
     <value>Bei künftigen Aufträgen kann Retromind ersetzte Installer entfernen, sobald der geprüfte Ersatz im Archiv liegt und der erforderliche Download oder die Installation erfolgreich abgeschlossen ist.
@@ -3696,23 +3696,26 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
   </data>
+  <data name="GogArchive.Cleanup.Cancelled" xml:space="preserve">
+    <value>Vorgang für den Installer abgebrochen.</value>
+  </data>
   <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
     <value>{0} zur Prüfung gelesen</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedHistorical" xml:space="preserve">
-    <value>Beide Installersätze wurden geprüft. Historische Dateirechte fehlten. Der geprüfte Vorgänger kann jetzt manuell entfernt werden.</value>
+    <value>Beide Installersätze wurden geprüft. Historische Dateirechte fehlten.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
-    <value>Beide Installersätze wurden geprüft. Der geprüfte Vorgänger kann jetzt manuell entfernt werden.</value>
+    <value>Beide Installersätze wurden geprüft.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
     <value>{0} Dateien von {1} wurden entfernt. Die Ersatzversion {2} bleibt erhalten.</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckedConfirm" xml:space="preserve">
-    <value>Den geprüften Vorgänger endgültig entfernen? Die Ersatzversion bleibt erhalten.</value>
+  <data name="GogArchive.Cleanup.ConfirmRemoval" xml:space="preserve">
+    <value>Die aufgeführten Dateien des Vorgängers endgültig entfernen?</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckedImportedConfirm" xml:space="preserve">
-    <value>Die aufgeführten Dateien dieses ursprünglich importierten Installers endgültig entfernen? Der Ersatz bleibt erhalten.</value>
+  <data name="GogArchive.Cleanup.ConfirmImportedRemoval" xml:space="preserve">
+    <value>Die aufgeführten Dateien dieses ursprünglich importierten Installers endgültig entfernen?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
     <value>Eine gespeicherte Entscheidung schützt diesen importierten Installer.</value>
@@ -3723,8 +3726,11 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
     <value>Vorgänger und Ersatz werden geprüft · {0} von {1} gelesen</value>
   </data>
-  <data name="GogArchive.Cleanup.CheckAgain" xml:space="preserve">
-    <value>Prüfe Vorgänger und Ersatz vor einem neuen Versuch erneut.</value>
+  <data name="GogArchive.Cleanup.ConfirmVerification" xml:space="preserve">
+    <value>Nach der Bestätigung prüft Retromind beide Installersätze vollständig. Der Ersatz bleibt erhalten.</value>
+  </data>
+  <data name="GogArchive.Cleanup.ConfirmAgain" xml:space="preserve">
+    <value>Prüfe die aktuellen Installerangaben und bestätige die Entfernung erneut.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
     <value>Installerordner fehlt oder ist nicht zugänglich · {0}</value>

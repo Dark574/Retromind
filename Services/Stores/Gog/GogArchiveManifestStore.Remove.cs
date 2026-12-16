@@ -468,7 +468,7 @@ internal sealed partial class GogArchiveManifestStore
         private bool? _verified;
 
         internal async Task<bool> VerifyAsync(byte[] buffer, Action current, Action requested,
-            Action<GogArchiveManifestCheckpoint, string>? checkpoint, CancellationToken ct)
+            Action<GogArchiveManifestCheckpoint, string>? checkpoint, CancellationToken ct, Action<long>? read = null)
         {
             if (_verified.HasValue)
                 return _verified.Value && IsCurrent();
@@ -491,7 +491,8 @@ internal sealed partial class GogArchiveManifestStore
                         return false;
                     var stream = _directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
                     _files.Add((part.RelativePath, stamp, stream));
-                    if (!await VerifyCleanupDigestsAsync(stream, part, buffer, _ => requested(), ct).ConfigureAwait(false))
+                    if (_directory.ObserveOpenedFile(stream) != stamp ||
+                        !await VerifyCleanupDigestsAsync(stream, part, buffer, read ?? (_ => requested()), ct).ConfigureAwait(false))
                         return false;
                     checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(receipt.SourceDirectory, part.RelativePath));
                 }

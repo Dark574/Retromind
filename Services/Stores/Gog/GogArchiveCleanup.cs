@@ -32,6 +32,7 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
     internal IReadOnlyDictionary<string, GogCleanupPartPresence>? Presence { get; init; }
     internal GogArchiveCleanupCheckIssue CheckIssue { get; init; }
     internal string? CheckPath { get; init; }
+    internal GogArchivePackageReceipt? RemovalReplacement { get; init; }
     internal GogArchiveManualCleanupProof? ManualProof { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
         Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
@@ -43,14 +44,24 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
 internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Preview, GogArchiveManualCleanupRow Candidate,
     LinuxFileSystemHelper.FileStamp ReplacementDirectory, ImmutableArray<GogArchiveCleanupFile> ReplacementFiles,
     ulong? UniqueMount, string? FileSystem, bool MissingHistoricalModes,
-    GogOriginalDecision? OriginalDecision = null, LinuxFileSystemHelper.DirectoryHandle? LegacyMountPin = null) : IDisposable
+    GogOriginalDecision? OriginalDecision = null, LinuxFileSystemHelper.DirectoryHandle? LegacyMountPin = null,
+    LinuxFileSystemHelper.MountChangeWatch? MountWatch = null,
+    LinuxFileSystemHelper.FileStamp? DecisionsStamp = null, LinuxFileSystemHelper.FileStamp? AuthorityStamp = null,
+    bool LegacyConfirmation = false) : IDisposable
 {
     internal bool MatchesMount(LinuxFileSystemHelper.DirectoryHandle directory) =>
-        (UniqueMount is { } mount ? directory.ReadUniqueMountId() == mount :
-            LegacyMountPin is { IsClosed: false } pin && directory.Identity == pin.Identity) &&
+        (UniqueMount is { } mount ? directory.ReadUniqueMountId() == mount : MountWatch != null
+            ? MountWatch.IsCurrent() : LegacyMountPin is { IsClosed: false } pin && directory.Identity == pin.Identity) &&
         directory.ReadExtFileSystemBinding() == FileSystem;
 
-    public void Dispose() => LegacyMountPin?.Dispose();
+    internal long VerificationBytes => ReplacementFiles.Aggregate(Candidate.Bytes,
+        (sum, part) => StoreDiskSpaceHelper.SaturatingAdd(sum, part.Stamp.Size));
+
+    public void Dispose()
+    {
+        LegacyMountPin?.Dispose();
+        MountWatch?.Dispose();
+    }
 }
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
@@ -82,7 +93,8 @@ internal sealed record GogArchiveManualCleanupRow(GogArchiveAssignment Assignmen
     internal long Bytes => Files.Aggregate(0L, (sum, file) => StoreDiskSpaceHelper.SaturatingAdd(sum, file.Stamp.Size));
 }
 
-internal sealed record GogArchiveManualCleanupResult(GogArchiveCleanupRun Status, IReadOnlyList<string> Removed);
+internal sealed record GogArchiveManualCleanupResult(GogArchiveCleanupRun Status, IReadOnlyList<string> Removed,
+    long CheckedBytes = 0, bool Cancelled = false);
 
 internal readonly record struct GogArchiveCleanupFile(string Directory, string Name, LinuxFileSystemHelper.FileStamp Stamp);
 

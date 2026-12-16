@@ -37,6 +37,44 @@ internal static partial class LinuxFileSystemHelper
         Statx(fd, path, flags, UniqueMount, out var status) == 0 && (status.Mask & UniqueMount) != 0
             ? status.MountId : null;
 
+    // Older kernels only expose reusable mount numbers. /proc/self/mounts signals namespace
+    // changes without pinning any archive mount or holding any archive files open.
+    internal sealed class MountChangeWatch : IDisposable
+    {
+        private readonly SafeFileHandle _mounts;
+        private bool _changed;
+
+        private MountChangeWatch(SafeFileHandle mounts) => _mounts = mounts;
+
+        internal static MountChangeWatch? Open()
+        {
+            var fd = LinuxFileSystemHelper.Open("/proc/self/mounts", 0x80000, 0); // O_CLOEXEC
+            return fd < 0 ? null : new(new SafeFileHandle(new IntPtr(fd), ownsHandle: true));
+        }
+
+        internal bool IsCurrent()
+        {
+            if (_mounts.IsClosed || _changed)
+                return false;
+            var descriptor = new PollDescriptor { FileDescriptor = _mounts.DangerousGetHandle().ToInt32(), Events = 0x002 }; // POLLPRI
+            _changed = Poll(ref descriptor, 1, 0) != 0;
+            return !_changed;
+        }
+
+        public void Dispose() => _mounts.Dispose();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PollDescriptor
+    {
+        internal int FileDescriptor;
+        internal short Events;
+        internal short ReturnedEvents;
+    }
+
+    [LibraryImport("libc", EntryPoint = "poll")]
+    private static partial int Poll(ref PollDescriptor descriptor, nuint count, int timeout);
+
     private static EntryIdentity? ReadEntryIdentity(string path, bool requireLinkCount, out uint linkCount)
     {
         var required = FileType | Inode | Mount | (requireLinkCount ? LinkCount : 0);

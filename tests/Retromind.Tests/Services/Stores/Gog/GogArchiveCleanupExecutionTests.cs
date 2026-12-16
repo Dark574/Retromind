@@ -528,6 +528,8 @@ public sealed partial class GogArchiveCleanupTests
         Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(root, "Retromind.AppImage"));
         if (args is [_, _, "archive-identity", var action, var predecessor])
             return await RunArchiveIdentityProbeAsync(root, selection, action, predecessor);
+        if (args is [_, _, "single-pass-fd-limit"])
+            return await RunSinglePassFdLimitProbeAsync(selection);
         if (args is [_, _, "mode-observation", _, _, _])
             return await RunModeObservationProbeAsync(args, root, selection);
         if (args is [_, _, "intent-durability", _, _, _])
