@@ -526,6 +526,8 @@ public sealed partial class GogArchiveCleanupTests
         if (selection?.GogArchiveDirectory != "Archive")
             return 2;
         Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(root, "Retromind.AppImage"));
+        if (args is [_, _, "mode-observation", _, _, _])
+            return await RunModeObservationProbeAsync(args, root, selection);
         if (args is [_, _, "intent-durability", _, _, _])
             return await RunCleanupIntentDurabilityProbeAsync(args, root, selection);
         var reviewed = args.Length > 3 && args[3] == "reviewed";

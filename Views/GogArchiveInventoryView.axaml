@@ -374,6 +374,8 @@
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Verification}" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Management}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedOverviewGeneration.Management, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.ReceiptModeDetails}" TextWrapping="Wrap"
+                                                             IsVisible="{Binding SelectedOverviewGeneration.ReceiptModeDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
                                         <StackPanel Spacing="3"
                                                     IsVisible="{Binding SelectedOverviewGeneration.CleanupDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
                                             <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupDetails}" FontWeight="SemiBold" />
@@ -390,6 +392,8 @@
                                                     <StackPanel Spacing="2">
                                                         <SelectableTextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                                         <TextBlock Text="{Binding Size}" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding ObservedPermissions}" TextWrapping="Wrap"
+                                                                   IsVisible="{Binding ObservedPermissions, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"
                                                               IsVisible="{Binding Sha256, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                                             <TextBlock Text="SHA-256" />

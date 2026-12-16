@@ -403,6 +403,13 @@ internal sealed partial class GogArchiveManifestStore
                 files.ToDictionary(file => file.RelativePath, file => file.FileIdentity, StringComparer.Ordinal),
                 destination.Volume, Path.Combine(archive.Root, assignment.RelativePath, receipt.FileName), marker));
         }
+        if (provider && (order is { Reason: GogArchiveDownloadReason.UpdateVariant } ||
+                order == null && (installedRevision != null || installAuthorization != null)) &&
+            receipts.Any(previous => previous.Files.Any(part => !part.RecordedFileIdentity.HasMode) && receipt.IsReplacementFor(previous)))
+        {
+            await ObservePredecessorModesAsync(archive, destination.Settings, registered, directory, assignment.RelativePath, receipt.FileName,
+                receipts, order, installedRevision, RequireFiles, ct).ConfigureAwait(false);
+        }
         return fullPath;
 
         GogArchivePackageReceipt WithApprovedOriginals(GogArchivePackageReceipt published)

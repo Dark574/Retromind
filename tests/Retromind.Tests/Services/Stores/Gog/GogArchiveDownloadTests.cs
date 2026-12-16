@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -16,6 +17,76 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveDownloadTests
 {
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public async Task QueueUpdateAddsAnObservationToTheLinkedHistoricalReceipt(bool automatic, bool archiveOrder, bool cleanup)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        const string file = "setup.sh";
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true,
+            AutomaticUpdates = automatic ? AutomaticUpdateMode.DownloadAndInstall : AutomaticUpdateMode.Disabled });
+        if (cleanup)
+            settings = GogArchiveVolume.Validate(settings).AllowFutureCleanup(settings);
+        var store = new GogArchiveManifestStore();
+        var service = new GogQueuedDownloadService(api.Installer);
+        await api.SignInAsync();
+
+        Offer(1, "initial");
+        var baseline = await service.DownloadAsync(GameExecution(false), "11", GogInstallPlatform.Linux, null, null, default, "Game");
+        Assert.Equal(DownloadState.InstallationPending, baseline.State);
+        var historical = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        var path = root.GetPath("Offline", historical.Assignment.RelativePath, historical.FileName);
+        var old = JsonNode.Parse(File.ReadAllBytes(path))!;
+        old["schemaVersion"] = 2;
+        old["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
+        File.WriteAllText(path, old.ToJsonString());
+
+        Offer(2, "replacement");
+        var execution = archiveOrder ? Execution(settings,
+            Plan(api, settings, historical.Assignment.RelativePath, "linux", "en", "one", "2", (file, "replacement")) with
+            {
+                Reason = GogArchiveDownloadReason.UpdateVariant,
+                Generations = [historical.GenerationId]
+            }) : GameExecution(automatic);
+        var historicalPath = root.GetPath("Offline", historical.SourceDirectory, file);
+        using var observed = new GogArchiveManifestTests.OpenMonitor([historicalPath]);
+        var outcome = await service.DownloadAsync(execution, "11", GogInstallPlatform.Linux, null,
+            archiveOrder ? null : baseline.ResolvedRevision, default, "Game");
+        Assert.Equal(archiveOrder ? DownloadState.Completed : DownloadState.InstallationPending, outcome.State);
+        Assert.True(observed.HasActivity());
+        var receipts = (await store.LoadOverviewAsync(settings)).Receipts;
+        var current = Assert.Single(receipts, receipt => receipt.PackageRevision == outcome.ResolvedRevision);
+        var previous = Assert.Single(receipts, receipt => receipt.GenerationId == historical.GenerationId);
+        Assert.Equal(current.GenerationId, previous.ModeObservation!.ReplacementGeneration);
+        Assert.Equal(historical.VerifiedUtc, previous.VerifiedUtc);
+        Assert.False(Assert.Single(previous.Files).RecordedFileIdentity.HasMode);
+        Assert.True(Assert.Single(current.Files).RecordedFileIdentity.HasMode);
+        Assert.Single(api.RequestPaths, path => path == $"/files/1/{file}");
+        Assert.Single(api.RequestPaths, path => path == $"/files/2/{file}");
+
+        using var retryMonitor = new GogArchiveManifestTests.OpenMonitor([historicalPath]);
+        var repeat = await service.DownloadAsync(execution, "11", GogInstallPlatform.Linux, null,
+            archiveOrder ? null : baseline.ResolvedRevision, default, "Game");
+        Assert.Equal(outcome.State, repeat.State);
+        Assert.False(retryMonitor.HasActivity());
+        Assert.Single(api.RequestPaths, path => path == $"/files/2/{file}");
+
+        void Offer(int version, string contents)
+        {
+            api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", version.ToString(), api.Part(file, contents)));
+            Serve(api, version, file, contents);
+        }
+
+        DownloadExecution GameExecution(bool auto) => new(new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update,
+            "", auto, false, false, DownloadState.Queued, Platform: "linux", StoreGameId: "11",
+            ArchiveTarget: GogArchiveTarget.Capture(settings), ArchiveInstallConsent: settings.GogCleanupConsent),
+            settings, false, _ => { }, () => false, QueueManagesGogStaging: true);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

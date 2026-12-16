@@ -3991,6 +3991,16 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Bereinigungsstatus</value></data>
   <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Bereinigungsstatus prüfen</value></data>
   <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Bereinigung unterbrochen. Löschverlauf prüfen.</value></data>
+  <data name="GogArchive.ModeObservation.Verified" xml:space="preserve"><value>Dateirechte am {0:g} bei einem Archivupdate nach SHA-256-Prüfung beobachtet.</value></data>
+  <data name="GogArchive.ModeObservation.Permissions" xml:space="preserve"><value>Beobachtete Dateirechte · {0}</value></data>
+  <data name="GogArchive.ModeObservation.MetadataChanged" xml:space="preserve"><value>Der Vorgängerbeleg konnte nicht ergänzt werden. Der Installer-Satz oder seine Zuordnung ließ sich nicht bestätigen.</value></data>
+  <data name="GogArchive.ModeObservation.ContentMismatch" xml:space="preserve"><value>Der Vorgängerbeleg konnte nicht ergänzt werden. Ein Installer-Teil stimmt nicht mit seiner gespeicherten SHA-256-Prüfsumme überein.</value></data>
+  <data name="GogArchive.ModeObservation.Unavailable" xml:space="preserve"><value>Der Vorgängerbeleg konnte wegen fehlenden Zugriffs auf das Archiv oder die Installerdateien nicht ergänzt werden.</value></data>
+  <data name="GogArchive.ModeObservation.ArchiveSpace" xml:space="preserve"><value>Zum Ergänzen des Vorgängerbelegs war zu wenig Speicherplatz verfügbar.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveReadOnly" xml:space="preserve"><value>Das Archiv war beim Ergänzen des Vorgängerbelegs schreibgeschützt.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveIoError" xml:space="preserve"><value>Ein Ein-/Ausgabefehler hat die Ergänzung des Vorgängerbelegs unterbrochen.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Die dauerhafte Speicherung der ergänzenden Beobachtung konnte nicht bestätigt werden.</value></data>
+  <data name="GogArchive.ModeObservation.Interrupted" xml:space="preserve"><value>Die ergänzende Prüfung des Vorgängerbelegs wurde unterbrochen.</value></data>
   <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>Der Installer-Ordner fehlt.</value></data>
   <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Dateien fehlen, sind leer oder lassen sich dem Satz nicht eindeutig zuordnen.</value></data>
   <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>Der Pfad ist nicht lesbar, verlinkt oder liegt auf einem anderen Dateisystem.</value></data>

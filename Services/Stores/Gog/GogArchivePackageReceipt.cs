@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -36,6 +37,11 @@ internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, str
 
 internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed = false);
 internal sealed record GogArchiveDownloadCompletion(Guid Operation, ImmutableArray<string> Predecessors);
+
+// Supplemental evidence from a later check. Cleanup continues to use the original file stamps.
+internal sealed record GogArchiveModeObservation(DateTimeOffset ObservedUtc, string ReplacementGeneration,
+    ImmutableArray<GogArchiveObservedMode> Parts);
+internal sealed record GogArchiveObservedMode(string RelativePath, UnixFileMode Mode);
 
 // Restored observations carry neither consent nor executable cleanup steps.
 internal sealed record GogArchiveRemovedOriginal(GogArchiveInstallerReference Installer, int FileCount, ImmutableArray<string> Files,
@@ -75,7 +81,8 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveDownloadCompletion? DownloadCompletion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveRemovalHistory? RemovalHistory = null)
+    GogArchiveRemovalHistory? RemovalHistory = null,
+    GogArchiveModeObservation? ModeObservation = null)
 {
     internal const int PreviousSchema = 2;
     internal const int CurrentSchema = 3;

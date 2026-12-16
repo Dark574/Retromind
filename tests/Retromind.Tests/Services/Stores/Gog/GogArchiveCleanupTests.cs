@@ -653,7 +653,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         private readonly EnvironmentVariableScope _environment;
         private bool _mounted;
 
-        internal Fixture(bool useMount = false)
+        internal Fixture(bool useMount = false, bool enableCleanup = true)
         {
             _environment = new EnvironmentVariableScope(("APPIMAGE", Root.GetPath("Retromind.AppImage")));
             Archive = Root.CreateDirectory("Archive");
@@ -665,7 +665,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             }
             var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive" });
             var volumeBinding = GogArchiveVolume.Validate(settings);
-            Settings = volumeBinding.AllowFutureCleanup(settings);
+            Settings = enableCleanup ? volumeBinding.AllowFutureCleanup(settings) : settings;
         }
 
         internal Task<GogArchiveDestination> Destination(string id, string? parent = null) =>
@@ -678,7 +678,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
-            GogOriginalScope? originalOrder = null, int binParts = 1)
+            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null)
         {
             var target = await Destination(id, parent);
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
@@ -706,6 +706,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
                 withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder);
             var published = await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
                 installedRevision: installedRevision, installAuthorization: installAuthorization);
+            afterPublication?.Invoke();
             var overview = await Store.LoadOverviewAsync(Settings);
             return Assert.Single(overview.Receipts, receipt => receipt.SourceDirectory == Path.GetRelativePath(Archive, published));
         }

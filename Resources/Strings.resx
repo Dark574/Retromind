@@ -3989,6 +3989,16 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Cleanup status</value></data>
   <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Review cleanup status</value></data>
   <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Cleanup interrupted. Review the removal history.</value></data>
+  <data name="GogArchive.ModeObservation.Verified" xml:space="preserve"><value>File permissions observed on {0:g} after a SHA-256 check during an archive update.</value></data>
+  <data name="GogArchive.ModeObservation.Permissions" xml:space="preserve"><value>Observed permissions · {0}</value></data>
+  <data name="GogArchive.ModeObservation.MetadataChanged" xml:space="preserve"><value>The predecessor receipt could not be supplemented because the installer set or its recorded provenance could not be confirmed.</value></data>
+  <data name="GogArchive.ModeObservation.ContentMismatch" xml:space="preserve"><value>The predecessor receipt could not be supplemented because an installer part did not match its stored SHA-256 checksum.</value></data>
+  <data name="GogArchive.ModeObservation.Unavailable" xml:space="preserve"><value>The predecessor receipt could not be supplemented because the archive or installer files could not be accessed.</value></data>
+  <data name="GogArchive.ModeObservation.ArchiveSpace" xml:space="preserve"><value>There was insufficient space to supplement the predecessor receipt.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveReadOnly" xml:space="preserve"><value>The archive was read-only when the predecessor receipt was being supplemented.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveIoError" xml:space="preserve"><value>An I/O error interrupted the update of the predecessor receipt.</value></data>
+  <data name="GogArchive.ModeObservation.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Durable storage of the supplemental observation could not be confirmed.</value></data>
+  <data name="GogArchive.ModeObservation.Interrupted" xml:space="preserve"><value>The optional check of the predecessor receipt was interrupted.</value></data>
   <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>The installer folder is missing.</value></data>
   <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Files are missing, empty or cannot be assigned uniquely to the set.</value></data>
   <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>The path is unreadable, linked or points to a different file system.</value></data>

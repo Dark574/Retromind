@@ -609,7 +609,9 @@ public sealed partial class GogArchiveInventoryViewModel
             Platform = receipt.Platform.ToString();
             Language = receipt.Language;
             Version = GetDisplayVersion(receipt);
-            Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256)).ToArray();
+            var observedModes = receipt.ModeObservation?.Parts.ToDictionary(part => part.RelativePath, part => part.Mode, StringComparer.Ordinal);
+            Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256,
+                observedModes != null && observedModes.TryGetValue(file.RelativePath, out var mode) ? mode : null)).ToArray();
             if (Files.Count > 1)
                 TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(receipt.Files.Sum(file => (decimal)file.Size)));
             Verification = Format("OverviewVerified", "Verified {0:g}", receipt.VerifiedUtc.ToLocalTime());
@@ -730,6 +732,15 @@ public sealed partial class GogArchiveInventoryViewModel
                 .Concat(DescribeProtection(ProtectionReasons, Name))
                 .Where(line => !string.IsNullOrEmpty(line)).Distinct());
 
+        public string ReceiptModeDetails => string.Join(Environment.NewLine, new[]
+        {
+            Receipt?.ModeObservation is { } observation
+                ? Format("ModeObservation.Verified", "File permissions observed on {0:g} after a SHA-256 check during an archive update.",
+                    observation.ObservedUtc.ToLocalTime()) : null,
+            Receipt != null && GogArchiveManifestStore.LastModeObservationIssue(Receipt) is { } issue
+                ? GogArchiveStrings.Get("ModeObservation." + issue, "The optional check of the predecessor receipt did not finish.") : null
+        }.Where(line => line != null));
+
         private string? CleanupInterruption => HasUncertainCleanup
             ? GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.")
             : HasCompletedRemoval ? GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup")
@@ -797,9 +808,12 @@ public sealed partial class GogArchiveInventoryViewModel
         public string? TotalSize { get; }
     }
 
-    public sealed record OverviewInstallerFile(string Name, long? Bytes, string? Sha256)
+    public sealed record OverviewInstallerFile(string Name, long? Bytes, string? Sha256, UnixFileMode? ObservedMode = null)
     {
         public string Size => Bytes is { } size ? FormatInstallerSize(size) : string.Empty;
+        public string ObservedPermissions => ObservedMode is { } mode
+            ? Format("ModeObservation.Permissions", "Observed permissions · {0}", Convert.ToString((int)mode, 8).PadLeft(4, '0'))
+            : string.Empty;
     }
 
     private static readonly string[] InstallerSizeUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];

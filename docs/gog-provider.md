@@ -430,6 +430,15 @@ checks continue to use their strict file stamp comparisons. The cleanup decision
 own serialization and authority checks.
 [Recorded installer stamps](../Services/Stores/Gog/GogArchiveRecordedFileStamp.cs) · [Local archive check](../Services/Stores/Gog/GogArchiveManifestStore.LocalCheck.cs) · [Restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
 
+When publishing an update with one documented predecessor, Retromind can verify that predecessor's installer
+parts against their recorded SHA-256 values and record the missing permissions in a separate, dated
+observation on its receipt. This requires the original binding and all previously recorded file and
+directory metadata to match. The archive overview shows the later observation in the installer details.
+The historical stamps and removal approvals retain their original meaning. An optional check that fails
+leaves the published update available and reports the cause in the archive details for the current session.
+Update searches and local archive checks do not start this verification.
+[Predecessor verification](../Services/Stores/Gog/GogArchiveManifestStore.ModeObservation.cs)
+
 ### Durable publication and retained staging
 
 The shared installer archive publishes verified packages before it releases the download

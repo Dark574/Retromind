@@ -46,6 +46,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- GOG archive updates can check the matching predecessor's files and show a dated file-permission observation in its installer details.
 - Show confirmed and uncertain GOG installer removals after an interruption. Keep unfinished installer sets and their verified replacements protected, and prevent archive recovery from reactivating old removal approvals.
 - Keep verified GOG downloads in staging until the installer archive is durably saved. Retry a failed archive without fetching verified files again, and see when installation completed while archiving remained pending.
 - Check and queue direct external HTTPS archives from the itch.io package picker. The browser and local archive options are still available for downloads that require interaction.

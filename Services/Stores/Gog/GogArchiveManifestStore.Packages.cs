@@ -473,6 +473,13 @@ internal sealed partial class GogArchiveManifestStore
                 file.Size <= 0 || file.FileIdentity.Size != file.Size || !file.FileIdentity.Identity.IsRegularFile ||
                 file.FileIdentity.Identity.Inode == 0 || !IsHex(file.Sha256, 64)))
             return false;
+        if (receipt.ModeObservation is { } observation &&
+            (receipt.Evidence != GogArchiveReceiptEvidence.Provider || observation.ObservedUtc == default ||
+                !IsHex(observation.ReplacementGeneration, 64) || observation.ReplacementGeneration == receipt.GenerationId ||
+                observation.Parts.IsDefaultOrEmpty || observation.Parts.Any(part =>
+                    part == null || !names.Contains(part.RelativePath) || ((int)part.Mode & ~0x0fff) != 0) ||
+                observation.Parts.Select(part => part.RelativePath).Distinct(StringComparer.Ordinal).Count() != observation.Parts.Length))
+            return false;
         var validEvidence = receipt.Evidence switch
         {
             GogArchiveReceiptEvidence.Provider => receipt.Management == GogArchiveManagement.Confirmed &&
