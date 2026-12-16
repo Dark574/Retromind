@@ -72,7 +72,7 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         const string product = "1446930743";
-        var old = await fixture.Publish(product, "alpha 1.12.0.19", "old");
+        var old = await fixture.Publish(product, "alpha 1.12.0.19", "old", legacyLayout: true);
         var replacement = await fixture.Publish(product, "alpha 1.12.0.20", "new", [old], combinedInstallation: Guid.NewGuid());
         Assert.False(replacement.InstallCleanup!.Completed);
         RemoveRecordedModes(fixture, old, 2);
@@ -144,7 +144,7 @@ public sealed partial class GogArchiveCleanupTests
             case "replaced-part": File.Move(path, fixture.Root.GetPath("prior")); File.WriteAllText(path, "old"); break;
             case "mode": File.SetUnixFileMode(path, File.GetUnixFileMode(path) ^ UnixFileMode.UserExecute); break;
             case "missing-replacement":
-                Directory.Move(Path.Combine(fixture.Archive, replacement.SourceDirectory), fixture.Root.GetPath("unavailable"));
+                File.Move(fixture.PartPath(replacement), fixture.Root.GetPath("unavailable"));
                 break;
             case "different-preview": preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default); break;
         }
@@ -326,7 +326,7 @@ public sealed partial class GogArchiveCleanupTests
         Fixture fixture, bool oldMissing = true, bool replacementMissing = true, bool observation = false)
     {
         const string product = "1446930743";
-        var old = await fixture.Publish(product, "alpha 1.12.0.19", "old");
+        var old = await fixture.Publish(product, "alpha 1.12.0.19", "old", legacyLayout: true);
         if (oldMissing)
             RemoveRecordedModes(fixture, old, 2);
         var replacement = await fixture.Publish(product, "alpha 1.12.0.20", "new", [old], withCleanupConsent: false);
@@ -359,7 +359,8 @@ public sealed partial class GogArchiveCleanupTests
 
     private static void RemoveRecordedModes(Fixture fixture, GogArchivePackageReceipt receipt, int schema) => EditReceipt(fixture, receipt, json =>
     {
-        json["schemaVersion"] = schema;
+        if (receipt.Layout == GogArchivePublicationLayout.Unspecified)
+            json["schemaVersion"] = schema;
         foreach (var part in json["files"]!.AsArray())
             part!["fileIdentity"]!.AsObject().Remove("mode");
     });

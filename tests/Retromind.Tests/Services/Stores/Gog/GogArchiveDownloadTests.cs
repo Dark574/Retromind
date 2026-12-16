@@ -39,6 +39,7 @@ public sealed class GogArchiveDownloadTests
         var baseline = await service.DownloadAsync(GameExecution(false), "11", GogInstallPlatform.Linux, null, null, default, "Game");
         Assert.Equal(DownloadState.InstallationPending, baseline.State);
         var historical = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        historical = GogHistoricalArchiveFixture.UseVersionsDirectory(root.GetPath("Offline"), historical);
         var path = root.GetPath("Offline", historical.Assignment.RelativePath, historical.FileName);
         var old = JsonNode.Parse(File.ReadAllBytes(path))!;
         old["schemaVersion"] = 2;
@@ -489,14 +490,16 @@ public sealed class GogArchiveDownloadTests
         var file = root.CreateFile("staging/setup.sh", "abc");
         var download = new GogDownloadedInstallerPackage(root.GetPath("staging"), file, [file]);
         var destination = new GogArchiveDestination(settings, volume, new("11", "Game", null), null, "Game");
+        var ready = false;
         var interrupted = new GogArchiveManifestStore((step, name) =>
         {
             var failure = afterRename ? GogArchiveManifestCheckpoint.BeforeDirectorySync : GogArchiveManifestCheckpoint.BeforeRename;
-            if (step == failure && name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))
+            if (ready && step == failure && name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))
                 throw new IOException("Synthetic interruption during receipt publication.");
         });
 
-        await Assert.ThrowsAsync<IOException>(() => interrupted.PublishDownloadAsync(destination, package, download, null, null, default));
+        await Assert.ThrowsAsync<IOException>(() => interrupted.PublishDownloadAsync(destination, package, download, null, null, default,
+            checkpoint: (step, _) => ready |= step == GogArchivePublicationStep.PartPublished));
         Assert.Equal(afterRename ? 1 : 0, (await interrupted.LoadOverviewAsync(settings)).Receipts.Count);
         var completedFile = Assert.Single(Directory.GetFiles(root.GetPath("Offline/Game"), "setup.sh", SearchOption.AllDirectories));
         var stamp = Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(completedFile);
@@ -563,7 +566,7 @@ public sealed class GogArchiveDownloadTests
         var dlc = new GogArchiveProduct("22", "Expansion", parent.Id);
         root.CreateFile("Offline/Base_Game/notes.txt", "user files");
         var target = await store.ResolveDestinationAsync(settings, volume, dlc, parent, default);
-        Assert.Equal("Base_Game (11)", target.RelativePath);
+        Assert.Equal("Base_Game (2)", target.RelativePath);
         var package = new GogInstallerPackage("22", GogInstallPlatform.Linux, dlc.Title, "1",
             [new GogInstallerDownloadFile("", "setup.sh", 3)]) { Language = "en" };
         var source = root.CreateFile("staging/setup.sh", "abc");
@@ -777,20 +780,23 @@ public sealed class GogArchiveDownloadTests
             }).ToArray()) { Language = "en", GroupId = "group" };
         var download = new GogDownloadedInstallerPackage(root.GetPath("staging"), files[0], files);
         var failed = false;
+        var partsVisible = 0;
         var interrupted = new GogArchiveManifestStore((step, name) =>
         {
-            if (step != GogArchiveManifestCheckpoint.BeforeRename || !name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))
+            if (partsVisible != files.Length || step != GogArchiveManifestCheckpoint.BeforeRename ||
+                !name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal))
                 return;
             failed = true;
             throw new IOException("Simulated EROFS at the receipt rename boundary.", 30);
         });
         var error = await Assert.ThrowsAnyAsync<IOException>(() =>
-            interrupted.PublishDownloadAsync(destination, package, download, null, null, default));
+            interrupted.PublishDownloadAsync(destination, package, download, null, null, default,
+                checkpoint: (step, _) => partsVisible += step == GogArchivePublicationStep.PartPublished ? 1 : 0));
         Assert.True(failed);
         Assert.Equal(DownloadReason.GogArchiveReadOnly, GogArchivePublication.StorageFailure(error));
         Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts);
         Assert.All(files, file => Assert.True(File.Exists(file)));
-        var alreadyPublished = Directory.GetFiles(root.GetPath("backing", "Game", "Versions"), "setup*", SearchOption.AllDirectories)
+        var alreadyPublished = Directory.GetFiles(root.GetPath("backing", "Game"), "setup*")
             .ToDictionary(file => file, LinuxFileSystemHelper.ReadEntryIdentity);
         Assert.Equal(files.Length, alreadyPublished.Count);
 

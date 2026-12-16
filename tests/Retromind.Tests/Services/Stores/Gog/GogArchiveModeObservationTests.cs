@@ -391,7 +391,8 @@ public sealed partial class GogArchiveCleanupTests
     {
         var path = ReceiptPath(fixture, receipt);
         var document = JsonNode.Parse(File.ReadAllBytes(path))!;
-        document["schemaVersion"] = schema;
+        if (receipt.Layout == GogArchivePublicationLayout.Unspecified)
+            document["schemaVersion"] = schema;
         foreach (var part in document["files"]!.AsArray())
             if (missingModes.Contains(part!["relativePath"]!.GetValue<string>()))
                 part["fileIdentity"]!.AsObject().Remove("mode");

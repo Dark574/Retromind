@@ -94,7 +94,7 @@ internal sealed partial class GogArchiveManifestStore
                             DownloadCompletion: null } ? receipt : WithoutCleanupAuthority(receipt);
                         var replacement = metadata with
                         {
-                            SchemaVersion = GogArchivePackageReceipt.CurrentSchema,
+                            SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema),
                             Origin = metadata.RemovalHistory == null ? receipt.Origin : metadata.Origin,
                             SourceIdentity = candidate.Source,
                             Files = receipt.Files.Select((part, index) => part with { FileIdentity = candidate.Files[index] }).ToImmutableArray()

@@ -35,6 +35,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Keep preparing GOG game installations while importing an existing archive. Unassigned folders require an explicit archive target, and unrelated downloads can finish while installer verification continues.
 - Preview the space that could be reclaimed from superseded GOG installers and check a selected predecessor and replacement without changing archive files.
 - Open the installer download dialog for a selected game or DLC from the archive overview, including products outside the local library. New installer generations and receipts are saved in the confirmed archive.
+- Save new GOG installers directly in their assigned game folders with their original filenames. A filename collision puts the complete set in a readable version folder. Retry interrupted archiving from the Download Manager.
 - Review and confirm GOG archive folder suggestions in bulk, then verify existing installers in the import assistant and resume using saved package receipts. Compare a single game or DLC with GOG from its context menu.
 - Scan a GOG offline installer collection from the download manager, including games absent from the Retromind library. Review verified, incomplete, and unidentified installer files.
 - Save, correct, and remove GOG product-to-folder assignments in the confirmed installer archive.

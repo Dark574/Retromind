@@ -726,7 +726,8 @@ public sealed partial class GogInstallService
                 ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume,
                     ArchivePublicationCheckpoint, confirm).ConfigureAwait(false)
                 : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
-                    publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm)
+                    publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm,
+                    checkpoint: ArchivePublicationCheckpoint)
                     .ConfigureAwait(false);
             if (releaseQueueStaging && downloaded.StagingDirectory ==
                 GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt) && archive != null)
@@ -1748,6 +1749,7 @@ public sealed partial class GogInstallService
         var candidates = new List<string>();
         if (registeredArchive != null)
             candidates.AddRange(new GogArchiveManifestStore().DownloadedGenerationDirectories(registeredArchive, package, ct));
+        var registeredCandidates = candidates.ToHashSet(StringComparer.Ordinal);
         if (gameDirectory != null)
         {
             if (!providerVerified)
@@ -1762,14 +1764,20 @@ public sealed partial class GogInstallService
             candidates.Add(legacyDirectory);
 
         var expectedPayload = providerVerified ? GogInstallerArchive.GetRevision(package) : preparedPayloadRevision!;
-        foreach (var directory in candidates)
+        var volume = registeredArchive?.Volume ?? archiveVolume;
+        using var fallback = volume is { ArchiveId: not null }
+            ? new GogArchiveManifestStore.LegacyArchiveLookup(volume, ct) : null;
+        var names = GogInstallerArchive.GetSafeFileNames(package);
+        foreach (var directory in candidates.Distinct(StringComparer.Ordinal))
         {
             archiveVolume?.VerifyPath(directory);
             GogInstallerArchive.EnsureSafeDirectory(directory);
+            if (!registeredCandidates.Contains(directory) && fallback?.IsProtected(directory, names) == true)
+                continue;
             var verified = confirmDurability
                 ? await VerifyAndSynchronizeAsync(directory).ConfigureAwait(false)
                 : await VerifyPreparedPackageAsync(package, directory, expectedPayload, ct).ConfigureAwait(false);
-            if (verified)
+            if (verified && CanUseAfterVerification(directory))
             {
                 archiveVolume?.VerifyPath(directory);
                 return (directory, expectedPayload);
@@ -1777,6 +1785,18 @@ public sealed partial class GogInstallService
         }
 
         return null;
+
+        bool CanUseAfterVerification(string path)
+        {
+            if (archiveUse != null || volume?.ArchiveId == null)
+                return true;
+            // The first publisher might have created the lease after this reader started.
+            using var currentUse = GogArchiveManifestStore.HoldArchiveInstallerUse(volume);
+            if (currentUse == null)
+                return true;
+            using var current = new GogArchiveManifestStore.LegacyArchiveLookup(volume, ct);
+            return !current.IsProtected(path, names);
+        }
 
         async Task<bool> VerifyAndSynchronizeAsync(string path)
         {
@@ -1804,7 +1824,8 @@ public sealed partial class GogInstallService
                     return false;
                 files.Add(receipt, local);
             }
-            if (!await VerifyPreparedPackageAsync(package, path, expectedPayload, ct).ConfigureAwait(false))
+            if (!await VerifyPreparedPackageAsync(package, path, expectedPayload, ct).ConfigureAwait(false) ||
+                !CanUseAfterVerification(path))
                 return false;
             GogInstallerArchive.ConfirmFiles(path, directory, files, ArchivePublicationCheckpoint, ct);
             GogArchivePublication.FlushDirectories(path, identity, ct, ArchivePublicationCheckpoint, archiveVolume);

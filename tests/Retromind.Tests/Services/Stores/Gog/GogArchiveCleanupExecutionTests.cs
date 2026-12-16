@@ -22,7 +22,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task CleanupPrunesOnlyEmptyManagedGenerationFoldersAndKeepsTheRecordedHistory(bool manual, bool userContent)
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1.0", "previous");
+        var old = await fixture.Publish("11", "1.0", "previous", legacyLayout: true);
         var replacement = await fixture.Publish("11", "2.0", "replacement", [old]);
         var oldFolder = Path.Combine(fixture.Archive, old.SourceDirectory);
         var versions = Path.GetDirectoryName(oldFolder)!;
@@ -110,7 +110,7 @@ public sealed partial class GogArchiveCleanupTests
             return;
 
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux);
+        var old = await fixture.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux, legacyLayout: true);
         var replacement = await fixture.Publish("11", "2", "replacement", [old], platform: GogInstallPlatform.Linux);
         var oldFolder = Path.Combine(fixture.Archive, old.SourceDirectory);
         var versions = Path.GetDirectoryName(oldFolder)!;
@@ -162,8 +162,9 @@ public sealed partial class GogArchiveCleanupTests
         var order = Completion(fixture.Settings, replacement, original, middle);
         await store.RunCleanupAsync(fixture.Settings, [order with { State = DownloadState.Downloading }], () => true);
         Assert.Empty(proofs);
-        var oldDirectories = new[] { original.SourceDirectory + "/", middle.SourceDirectory + "/" };
-        var expected = fixture.PayloadSnapshot().Where(path => !oldDirectories.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
+        var oldFiles = new[] { original, middle }.SelectMany(receipt => receipt.Files.Select(file =>
+            $"{receipt.SourceDirectory}/{file.RelativePath} ")).ToArray();
+        var expected = fixture.PayloadSnapshot().Where(path => !oldFiles.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
 
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [order], () => true));
         Assert.Equal(expected, fixture.PayloadSnapshot());
@@ -283,7 +284,7 @@ public sealed partial class GogArchiveCleanupTests
         var sharedNext = await fixture.Publish("33", "2", "next", [shared]);
         var sharedAssignment = new GogArchiveAssignment("44", "Shared reference", shared.Assignment.RelativePath, "33");
         await fixture.AddSharedReceipt(shared, sharedAssignment);
-        var denied = await fixture.Publish("55", "1", "locked", platform: GogInstallPlatform.Linux);
+        var denied = await fixture.Publish("55", "1", "locked", platform: GogInstallPlatform.Linux, legacyLayout: true);
         var deniedNext = await fixture.Publish("55", "2", "updated", [denied], platform: GogInstallPlatform.Linux);
         var directory = Path.GetDirectoryName(fixture.PartPath(denied))!;
         var mode = File.GetUnixFileMode(directory);

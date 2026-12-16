@@ -446,6 +446,7 @@ internal sealed partial class GogArchiveManifestStore
                 .FirstOrDefault(previous => previous.GenerationId == entry.Link.Generation)?.Cleanup, entry.Link) ||
                 entry.Link.Reviewed is { } evidence && ReviewedEvidenceCurrent(evidence, decisions.GetValueOrDefault(entry.Key), overview, rebindReceipt))
             .Select(entry => entry.Key).ToHashSet();
+        var unpublishedNames = PendingParts(overview.Issues);
         foreach (var assignment in manifest.Assignments.Where(assignment => products == null || products.Contains(assignment.ProductId)))
         {
             var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
@@ -454,6 +455,8 @@ internal sealed partial class GogArchiveManifestStore
             foreach (var reference in references.Distinct())
             {
                 ct.ThrowIfCancellationRequested();
+                if (unpublishedNames[reference.Directory].Contains(reference.FileName, StringComparer.OrdinalIgnoreCase))
+                    continue;
                 var records = receipts[(reference.Directory, reference.FileName)].ToArray();
                 if (records.Length > 0 && records.All(r => r.Origin == GogArchiveReceiptOrigin.Downloaded))
                     continue;

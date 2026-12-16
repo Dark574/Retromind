@@ -31,7 +31,7 @@ public sealed partial class GogArchiveCleanupTests
         var old = Assert.Single(overview.Receipts, item => item.GenerationId == Assert.Single(replacement.Replaces).GenerationId);
         Assert.Equal(adopted ? GogArchiveReceiptOrigin.Adopted : GogArchiveReceiptOrigin.Downloaded, old.Origin);
         Assert.Equal(2, old.SchemaVersion);
-        Assert.Equal(3, replacement.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.PublicationSchema, replacement.SchemaVersion);
         Assert.All(old.Files.Concat(replacement.Files), part => Assert.False(part.RecordedFileIdentity.HasMode));
         var extras = new[] { "setup_dlc.exe", "setup_dlc-1.bin", "manual.pdf", "mod-installer.exe" };
         var folder = adopted ? old.SourceDirectory : old.Assignment.RelativePath;

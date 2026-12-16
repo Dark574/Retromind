@@ -174,7 +174,8 @@ internal sealed partial class GogArchiveManifestStore
                         checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupResultSaved, FromDirectory(key.Installer.Directory, parts[i].Name));
                         if (result != GogArchiveCleanupStepState.Removed) break;
                     }
-                    if (previous != null) TryRemoveCleanedGenerationDirectory(archive, previous, dir, canRebind);
+                    if (previous != null && TryRemoveCleanedGenerationDirectory(archive, previous, dir, canRebind))
+                        trackDirectory(ParentOf(previous.SourceDirectory));
 
                     bool StillAuthorized(bool checkReplacement = true)
                     {

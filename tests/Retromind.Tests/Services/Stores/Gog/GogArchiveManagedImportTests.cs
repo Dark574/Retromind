@@ -292,7 +292,7 @@ public sealed class GogArchiveManagedImportTests
         GogArchivePackageReceipt? receipt = null;
         await setup.Store.PublishDownloadAsync(destination, package, new(Path.GetDirectoryName(staged)!, staged, [staged]),
             null, null, default, publishedReceipt: value => receipt = value);
-        return Assert.IsType<GogArchivePackageReceipt>(receipt);
+        return GogHistoricalArchiveFixture.UseVersionsDirectory(destination.Volume.Root, Assert.IsType<GogArchivePackageReceipt>(receipt));
     }
 
     private static void WriteAquaNoxReceipt(TemporaryDirectory root, GogArchivePackageReceipt receipt) =>

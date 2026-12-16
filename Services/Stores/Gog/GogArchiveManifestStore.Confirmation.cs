@@ -33,7 +33,7 @@ internal sealed partial class GogArchiveManifestStore
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
         ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, ct);
-        if (issues.Count != 0)
+        if (issues.Any(issue => issue.Problem != GogArchiveReceiptProblem.PublicationPending))
             throw new GogArchiveOfferChanged();
         var pinned = job.InstalledArchiveGeneration ?? job.PublishedArchiveGeneration;
         var matching = receipts.Where(receipt => SameBinding(receipt.Assignment, assignment) &&

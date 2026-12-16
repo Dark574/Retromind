@@ -108,6 +108,20 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             try
             {
                 EnumerateArchive(settings);
+                if (_volume?.ArchiveId != null && ReceiptDirectories() is { Length: > 0 } receiptDirectories)
+                {
+                    var store = new GogArchiveManifestStore();
+                    var manifest = adoption?.Manifest ?? await store.LoadAsync(settings).ConfigureAwait(false);
+                    var index = store.ReadImportReceipts(settings, manifest, receiptDirectories, ct);
+                    if (index.Issues.Count > 0)
+                    {
+                        foreach (var receipt in index.Receipts)
+                            if (_folders.TryGetValue(receipt.SourceDirectory, out var folder))
+                                foreach (var file in receipt.ActiveParts())
+                                    folder.AddReceiptPart(file.RelativePath, receipt.Assignment.ProductId);
+                        ExcludeUnpublishedFiles(index.Issues);
+                    }
+                }
                 if (adoption is { Manifest.IgnoredImports.IsEmpty: false })
                 {
                     ApplyIgnoredImports(adoption.Manifest, adoption.Receipts);

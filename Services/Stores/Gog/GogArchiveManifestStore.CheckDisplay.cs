@@ -124,7 +124,14 @@ internal sealed partial class GogArchiveManifestStore
         internal string[] Products(string path) => Relevant(path).Select(item => item.ProductId)
             .Concat(_receipts[path].Select(receipt => receipt.Assignment.ProductId)).Distinct(StringComparer.Ordinal).ToArray();
 
-        internal string Key(string path) => CheckKey(new
+        private readonly ILookup<string, string> _pending = overview.Issues.Where(issue => issue.Pending != null)
+            .SelectMany(issue => new[] { issue.Pending!.SourceDirectory, issue.Pending.Assignment.RelativePath }
+                .Distinct(StringComparer.Ordinal).Select(path => (path, issue.Pending.GenerationId)))
+            .ToLookup(item => item.path, item => item.GenerationId, StringComparer.Ordinal);
+
+        internal string Key(string path) => _pending.Contains(path)
+            ? CheckKey(_pending[path].Order(StringComparer.Ordinal).ToArray())
+            : CheckKey(new
         {
             Assignments = Relevant(path).Select(item => new { item.ProductId, item.BaseProductId, item.RelativePath, item.HasDirectoryScope })
                 .Distinct().OrderBy(item => item.ProductId, StringComparer.Ordinal).ToArray(),

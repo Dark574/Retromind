@@ -60,11 +60,8 @@ internal sealed partial class GogArchiveManifestStore
         if (string.IsNullOrWhiteSpace(product.Title))
             return new(GogArchiveDirectoryPlanKind.Unavailable);
 
-        var name = PrefixPathHelper.SanitizePrefixFolderName(product.Title);
-        if (IsReserved(name))
-            name = "_" + name;
-        var suffixed = $"{name} ({product.Id})";
-        if (!IsRelativeDirectory(name) || !IsRelativeDirectory(suffixed))
+        var name = ReadableComponent(product.Title, "Game");
+        if (!IsRelativeDirectory(name))
             return new(GogArchiveDirectoryPlanKind.Unavailable);
         var marker = archive.Directory.ReadEntry(GogArchiveVolume.MarkerName, out _);
         var comparison = marker != null &&
@@ -74,9 +71,13 @@ internal sealed partial class GogArchiveManifestStore
             return new(GogArchiveDirectoryPlanKind.AssignmentRequired);
         if (IsAvailable(name))
             return new(GogArchiveDirectoryPlanKind.New, name);
-        return IsAvailable(suffixed)
-            ? new(GogArchiveDirectoryPlanKind.New, suffixed)
-            : new(GogArchiveDirectoryPlanKind.Collision);
+        for (var index = 2; index <= 10000; index++)
+        {
+            var suffixed = $"{name} ({index})";
+            if (IsAvailable(suffixed))
+                return new(GogArchiveDirectoryPlanKind.New, suffixed);
+        }
+        return new(GogArchiveDirectoryPlanKind.Collision);
 
         bool IsAvailable(string candidate) =>
             // The mount itself answers whether the name is occupied, including case-folding.

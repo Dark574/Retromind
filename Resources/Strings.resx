@@ -4603,4 +4603,10 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Last successful check {0:g}</value></data>
   <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Last successful comparison {0:g}</value></data>
   <data name="GogArchive.Manager.PreviousOffer" xml:space="preserve"><value>Previous result: {0}</value></data>
+  <data name="GogArchive.ReceiptProblem.PublicationPending" xml:space="preserve">
+    <value>Installer publication is unfinished. Retry the archive operation. Files stay protected if their ownership cannot be confirmed.</value>
+  </data>
+  <data name="GogArchive.Local.PublicationPending" xml:space="preserve">
+    <value>Installer publication is unfinished. Retry the archive operation. Files stay protected if their ownership cannot be confirmed.</value>
+  </data>
 </root>

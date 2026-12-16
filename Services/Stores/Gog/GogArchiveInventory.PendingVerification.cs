@@ -59,7 +59,7 @@ public sealed partial class GogArchiveInventory
             var gaps = new List<GogArchiveScanGap>();
             try
             {
-                var (status, receipts, matched, retired, removedOriginals) =
+                var (status, receipts, matched, retired, removedOriginals, issues) =
                     store.ReadImportVerificationEvidence(settings, manifest, productId, ct);
                 if (status != GogArchiveLocalStatus.Complete)
                     return Result(status);
@@ -95,6 +95,7 @@ public sealed partial class GogArchiveInventory
                     if (_folders.TryGetValue(receipt.SourceDirectory, out var folder))
                         foreach (var file in receipt.ActiveParts())
                             folder.AddReceiptPart(file.RelativePath, receipt.Assignment.ProductId);
+                ExcludeUnpublishedFiles(issues);
                 var receiptOwners = receipts.SelectMany(receipt => receipt.ActiveParts().Select(file =>
                     (receipt.SourceDirectory, Name: file.RelativePath, receipt.Assignment.ProductId)))
                     .ToLookup(item => (item.SourceDirectory, item.Name), item => item.ProductId);
@@ -161,10 +162,13 @@ public sealed partial class GogArchiveInventory
                     !unreadable.Contains(item.Source) && Names(item).All(name =>
                         !folder.Files.ContainsKey(name) && !folder.Skipped.Contains(name) &&
                         !bindings[item.Source].Contains(new(item.Source, name))));
-                return Result(gaps.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial);
+                return Result(gaps.Count == 0 && _readStatus != GogArchiveReadStatus.Partial
+                    ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial);
 
                 bool CanCheck(GogArchiveInstallerReference reference) =>
                     _folders.TryGetValue(reference.Directory, out var folder) &&
+                    (folder.ImportReceiptFiles.ContainsKey(reference.FileName) ||
+                        !GogArchiveManifestStore.IsUnpublishedArchivePath(issues, reference.Directory, [reference.FileName])) &&
                     !unreadable.Contains(reference.Directory == "." ? reference.FileName :
                         Path.Combine(reference.Directory, reference.FileName)) &&
                     (!unreadable.Contains(reference.Directory) || folder.Files.ContainsKey(reference.FileName));

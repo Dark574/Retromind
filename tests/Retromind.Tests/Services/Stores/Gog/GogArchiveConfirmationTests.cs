@@ -374,6 +374,7 @@ public sealed class GogArchiveConfirmationTests
                 Assert.Equal(DownloadState.InstallationPending, result.State);
                 baseline = revision;
                 var receipt = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts, entry => entry.PackageRevision == revision);
+                receipt = GogHistoricalArchiveFixture.UseVersionsDirectory(volume.Root, receipt);
                 stage = Path.Combine(volume.Root, receipt.SourceDirectory);
                 marker = Path.Combine(volume.Root, receipt.Assignment.RelativePath, receipt.FileName);
             }

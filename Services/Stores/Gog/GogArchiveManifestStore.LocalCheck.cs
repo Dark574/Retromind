@@ -12,7 +12,7 @@ namespace Retromind.Services.Stores.Gog;
 internal enum GogArchiveLocalStatus { Complete, Partial, Busy, Changed, Unavailable, Cancelled, Running }
 internal enum GogArchiveLocalFindingKind
 {
-    MissingDirectory, MissingInstaller, ChangedInstaller, InstallerCandidate, UnassignedDirectory, Unreadable
+    MissingDirectory, MissingInstaller, ChangedInstaller, InstallerCandidate, UnassignedDirectory, Unreadable, PublicationPending
 }
 
 internal sealed record GogArchiveLocalFinding(GogArchiveLocalFindingKind Kind, string Path,
@@ -60,8 +60,15 @@ internal sealed partial class GogArchiveManifestStore
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
             var observedFiles = new Dictionary<string, Dictionary<string, LinuxFileSystemHelper.FileStamp?>>(StringComparer.Ordinal);
             var unreadable = new HashSet<string>(StringComparer.Ordinal);
+            var unpublishedNames = PendingParts(overview.Issues);
+            var unreadableReceipts = overview.Issues.Where(MayBeDamagedPublication).ToArray();
             foreach (var issue in overview.Issues.Where(item => item.Problem != GogArchiveReceiptProblem.MissingDirectory))
-                AddUnreadable(issue.RelativePath);
+            {
+                if (issue.Pending is { } publication)
+                    findings.Add(new(GogArchiveLocalFindingKind.PublicationPending, publication.SourceDirectory, publication.Assignment));
+                else
+                    AddUnreadable(issue.RelativePath);
+            }
 
             var hasOrphanedReceipts = false;
             var checkedDirectories = 0;
@@ -144,7 +151,7 @@ internal sealed partial class GogArchiveManifestStore
                                 var stamp = directory.ObserveFile(name);
                                 if (stamp == null || stamp.Value.Identity != entry.Value)
                                     return Result(GogArchiveLocalStatus.Changed);
-                                if (ignoredHere?.Contains(name) == true)
+                                if (ignoredHere?.Contains(name) == true || IsUnpublished(path, name))
                                     continue;
                                 Observe(path, name, stamp);
                                 candidates.Add(name, stamp.Value.Size);
@@ -252,7 +259,8 @@ internal sealed partial class GogArchiveManifestStore
             if (!WriterIdle(archive))
                 return Result(GogArchiveLocalStatus.Busy);
 
-            var result = Result(unreadable.Count == 0 ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
+            var result = Result(unreadable.Count == 0 && !findings.Any(finding => finding.Kind == GogArchiveLocalFindingKind.PublicationPending)
+                    ? GogArchiveLocalStatus.Complete : GogArchiveLocalStatus.Partial,
                 findings.DistinctBy(item => (item.Kind, item.Path, item.Assignment?.ProductId))
                     .OrderBy(item => item.Kind).ThenBy(item => item.Path, StringComparer.Ordinal).ToArray(),
                 overview.Manifest.Assignments.Length);
@@ -294,7 +302,8 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     ct.ThrowIfCancellationRequested();
                     var name = reference.FileName;
-                    if (receipts[path].Any(receipt => receipt.Files.Any(part => part.RelativePath == name)))
+                    if (receipts[path].Any(receipt => receipt.Files.Any(part => part.RelativePath == name)) ||
+                        IsUnpublished(path, name))
                         continue;
                     var relative = FromDirectory(path, name);
                     try
@@ -318,6 +327,10 @@ internal sealed partial class GogArchiveManifestStore
                     observedFiles.Add(directory, files = new(StringComparer.Ordinal));
                 files[name] = stamp;
             }
+
+            bool IsUnpublished(string path, string name) =>
+                unpublishedNames[path].Contains(name, StringComparer.OrdinalIgnoreCase) ||
+                IsUnpublishedArchivePath(unreadableReceipts, path, [name]);
 
             GogArchiveAssignment[] FindDirectoryScope(string path)
             {

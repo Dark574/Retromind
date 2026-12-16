@@ -60,15 +60,15 @@ internal sealed partial class GogArchiveManifestStore
 
     internal (GogArchiveLocalStatus Status, IReadOnlyList<GogArchivePackageReceipt> Receipts,
         IReadOnlyList<GogArchivePackageReceipt> Unchanged, IReadOnlyList<GogArchivePackageReceipt> Retired,
-        IReadOnlySet<GogOriginalKey> RemovedOriginals) ReadImportVerificationEvidence(DownloadSettings selection,
+        IReadOnlySet<GogOriginalKey> RemovedOriginals, IReadOnlyList<GogArchiveReceiptIssue> Issues) ReadImportVerificationEvidence(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, string? productId, CancellationToken ct)
     {
         using var archive = Open(selection);
         if (!WriterIdle(archive))
-            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>());
+            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>(), []);
         var overview = ReadOverview(archive, ct, checkMissingReceipts: false);
         if (!IsSameArchive(archive, expected) || !SameSnapshot(overview.Manifest, expected))
-            return (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>());
+            return (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>(), []);
 
         var receipts = new List<GogArchivePackageReceipt>();
         var unchanged = new List<GogArchivePackageReceipt>();
@@ -121,10 +121,10 @@ internal sealed partial class GogArchiveManifestStore
             removed.Key.ProductId == productId) && RemovedFilesStillAbsent(archive, removed.Key.Installer.Directory, removed.Files))
             .Select(removed => removed.Key).ToHashSet();
         if (!WriterIdle(archive))
-            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>());
+            return (GogArchiveLocalStatus.Busy, [], [], [], new HashSet<GogOriginalKey>(), []);
         return MatchesOverview(archive, overview, ct)
-            ? (GogArchiveLocalStatus.Complete, receipts, unchanged, retired, removedOriginals)
-            : (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>());
+            ? (GogArchiveLocalStatus.Complete, receipts, unchanged, retired, removedOriginals, overview.Issues)
+            : (GogArchiveLocalStatus.Changed, [], [], [], new HashSet<GogOriginalKey>(), []);
     }
 
     internal bool IsRecordedAtCurrentLocation(DownloadSettings selection, GogArchiveManifestSnapshot expected,
@@ -350,7 +350,8 @@ internal sealed partial class GogArchiveManifestStore
     private static GogArchivePackageReceipt? FindReceipt(Archive archive, string gamePath, string name)
     {
         using var directory = archive.OpenDirectory(gamePath);
-        return directory == null ? null : ReadPackage(archive, directory, gamePath, name).Receipt;
+        var receipt = directory == null ? null : ReadPackage(archive, directory, gamePath, name).Receipt;
+        return receipt?.Pending == null ? receipt : null;
     }
 
     private static void ReadPackagesInDirectory(Archive archive, string relative,
@@ -393,6 +394,9 @@ internal sealed partial class GogArchiveManifestStore
                     issues.Add(new(FromDirectory(relative, name), problem));
                 else if (!generations.Add(receipt.GenerationId))
                     issues.Add(new(FromDirectory(relative, name), GogArchiveReceiptProblem.Conflicting));
+                else if (receipt.Pending != null)
+                    issues.Add(new(FromDirectory(relative, name), GogArchiveReceiptProblem.PublicationPending,
+                        receipt.Assignment.ProductId, receipt));
                 else
                     found.Add(receipt);
             }
@@ -437,7 +441,7 @@ internal sealed partial class GogArchiveManifestStore
         if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("schemaVersion", out var schema) ||
             schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version))
             return (null, GogArchiveReceiptProblem.Damaged);
-        if (version is not (GogArchivePackageReceipt.CurrentSchema or GogArchivePackageReceipt.PreviousSchema))
+        if (!GogArchivePackageReceipt.SupportsSchema(version))
             return (null, GogArchiveReceiptProblem.UnsupportedVersion);
         var receipt = json.RootElement.Deserialize<GogArchivePackageReceipt>(JsonOptions);
         if (receipt == null)
@@ -450,10 +454,11 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool ValidateReceipt(GogArchivePackageReceipt receipt, string archiveId, string relative, string name)
     {
-        if (receipt.SchemaVersion is not (GogArchivePackageReceipt.CurrentSchema or GogArchivePackageReceipt.PreviousSchema) ||
+        if (!GogArchivePackageReceipt.SupportsSchema(receipt.SchemaVersion) ||
             receipt.ArchiveId != archiveId ||
             !IsAssignment(receipt.Assignment) || receipt.Assignment.RelativePath != relative ||
             !IsRelativeDirectory(receipt.SourceDirectory) || !ContainsDirectory(relative, receipt.SourceDirectory) ||
+            !ValidPublicationLayout(receipt) ||
             receipt.VerifiedUtc == default || !Enum.IsDefined(receipt.Platform) || !IsHex(receipt.PackageRevision, 64) ||
             !IsHex(receipt.PayloadRevision, 64) || !IsHex(receipt.GenerationId, 64) ||
             name != receipt.FileName || receipt.Files.IsDefaultOrEmpty || !Enum.IsDefined(receipt.Origin) ||
@@ -549,13 +554,14 @@ internal sealed partial class GogArchiveManifestStore
             return false;
         var uncertain = history.UncertainParts.IsDefault ? [] : history.UncertainParts;
         var recorded = history.RemovedParts.Concat(uncertain).ToArray();
-        if (receipt is not { SchemaVersion: GogArchivePackageReceipt.CurrentSchema, Origin: GogArchiveReceiptOrigin.Restored,
+        if (receipt is not { Origin: GogArchiveReceiptOrigin.Restored,
                 Cleanup: null, CleanupConsent: null, InstallCleanup: null, DownloadCompletion: null,
                 OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null, Replaces.IsEmpty: true } ||
+            receipt.SchemaVersion < GogArchivePackageReceipt.CurrentSchema ||
             recorded.Length == 0 && history.Originals.IsEmpty ||
             recorded.Length == 0 && history.Replacement != null || recorded.Length != 0 &&
                 (receipt.SourceIdentity != null || !IsHex(history.Replacement, 64) || history.Replacement == receipt.GenerationId) ||
-            history.ManagedGeneration && (!receipt.IsFullyRemoved || !IsPublishedGenerationPath(receipt)) ||
+            history.ManagedGeneration && (!receipt.IsFullyRemoved || !OwnsGenerationDirectory(receipt)) ||
             recorded.Any(index => index < 0 || index >= receipt.Files.Length) || recorded.Distinct().Count() != recorded.Length)
             return false;
         return history.Originals.All(original => original?.Installer != null &&
@@ -569,6 +575,28 @@ internal sealed partial class GogArchiveManifestStore
             return names.Length > 0 && names.Length <= original.FileCount && names.All(IsReceiptPart) &&
                 names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Length;
         }
+    }
+
+    private static bool ValidPublicationLayout(GogArchivePackageReceipt receipt)
+    {
+        if (receipt.SchemaVersion < GogArchivePackageReceipt.PublicationSchema)
+            return receipt.Layout == GogArchivePublicationLayout.Unspecified && receipt.Pending == null;
+        if (receipt.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Restored) ||
+            receipt.Layout is not (GogArchivePublicationLayout.Flat or GogArchivePublicationLayout.SeparateDirectory) ||
+            receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity == null ||
+            !IsPublishedGenerationPath(receipt))
+            return false;
+        return receipt.Pending is not { } pending ||
+            receipt is { Origin: GogArchiveReceiptOrigin.Downloaded, Cleanup: null, CleanupConsent: null, InstallCleanup: null,
+                OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, Replaces.IsEmpty: true,
+                PreparedByInstallation: null, DownloadCompletion: null, RemovalHistory: null, ModeObservation: null } &&
+            receipt.SourceIdentity != null && pending.DirectoryIdentity is { IsDirectory: true, Inode: > 0 } &&
+            pending.DirectoryName is { } name && name.StartsWith(".incoming-", StringComparison.Ordinal) &&
+            Guid.TryParseExact(name.AsSpan(".incoming-".Length), "N", out _) &&
+            (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload
+                ? pending.LocalPayload is { Size: > 0, Identity.IsRegularFile: true, Identity.Inode: > 0 }
+                : pending.LocalPayload == null) &&
+            (receipt.Layout == GogArchivePublicationLayout.Flat || receipt.SourceIdentity == pending.DirectoryIdentity);
     }
 
     private static bool ValidOriginalPublication(GogArchivePackageReceipt receipt)

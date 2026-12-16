@@ -80,7 +80,8 @@ public sealed partial class GogArchiveCleanupTests
         }
         var history = await f.Store.PreviewReviewedCleanupAsync(settings, default);
         Assert.Contains(previous.GenerationId, history.RemovedGenerations);
-        Assert.False(Directory.Exists(Path.Combine(target, previous.SourceDirectory)));
+        Assert.False(File.Exists(Path.Combine(target, previous.SourceDirectory, previous.Files[0].RelativePath)));
+        Assert.True(Directory.Exists(Path.Combine(target, previous.Assignment.RelativePath)));
         var decisions = (await f.Store.ReadOriginalsAsync(settings)).Where(set => set.Decision != null).ToArray();
         Assert.Equal(2, decisions.Length);
         Assert.All(decisions, set => Assert.Equal(GogOriginalDecisionKind.Revoked, set.Decision!.Kind));

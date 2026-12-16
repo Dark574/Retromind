@@ -13,6 +13,10 @@ namespace Retromind.Services.Stores.Gog;
 internal enum GogArchiveReceiptEvidence { Provider, Historical, LocalDownload }
 internal enum GogArchiveManagement { Confirmed, HistoricalRestricted }
 internal enum GogArchiveReceiptOrigin { Unspecified, Downloaded, Adopted, Restored }
+internal enum GogArchivePublicationLayout { Unspecified, Flat, SeparateDirectory }
+
+internal sealed record GogArchivePendingPublication(string DirectoryName, LinuxFileSystemHelper.EntryIdentity DirectoryIdentity,
+    LinuxFileSystemHelper.FileStamp? LocalPayload = null);
 
 internal sealed record GogArchivePredecessor(string GenerationId, string PackageRevision, string PayloadRevision)
 {
@@ -82,13 +86,19 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     GogArchiveDownloadCompletion? DownloadCompletion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveRemovalHistory? RemovalHistory = null,
-    GogArchiveModeObservation? ModeObservation = null)
+    GogArchiveModeObservation? ModeObservation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    GogArchivePublicationLayout Layout = GogArchivePublicationLayout.Unspecified,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchivePendingPublication? Pending = null)
 {
     internal const int PreviousSchema = 2;
     internal const int CurrentSchema = 3;
+    internal const int PublicationSchema = 4;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
+    internal static bool SupportsSchema(int version) => version is PreviousSchema or CurrentSchema or PublicationSchema;
     internal IEnumerable<GogOriginalPublication> OriginalPublications()
     {
         if (OriginalPublication != null) yield return OriginalPublication;
@@ -170,8 +180,12 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
                 (part.Size == null || part.Size == file.Size)));
 }
 
-internal enum GogArchiveReceiptProblem { Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe, PreviousAssignment, MissingDirectory }
-internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem, string? ProductId = null);
+internal enum GogArchiveReceiptProblem
+{
+    Damaged, UnsupportedVersion, ForeignArchive, Conflicting, Unsafe, PreviousAssignment, MissingDirectory, PublicationPending
+}
+internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem, string? ProductId = null,
+    GogArchivePackageReceipt? Pending = null);
 internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageReceipt> Receipts,
     IReadOnlyList<GogArchiveReceiptIssue> Issues)
 {

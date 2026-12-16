@@ -136,7 +136,8 @@ internal sealed partial class GogArchiveManifestStore
             var names = overview.Directories[directory].InstallerNames ?? [];
             var unassigned = names.Any(name => !claimed.Contains((directory, name)) &&
                 !ignored[directory].Contains(name, FileSystemPathIdentity.Comparer));
-            var state = unassigned || HasPresenceIssue(directory, directory)
+            var state = unassigned || HasPresenceIssue(directory, directory) ||
+                overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == assignment.ProductId)
                 ? GogArchivePresenceState.Unassessable : GogArchivePresenceState.Missing;
             result.Add(new(assignment.ProductId, directory, null, state));
         }
@@ -186,7 +187,7 @@ internal sealed partial class GogArchiveManifestStore
 
         bool HasPresenceIssue(string source, string assigned) => overview.Issues.Any(issue =>
         {
-            if (issue.Problem == GogArchiveReceiptProblem.MissingDirectory) return false;
+            if (issue.Problem is GogArchiveReceiptProblem.MissingDirectory or GogArchiveReceiptProblem.PublicationPending) return false;
             var path = Path.GetDirectoryName(issue.RelativePath) is { Length: > 0 } parent ? parent : ".";
             return Overlaps(path, source) || Overlaps(path, assigned);
         });

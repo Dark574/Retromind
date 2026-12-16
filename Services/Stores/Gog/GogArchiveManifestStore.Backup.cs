@@ -60,6 +60,7 @@ internal sealed partial class GogArchiveManifestStore
             var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
             var sources = new Dictionary<string, HashSet<GogArchiveAssignment>>(StringComparer.Ordinal);
+            var localPackages = new Dictionary<(string Directory, string Revision), List<GogArchivePackageReceipt>>();
             var skipped = 0;
             foreach (var group in scopes)
             {
@@ -157,6 +158,8 @@ internal sealed partial class GogArchiveManifestStore
                             {
                                 var receipt = DecodePackage(data, archive.Id, path, name).Receipt ??
                                     throw new InvalidDataException("Invalid archive package receipt.");
+                                if (receipt.Pending != null)
+                                    throw new InvalidDataException("An installer publication is still pending.");
                                 if (!assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
                                     !SameBinding(assignment, receipt.Assignment) ||
                                     !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
@@ -165,6 +168,14 @@ internal sealed partial class GogArchiveManifestStore
                                 if (receipt.SourceDirectory != path && !(CanHaveRemovedGenerationDirectory(receipt) &&
                                     archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
+                                if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload &&
+                                    receipt.SchemaVersion == GogArchivePackageReceipt.PublicationSchema)
+                                {
+                                    var key = (receipt.SourceDirectory, receipt.PackageRevision);
+                                    if (!localPackages.TryGetValue(key, out var packages))
+                                        localPackages.Add(key, packages = []);
+                                    packages.Add(receipt);
+                                }
                                 return true;
                             });
                         }
@@ -178,11 +189,14 @@ internal sealed partial class GogArchiveManifestStore
                     }
                     foreach (var (name, revision) in legacy)
                     {
-                        if (keys.Count == 0)
-                            break;
+                        var registered = localPackages.GetValueOrDefault((path, revision));
+                        if (keys.Count == 0 && registered == null)
+                            continue;
                         CaptureFile(name, MaxLegacyReceiptBytes, data =>
                         {
                             var receipt = DecodeLegacy(data, revision);
+                            if (registered != null)
+                                return registered.Count == 1 && MatchesLocalPackage(registered[0], receipt);
                             var matches = keys.Count(key => LegacyMatches(key, TryReadFolderKey(path), receipt));
                             if (matches > 1)
                                 throw new InvalidDataException("Ambiguous historical archive receipt.");
@@ -261,7 +275,7 @@ internal sealed partial class GogArchiveManifestStore
             if (!IsReceiptName(name))
                 continue;
             var receipt = DecodePackage(file.Bytes, archiveId, directory, name).Receipt;
-            if (receipt == null || !assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
+            if (receipt == null || receipt.Pending != null || !assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
                 !SameBinding(assignment, receipt.Assignment) ||
                 !IncludesInstaller(manifest.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
                 throw new InvalidDataException("The package receipt does not match an archived assignment.");
@@ -299,6 +313,16 @@ internal sealed partial class GogArchiveManifestStore
             foreach (var (path, bytes, parts) in folder.Where(file => TryLegacyRevision(file.Parts.Name) != null))
             {
                 var receipt = DecodeLegacy(bytes, TryLegacyRevision(parts.Name)!);
+                var localBindings = sourceScopes[relative].Where(binding => binding.Receipt is
+                    { SchemaVersion: GogArchivePackageReceipt.PublicationSchema, Evidence: GogArchiveReceiptEvidence.LocalDownload } active &&
+                    MatchesLocalPackage(active, receipt)).Take(2).ToArray();
+                if (localBindings is [var local])
+                {
+                    bindings.Add(path, new(relative, parts.Name, local.Assignments, relative));
+                    continue;
+                }
+                if (localBindings.Length > 1)
+                    throw new InvalidDataException("A local payload receipt has several archive package bindings.");
                 var matches = markerKeys.Where(key => LegacyMatches(key, folderKey, receipt)).ToArray();
                 if (matches.Length != 1)
                     throw new InvalidDataException("An archived historical receipt has no unique package binding.");
@@ -384,6 +408,11 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool LegacyMatches(PackageKey key, PackageKey? folderKey, GogInstallerPayload receipt) =>
         key.Revision == receipt.PackageRevision || key == folderKey && key.Revision == receipt.Revision;
+
+    private static bool MatchesLocalPackage(GogArchivePackageReceipt active, GogInstallerPayload receipt) =>
+        active.PackageRevision == receipt.PackageRevision && active.PayloadRevision == receipt.Revision &&
+        active.Files.Select(file => new GogInstallerPayload.FileDigest(file.RelativePath, file.Size, file.Sha256))
+            .OrderBy(file => file.Name, StringComparer.Ordinal).SequenceEqual(receipt.Files.OrderBy(file => file.Name, StringComparer.Ordinal));
 
     private sealed class BackupBudget
     {

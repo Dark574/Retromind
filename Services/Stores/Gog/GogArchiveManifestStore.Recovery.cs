@@ -161,6 +161,8 @@ internal sealed partial class GogArchiveManifestStore
                             var (receipt, problem) = ReadPackage(archive, directory, relative, name);
                             if (receipt == null)
                                 issues.Add(new(receiptPath, problem));
+                            else if (receipt.Pending != null)
+                                issues.Add(new(receiptPath, GogArchiveReceiptProblem.PublicationPending, receipt.Assignment.ProductId, receipt));
                             else if (archive.FindDirectory(receipt.SourceDirectory) == null)
                             {
                                 if (!CanHaveRemovedGenerationDirectory(receipt))

@@ -253,7 +253,7 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
             await store.PlanDirectoryAsync(settings, new("124", "Changed DLC", "123")));
         Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.BaseProduct, "Hand named"),
             await store.PlanDirectoryAsync(settings, new("125", "Another DLC", "123")));
-        Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.New, "Same_Title (126)"),
+        Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.New, "Same_Title (2)"),
             await store.PlanDirectoryAsync(settings, new("126", "Same Title", null)));
         Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.New, "Untitled"),
             await store.PlanDirectoryAsync(settings, new("128", "Untitled", null)));
@@ -261,18 +261,18 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
             await store.PlanDirectoryAsync(settings, new("130", "Future DLC", "131"), new("131", "Future Base", null)));
         Assert.Equal(GogArchiveDirectoryPlanKind.BaseProductNeeded,
             (await store.PlanDirectoryAsync(settings, new("130", "Future DLC", "131"))).Kind);
-        root.CreateDirectory("archive", "Same_Title (126)");
-        Assert.Equal(GogArchiveDirectoryPlanKind.Collision,
-            (await store.PlanDirectoryAsync(settings, new("126", "Same Title", null))).Kind);
+        root.CreateDirectory("archive", "Same_Title (2)");
+        Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.New, "Same_Title (3)"),
+            await store.PlanDirectoryAsync(settings, new("126", "Same Title", null)));
         Assert.False(Directory.Exists(root.GetPath("archive", "Untitled")));
         Assert.False(Directory.Exists(root.GetPath("archive", "Future_Base")));
 
         // Let the mounted filesystem decide whether this spelling aliases the existing directory.
         var findsAlias = Directory.Exists(root.GetPath("archive", "same_title"));
-        Assert.Equal(findsAlias ? "same_title (127)" : "same_title",
+        Assert.Equal(findsAlias ? "same_title (3)" : "same_title",
             (await store.PlanDirectoryAsync(settings, new("127", "same_title", null))).RelativePath);
         await Save(store, settings, snapshot, new("136", "Explicit assignment", "Same_Title"));
-        Assert.Equal(findsAlias ? "same_title (127)" : "same_title",
+        Assert.Equal(findsAlias ? "same_title (3)" : "same_title",
             (await store.PlanDirectoryAsync(settings, new("127", "same_title", null))).RelativePath);
     }
 

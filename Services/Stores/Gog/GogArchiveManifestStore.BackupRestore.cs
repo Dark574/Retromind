@@ -21,7 +21,7 @@ internal sealed partial class GogArchiveManifestStore
         var plain = receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null,
             InstallCleanup: null, OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null,
             DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true };
-        if (plain && receipt.SchemaVersion == GogArchivePackageReceipt.CurrentSchema)
+        if (plain && receipt.SchemaVersion >= GogArchivePackageReceipt.CurrentSchema)
             return file.Bytes;
         var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } :
             WithoutCleanupAuthority(receipt) with { SourceIdentity = null };
@@ -33,7 +33,7 @@ internal sealed partial class GogArchiveManifestStore
 
     private static GogArchivePackageReceipt WithoutCleanupAuthority(GogArchivePackageReceipt receipt) => receipt with
     {
-        SchemaVersion = GogArchivePackageReceipt.CurrentSchema, Origin = GogArchiveReceiptOrigin.Restored,
+        SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema), Origin = GogArchiveReceiptOrigin.Restored,
         Predecessors = default, CleanupConsent = null, Cleanup = null, InstallCleanup = null,
         OriginalPublication = null, PreparedPublications = default, PreparedByInstallation = null,
         DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
@@ -54,7 +54,7 @@ internal sealed partial class GogArchiveManifestStore
             .Where(original => !original.Files.IsEmpty || !original.UncertainFiles.IsDefaultOrEmpty).ToImmutableArray();
         return parts.IsEmpty && uncertain.IsEmpty && originals.IsEmpty ? null :
             new(parts, parts.IsEmpty && uncertain.IsEmpty ? null : receipt.Cleanup!.Replacement,
-                originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt),
+                originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt) && OwnsGenerationDirectory(receipt),
                 uncertain.IsEmpty ? default : uncertain);
 
         static ImmutableArray<string> UncertainNames(GogArchiveCleanupProgress progress)

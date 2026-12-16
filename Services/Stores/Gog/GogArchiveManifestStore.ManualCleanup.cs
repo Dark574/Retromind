@@ -190,7 +190,10 @@ internal sealed partial class GogArchiveManifestStore
         var names = source.EnumerateNames().ToArray();
         if (!names.Contains(reference.FileName, StringComparer.Ordinal))
             return [];
-        var entries = names.Where(IsInstallerEntry).ToLookup(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase);
+        if (!GogArchiveInstallerParts.IsWindowsEntry(reference.FileName))
+            return [reference.FileName];
+        var entries = names.Where(GogArchiveInstallerParts.IsWindowsEntry)
+            .ToLookup(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase);
         var stem = Path.GetFileNameWithoutExtension(reference.FileName);
         var files = new List<string>();
         foreach (var part in names.Where(name => Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase))
@@ -346,7 +349,8 @@ internal sealed partial class GogArchiveManifestStore
 
                 bool MatchesSource((GogArchiveCleanupFile Part, FileStream Input) file) =>
                     source.ObserveOpenedFile(file.Input) == file.Part.Stamp && source.ObserveFile(file.Part.Name) == file.Part.Stamp;
-                bool ScopeIsCurrent() => MatchesOverview(archive, overview, ct) && replacement.IsCurrent() &&
+                bool ScopeIsCurrent() => MatchesOverview(archive, overview, ct) &&
+                    replacement.IsCurrent(directories.GetValueOrDefault(candidate.Replacement.SourceDirectory)?.Stamp) &&
                     archive.FindDirectory(folder) == source.Identity &&
                     (!reviewedOriginal || SameDecisionFiles(archive, decisions, authority) &&
                         MatchesAdoptedParts(source, candidate.Installer, candidate.Files.Where(part => remaining.Contains(part.Name))));

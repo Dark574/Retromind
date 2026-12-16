@@ -141,6 +141,8 @@ public sealed partial class GogArchiveInventory
             var inspected = onlySelected ? new HashSet<string>(StringComparer.Ordinal) : assigned.Keys.ToHashSet(StringComparer.Ordinal);
             if (extraProductId != null && owned.Contains(extraProductId))
                 inspected.Add(extraProductId);
+            var publishing = overview.Issues.Where(issue => issue.Pending != null)
+                .Select(issue => issue.Pending!.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
             _total = inspected.Count;
             Report(force: true);
 
@@ -148,7 +150,7 @@ public sealed partial class GogArchiveInventory
             var parentIds = onlySelected ? inspected.Select(id => known.GetValueOrDefault(id)?.BaseProductId ??
                 assigned.GetValueOrDefault(id)?.BaseProductId) : assigned.Values.Select(entry => entry.BaseProductId);
             foreach (var id in inspected.Concat(parentIds.OfType<string>())
-                .Distinct(StringComparer.Ordinal).Where(owned.Contains).Order(StringComparer.Ordinal))
+                .Distinct(StringComparer.Ordinal).Where(id => owned.Contains(id) && !publishing.Contains(id)).Order(StringComparer.Ordinal))
                 if (await ProductAsync(id, TitleFor(id)).ConfigureAwait(false) is { } data && !string.IsNullOrWhiteSpace(data.Title))
                     titles[id] = data.Title;
 
@@ -181,7 +183,12 @@ public sealed partial class GogArchiveInventory
                 var assignment = assigned.GetValueOrDefault(id);
                 var history = receipts[id].ToArray();
                 var candidates = parents[id].Distinct(StringComparer.Ordinal).ToArray();
-                if (!owned.Contains(id))
+                if (publishing.Contains(id))
+                {
+                    _partial = true;
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable);
+                }
+                else if (!owned.Contains(id))
                     ReportWithoutOffer(id, history, GogArchiveUpdateStatus.NotInAccount);
                 else if (_products.GetValueOrDefault(id) is not { } metadata || !metadata.HasInstallerList)
                 {

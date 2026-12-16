@@ -4605,4 +4605,10 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Letzte erfolgreiche Prüfung {0:g}</value></data>
   <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Letzter erfolgreicher Abgleich {0:g}</value></data>
   <data name="GogArchive.Manager.PreviousOffer" xml:space="preserve"><value>Früheres Ergebnis: {0}</value></data>
+  <data name="GogArchive.ReceiptProblem.PublicationPending" xml:space="preserve">
+    <value>Die Installer-Veröffentlichung ist unvollständig. Wiederhole die Archivierung. Dateien bleiben geschützt, wenn ihre Zuordnung nicht bestätigt werden kann.</value>
+  </data>
+  <data name="GogArchive.Local.PublicationPending" xml:space="preserve">
+    <value>Die Installer-Veröffentlichung ist unvollständig. Wiederhole die Archivierung. Dateien bleiben geschützt, wenn ihre Zuordnung nicht bestätigt werden kann.</value>
+  </data>
 </root>

@@ -43,7 +43,10 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         : platform == null || receipt.Platform == platform && (receipt.Language == null || receipt.Language == language)));
 
     private string Key(string product, GogArchivePackageReceipt[] receipts) =>
-        GogArchiveManifestStore.CheckKey(new
+        overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == product)
+            ? GogArchiveManifestStore.CheckKey(overview.Issues.Where(issue => issue.Pending?.Assignment.ProductId == product)
+                .Select(issue => issue.Pending!.GenerationId).Order(StringComparer.Ordinal).ToArray())
+            : GogArchiveManifestStore.CheckKey(new
         {
             Assignment = _assignments.GetValueOrDefault(product),
             Receipts = receipts.OrderBy(receipt => receipt.GenerationId, StringComparer.Ordinal)

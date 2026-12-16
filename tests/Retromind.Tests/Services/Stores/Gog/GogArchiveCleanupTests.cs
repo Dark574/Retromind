@@ -354,7 +354,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
     public async Task ChangedOrLinkedEntriesNeverPassTheSafetyCheck(string change, string expected)
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "v1", "old", platform: GogInstallPlatform.Linux);
+        var old = await fixture.Publish("11", "v1", "old", platform: GogInstallPlatform.Linux, legacyLayout: change == "parent");
         var replacement = await fixture.Publish("11", "v2", "new", [old], platform: GogInstallPlatform.Linux);
         var oldFile = fixture.PartPath(old);
         var rescue = fixture.Root.GetPath("extra-copy.sh");
@@ -430,7 +430,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         var interrupted = new GogArchiveManifestStore((step, name) =>
         {
             if (step == GogArchiveManifestCheckpoint.BeforeRename &&
-                name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal) && ++receiptWrites == 2)
+                name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal) && ++receiptWrites == 3)
                 throw new IOException("Synthetic interruption before the replacement relationship is written.");
         });
         await Assert.ThrowsAsync<IOException>(() => fixture.Publish("11", "2", "new", [old], publisher: interrupted));
@@ -682,7 +682,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
-            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null)
+            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false)
         {
             var target = await Destination(id, parent);
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
@@ -708,11 +708,12 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
                 [.. (previous ?? []).Select(receipt => receipt.GenerationId)],
                 previous == null ? GogArchiveDownloadReason.ArchiveOffer : GogArchiveDownloadReason.UpdateVariant,
                 withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder);
-            var published = await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
-                installedRevision: installedRevision, installAuthorization: installAuthorization);
+            GogArchivePackageReceipt? receipt = null;
+            await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
+                installedRevision: installedRevision, installAuthorization: installAuthorization, publishedReceipt: value => receipt = value);
             afterPublication?.Invoke();
-            var overview = await Store.LoadOverviewAsync(Settings);
-            return Assert.Single(overview.Receipts, receipt => receipt.SourceDirectory == Path.GetRelativePath(Archive, published));
+            var result = Assert.IsType<GogArchivePackageReceipt>(receipt);
+            return legacyLayout ? GogHistoricalArchiveFixture.UseVersionsDirectory(Archive, result) : result;
         }
 
         internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null)

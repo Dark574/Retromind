@@ -640,6 +640,27 @@ installer contents, and the GOG comparison evaluates current offers. These opera
 their own results and the picker cannot authorize cleanup.
 [Presence checks](../Services/Stores/Gog/GogArchiveManifestStore.Presence.cs) · [Picker regression tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs)
 
+### Where new offline installers are saved
+
+New downloads for a registered game use its assigned archive folder and keep the original GOG
+filenames. If any part collides with an existing file or reserved package path, Retromind places the
+whole set in a readable subfolder such as `42.23.0 (Linux)`. Language, a short payload identifier and a
+number are added as needed to find a free name. Existing `Versions/` directories and imported layouts
+remain supported in place.
+
+During publication, the package receipt records the outstanding set. A file manager can see parts
+as they are moved. For a multipart Windows installer, the data files are moved before the setup
+executable. Retromind treats the set as available after verifying the final files, synchronizing
+their locations and completing the receipt. An interrupted set is reported in the archive overview.
+Retry archiving from the Download Manager when the archive and prepared files are available.
+Retromind resumes when it can confirm the identities recorded in the receipt. An unexpected file
+at the target stays protected along with the previously available generations.
+
+Manual and automatic cleanup use the individual file records. Cleanup of a flat package keeps its
+game folder and other content in it. The current Retromind version reads legacy package receipts as
+well as the new layout. Use the same current version for any Retromind process accessing an archive
+while publication or recovery is in progress.
+
 ### Historical removal approvals and revocations
 
 The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256

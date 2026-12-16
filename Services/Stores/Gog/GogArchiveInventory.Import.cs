@@ -118,13 +118,9 @@ public sealed partial class GogArchiveInventory
                 {
                     if (manifest.DirectoryIdentity != _root.Entry)
                         return Result(GogArchiveReadStatus.DifferentVolume, []);
-                    var receiptDirectories = _folders.Values.Where(folder =>
-                        folder.Files.Keys.Concat(folder.Skipped).Any(name =>
-                            name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase) &&
-                            name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))).ToArray();
+                    var receiptDirectories = ReceiptDirectories();
                     hasReceiptEntries = receiptDirectories.Length > 0;
-                    var index = store.ReadImportReceipts(settings, manifest,
-                        receiptDirectories.Select(folder => folder.RelativePath), ct);
+                    var index = store.ReadImportReceipts(settings, manifest, receiptDirectories, ct);
                     foreach (var receipt in index.Receipts)
                     {
                         if (receipt.IsFullyRemoved)
@@ -138,8 +134,7 @@ public sealed partial class GogArchiveInventory
                         if (_folders.TryGetValue(receipt.Assignment.RelativePath, out var assigned))
                             assigned.ImportReceipts.Add(receipt.Assignment.ProductId);
                     }
-                    if (index.Issues.Count > 0)
-                        _readStatus = GogArchiveReadStatus.Partial;
+                    ExcludeUnpublishedFiles(index.Issues);
                     originalRemovals = index.OriginalRemovals;
                     ApplyIgnoredImports(manifest, index.Receipts);
                     MarkCoveredImportReceipts(manifest, index);
@@ -173,6 +168,28 @@ public sealed partial class GogArchiveInventory
                     ct.IsCancellationRequested, importHttp?.Responses ?? 0, _review?.PickerPaused == true,
                     manifest.Status == GogArchiveManifestStatus.Missing && state == GogArchiveReadStatus.Available &&
                     !hasReceiptEntries && !ct.IsCancellationRequested);
+        }
+
+        private string[] ReceiptDirectories() => _folders.Values.Where(folder =>
+            folder.Files.Keys.Concat(folder.Skipped).Any(name =>
+                name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase) &&
+                name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+            .Select(folder => folder.RelativePath).ToArray();
+
+        private void ExcludeUnpublishedFiles(IReadOnlyList<GogArchiveReceiptIssue> issues)
+        {
+            if (issues.Count == 0)
+                return;
+            _readStatus = GogArchiveReadStatus.Partial;
+            foreach (var folder in _folders.Values)
+            {
+                ct.ThrowIfCancellationRequested();
+                bool Unpublished(string name) => LooksLikeInstaller(name) && !folder.ImportReceiptFiles.ContainsKey(name) &&
+                    GogArchiveManifestStore.IsUnpublishedArchivePath(issues, folder.RelativePath, [name]);
+                foreach (var name in folder.Files.Keys.Where(Unpublished).ToArray())
+                    folder.Files.Remove(name);
+                folder.Skipped.RemoveAll(Unpublished);
+            }
         }
 
         private ILookup<string, string>? _ignoredImportFiles;

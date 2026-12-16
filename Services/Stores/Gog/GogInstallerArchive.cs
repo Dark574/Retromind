@@ -71,6 +71,8 @@ internal static class GogInstallerArchive
             ? Directory.EnumerateDirectories(versions).Where(path => path.EndsWith(packageSuffix, StringComparison.Ordinal) ||
                 path.EndsWith(payloadSuffix, StringComparison.Ordinal))
             : [];
+        using var fallback = volume.ArchiveId == null ? null :
+            new GogArchiveManifestStore.LegacyArchiveLookup(volume, CancellationToken.None);
         foreach (var candidate in candidates.Prepend(gameDirectory))
         {
             volume.VerifyPath(candidate);
@@ -82,6 +84,7 @@ internal static class GogInstallerArchive
                 if ((candidate != gameDirectory || HasFlatPackageMarker(candidate, product, revision)) &&
                     directory.EnumerateNames().Any(name =>
                         (Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".sh" or ".run") &&
+                        fallback?.IsProtected(candidate, [name]) != true &&
                         directory.ObserveFile(name) is { Size: > 0 }))
                     return true;
                 continue;
@@ -93,6 +96,7 @@ internal static class GogInstallerArchive
             using var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, entry, out _);
             var receipt = await GogInstallerPayload.ReadAsync(stream, CancellationToken.None).ConfigureAwait(false);
             if (receipt is { Version: 1, Files.Length: > 0 } && receipt.PackageRevision == revision &&
+                fallback?.IsProtected(candidate, receipt.Files.Where(file => file != null).Select(file => file.Name).ToArray()) != true &&
                 receipt.Revision == payloadRevision && receipt.Files.All(file => file != null &&
                     directory.ObserveFile(file.Name) is { } part && part.Size == file.Size))
                 return true;

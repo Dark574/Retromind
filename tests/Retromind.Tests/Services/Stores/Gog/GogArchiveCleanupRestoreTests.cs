@@ -12,7 +12,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task RestorePreservesRemovedGenerationHistoryWithOrWithoutItsDirectory(bool keepDirectory)
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1", "previous");
+        var old = await fixture.Publish("11", "1", "previous", legacyLayout: true);
         var replacement = await fixture.Publish("11", "2", "replacement", [old]);
         var source = Path.Combine(fixture.Archive, old.SourceDirectory);
         if (keepDirectory)
@@ -114,7 +114,7 @@ public sealed partial class GogArchiveCleanupTests
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
             return;
         using var fixture = new Fixture(useMount: true);
-        var old = await fixture.Publish("11", "1", "previous");
+        var old = await fixture.Publish("11", "1", "previous", legacyLayout: true);
         var replacement = await fixture.Publish("11", "2", "replacement", [old]);
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings,
             [Completion(fixture.Settings, replacement, old)], () => true));
@@ -216,7 +216,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task ExistingV2ReceiptStaysReadableAndChangesSchemaOnDurableWrite()
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1", "previous");
+        var old = await fixture.Publish("11", "1", "previous", legacyLayout: true);
         var path = ReceiptPath(fixture, old);
         ChangeSchema(path, GogArchivePackageReceipt.PreviousSchema);
         var receiptBytes = File.ReadAllBytes(path);
@@ -229,7 +229,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(receiptBytes, File.ReadAllBytes(path));
 
         var replacement = await fixture.Publish("11", "2", "replacement", [read]);
-        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, replacement.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.PublicationSchema, replacement.SchemaVersion);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [Completion(fixture.Settings, replacement, read)], () => true);
         var updated = Assert.Single((await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts,
             receipt => receipt.GenerationId == old.GenerationId);

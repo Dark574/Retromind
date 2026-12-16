@@ -253,7 +253,8 @@ internal sealed partial class GogArchiveManifestStore
                                     checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupResultSaved, label);
                             }
                         }
-                        TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind);
+                        if (TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind))
+                            TrackDirectory(ParentOf(previous.SourceDirectory));
                     }
                 }
             }
@@ -364,29 +365,34 @@ internal sealed partial class GogArchiveManifestStore
         return unlinked ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain;
     }
 
-    private static void TryRemoveCleanedGenerationDirectory(Archive archive, GogArchivePackageReceipt receipt,
+    private static bool TryRemoveCleanedGenerationDirectory(Archive archive, GogArchivePackageReceipt receipt,
         LinuxFileSystemHelper.DirectoryHandle source, bool canRebind, LinuxFileSystemHelper.EntryIdentity? reviewedSource = null)
     {
-        if (!receipt.IsFullyRemoved || !IsManagedPublishedGeneration(receipt) ||
+        if (!receipt.IsFullyRemoved || !IsManagedPublishedGeneration(receipt) || !OwnsGenerationDirectory(receipt) ||
             receipt.SourceIdentity is not { } expected || !SameCleanupEntry(reviewedSource ?? expected, source.Identity, canRebind))
-            return;
+            return false;
 
+        var removed = false;
         try
         {
-            if (source.EnumerateNames().Any())
-                return;
+            if (source.EnumerateNames().Any() ||
+                Read(archive).Assignments.Any(assignment => ContainsDirectory(receipt.SourceDirectory, assignment.RelativePath) ||
+                    assignment.BoundInstallers.Any(reference => ContainsDirectory(receipt.SourceDirectory, reference.Directory))))
+                return false;
             var parent = ParentOf(receipt.SourceDirectory);
             using var versions = archive.OpenDirectory(parent);
             archive.VerifyLease();
             if (versions == null || archive.FindDirectory(parent) != versions.Identity)
-                return;
+                return false;
             versions.RemoveEmptyChildDirectory(Path.GetFileName(receipt.SourceDirectory), source.Identity);
+            removed = true;
             versions.Flush();
         }
         catch (Exception ex) when (IsFileError(ex))
         {
             // The installer removals have already been recorded. Removing the empty folder is optional.
         }
+        return removed;
     }
 
     private GogArchivePackageReceipt WriteCleanupProgress(Archive archive, GogArchiveOverview overview,
@@ -396,7 +402,7 @@ internal sealed partial class GogArchiveManifestStore
     private GogArchivePackageReceipt WriteCleanupReceipt(Archive archive, GogArchiveOverview overview,
         Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated)
     {
-        updated = updated with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema };
+        updated = updated with { SchemaVersion = Math.Max(updated.SchemaVersion, GogArchivePackageReceipt.CurrentSchema) };
         GogArchivePublication.RequirePersistentFileSystem(archive.Directory);
         if (!MatchesOverview(archive, overview, CancellationToken.None))
             throw new CleanupStateException();
@@ -506,12 +512,12 @@ internal sealed partial class GogArchiveManifestStore
             }
         }
 
-        internal bool IsCurrent()
+        internal bool IsCurrent(LinuxFileSystemHelper.FileStamp? trackedDirectory = null)
         {
             try
             {
                 return _directory != null && archive.FindDirectory(receipt.SourceDirectory) == _directory.Identity &&
-                    (proof == null || _directory.ObserveDirectory() == proof.ReplacementDirectory) &&
+                    (proof == null || _directory.ObserveDirectory() == (trackedDirectory ?? proof.ReplacementDirectory)) &&
                     _files.All(file => _directory.ObserveOpenedFile(file.Input) == file.Stamp &&
                         _directory.ObserveFile(file.Name) == file.Stamp);
             }
