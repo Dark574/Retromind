@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Retromind.Helpers;
@@ -25,10 +26,13 @@ public partial class GogArchiveInventoryView : Window
     private GogArchiveInventoryViewModel? _model;
     private GogArchiveImportProductView? _importPicker;
     private GogArchiveImportResultsView? _importResults;
+    private string? _detailsProduct;
+    private (string Search, string? Offer, string? Local, string? Platform, string? Language, string? Cleanup)? _tableFilter;
 
     public GogArchiveInventoryView()
     {
         InitializeComponent();
+        ArchiveProductList.AddHandler(KeyDownEvent, OnArchiveProductKeyDown, RoutingStrategies.Tunnel);
         foreach (var splitter in ArchiveColumnHeader.Children.Concat(ImportColumnHeader.Children).OfType<GridSplitter>())
         {
             splitter.DragCompleted += (sender, _) => SaveColumnWidths(sender);
@@ -70,6 +74,8 @@ public partial class GogArchiveInventoryView : Window
             _model.PropertyChanged -= OnArchiveModelChanged;
         _importPicker?.Close();
         _importResults?.Close();
+        _detailsProduct = null;
+        _tableFilter = null;
         _model = model;
         if (_model != null)
         {
@@ -83,6 +89,19 @@ public partial class GogArchiveInventoryView : Window
     {
         if (sender is not GogArchiveInventoryViewModel model)
             return;
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.SelectedOverviewProduct))
+        {
+            var product = model.SelectedOverviewProduct?.Id;
+            if (product != _detailsProduct)
+            {
+                _detailsProduct = product;
+                ArchiveDetailsScroll.ScrollToHome();
+                ArchiveTechnicalDetails.IsExpanded = false;
+                ArchiveCleanupDetails.IsExpanded = false;
+            }
+        }
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.ArchiveRows))
+            PreserveArchiveScroll(model);
         if (e.PropertyName == nameof(GogArchiveInventoryViewModel.LastImportVerification) && model.LastImportVerification == null)
         {
             _importResults?.Close();
@@ -106,6 +125,51 @@ public partial class GogArchiveInventoryView : Window
             _importPicker = null;
             model.CloseImportPicker();
         }
+    }
+
+    private void PreserveArchiveScroll(GogArchiveInventoryViewModel model)
+    {
+        var filter = (model.TitleSearch, model.StatusFilter?.Key, model.LocalStatusFilter?.Key,
+            model.PlatformFilter?.Key, model.LanguageFilter?.Key, model.CleanupFilter?.Key);
+        var unchanged = _tableFilter == filter;
+        _tableFilter = filter;
+        if (!unchanged || _detailsProduct == null ||
+            ArchiveProductList.Scroll is not ScrollViewer scroll || scroll.Offset.Y <= 0)
+            return;
+
+        var offset = scroll.Offset;
+        var selected = _detailsProduct;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(model, _model) && _tableFilter == filter && _detailsProduct == selected)
+                scroll.Offset = offset;
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void OnArchiveProductKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_model is not { SelectedArchiveRow: { } row } model || e.KeyModifiers != KeyModifiers.None)
+            return;
+        if (row.HasChildren && (e.Key == Key.Right && row.Indicator == "▸" || e.Key == Key.Left && row.Indicator == "▾"))
+        {
+            model.ToggleDlcGroup.Execute(row);
+        }
+        else if (e.Key == Key.Left && row.Product.FamilyId != row.Product.Id &&
+            model.ArchiveRows.FirstOrDefault(item => item.Product.Id == row.Product.FamilyId) is { } parent)
+        {
+            model.SelectedArchiveRow = parent;
+        }
+        else return;
+
+        e.Handled = true;
+        var target = model.SelectedArchiveRow;
+        ArchiveProductList.ScrollIntoView(target);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(model, _model) && model.SelectedArchiveRow == target &&
+                ArchiveProductList.ContainerFromIndex(ArchiveProductList.SelectedIndex) is ListBoxItem item)
+                item.Focus(NavigationMethod.Directional);
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnImportRowDoubleTapped(object? sender, TappedEventArgs e)

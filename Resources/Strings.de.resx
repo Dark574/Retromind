@@ -4611,4 +4611,211 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="GogArchive.Local.PublicationPending" xml:space="preserve">
     <value>Die Installer-Veröffentlichung ist unvollständig. Wiederhole die Archivierung. Dateien bleiben geschützt, wenn ihre Zuordnung nicht bestätigt werden kann.</value>
   </data>
+  <data name="GogArchive.Presentation.GogColumn" xml:space="preserve">
+    <value>GOG</value>
+  </data>
+  <data name="GogArchive.Presentation.LocalColumn" xml:space="preserve">
+    <value>Lokal</value>
+  </data>
+  <data name="GogArchive.Presentation.ProductGogStatus" xml:space="preserve">
+    <value>GOG-Aktualität</value>
+  </data>
+  <data name="GogArchive.Presentation.ProductLocalStatus" xml:space="preserve">
+    <value>Lokaler Bestand</value>
+  </data>
+  <data name="GogArchive.Presentation.ProductArchiveSize" xml:space="preserve">
+    <value>Archivgröße</value>
+  </data>
+  <data name="GogArchive.Presentation.CompactCheckInstaller" xml:space="preserve">
+    <value>Installer prüfen</value>
+  </data>
+  <data name="GogArchive.Presentation.InstallerLanguage" xml:space="preserve">
+    <value>Sprache</value>
+  </data>
+  <data name="GogArchive.Presentation.InstallerSize" xml:space="preserve">
+    <value>Größe</value>
+  </data>
+  <data name="GogArchive.Presentation.SelectedInstaller" xml:space="preserve">
+    <value>Ausgewählter Installer</value>
+  </data>
+  <data name="GogArchive.Presentation.InstallerIntegrity" xml:space="preserve">
+    <value>Inhaltsintegrität</value>
+  </data>
+  <data name="GogArchive.Presentation.ProductsOne" xml:space="preserve">
+    <value>{0:N0} Produkt</value>
+  </data>
+  <data name="GogArchive.Presentation.ProductsMany" xml:space="preserve">
+    <value>{0:N0} Produkte</value>
+  </data>
+  <data name="GogArchive.Presentation.UpdatesOne" xml:space="preserve">
+    <value>{0:N0} Update</value>
+  </data>
+  <data name="GogArchive.Presentation.UpdatesMany" xml:space="preserve">
+    <value>{0:N0} Updates</value>
+  </data>
+  <data name="GogArchive.Presentation.UpdatesUnchecked" xml:space="preserve">
+    <value>Updates ungeprüft</value>
+  </data>
+  <data name="GogArchive.Presentation.FindingsOne" xml:space="preserve">
+    <value>{0:N0} lokaler Befund</value>
+  </data>
+  <data name="GogArchive.Presentation.FindingsMany" xml:space="preserve">
+    <value>{0:N0} lokale Befunde</value>
+  </data>
+  <data name="GogArchive.Presentation.LocalUnchecked" xml:space="preserve">
+    <value>Lokal ungeprüft</value>
+  </data>
+  <data name="GogArchive.Presentation.MetadataFindingsOne" xml:space="preserve">
+    <value>{0:N0} Metadatenproblem</value>
+  </data>
+  <data name="GogArchive.Presentation.MetadataFindingsMany" xml:space="preserve">
+    <value>{0:N0} Metadatenprobleme</value>
+  </data>
+  <data name="GogArchive.Presentation.OfferUnknown" xml:space="preserve">
+    <value>Unbekannt</value>
+  </data>
+  <data name="GogArchive.Presentation.Current" xml:space="preserve">
+    <value>Aktuell</value>
+  </data>
+  <data name="GogArchive.Presentation.Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="GogArchive.Presentation.Unchecked" xml:space="preserve">
+    <value>Ungeprüft</value>
+  </data>
+  <data name="GogArchive.Presentation.Stale" xml:space="preserve">
+    <value>Veraltet</value>
+  </data>
+  <data name="GogArchive.Presentation.Error" xml:space="preserve">
+    <value>Fehler</value>
+  </data>
+  <data name="GogArchive.Presentation.Ambiguous" xml:space="preserve">
+    <value>Mehrdeutig</value>
+  </data>
+  <data name="GogArchive.Presentation.PossibleChange" xml:space="preserve">
+    <value>Evtl. geändert</value>
+  </data>
+  <data name="GogArchive.Presentation.Historical" xml:space="preserve">
+    <value>Ältere Version</value>
+  </data>
+  <data name="GogArchive.Presentation.NoProvenInstaller" xml:space="preserve">
+    <value>Kein verifizierter Installer</value>
+  </data>
+  <data name="GogArchive.Presentation.UnverifiedOffer" xml:space="preserve">
+    <value>Angebot unbestätigt</value>
+  </data>
+  <data name="GogArchive.Presentation.NotOffered" xml:space="preserve">
+    <value>Nicht angeboten</value>
+  </data>
+  <data name="GogArchive.Presentation.NotInAccount" xml:space="preserve">
+    <value>Nicht im Besitz</value>
+  </data>
+  <data name="GogArchive.Presentation.Unassigned" xml:space="preserve">
+    <value>Nicht zugeordnet</value>
+  </data>
+  <data name="GogArchive.Presentation.SomeUpdates" xml:space="preserve">
+    <value>Update +…</value>
+  </data>
+  <data name="GogArchive.Presentation.Mixed" xml:space="preserve">
+    <value>Gemischt</value>
+  </data>
+  <data name="GogArchive.Presentation.MultipleVersions" xml:space="preserve">
+    <value>Mehrere</value>
+  </data>
+  <data name="GogArchive.Presentation.Interrupted" xml:space="preserve">
+    <value>Unterbrochen</value>
+  </data>
+  <data name="GogArchive.Presentation.Changed" xml:space="preserve">
+    <value>Geändert</value>
+  </data>
+  <data name="GogArchive.Presentation.Incomplete" xml:space="preserve">
+    <value>Unvollständig</value>
+  </data>
+  <data name="GogArchive.Presentation.Problem" xml:space="preserve">
+    <value>Problem</value>
+  </data>
+  <data name="GogArchive.Presentation.LocalOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="GogArchive.Presentation.SizeUnknown" xml:space="preserve">
+    <value>Unbekannt</value>
+  </data>
+  <data name="GogArchive.Presentation.SizeAtLeast" xml:space="preserve">
+    <value>Mindestens {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Complete" xml:space="preserve">
+    <value>Vollständig</value>
+  </data>
+  <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
+    <value>Keine Befunde</value>
+  </data>
+  <data name="GogArchive.Presentation.ManualRemoval" xml:space="preserve">
+    <value>Manuell entfernbar</value>
+  </data>
+  <data name="GogArchive.Presentation.AutomaticRemoval" xml:space="preserve">
+    <value>Automatische Entfernung möglich</value>
+  </data>
+  <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
+    <value>Der Ersatzinstaller ist unvollständig.</value>
+  </data>
+  <data name="GogArchive.Presentation.UnconfirmedMedium" xml:space="preserve">
+    <value>Das Archivmedium konnte nicht bestätigt werden.</value>
+  </data>
+  <data name="GogArchive.Presentation.CleanupChanged" xml:space="preserve">
+    <value>Die Datei- oder Ordnermetadaten haben sich geändert.</value>
+  </data>
+  <data name="GogArchive.Presentation.CleanupBlocked" xml:space="preserve">
+    <value>Prüfe die Bereinigungsdetails.</value>
+  </data>
+  <data name="GogArchive.Presentation.Predecessor" xml:space="preserve">
+    <value>Vorgänger · {0} · {1}</value>
+  </data>
+  <data name="GogArchive.Presentation.Replacement" xml:space="preserve">
+    <value>Ersatz · {0} · {1}</value>
+  </data>
+  <data name="GogArchive.Presentation.ReceiptSchema" xml:space="preserve">
+    <value>Paketbeleg · Version {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Generation" xml:space="preserve">
+    <value>Generation · {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Package" xml:space="preserve">
+    <value>Paketrevision · {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Payload" xml:space="preserve">
+    <value>Nutzdatenrevision · {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Origin" xml:space="preserve">
+    <value>Herkunft · {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.Origin.Unspecified" xml:space="preserve">
+    <value>Nicht dokumentiert</value>
+  </data>
+  <data name="GogArchive.Presentation.Origin.Adopted" xml:space="preserve">
+    <value>Importiert</value>
+  </data>
+  <data name="GogArchive.Presentation.Origin.Downloaded" xml:space="preserve">
+    <value>Heruntergeladen</value>
+  </data>
+  <data name="GogArchive.Presentation.Origin.Restored" xml:space="preserve">
+    <value>Wiederhergestellt</value>
+  </data>
+  <data name="GogArchive.Presentation.RecordedPermissions" xml:space="preserve">
+    <value>Gespeicherte Dateirechte · {0}</value>
+  </data>
+  <data name="GogArchive.Presentation.ImportInstallers" xml:space="preserve">
+    <value>Installer importieren</value>
+  </data>
+  <data name="GogArchive.Presentation.InstallerPlatform" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="GogArchive.Presentation.CleanupDetailsTitle" xml:space="preserve">
+    <value>Bereinigungsdetails</value>
+  </data>
+  <data name="GogArchive.Presentation.MultiplePlatforms" xml:space="preserve">
+    <value>Mehrere</value>
+  </data>
+  <data name="GogArchive.Presentation.Missing" xml:space="preserve">
+    <value>Fehlt</value>
+  </data>
 </root>

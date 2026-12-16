@@ -39,6 +39,7 @@ public sealed class GogArchiveStatusTests
         Assert.Equal(new[] { GogArchiveLocalStatus.Running, GogArchiveLocalStatus.Complete }, states);
         Assert.Empty(complete.Findings);
         Assert.Equal(GogArchiveStrings.Get("Manager.LocalClear", "No local findings"), Assert.Single(model.ArchiveRows).LocalStatus);
+        Assert.Equal(GogArchiveStrings.Get("Presentation.Missing", "Missing"), model.SelectedProductLocal);
         var lastSuccessful = model.LastSuccessfulLocalCheck;
         Assert.NotEmpty(lastSuccessful);
 

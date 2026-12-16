@@ -85,13 +85,21 @@ public sealed partial class GogArchiveInventoryViewModel
             ? GogArchiveStrings.Get("Manager.IntegrityStale", "Previous content check is out of date")
             : observation.Parts.Length == 0
                 ? GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString())
-                : observation.Parts.All(part => part?.Finding == GogArchiveIntegrityFinding.Match)
+                : observation.Status == GogArchiveIntegrityStatus.Complete && observation.Parts.Length == receipt.Files.Length &&
+                    observation.Parts.All(part => part?.Finding == GogArchiveIntegrityFinding.Match)
                     ? GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed")
-                    : string.Join(" · ", observation.Parts.Where(part => part != null && part.Finding != GogArchiveIntegrityFinding.Match)
-                        .Select(part => FindingLabel(part.Finding)).Distinct());
+                    : DescribeNonMatchingContent(observation);
         var result = Format("Manager.CheckedAt", "{0} · checked {1:g}", outcome, observation.AttemptedAt.ToLocalTime());
         if (observation.SucceededAt is { } success && success != observation.AttemptedAt)
             result += " · " + Format("Manager.LastContentSuccess", "Last successful check {0:g}", success.ToLocalTime());
         return result;
+    }
+
+    private static string DescribeNonMatchingContent(GogArchiveContentObservation observation)
+    {
+        var findings = observation.Parts.Where(part => part != null && part.Finding != GogArchiveIntegrityFinding.Match)
+            .Select(part => FindingLabel(part.Finding)).Distinct().ToArray();
+        return findings.Length != 0 ? string.Join(" · ", findings) :
+            GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString());
     }
 }

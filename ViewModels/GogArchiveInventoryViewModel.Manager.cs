@@ -76,6 +76,7 @@ public sealed partial class GogArchiveInventoryViewModel
             AffectedArchiveProducts, UnassignedInstallerCount, ArchiveProblemCount)
         : string.Empty;
     public string ArchiveFilterTotal => Format("Manager.FilterTotal", "Matching products {0:N0}", MatchingArchiveProducts);
+    public bool ShowArchiveFilterTotal => HasArchiveFilters;
     public string ArchiveCleanupPolicy => GogArchiveStrings.DescribeRetention(_settings());
 
     internal void RefreshArchiveCleanupPolicy() => OnPropertyChanged(nameof(ArchiveCleanupPolicy));
@@ -284,8 +285,12 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ArchiveProblemCount));
         OnPropertyChanged(nameof(MatchingArchiveProducts));
         OnPropertyChanged(nameof(ArchiveTotals));
+        OnPropertyChanged(nameof(ArchiveSummary));
+        OnPropertyChanged(nameof(ArchivePathForDisplay));
+        OnPropertyChanged(nameof(LocalCheckNotice));
         OnPropertyChanged(nameof(LocalTotals));
         OnPropertyChanged(nameof(ArchiveFilterTotal));
+        OnPropertyChanged(nameof(ShowArchiveFilterTotal));
         OnPropertyChanged(nameof(ArchiveCleanupPolicy));
         OnPropertyChanged(nameof(ArchiveSetupError));
         OnPropertyChanged(nameof(ArchiveSetupNotice));
@@ -327,6 +332,7 @@ public sealed partial class GogArchiveInventoryViewModel
             (finding.Kind == GogArchiveLocalFindingKind.Unreadable ? _knownFindingOwners.GetValueOrDefault(finding.Path) : null),
             StringComparer.Ordinal);
         _localByProduct = byOwner;
+        _localPresentation.Clear();
         var unowned = byOwner[null];
         _unassignedArchiveFindings = unowned.Where(finding =>
             finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate).Select(DescribeFinding).ToArray();
@@ -379,6 +385,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(SelectedNeedsImport));
         OnPropertyChanged(nameof(SelectedCanVerify));
         OnPropertyChanged(nameof(SelectedCanInvestigate));
+        OnPropertyChanged(nameof(ShowFindingInvestigation));
         VerifySelectedInstaller?.NotifyCanExecuteChanged();
         InvestigateInstaller?.NotifyCanExecuteChanged();
     }
@@ -386,9 +393,16 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshLocalProduct()
     {
         var previous = SelectedProductFinding?.Path;
-        _selectedLocalFindings = SelectedOverviewProduct is { } product ? FindingsFor(product).Select(DescribeFinding).ToArray() : [];
+        _selectedLocalFindings = SelectedOverviewProduct is { } product ? FindingsFor(product)
+            .Where(finding => finding.Kind != GogArchiveLocalFindingKind.PublicationPending).Select(DescribeFinding).ToArray() : [];
         OnPropertyChanged(nameof(SelectedLocalStatus));
         OnPropertyChanged(nameof(SelectedProof));
+        OnPropertyChanged(nameof(SelectedArchiveSize));
+        OnPropertyChanged(nameof(SelectedProductGog));
+        OnPropertyChanged(nameof(SelectedProductLocal));
+        OnPropertyChanged(nameof(SelectedActionNotice));
+        OnPropertyChanged(nameof(SelectedProductPath));
+        OnPropertyChanged(nameof(SelectedInstallerHasOwnFolder));
         OnPropertyChanged(nameof(SelectedLocalFindings));
         OnPropertyChanged(nameof(HasSelectedLocalFindings));
         SelectedProductFinding = _selectedLocalFindings.FirstOrDefault(row => row.Path == previous) ?? _selectedLocalFindings.FirstOrDefault();
@@ -432,7 +446,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
         ArchiveTableRow BuildRow(OverviewProductRow product, bool children, bool expanded, bool child, bool context) =>
             new(product, ArchiveColumns, children, expanded, child, context, DescribeLocalState(product),
-                VisibleOfferVariants(product).ToArray());
+                HasVariantFilters ? VisibleOfferVariants(product).ToArray() : product.Variants, CachedShortLocal(product));
     }
 
     public sealed record ArchiveFindingRow(string Status, string Path, string Advice)
@@ -447,7 +461,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public sealed class ArchiveTableRow
     {
         internal ArchiveTableRow(OverviewProductRow product, ImportColumnLayout columns, bool hasChildren, bool expanded, bool child,
-            bool context, string local, IReadOnlyList<OverviewVariantRow> variants)
+            bool context, string local, IReadOnlyList<OverviewVariantRow> variants, ShortStatus localDisplay)
         {
             Product = product;
             Columns = columns;
@@ -455,22 +469,31 @@ public sealed partial class GogArchiveInventoryViewModel
             IsContext = context;
             Indicator = expanded ? "▾" : "▸";
             Title = child ? "    " + product.Title : product.Title;
-            Platform = context ? string.Empty : string.Join(" / ", variants.Select(variant => variant.Platform?.ToString()).OfType<string>().Distinct());
-            var versions = variants.Select(variant => variant.Generations.FirstOrDefault()?.Version).OfType<string>().Distinct().ToArray();
-            Version = context ? string.Empty : versions.Length == 0 ? UnspecifiedVersion : string.Join(" / ", versions);
-            OfferStatus = context ? GogArchiveStrings.Get("Manager.GroupContext", "Product group") :
-                variants.Count == 0 ? StatusName(GogArchiveUpdateStatus.Unchecked) :
-                string.Join(" · ", variants.Select(variant => variant.StatusLabel).Distinct());
+            var display = context ? null : product.ColumnsFor(variants);
+            Platform = display?.Platform ?? string.Empty;
+            PlatformDetails = display?.Platforms ?? string.Empty;
+            Version = display?.Version ?? string.Empty;
+            VersionDetails = display?.VersionDetails ?? string.Empty;
+            ShortOfferStatus = display?.Display.Text ?? string.Empty;
+            ShortLocalStatus = context ? string.Empty : localDisplay.Text;
+            OfferAttention = display?.Display.Attention == true;
+            LocalAttention = !context && localDisplay.Attention;
+            OfferStatus = display?.OfferStatus ?? GogArchiveStrings.Get("Manager.GroupContext", "Product group");
             LocalStatus = context ? string.Empty : local;
-            StatusDetails = context ? OfferStatus : string.Join(Environment.NewLine,
-                new[] { LocalStatus }.Concat(variants.Select(variant => variant.Details)).Distinct());
+            StatusDetails = display == null ? OfferStatus : LocalStatus + Environment.NewLine + display.Details;
         }
 
         public OverviewProductRow Product { get; }
         public ImportColumnLayout Columns { get; }
         public string Title { get; }
         public string Platform { get; }
+        public string PlatformDetails { get; }
         public string Version { get; }
+        public string VersionDetails { get; }
+        public string ShortOfferStatus { get; }
+        public string ShortLocalStatus { get; }
+        public bool OfferAttention { get; }
+        public bool LocalAttention { get; }
         public string OfferStatus { get; }
         public string LocalStatus { get; }
         public string StatusDetails { get; }

@@ -306,6 +306,9 @@ public sealed partial class GogArchiveCleanupTests
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
         Assert.True(model.CanRemoveReviewedInstaller);
+        Assert.Equal(GogArchiveStrings.Get("Presentation.ManualRemoval", "Manual removal available"), model.SelectedInstallerCleanup);
+        Assert.Contains(model.ArchiveCleanupPolicy, model.SelectedCleanupDetails);
+        Assert.Contains(replacement.VersionLabel!, model.SelectedCleanupDetails);
         Assert.False(reads.HasActivity());
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
         Assert.False(reads.HasActivity());

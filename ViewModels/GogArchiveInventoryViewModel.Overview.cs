@@ -93,6 +93,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshLocalArchiveCheck()
     {
+        _localPresentation.Clear();
         _localCheckStale = _storedChecks.Local == null &&
             LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report &&
             (_localCheckInvalidated || report.Overview is { } observed && _archiveOverviewLoaded &&
@@ -100,6 +101,8 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(HasLocalArchiveCheck));
         OnPropertyChanged(nameof(LocalArchiveSummary));
         OnPropertyChanged(nameof(LocalArchiveDetails));
+        OnPropertyChanged(nameof(LocalCheckNotice));
+        OnPropertyChanged(nameof(ArchiveSummary));
         OnPropertyChanged(nameof(LastSuccessfulLocalCheck));
         OnPropertyChanged(nameof(CanReviewUnassignedArchive));
         RunLocalArchiveCheck?.NotifyCanExecuteChanged();
@@ -197,6 +200,7 @@ public sealed partial class GogArchiveInventoryViewModel
             CheckInstallerIntegrity.NotifyCanExecuteChanged();
             RefreshIntegrityPresentation();
             RefreshCleanupCommands();
+            RefreshSelectedInstallerDisplay();
         }
     }
 
@@ -206,7 +210,10 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         var sets = SelectedOverviewProduct?.InstallerSets.Where(MatchesInstallerSet).ToArray() ?? [];
         if (!_selectedInstallerSets.SequenceEqual(sets))
+        {
             SetProperty(ref _selectedInstallerSets, sets, nameof(SelectedInstallerSets));
+            OnPropertyChanged(nameof(HasInstallerSets));
+        }
         SelectInstallerSet(key);
     }
 
@@ -221,7 +228,8 @@ public sealed partial class GogArchiveInventoryViewModel
         SelectedOverviewGeneration = SelectedInstallerSets.FirstOrDefault(row => row.Key == key) ?? DefaultInstallerSet();
 
     private OverviewGenerationRow? DefaultInstallerSet() =>
-        SelectedInstallerSets.FirstOrDefault(row => row.Receipt is { } receipt &&
+        SelectedInstallerSets.FirstOrDefault(row => row.Receipt != null && row.Key == SelectedOverviewVariant?.PreferredGeneration)
+        ?? SelectedInstallerSets.FirstOrDefault(row => row.Receipt is { } receipt &&
             receipt.Platform == SelectedOverviewVariant?.Platform && receipt.Language == SelectedOverviewVariant?.Language)
         ?? SelectedInstallerSets.FirstOrDefault();
 
@@ -444,7 +452,7 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
                 variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), issuesByProduct[id].ToArray(),
-                importIssues[id], installers));
+                importIssues[id], installers, presence));
         }
         _overviewProducts = rows.OrderBy(row => row.Family, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
@@ -503,8 +511,11 @@ public sealed partial class GogArchiveInventoryViewModel
         return VisibleOfferVariants(row).Any();
     }
 
+    private bool HasVariantFilters => StatusFilter?.Key != null || PlatformFilter?.Key != null ||
+        LanguageFilter?.Key != null || CleanupFilter?.Key != null;
+
     private IEnumerable<OverviewVariantRow> VisibleOfferVariants(OverviewProductRow row) =>
-        row.Variants.Where(variant => MatchesVariantFilter(variant) && (CleanupFilter?.Key == null ||
+        !HasVariantFilters ? row.Variants : row.Variants.Where(variant => MatchesVariantFilter(variant) && (CleanupFilter?.Key == null ||
             row.InstallerSets.Any(set => MatchesInstallerSet(set) && set.Platform == variant.Platform?.ToString() &&
                 set.Language == variant.Language)));
 
@@ -535,9 +546,16 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public sealed class OverviewProductRow
     {
+        private string? _archiveSize;
+        private OfferColumns? _offerColumns;
+
+        internal OfferColumns ColumnsFor(IReadOnlyList<OverviewVariantRow> variants) =>
+            ReferenceEquals(variants, Variants) ? _offerColumns ??= OfferColumns.From(variants) : OfferColumns.From(variants);
+
         internal OverviewProductRow(string id, string title, string? folder, string family, string familyId,
             IReadOnlyList<OverviewVariantRow> variants, IReadOnlyList<GogArchiveReceiptIssue> issues,
-            IEnumerable<GogArchiveAdoptionItem> importIssues, IReadOnlyList<OverviewGenerationRow> installerSets)
+            IEnumerable<GogArchiveAdoptionItem> importIssues, IReadOnlyList<OverviewGenerationRow> installerSets,
+            IReadOnlyList<GogArchiveInstallerPresence> presence)
         {
             Id = id;
             Title = title;
@@ -546,8 +564,13 @@ public sealed partial class GogArchiveInventoryViewModel
             Family = family;
             FamilyId = familyId;
             Variants = variants;
-            InstallerSets = installerSets;
+            Presence = presence;
+            var current = variants.Select(variant => variant.PreferredGeneration).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            InstallerSets = installerSets.GroupBy(set => (set.Platform, set.Language)).SelectMany(OrderVersionGroup)
+                .OrderByDescending(set => current.Contains(set.Key))
+                .ThenBy(set => set.Cleanup?.Replacement != null || set.Manual?.Replacement != null).ToArray();
             HasProblems = issues.Count > 0;
+            HasPendingPublication = issues.Any(issue => issue.Problem == GogArchiveReceiptProblem.PublicationPending);
             Summary = string.Join(" · ", variants.Select(row => row.StatusLabel).Distinct());
             Problems = string.Join(Environment.NewLine, issues.Select(DescribeIssue));
             VerificationFindings = string.Join(Environment.NewLine + Environment.NewLine,
@@ -566,9 +589,13 @@ public sealed partial class GogArchiveInventoryViewModel
         public string VerificationFindings { get; }
         public bool HasVerificationFindings => VerificationFindings.Length != 0;
         public bool HasProblems { get; }
+        internal bool HasPendingPublication { get; }
+        internal string ArchiveSize => _archiveSize ??= DescribeArchiveSize(InstallerSets, HasProblems);
         public bool Registered { get; }
         public IReadOnlyList<OverviewVariantRow> Variants { get; }
+        public bool HasMultipleOffers => Variants.Count > 1;
         internal IReadOnlyList<OverviewGenerationRow> InstallerSets { get; }
+        internal IReadOnlyList<GogArchiveInstallerPresence> Presence { get; }
     }
 
     public sealed class OverviewVariantRow
@@ -589,6 +616,20 @@ public sealed partial class GogArchiveInventoryViewModel
             Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
                 (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
             StatusLabel = StatusName(Status);
+            ShortStatus = ShortOffer(Status);
+            PreferredGeneration = Status == GogArchiveUpdateStatus.Current
+                ? comparison?.MatchingGeneration ?? (stored is { Stale: false } ? stored.Observation.MatchingGeneration : null) : null;
+            var available = Generations.Where(row => !row.HasCompletedRemoval).ToArray();
+            var versions = available.Select(row => row.Version).Distinct().ToArray();
+            VersionDetails = versions.Length == 0 ? UnspecifiedVersion : string.Join(" / ", versions);
+            var active = PreferredGeneration == null ? null : Generations.FirstOrDefault(row => row.Key == PreferredGeneration);
+            DisplayVersion = active?.Version ?? (versions.Length switch
+            {
+                0 => UnspecifiedVersion,
+                1 => versions[0],
+                _ => available.All(row => DottedVersion(row) != null)
+                    ? OrderVersionGroup(available).First().Version : Label("MultipleVersions", "Multiple")
+            });
             Details = StatusLabel;
             if (comparison?.CurrentVersion is { Length: > 0 } current)
                 Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", current);
@@ -611,7 +652,13 @@ public sealed partial class GogArchiveInventoryViewModel
         internal string? Language { get; }
         internal GogArchiveUpdateStatus Status { get; }
         public string Variant { get; }
+        internal ShortStatus ShortStatus { get; }
+        internal string? PreferredGeneration { get; }
+        internal string DisplayVersion { get; }
+        internal string VersionDetails { get; }
         public string StatusLabel { get; }
+        public string OfferLabel => Variant + " · " + ShortStatus.Text;
+        public string TechnicalOffer => Variant + " · " + Details;
         public string Details { get; }
         public IReadOnlyList<OverviewGenerationRow> Generations { get; }
     }
@@ -659,7 +706,9 @@ public sealed partial class GogArchiveInventoryViewModel
             Version = GetDisplayVersion(receipt);
             var observedModes = receipt.ModeObservation?.Parts.ToDictionary(part => part.RelativePath, part => part.Mode, StringComparer.Ordinal);
             Files = receipt.Files.Select(file => new OverviewInstallerFile(file.RelativePath, file.Size, file.Sha256,
-                observedModes != null && observedModes.TryGetValue(file.RelativePath, out var mode) ? mode : null)).ToArray();
+                observedModes != null && observedModes.TryGetValue(file.RelativePath, out var mode) ? mode : null,
+                file.ProviderMd5, file.RecordedFileIdentity.HasMode ? file.FileIdentity.Mode : null)).ToArray();
+            SizeLabel = FormatInstallerSize(receipt.Files.Sum(file => (decimal)file.Size), includeExactBytes: false);
             if (Files.Count > 1)
                 TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(receipt.Files.Sum(file => (decimal)file.Size)));
             Verification = Format("OverviewVerified", "Verified {0:g}", receipt.VerifiedUtc.ToLocalTime());
@@ -695,14 +744,22 @@ public sealed partial class GogArchiveInventoryViewModel
             Version = original?.Version ?? manual?.Version ??
                 GogArchiveImportNames.ReadImportName(reference.FileName, title).DisplayVersion ?? UnspecifiedVersion;
             Verification = StatusName(GogArchiveUpdateStatus.NoInstallerProven);
-            var files = original?.Parts.Select(file => new OverviewInstallerFile(file.Name, file.Stamp.Size, file.Sha256)) ??
-                manual?.Files.Select(file => new OverviewInstallerFile(file.Name, file.Stamp.Size, null));
+            var files = original?.Parts.Select(file => new OverviewInstallerFile(file.Name, file.Stamp.Size, file.Sha256,
+                ObservedMode: file.Stamp.Mode)) ?? manual?.Files.Select(file =>
+                    new OverviewInstallerFile(file.Name, file.Stamp.Size, null, ObservedMode: file.Stamp.Mode));
             Files = files?.ToArray() ?? [];
             if (Files.Count == 0)
                 Files = history.SelectMany(row => row.Files ?? []).Append(reference.FileName).Distinct(StringComparer.Ordinal)
                     .Select(name => new OverviewInstallerFile(name, null, null)).ToArray();
-            if (Files.Count > 1 && Files.All(file => file.Bytes.HasValue))
-                TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(Files.Sum(file => (decimal)file.Bytes!.Value)));
+            if (Files.All(file => file.Bytes.HasValue))
+            {
+                var size = Files.Sum(file => (decimal)file.Bytes!.Value);
+                SizeLabel = FormatInstallerSize(size, includeExactBytes: false);
+                if (Files.Count > 1)
+                    TotalSize = Format("OverviewTotalSize", "Total size · {0}", FormatInstallerSize(size));
+            }
+            else
+                SizeLabel = Label("SizeUnknown", "Unknown");
         }
 
         internal GogArchivePackageReceipt? Receipt { get; }
@@ -738,6 +795,41 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Source { get; }
         public string Platform { get; }
         public string? Language { get; }
+        public string SizeLabel { get; }
+        public string LanguageLabel => Language?.ToUpperInvariant() ?? "—";
+        public string ReceiptIdentity => Receipt is { } receipt ? string.Join(Environment.NewLine,
+            Format("Presentation.ReceiptSchema", "Package receipt · version {0}", receipt.SchemaVersion),
+            Format("Presentation.Generation", "Generation · {0}", receipt.GenerationId),
+            Format("Presentation.Package", "Package revision · {0}", receipt.PackageRevision),
+            Format("Presentation.Payload", "Payload revision · {0}", receipt.PayloadRevision),
+            Format("Presentation.Origin", "Origin · {0}", GogArchiveStrings.Get("Presentation.Origin." + receipt.Origin, "Unknown")))
+            : string.Empty;
+        internal bool HasChangedMetadata => ProtectionReasons.Any(reason => reason.Kind is
+            GogOriginalProtection.ChangedFile or GogOriginalProtection.ChangedDirectory);
+        public string ShortInstallerIssue => CleanupInterruption ??
+            (HasChangedMetadata ? Label("Changed", "Changed") :
+                Presence?.State is GogArchivePresenceState.Missing or GogArchivePresenceState.Incomplete
+                    ? Label("Incomplete", "Incomplete") :
+                Presence?.State == GogArchivePresenceState.Unassessable ? Label("Problem", "Issue") : string.Empty);
+        public string ShortInstallerPresence => ShortInstallerIssue.Length != 0 ? ShortInstallerIssue :
+            Presence?.State == GogArchivePresenceState.Complete ? Label("Complete", "Complete") : Label("OfferUnknown", "Unknown");
+        public bool HasCleanupDetails => Approval != null || History.Count != 0 || Cleanup?.Replacement != null ||
+            Manual != null || CleanupNeedsAttention || ProtectionReasons.Any();
+        internal string BlockedCleanupMessage
+        {
+            get
+            {
+                if (Cleanup is { Status: GogArchiveCleanupStatus.MissingReplacement })
+                    return Label("MissingReplacement", "The replacement installer is incomplete.");
+                if (Cleanup is { Status: GogArchiveCleanupStatus.VolumeUnavailable } ||
+                    ProtectionReasons.Any(reason => reason.Kind == GogOriginalProtection.UnconfirmedMount))
+                    return Label("UnconfirmedMedium", "The archive drive could not be confirmed.");
+                if (HasChangedMetadata)
+                    return Label("CleanupChanged", "Installer or folder metadata has changed.");
+                return CleanupNeedsAttention && (Cleanup?.Replacement != null || History.Count > 0 || Original?.Protected == true)
+                    ? Label("CleanupBlocked", "Review the cleanup details.") : string.Empty;
+            }
+        }
         public string Variant => string.Join(" · ", new[] { Version, Platform, Language }.Where(value => !string.IsNullOrEmpty(value)));
         public string InstallerStatus
         {
@@ -790,7 +882,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 ? GogArchiveStrings.Get("ModeObservation." + issue, "The optional check of the predecessor receipt did not finish.") : null
         }.Where(line => line != null));
 
-        private string? CleanupInterruption => HasUncertainCleanup
+        internal string? CleanupInterruption => HasUncertainCleanup
             ? GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.")
             : HasCompletedRemoval ? GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup")
             : HasInterruptedCleanup ? GogArchiveStrings.Get("InstallerSet.InterruptedCleanup", "Cleanup interrupted. Review the removal history.")
@@ -857,9 +949,13 @@ public sealed partial class GogArchiveInventoryViewModel
         public string? TotalSize { get; }
     }
 
-    public sealed record OverviewInstallerFile(string Name, long? Bytes, string? Sha256, UnixFileMode? ObservedMode = null)
+    public sealed record OverviewInstallerFile(string Name, long? Bytes, string? Sha256, UnixFileMode? ObservedMode = null,
+        string? ProviderMd5 = null, UnixFileMode? RecordedMode = null)
     {
         public string Size => Bytes is { } size ? FormatInstallerSize(size) : string.Empty;
+        public string RecordedPermissions => RecordedMode is { } mode
+            ? Format("Presentation.RecordedPermissions", "Recorded permissions · {0}", Convert.ToString((int)mode, 8).PadLeft(4, '0'))
+            : string.Empty;
         public string ObservedPermissions => ObservedMode is { } mode
             ? Format("ModeObservation.Permissions", "Observed permissions · {0}", Convert.ToString((int)mode, 8).PadLeft(4, '0'))
             : string.Empty;

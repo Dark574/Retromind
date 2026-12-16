@@ -640,6 +640,21 @@ installer contents, and the GOG comparison evaluates current offers. These opera
 their own results and the picker cannot authorize cleanup.
 [Presence checks](../Services/Stores/Gog/GogArchiveManifestStore.Presence.cs) · [Picker regression tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchivePickerPresenceTests.cs)
 
+### Reading the archive overview
+
+The compact product list keeps GOG availability and the local archive check in separate columns.
+A product can have an available update and a local issue at the same time. Expand a game's entry
+to browse its DLCs. The product summary counts the distinct local bytes which can be accounted for
+from file observations. If some parts are missing or their sizes are unknown, the size is a
+lower bound or is shown as unknown.
+
+Select an installer to see its local completeness, the most recent content check and any action
+available for that set. A complete file list can still have an unchecked or outdated content
+result. Variant and version information remains available in the table tooltips and in
+**Technical details**, together with paths, receipts and checksums. **Cleanup details** shows why
+a set is eligible or protected. The automatic retention policy is available in **Manage**.
+An eligible **Remove old installer** action opens the confirmation directly.
+
 ### Where new offline installers are saved
 
 New downloads for a registered game use its assigned archive folder and keep the original GOG

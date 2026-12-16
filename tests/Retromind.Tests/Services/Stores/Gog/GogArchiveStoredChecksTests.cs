@@ -158,6 +158,19 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         Assert.Equal(2, confirmed.Parts.Length);
         Assert.All(confirmed.Parts, part => Assert.Equal(GogArchiveIntegrityFinding.Match, part.Finding));
 
+        var partialStore = new GogArchiveCheckStore(root.GetPath("partial-profile"));
+        await partialStore.RecordContentAsync(target, one.CheckBinding!,
+            [confirmed with { Status = GogArchiveIntegrityStatus.Incomplete, SucceededAt = null }]);
+        using (var partialModel = new GogArchiveInventoryViewModel(
+            new GogArchiveInventory(api.Auth, api.Library, api.Installer) { CheckStore = partialStore },
+            () => setup.Settings, () => Task.FromResult<string?>(null), _ => Task.FromResult(false), setup.Store))
+        {
+            await partialModel.LoadAssignments.ExecuteAsync(null);
+            partialModel.SelectedOverviewGeneration = partialModel.SelectedInstallerSets.Single(set => set.Key == windows.GenerationId);
+            Assert.Contains(GogArchiveStrings.Get("Integrity.Status.Incomplete", "Incomplete"), partialModel.SelectedContentStatus);
+            Assert.DoesNotContain(GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed"), partialModel.SelectedContentStatus);
+        }
+
         var full = await setup.Store.CheckIntegrityAsync(setup.Settings, new HashSet<string>(), null, default);
         await store.RecordContentAsync(target, full.CheckBinding!, full.Observations);
         File.WriteAllText(bin, "fail");

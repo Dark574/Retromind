@@ -181,4 +181,17 @@ public static class GogArchiveStrings
     }
 
     public static string ImportSave => Get("Import.Save", "Save assignments only");
+    public static string GogColumn => Get("Presentation.GogColumn", "GOG");
+    public static string LocalColumn => Get("Presentation.LocalColumn", "Local");
+    public static string ProductGogStatus => Get("Presentation.ProductGogStatus", "GOG status");
+    public static string ProductLocalStatus => Get("Presentation.ProductLocalStatus", "Local files");
+    public static string ProductArchiveSize => Get("Presentation.ProductArchiveSize", "Archive size");
+    public static string CompactCheckInstaller => Get("Presentation.CompactCheckInstaller", "Check installer");
+    public static string InstallerLanguage => Get("Presentation.InstallerLanguage", "Language");
+    public static string InstallerSize => Get("Presentation.InstallerSize", "Size");
+    public static string SelectedInstaller => Get("Presentation.SelectedInstaller", "Selected installer");
+    public static string InstallerIntegrity => Get("Presentation.InstallerIntegrity", "Integrity");
+    public static string ImportInstallersCompact => Get("Presentation.ImportInstallers", "Import installers");
+    public static string InstallerPlatform => Get("Presentation.InstallerPlatform", "Platform");
+    public static string CleanupDetailsTitle => Get("Presentation.CleanupDetailsTitle", "Cleanup details");
 }
