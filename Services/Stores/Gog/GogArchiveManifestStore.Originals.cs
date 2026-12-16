@@ -464,6 +464,7 @@ internal sealed partial class GogArchiveManifestStore
                 var parts = ImmutableArray.CreateBuilder<GogOriginalPart>();
                 LinuxFileSystemHelper.EntryIdentity? directoryId = null;
                 GogOriginalProtectionReason? protection = null;
+                var additionalProtection = ImmutableArray.CreateBuilder<GogOriginalProtectionReason>();
                 if (records.Length > 1 || receipt != null && receipt.Assignment.ProductId != assignment.ProductId)
                     Protect(GogOriginalProtection.SharedFile, reference.FileName);
                 if (!IsInstallerEntry(reference.FileName)) Protect(GogOriginalProtection.UnsupportedFile, reference.FileName);
@@ -487,8 +488,8 @@ internal sealed partial class GogArchiveManifestStore
                             if (names.Count == 0 || names.Any(n => !documented.Contains(n)) || !documented.Contains(reference.FileName) ||
                                 documented.Count(IsInstallerEntry) != 1)
                                 Protect(GogOriginalProtection.IncompleteSet);
-                            if (receipt.SourceIdentity is not { } identity || !SameCleanupEntry(identity, dir.Identity, rebindReceipt))
-                                Protect(GogOriginalProtection.ChangedReceipt);
+                            if (ReceiptDirectoryProtection(receipt.SourceIdentity, dir.Identity, rebindReceipt) is { } directoryProtection)
+                                Protect(directoryProtection);
                             names = documented.Order(StringComparer.Ordinal).ToArray();
                         }
                         else if (OriginalBindingProtection(manifest, assignment, reference, names) is { } reason)
@@ -507,9 +508,8 @@ internal sealed partial class GogArchiveManifestStore
                                     Protect(GogOriginalProtection.IncompleteSet, name);
                                 else
                                 {
-                                    if (recorded != null && (!recorded.RecordedFileIdentity.HasMode ||
-                                        !SameCleanupStamp(recorded.FileIdentity, stamp, rebindReceipt)))
-                                        Protect(GogOriginalProtection.ChangedReceipt, name);
+                                    if (recorded != null)
+                                        RecordReceiptFileProtection(recorded, stamp, rebindReceipt, Protect);
                                     parts.Add(new(name, stamp, recorded?.Sha256));
                                 }
                             }
@@ -526,8 +526,14 @@ internal sealed partial class GogArchiveManifestStore
                 if (reviewing.Contains(key))
                     Protect(GogOriginalProtection.CleanupStarted);
 
-                void Protect(GogOriginalProtection reason, string? file = null) =>
-                    protection ??= new(reason, file);
+                void Protect(GogOriginalProtection reason, string? file = null)
+                {
+                    var observed = new GogOriginalProtectionReason(reason, file);
+                    if (protection == null)
+                        protection = observed;
+                    else if (protection != observed && !additionalProtection.Contains(observed))
+                        additionalProtection.Add(observed);
+                }
                 var proven = ProvenOriginalVariant(receipt, owned);
                 var fingerprint = OriginalFingerprint(archive.Id, fileSystem, marker, directoryId, key, assignment,
                     receipt?.GenerationId, proven, files);
@@ -538,7 +544,10 @@ internal sealed partial class GogArchiveManifestStore
                         receipt?.GenerationId, proven, files, includeMode: false);
                 result.Add(new(key, assignment.ProductTitle ?? assignment.ProductId, receipt?.VersionLabel ??
                     GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion, platform,
-                    receipt?.GenerationId, fingerprint, files, protection, proven, decision, assignment.BaseProductId, fileSystem, historical));
+                    receipt?.GenerationId, fingerprint, files, protection, proven, decision, assignment.BaseProductId, fileSystem, historical)
+                {
+                    AdditionalProtection = additionalProtection.ToImmutable()
+                });
             }
         }
         // A missing binding cannot support approval. Keep outstanding decisions accessible for revocation.
@@ -553,6 +562,40 @@ internal sealed partial class GogArchiveManifestStore
                 old.Generation, old.Fingerprint, old.Parts, new(GogOriginalProtection.MissingBinding), null, old));
         }
         return result;
+    }
+
+    private static GogOriginalProtection? ReceiptDirectoryProtection(LinuxFileSystemHelper.EntryIdentity? recorded,
+        LinuxFileSystemHelper.EntryIdentity actual, bool canRebind)
+    {
+        if (recorded is not { } expected)
+            return GogOriginalProtection.MissingRecordedDirectory;
+        if (SameCleanupEntry(expected, actual, canRebind))
+            return null;
+        return GogArchiveRecordedFileStamp.SameLocalIdentity(expected, actual)
+            ? GogOriginalProtection.UnconfirmedMount : GogOriginalProtection.ChangedDirectory;
+    }
+
+    private static void RecordReceiptFileProtection(GogArchiveReceiptPart part, LinuxFileSystemHelper.FileStamp actual,
+        bool canRebind, Action<GogOriginalProtection, string?> protect)
+    {
+        var expected = part.FileIdentity;
+        var hasMode = part.RecordedFileIdentity.HasMode;
+        if (hasMode && SameCleanupStamp(expected, actual, canRebind))
+            return;
+
+        // These substitutions classify the failed comparison. They never enter a receipt or a deletion proof.
+        var mountDiffers = !canRebind && expected.Identity.MountId != actual.Identity.MountId;
+        var comparable = expected with
+        {
+            Identity = expected.Identity with { MountId = actual.Identity.MountId },
+            Mode = hasMode ? expected.Mode : actual.Mode
+        };
+        if (!SameCleanupStamp(comparable, actual, canRebind))
+            protect(GogOriginalProtection.ChangedFile, part.RelativePath);
+        if (mountDiffers)
+            protect(GogOriginalProtection.UnconfirmedMount, null);
+        if (!hasMode)
+            protect(GogOriginalProtection.MissingRecordedMode, part.RelativePath);
     }
 
     private static string OriginalFingerprint(string archiveId, string? fileSystem, LinuxFileSystemHelper.FileStamp marker,

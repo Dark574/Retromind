@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -48,7 +49,8 @@ internal sealed record GogOriginalDocument(int Schema, string ArchiveId, Immutab
 internal enum GogOriginalApprovalStatus { Missing, Valid, Revoked, ReconfirmationRequired, NotApplicable, Excluded, Later }
 internal enum GogOriginalProtection
 {
-    Metadata, ConflictingAssignment, UnsupportedFile, ManagedGeneration, CleanupStarted, ChangedReceipt,
+    Metadata, ConflictingAssignment, UnsupportedFile, ManagedGeneration, CleanupStarted,
+    ChangedFile, ChangedDirectory, MissingRecordedMode, MissingRecordedDirectory, UnconfirmedMount,
     MissingDirectory, IncompleteSet, UnsafeFile, IgnoredFile, SharedFile, AuxiliaryInstaller, MissingBinding
 }
 internal sealed record GogOriginalProtectionReason(GogOriginalProtection Kind, string? File = null);
@@ -58,6 +60,9 @@ internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? 
     string? BaseProductId = null, string? FileSystem = null, bool MatchesHistoricalFingerprint = false)
 {
     internal bool Protected => Protection != null;
+    internal ImmutableArray<GogOriginalProtectionReason> AdditionalProtection { get; init; } = [];
+    internal IEnumerable<GogOriginalProtectionReason> ProtectionReasons =>
+        Protection is { } first ? AdditionalProtection.Prepend(first) : AdditionalProtection;
     internal GogOriginalVariant ApprovalVariant => ProvenVariant ?? new(Platform, null, null);
 
     private bool AppliesToVariant => Decision?.Variant is { IsValid: true } variant && variant.Platform == Platform &&

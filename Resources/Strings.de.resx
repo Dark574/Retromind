@@ -3691,7 +3691,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
     <value>Ersatz unvollständig, verändert oder nicht ausreichend verifiziert</value>
   </data>
   <data name="GogArchive.Cleanup.Status.FileChanged" xml:space="preserve">
-    <value>Datei oder Verzeichnis des Vorgängers verändert</value>
+    <value>Der Vorgänger konnte für die Bereinigung nicht bestätigt werden.</value>
   </data>
   <data name="GogArchive.Cleanup.Status.InUse" xml:space="preserve">
     <value>Installer oder Archiv wird verwendet</value>
@@ -3930,7 +3930,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <value>Geschützt</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>Keine Löschfreigabe gespeichert.</value>
+    <value>Keine Löschfreigabe erteilt.</value>
   </data>
   <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
     <value>Die Datei mit den Löschfreigaben ist beschädigt oder ungültig. Das Entfernen von Originalinstallern ist gesperrt. Prüfe die Datei auf dem bestätigten Archivmedium und lade die Archivübersicht neu.</value>
@@ -3979,7 +3979,18 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>Die Datei ist kein unterstützter Installer.</value></data>
   <data name="GogArchive.Original.Protection.ManagedGeneration" xml:space="preserve"><value>Der Satz gehört zu einer verwalteten Archivgeneration.</value></data>
   <data name="GogArchive.Original.Protection.CleanupStarted" xml:space="preserve"><value>Für diese Generation ist bereits eine Bereinigung dokumentiert.</value></data>
-  <data name="GogArchive.Original.Protection.ChangedReceipt" xml:space="preserve"><value>Der Installer oder sein Ordner weicht vom Paketbeleg ab.</value></data>
+  <data name="GogArchive.Original.Protection.ChangedFile" xml:space="preserve"><value>Dateimerkmale des Installers weichen vom Paketbeleg ab.</value></data>
+  <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>Die Identität des Installer-Ordners weicht vom Paketbeleg ab.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zu den ursprünglichen Dateirechten.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zur ursprünglichen Identität des Installer-Ordners.</value></data>
+  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>Die Mount-ID weicht ab und das Medium konnte für die Bereinigung nicht bestätigt werden.</value></data>
+  <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>Das Archivmedium stimmt nicht mit der gespeicherten Bindung für die Bereinigung überein. Die Bereinigung ist gesperrt.</value></data>
+  <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Vollständig</value></data>
+  <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>Dateimerkmale weichen ab</value></data>
+  <data name="GogArchive.InstallerSet.ChangedDirectory" xml:space="preserve"><value>Ordneridentität weicht ab</value></data>
+  <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Bereinigungsstatus</value></data>
+  <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Bereinigungsstatus prüfen</value></data>
+  <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Bereinigung unterbrochen. Löschverlauf prüfen.</value></data>
   <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>Der Installer-Ordner fehlt.</value></data>
   <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Dateien fehlen, sind leer oder lassen sich dem Satz nicht eindeutig zuordnen.</value></data>
   <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>Der Pfad ist nicht lesbar, verlinkt oder liegt auf einem anderen Dateisystem.</value></data>

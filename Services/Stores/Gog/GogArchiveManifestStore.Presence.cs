@@ -11,7 +11,10 @@ internal enum GogArchivePresenceState { Missing, Unknown, Incomplete, Complete, 
 
 internal sealed record GogArchiveInstallerPresence(string ProductId, string Directory, string? File,
     GogArchivePresenceState State, GogInstallPlatform? Platform = null, string? Language = null, string? Version = null,
-    IReadOnlyList<string>? MissingParts = null, GogArchivePackageReceipt? Receipt = null);
+    IReadOnlyList<string>? MissingParts = null, GogArchivePackageReceipt? Receipt = null)
+{
+    internal IReadOnlyList<GogOriginalProtectionReason> ReceiptProtection { get; init; } = [];
+}
 
 internal sealed class GogArchivePresence(GogArchiveOverview? overview, IEnumerable<GogArchiveInstallerPresence> sets)
 {
@@ -43,7 +46,7 @@ internal sealed partial class GogArchiveManifestStore
     // for the overview. Managed generations need only statx on paths named in their own receipt.
     private static GogArchivePresence ReadInstallerPresence(Archive archive, GogArchiveOverview overview,
         IReadOnlyList<GogOriginalSet> originals, IReadOnlySet<GogOriginalKey> removedOriginals,
-        IReadOnlySet<string> removedGenerations, CancellationToken ct)
+        IReadOnlySet<string> removedGenerations, bool canRebind, CancellationToken ct)
     {
         var result = new List<GogArchiveInstallerPresence>();
         var receipts = overview.Receipts.ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
@@ -59,7 +62,10 @@ internal sealed partial class GogArchiveManifestStore
                     result.Add(ObserveReceipt(receipt, source));
                 if (before != source?.ObserveDirectory())
                     for (var index = start; index < result.Count; index++)
-                        result[index] = result[index] with { State = GogArchivePresenceState.Unassessable, MissingParts = null };
+                        result[index] = result[index] with
+                        {
+                            State = GogArchivePresenceState.Unassessable, MissingParts = null, ReceiptProtection = []
+                        };
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
             {
@@ -134,11 +140,14 @@ internal sealed partial class GogArchiveManifestStore
         GogArchiveInstallerPresence ObserveReceipt(GogArchivePackageReceipt receipt, LinuxFileSystemHelper.DirectoryHandle? source)
         {
             var missing = new List<string>();
+            var protection = new List<GogOriginalProtectionReason>();
             var different = false;
             var unsafeFile = HasPresenceIssue(receipt.SourceDirectory, receipt.Assignment.RelativePath) ||
                 receipt.IsFullyRemoved ||
                 source != null && receipt.SourceIdentity is { } expected &&
                 !GogArchiveRecordedFileStamp.SameLocalIdentity(expected, source.Identity);
+            if (source != null && ReceiptDirectoryProtection(receipt.SourceIdentity, source.Identity, canRebind) is { } directoryProtection)
+                protection.Add(new(directoryProtection));
             foreach (var part in receipt.Files)
             {
                 ct.ThrowIfCancellationRequested();
@@ -146,12 +155,16 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (source?.ObserveFile(part.RelativePath) is not { } actual)
                         missing.Add(part.RelativePath);
-                    else if (!ReadableMode(actual))
-                        unsafeFile = true;
-                    else if (actual.Size != part.Size)
-                        different = true;
-                    else if (!part.RecordedFileIdentity.MatchesLocalObservation(actual))
-                        unsafeFile = true;
+                    else
+                    {
+                        RecordReceiptFileProtection(part, actual, canRebind, (kind, file) => protection.Add(new(kind, file)));
+                        if (!ReadableMode(actual))
+                            unsafeFile = true;
+                        else if (actual.Size != part.Size)
+                            different = true;
+                        else if (!part.RecordedFileIdentity.MatchesLocalObservation(actual))
+                            unsafeFile = true;
+                    }
                 }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
                 { unsafeFile = true; }
@@ -159,7 +172,8 @@ internal sealed partial class GogArchiveManifestStore
             return FromReceipt(receipt, unsafeFile ? GogArchivePresenceState.Unassessable :
                 missing.Count == receipt.Files.Length ? GogArchivePresenceState.Missing :
                 missing.Count != 0 || different ? GogArchivePresenceState.Incomplete :
-                receipt.HasRemoval ? GogArchivePresenceState.Unassessable : GogArchivePresenceState.Complete, missing);
+                receipt.HasRemoval ? GogArchivePresenceState.Unassessable : GogArchivePresenceState.Complete, missing)
+                with { ReceiptProtection = protection };
         }
 
         bool HasPresenceIssue(string source, string assigned) => overview.Issues.Any(issue =>

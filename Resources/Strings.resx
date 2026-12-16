@@ -3689,7 +3689,7 @@ Keep all installer versions turns off automatic cleanup.</value>
     <value>Replacement incomplete, changed or insufficiently verified</value>
   </data>
   <data name="GogArchive.Cleanup.Status.FileChanged" xml:space="preserve">
-    <value>Predecessor file or directory changed</value>
+    <value>The predecessor could not be confirmed for cleanup.</value>
   </data>
   <data name="GogArchive.Cleanup.Status.InUse" xml:space="preserve">
     <value>Installer or archive is in use</value>
@@ -3928,7 +3928,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <value>Protected</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>No removal approval recorded.</value>
+    <value>No deletion approval has been granted.</value>
   </data>
   <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
     <value>The removal approval file is damaged or invalid. Removal of original installers is blocked. Check the file on the confirmed archive and reload the archive overview.</value>
@@ -3977,7 +3977,18 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>The file is not a supported installer entry.</value></data>
   <data name="GogArchive.Original.Protection.ManagedGeneration" xml:space="preserve"><value>The set belongs to a managed archive generation.</value></data>
   <data name="GogArchive.Original.Protection.CleanupStarted" xml:space="preserve"><value>Cleanup is already recorded for this generation.</value></data>
-  <data name="GogArchive.Original.Protection.ChangedReceipt" xml:space="preserve"><value>The installer or its folder differs from the package receipt.</value></data>
+  <data name="GogArchive.Original.Protection.ChangedFile" xml:space="preserve"><value>Installer file metadata differs from the package receipt.</value></data>
+  <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>The installer folder identity differs from the package receipt.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>The historical package receipt does not record the original file permissions.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>The historical package receipt does not record the original installer folder identity.</value></data>
+  <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>The mount ID differs and the medium could not be confirmed for cleanup.</value></data>
+  <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>The archive medium does not match the stored cleanup binding. Cleanup is blocked.</value></data>
+  <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Complete</value></data>
+  <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>File metadata differs</value></data>
+  <data name="GogArchive.InstallerSet.ChangedDirectory" xml:space="preserve"><value>Folder identity differs</value></data>
+  <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Cleanup status</value></data>
+  <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Review cleanup status</value></data>
+  <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Cleanup interrupted. Review the removal history.</value></data>
   <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>The installer folder is missing.</value></data>
   <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Files are missing, empty or cannot be assigned uniquely to the set.</value></data>
   <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>The path is unreadable, linked or points to a different file system.</value></data>

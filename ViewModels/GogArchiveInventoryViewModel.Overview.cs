@@ -397,9 +397,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 variants.Add(new(null, null, null, []));
             else if (variants.Any(variant => variant.Platform != null) && productComparison != null)
                 variants.RemoveAll(variant => variant.Platform == null && variant.Language == null);
+            var presence = InstallerPresence[id].ToArray();
             foreach (var installer in installers)
+            {
                 installer.Approval = !installer.HasCompletedRemoval && installer.Original is { } original
                     ? _originalApprovals.GetValueOrDefault(original.Key) : null;
+                installer.Presence = installer.Receipt is { } receipt
+                    ? presence.FirstOrDefault(set => set.Receipt?.GenerationId == receipt.GenerationId)
+                    : presence.FirstOrDefault(set => set.Directory == installer.Reference?.Directory &&
+                        set.File == installer.Reference?.FileName);
+            }
             rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
                 variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), issuesByProduct[id].ToArray(),
                 importIssues[id], installers));
@@ -653,6 +660,7 @@ public sealed partial class GogArchiveInventoryViewModel
         internal string Key { get; }
         internal GogOriginalSet? Original { get; set; }
         internal OriginalApprovalRow? Approval { get; set; }
+        internal GogArchiveInstallerPresence? Presence { get; set; }
         internal GogArchiveCleanupRow? Cleanup { get; set; }
         internal GogArchiveManualCleanupRow? Manual { get; set; }
         internal IReadOnlyList<GogOriginalCleanupStatus> History { get; set; } = [];
@@ -660,7 +668,8 @@ public sealed partial class GogArchiveInventoryViewModel
         internal bool IsCleanupCandidate => Manual != null || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
             History.Any(row => row.State == "Pending" && row.RetryRevision.HasValue);
         internal bool CleanupNeedsAttention => HasCompletedRemoval || Receipt?.RemovalHistory is { RemovedParts.IsEmpty: false } ||
-            CanApproveRemoval(Cleanup) || History.Any(row => row.State == "Protected") ||
+            CanApproveRemoval(Cleanup) || HasInterruptedCleanup || ProtectionReasons.Any(reason => IsReceiptDifference(reason.Kind)) ||
+            History.Any(row => row.State == "Protected") ||
             Cleanup?.Previous.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
             Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged or
@@ -668,31 +677,85 @@ public sealed partial class GogArchiveInventoryViewModel
         public bool HasUncertainCleanup => Cleanup?.Reason == GogArchiveCleanupReason.UncertainOutcome ||
             History.Any(row => row.Reason == "Cleanup.Step.Uncertain" ||
                 row.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Uncertain) == true);
+        private bool HasInterruptedCleanup => !HasCompletedRemoval &&
+            (HasPendingStep(Cleanup?.Previous.Cleanup) || History.Any(row => row.State != "Cleaned" && HasPendingStep(row.Progress)));
+        private static bool HasPendingStep(GogArchiveCleanupProgress? journal) =>
+            journal?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
+        private IEnumerable<GogOriginalProtectionReason> ProtectionReasons =>
+            (Original?.ProtectionReasons ?? []).Concat(Presence?.ReceiptProtection ?? []);
         public string Name => Files.FirstOrDefault(file => !file.Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))?.Name ?? Files[0].Name;
         public string Source { get; }
         public string Platform { get; }
         public string? Language { get; }
         public string Variant => string.Join(" · ", new[] { Version, Platform, Language }.Where(value => !string.IsNullOrEmpty(value)));
-        public string ApprovalStatus => Approval?.Status ?? string.Empty;
-        public string CleanupSummary
+        public string InstallerStatus
         {
             get
             {
-                if (HasUncertainCleanup)
-                    return GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.");
-                if (HasCompletedRemoval) return GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup");
+                var status = Presence?.State switch
+                {
+                    GogArchivePresenceState.Complete => GogArchiveStrings.Get("InstallerSet.Complete", "Complete"),
+                    GogArchivePresenceState.Missing => GogArchiveStrings.Get("Presence.Missing", "No local installer found"),
+                    GogArchivePresenceState.Incomplete => GogArchiveStrings.Get("Presence.Incomplete", "Local installer set incomplete"),
+                    GogArchivePresenceState.Unknown => GogArchiveStrings.Get("Presence.Unknown", "Local files found · completeness unknown"),
+                    GogArchivePresenceState.Unassessable => GogArchiveStrings.Get("Presence.Unassessable", "Local files could not be assessed"),
+                    _ => null
+                };
+                var kinds = ProtectionReasons.Select(reason => reason.Kind).ToHashSet();
+                var lines = new List<string?> { status };
+                if (HasUncertainCleanup || HasCompletedRemoval || HasInterruptedCleanup)
+                    lines.Add(CleanupInterruption);
+                if (kinds.Contains(GogOriginalProtection.ChangedFile))
+                    lines.Add(GogArchiveStrings.Get("InstallerSet.ChangedFile", "File metadata differs"));
+                if (kinds.Contains(GogOriginalProtection.ChangedDirectory))
+                    lines.Add(GogArchiveStrings.Get("InstallerSet.ChangedDirectory", "Folder identity differs"));
+                if ((Presence?.State is not (GogArchivePresenceState.Incomplete or GogArchivePresenceState.Missing)) &&
+                    (kinds.Contains(GogOriginalProtection.IncompleteSet) || Presence?.MissingParts is { Count: > 0 }))
+                    lines.Add(GogArchiveStrings.Get("Presence.Incomplete", "Local installer set incomplete"));
+                if (IsCleanupCandidate && !HasUncertainCleanup && !HasInterruptedCleanup)
+                    lines.Add(CleanupSummary);
+                else if (CleanupNeedsAttention && !HasInterruptedCleanup && !HasUncertainCleanup && !HasCompletedRemoval &&
+                    !kinds.Any(IsReceiptDifference))
+                    lines.Add(GogArchiveStrings.Get("InstallerSet.ReviewCleanup", "Review cleanup status"));
+                else if (Approval?.Set.ApprovalStatus == GogOriginalApprovalStatus.ReconfirmationRequired && !Approval.Set.Protected)
+                    lines.Add(GogArchiveStrings.OriginalReconfirmationRequired);
+                else if (Original?.Protected == true && lines.Count == 1)
+                    lines.Add(GogArchiveStrings.OriginalProtected);
+                return string.Join(" · ", lines.Where(line => !string.IsNullOrEmpty(line)).Distinct());
+            }
+        }
+
+        public string CleanupDetails => string.Join(Environment.NewLine,
+            new[] { Approval?.DecisionStatus, CleanupInterruption, CleanupSummary }
+                .Concat(DescribeProtection(ProtectionReasons, Name))
+                .Where(line => !string.IsNullOrEmpty(line)).Distinct());
+
+        private string? CleanupInterruption => HasUncertainCleanup
+            ? GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.")
+            : HasCompletedRemoval ? GogArchiveStrings.Get("Cleanup.RemovedFilesPresent", "Review file path after cleanup")
+            : HasInterruptedCleanup ? GogArchiveStrings.Get("InstallerSet.InterruptedCleanup", "Cleanup interrupted. Review the removal history.")
+            : null;
+
+        private string? CleanupSummary
+        {
+            get
+            {
+                if (HasUncertainCleanup || HasCompletedRemoval)
+                    return null;
                 if (Manual != null && History.All(row => row.State == "Waiting"))
                     return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (History.Count > 0) return string.Join(Environment.NewLine, History.Select(row =>
                     GogArchiveStrings.Get("Original.Cleanup." + row.State, row.State) +
                     (row.Reason == null ? string.Empty : " · " + GogArchiveStrings.Get(row.Reason, row.Reason))).Distinct());
                 if (Manual != null) return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
-                if (Cleanup is not { } row) return string.Empty;
+                if (Cleanup is not { } row) return null;
                 if (row.Previous.Cleanup is { Block: not GogArchiveCleanupBlock.None } progress)
                     return GogArchiveStrings.Get("Cleanup.Block." + progress.Block, progress.Block.ToString());
                 var message = GogArchiveStrings.Get("Cleanup.Status." + row.Status, row.Status.ToString());
-                return row.Reason == GogArchiveCleanupReason.None ? message :
-                    message + " · " + GogArchiveStrings.Get("Cleanup.Reason." + row.Reason, row.Reason.ToString());
+                if (row.Reason == GogArchiveCleanupReason.None)
+                    return message;
+                var reason = GogArchiveStrings.Get("Cleanup.Reason." + row.Reason, row.Reason.ToString());
+                return row.Status == GogArchiveCleanupStatus.Protected ? reason : message + " · " + reason;
             }
         }
         public IReadOnlyList<string> CleanupSteps

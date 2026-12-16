@@ -1,9 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
+using Api = Retromind.Tests.Services.Stores.Gog.GogArchiveInventoryTests.Fixture;
 using static Retromind.Helpers.LinuxFileSystemHelper;
 using static Retromind.Tests.Services.Stores.Gog.GogArchiveAdoptionTests;
 
@@ -58,6 +61,125 @@ public sealed class GogArchiveReceiptModeTests
         Assert.NotEqual(recorded, current);
         Assert.True(read.RecordedFileIdentity.MatchesLocalObservation(current));
         Assert.Equal(bytes, File.ReadAllBytes(receiptPath));
+
+        var original = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+        Assert.True(original.Protected);
+        Assert.False(original.Approved);
+        Assert.Equal(explicitZero ? GogOriginalProtection.ChangedFile : GogOriginalProtection.MissingRecordedMode,
+            Assert.Single(original.ProtectionReasons).Kind);
+        Assert.Empty((await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default)).ManualRows);
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        var row = Assert.Single(model.SelectedInstallerSets);
+        Assert.False(model.CanApproveOriginal);
+        Assert.False(model.CanRemoveReviewedInstaller);
+        if (explicitZero)
+            Assert.Contains(Label("InstallerSet.ChangedFile"), row.InstallerStatus);
+        else
+            Assert.Equal(Label("InstallerSet.Complete") + " · " + GogArchiveStrings.OriginalProtected, row.InstallerStatus);
+        Assert.Contains(Label("Original.NoAuthority"), row.CleanupDetails);
+        Assert.Contains(Label("Cleanup.Reason.NoReplacement"), row.CleanupDetails);
+        Assert.Equal(!explicitZero, row.CleanupDetails.Contains(Label("Original.Protection.MissingRecordedMode"), StringComparison.Ordinal));
+        Assert.Equal(bytes, File.ReadAllBytes(receiptPath));
+    }
+
+    [Theory]
+    [InlineData("mode", nameof(GogOriginalProtection.ChangedFile))]
+    [InlineData("size", nameof(GogOriginalProtection.ChangedFile))]
+    [InlineData("inode", nameof(GogOriginalProtection.ChangedFile))]
+    [InlineData("folder", nameof(GogOriginalProtection.ChangedDirectory))]
+    [InlineData("missing folder identity", nameof(GogOriginalProtection.MissingRecordedDirectory))]
+    [InlineData("mount", nameof(GogOriginalProtection.UnconfirmedMount))]
+    public async Task OriginalReceiptProtectionDistinguishesFailedComparisons(string change, string expected)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = SingleProduct("original");
+        var payload = root.CreateFile("archive/Box/setup.sh", "original");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
+        Saved(await Adopt(api, setup));
+        var receiptPath = Assert.Single(ReceiptPaths(root));
+        var document = JsonNode.Parse(File.ReadAllText(receiptPath))!.AsObject();
+        switch (change)
+        {
+            case "mode": File.SetUnixFileMode(payload, File.GetUnixFileMode(payload) ^ UnixFileMode.UserExecute); break;
+            case "size": File.AppendAllText(payload, "extra bytes"); break;
+            case "inode":
+                File.Move(payload, root.GetPath("prior.sh"));
+                File.WriteAllText(payload, "original");
+                break;
+            case "folder": document["sourceIdentity"]!["inode"] = document["sourceIdentity"]!["inode"]!.GetValue<ulong>() + 1; break;
+            case "missing folder identity": document.Remove("sourceIdentity"); break;
+            case "mount": document["sourceIdentity"]!["mountId"] = document["sourceIdentity"]!["mountId"]!.GetValue<ulong>() + 1; break;
+        }
+        File.WriteAllText(receiptPath, document.ToJsonString());
+
+        using var watched = new GogArchiveManifestTests.OpenMonitor([payload]);
+        var preview = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
+        var original = Assert.Single(preview.OriginalSets);
+        Assert.Equal(expected, Assert.Single(original.ProtectionReasons).Kind.ToString());
+        Assert.True(original.Protected);
+        Assert.False(original.Approved);
+        Assert.Empty(preview.ManualRows);
+        Assert.False(watched.HasActivity());
+    }
+
+    [Fact]
+    public async Task ARecordedZeroModeIsNotAnIncompleteHistoricalStamp()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = SingleProduct("original");
+        var payload = root.CreateFile("archive/Box/setup.sh", "original");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
+        Saved(await Adopt(api, setup));
+        File.SetUnixFileMode(payload, 0);
+        var folder = Path.GetDirectoryName(payload)!;
+        using var handle = new DirectoryHandle(folder, ReadEntryIdentity(folder)!.Value);
+        var actual = handle.ObserveFile(Path.GetFileName(payload))!.Value;
+        var receiptPath = Assert.Single(ReceiptPaths(root));
+        var document = JsonNode.Parse(File.ReadAllText(receiptPath))!;
+        document["files"]![0]!["fileIdentity"] = JsonSerializer.SerializeToNode(actual, JsonSerializerOptions.Web);
+        File.WriteAllText(receiptPath, document.ToJsonString());
+
+        var original = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+        Assert.Empty(original.ProtectionReasons);
+        Assert.False(original.Protected);
+        Assert.False(original.Approved);
+    }
+
+    [Fact]
+    public async Task MissingModeOnOnePartDoesNotHideAChangedSecondPart()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        const string primary = "setup_game.exe";
+        const string part = "setup_game-1.bin";
+        api.AddProduct("123", "Game", [],
+            api.Group("windows", "en", "main", "1.2", api.Part(primary, "original"), api.Part(part, "data")));
+        root.CreateFile("archive/Box/" + primary, "original");
+        root.CreateFile("archive/Box/" + part, "data");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
+        Saved(await Adopt(api, setup));
+        var receiptPath = Assert.Single(ReceiptPaths(root));
+        var document = JsonNode.Parse(File.ReadAllText(receiptPath))!;
+        document["files"]!.AsArray().Single(file => file!["relativePath"]!.GetValue<string>() == part)!
+            ["fileIdentity"]!.AsObject().Remove("mode");
+        File.WriteAllText(receiptPath, document.ToJsonString());
+        File.SetUnixFileMode(root.GetPath("archive/Box/" + primary), UnixFileMode.UserRead);
+
+        var original = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+        Assert.Contains(new(GogOriginalProtection.MissingRecordedMode, part), original.ProtectionReasons);
+        Assert.Contains(new(GogOriginalProtection.ChangedFile, primary), original.ProtectionReasons);
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+        var row = Assert.Single(model.SelectedInstallerSets);
+        Assert.Contains(Label("InstallerSet.ChangedFile"), row.InstallerStatus);
+        Assert.Contains(Label("Original.Protection.MissingRecordedMode"), row.CleanupDetails);
+        Assert.Contains(Label("Original.Protection.ChangedFile"), row.CleanupDetails);
+        Assert.DoesNotContain(primary, row.CleanupDetails);
+        Assert.False(model.CanApproveOriginal);
+        Assert.False(model.CanRemoveReviewedInstaller);
     }
 
     [Fact]
@@ -146,6 +268,16 @@ public sealed class GogArchiveReceiptModeTests
             UpdateRecordedStamp(Directory.GetFiles(root.GetPath("archive/Box"), GogArchivePackageReceipt.Prefix + "*.json").Single(),
                 3, stamp => stamp.Remove("mode"));
             Assert.Empty(setup.Store.CheckLocalInventory(setup.Settings, default).Findings);
+            // Keep the first mount alive so the kernel cannot reuse its regular mount ID.
+            await WithArchiveMounted(original, async () =>
+            {
+                var originalSet = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
+                Assert.Equal(new[] { GogOriginalProtection.UnconfirmedMount, GogOriginalProtection.MissingRecordedMode },
+                    originalSet.ProtectionReasons.Select(reason => reason.Kind));
+                Assert.Equal("Cleanup.VolumeBindingMismatch", Assert.Single(
+                    (await setup.Store.PreviewReviewedCleanupAsync(setup.Settings with { GogCleanupFileSystem = "another" }, default))
+                    .Originals).Reason);
+            });
         });
         Assert.NotNull(setup);
 
@@ -271,6 +403,8 @@ public sealed class GogArchiveReceiptModeTests
         update(json["files"]![0]!["fileIdentity"]!.AsObject());
         File.WriteAllText(path, json.ToJsonString());
     }
+
+    private static string Label(string key) => GogArchiveStrings.Get(key, string.Empty);
 
     [DllImport("libc", EntryPoint = "link")]
     private static extern int Link(string source, string destination);

@@ -357,10 +357,8 @@
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                                ToolTip.Tip="{Binding Name}" />
                                                     <TextBlock Text="{Binding Variant}" TextWrapping="Wrap" />
-                                                    <TextBlock Text="{Binding ApprovalStatus}" TextWrapping="Wrap"
-                                                               IsVisible="{Binding ApprovalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                                    <TextBlock Text="{Binding CleanupSummary}" TextWrapping="Wrap"
-                                                               IsVisible="{Binding CleanupSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                    <TextBlock Text="{Binding InstallerStatus}" TextWrapping="Wrap"
+                                                               IsVisible="{Binding InstallerStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                                 </StackPanel>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
@@ -376,6 +374,11 @@
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Verification}" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.Management}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedOverviewGeneration.Management, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <StackPanel Spacing="3"
+                                                    IsVisible="{Binding SelectedOverviewGeneration.CleanupDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+                                            <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupDetails}" FontWeight="SemiBold" />
+                                            <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.CleanupDetails}" TextWrapping="Wrap" />
+                                        </StackPanel>
                                         <TextBlock Text="{Binding SelectedOverviewGeneration.TotalSize}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedOverviewGeneration.TotalSize, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
                                         <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.Files}">

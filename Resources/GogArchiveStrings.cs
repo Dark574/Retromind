@@ -75,6 +75,7 @@ public static class GogArchiveStrings
     public static string ToggleDlcs => Get("Manager.ToggleDlcs", "Show or hide DLCs");
     public static string OfferStatus => Get("Manager.Offer", "GOG availability");
     public static string TechnicalDetails => Get("Manager.Technical", "Technical details");
+    public static string CleanupDetails => Get("InstallerSet.CleanupDetails", "Cleanup status");
     public static string OverviewProductId => Get("OverviewProductId", "GOG product ID");
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");

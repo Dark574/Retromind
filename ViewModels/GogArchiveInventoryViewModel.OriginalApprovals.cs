@@ -197,25 +197,18 @@ public sealed partial class GogArchiveInventoryViewModel
         internal bool CanApprove => !Set.Protected && !Set.Approved;
         internal bool CanRevoke => Set.Decision?.Kind == GogOriginalDecisionKind.Approved;
 
-        public string Status
+        internal string DecisionStatus => Set.ApprovalStatus switch
         {
-            get
-            {
-                var status = Set.ApprovalStatus switch
-                {
-                    GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No approval recorded"),
-                    GogOriginalApprovalStatus.Valid => GogArchiveStrings.Get("Original.Approved", "Approved"),
-                    GogOriginalApprovalStatus.ReconfirmationRequired => GogArchiveStrings.OriginalReconfirmationRequired,
-                    GogOriginalApprovalStatus.NotApplicable => GogArchiveStrings.OriginalChanged,
-                    _ => GogArchiveStrings.Get("Original." + Set.ApprovalStatus, Set.ApprovalStatus.ToString())
-                };
-                if (Set.Protection is { } reason)
-                    return status + " · " + GogArchiveStrings.OriginalProtected + " · " +
-                        GogArchiveStrings.Get("Original.Protection." + reason.Kind, reason.Kind.ToString()) +
-                        (reason.File == null ? string.Empty : " · " + reason.File);
-                return status;
-            }
-        }
+            GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No deletion approval has been granted."),
+            GogOriginalApprovalStatus.Valid => GogArchiveStrings.Get("Original.Approved", "Approved"),
+            GogOriginalApprovalStatus.ReconfirmationRequired => GogArchiveStrings.OriginalReconfirmationRequired,
+            GogOriginalApprovalStatus.NotApplicable => GogArchiveStrings.OriginalChanged,
+            _ => GogArchiveStrings.Get("Original." + Set.ApprovalStatus, Set.ApprovalStatus.ToString())
+        };
+
+        public string Status => !Set.Protected ? DecisionStatus :
+            string.Join(" · ", new[] { DecisionStatus, GogArchiveStrings.OriginalProtected }
+                .Concat(DescribeProtection(Set.ProtectionReasons, Set.Key.Installer.FileName)));
 
         public bool HasVerifiedReplacement => Replacement != null;
         public bool CanShowReplacement => !Set.Protected;
@@ -230,6 +223,25 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             try { return CultureInfo.GetCultureInfo(language).DisplayName; }
             catch (CultureNotFoundException) { return language; }
+        }
+    }
+
+    private static bool IsReceiptDifference(GogOriginalProtection kind) =>
+        kind is GogOriginalProtection.ChangedFile or GogOriginalProtection.ChangedDirectory;
+
+    private static IEnumerable<string> DescribeProtection(IEnumerable<GogOriginalProtectionReason> reasons, string primary)
+    {
+        foreach (var group in reasons.GroupBy(reason => reason.Kind).OrderByDescending(group => IsReceiptDifference(group.Key)))
+        {
+            var message = GogArchiveStrings.Get("Original.Protection." + group.Key, group.Key.ToString());
+            if (group.Key is GogOriginalProtection.ChangedFile or GogOriginalProtection.IncompleteSet or GogOriginalProtection.UnsafeFile)
+            {
+                var parts = group.Select(reason => reason.File).OfType<string>()
+                    .Where(file => file != primary).Distinct(StringComparer.Ordinal).ToArray();
+                if (parts.Length != 0)
+                    message += " · " + string.Join(", ", parts);
+            }
+            yield return message;
         }
     }
 }

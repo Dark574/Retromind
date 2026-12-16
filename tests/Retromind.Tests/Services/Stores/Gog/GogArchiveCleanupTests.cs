@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
@@ -13,6 +14,23 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task CurrentManagedSetHasNoCleanupWarningWhenItHasNoReplacement()
+    {
+        using var fixture = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"]);
+        await fixture.Publish("11", "1.2", "current bytes");
+        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), fixture.Store);
+        await model.LoadAssignments.ExecuteAsync(null);
+
+        var current = Assert.Single(model.SelectedInstallerSets);
+        Assert.Equal(GogArchiveStrings.Get("InstallerSet.Complete", "Complete"), current.InstallerStatus);
+        Assert.Equal(GogArchiveStrings.Get("Cleanup.Reason.NoReplacement", "No documented replacement"), current.CleanupDetails);
+        Assert.False(current.CleanupNeedsAttention);
+        Assert.False(model.CanRemoveReviewedInstaller);
+    }
+
     [Theory]
     [InlineData("alpha_1.12.0.18", true)]
     [InlineData("alpha_mod_1.12.0.18", false)]

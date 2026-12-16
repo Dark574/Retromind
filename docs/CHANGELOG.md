@@ -79,6 +79,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Keep a shared GOG installer available until the other download jobs that rely on it have finished or been cancelled.
 - The GOG import assistant shows each confirmed managed installer once when it represents a folder-only assignment. Version rows and independent folder assignments remain visible.
 - The library check honors installer sets ignored in the GOG archive import assistant and continues to report other installers in the same folder.
+- The GOG archive overview shows compact installer statuses and explains cleanup restrictions in the selected set’s details. It distinguishes missing historical file permissions from observed changes.
 - GOG archives with older package receipts no longer report an installer as changed solely because its receipt predates recorded file permissions.
 - Older GOG installer removal decisions and revocations are readable again. The archive identifies approvals that need fresh confirmation and explains when removal is blocked.
 - The GOG archive check groups unambiguous installer parts into one verification finding. The import assistant lets you review extra BIN files and omits active rows for originals whose completed removal is recorded.

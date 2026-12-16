@@ -3,10 +3,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
@@ -439,9 +441,16 @@ public sealed partial class GogArchiveCleanupTests
         await Interrupt();
         Assert.Equal(present, File.Exists(pendingPart));
         var reopened = await new GogArchiveManifestStore().RefreshReviewedCleanupAsync(settings, default);
-        var journal = reopened.Rows.Single(row => row.Previous.GenerationId == old.GenerationId).Previous.Cleanup!;
+        var cleanupRow = reopened.Rows.Single(row => row.Previous.GenerationId == old.GenerationId);
+        var journal = cleanupRow.Previous.Cleanup!;
         Assert.Equal(present ? GogArchiveCleanupStepState.Pending : GogArchiveCleanupStepState.Uncertain,
             Assert.Single(journal.Steps).State);
+        var installer = new GogArchiveInventoryViewModel.OverviewGenerationRow(cleanupRow.Previous) { Cleanup = cleanupRow };
+        var statusKey = present ? "InstallerSet.InterruptedCleanup" : "Cleanup.Reason.UncertainOutcome";
+        var status = GogArchiveStrings.Get(statusKey, statusKey);
+        Assert.Contains(status, installer.InstallerStatus);
+        Assert.Contains(status, installer.CleanupDetails);
+        Assert.True(installer.CleanupNeedsAttention);
         Assert.True(File.Exists(remainingPart));
         if (present)
         {

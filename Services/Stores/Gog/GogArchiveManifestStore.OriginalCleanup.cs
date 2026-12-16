@@ -618,7 +618,7 @@ internal sealed partial class GogArchiveManifestStore
                 .OfType<GogArchiveManualCleanupRow>().ToArray();
             var approvedKeys = sets.Where(set => set.Decision?.Kind == GogOriginalDecisionKind.Approved)
                 .Select(set => set.Key).ToHashSet();
-            var presence = ReadInstallerPresence(archive, overview, sets, removedOriginals, removedGenerations, ct);
+            var presence = ReadInstallerPresence(archive, overview, sets, removedOriginals, removedGenerations, canRebind, ct);
             if (!MatchesOverview(archive, overview, ct) || archive.Directory.ObserveFile(OriginalsFile) != decisionStamp ||
                 archive.Directory.ObserveFile(OriginalAuthorityFile) != authorityStamp)
                 return preview with { RemovedGenerations = new HashSet<string>(), RemovedOriginals = new HashSet<GogOriginalKey>(),
@@ -631,6 +631,8 @@ internal sealed partial class GogArchiveManifestStore
         }
         catch (InvalidDataException)
         { return preview with { Originals = [new("", "", "Protected", "Original.DocumentInvalid")] }; }
+        catch (GogArchiveVolumeException ex) when (ex.Reason == DownloadReason.ArchiveVolumeDifferent)
+        { return preview with { Originals = [new("", "", "Protected", "Cleanup.VolumeBindingMismatch")] }; }
         catch (Exception ex) when (IsFileError(ex))
         { return preview with { Originals = [new("", "", "Protected", "Original.Error")] }; }
     }
