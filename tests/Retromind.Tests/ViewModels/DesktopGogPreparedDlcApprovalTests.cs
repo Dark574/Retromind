@@ -42,6 +42,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var (settings, job, files) = await SeedRealRtcwArchiveAsync(root, http, scenario);
         var store = new GogArchiveManifestStore();
         var volume = GogArchiveVolume.Validate(settings.Downloads);
+        var blockDlcSave = scenario == "DLC save pending";
 
         void ChangeApproval()
         {
@@ -59,7 +60,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         {
             if (number == 1 && scenario is ("late approval" or "revoked"))
                 ChangeApproval();
-            if (number == 3 && scenario == "DLC save pending")
+            if (number == 3 && blockDlcSave)
                 root.CreateDirectory("retromind_tree.tmp");
         });
         var completed = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
@@ -98,9 +99,28 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
         if (partial)
             Assert.True(desktop.DiscardRemaining(job.Id));
-        desktop.ResumeQueue();
         using var timeout = new CancellationTokenSource(Timeout);
-        var removeOtherDlc = scenario is "success" or "only DLCs approved" or "unproven variants";
+        if (scenario == "DLC save pending")
+        {
+            var stopped = ReadStoredJob(root);
+            Assert.Equal(DownloadState.RepairRequired, stopped.State);
+            Assert.Equal(DownloadReason.SavePending, stopped.Reason);
+            Assert.True(stopped.GogPlan!.StopAfterCurrent);
+            Assert.True(stopped.KeepsPreparedGogSources);
+            Assert.All(files.Values, path => Assert.True(File.Exists(path)));
+            Assert.False(desktop.CanDecideRecovery(GogInstallDecision.Continue));
+
+            blockDlcSave = false;
+            Directory.Delete(root.GetPath("retromind_tree.tmp"));
+            Assert.True(desktop.DecideRecovery(GogInstallDecision.Save));
+            while (desktop.CurrentJob is not { State: DownloadState.Completed or DownloadState.Cancelled,
+                       HasUnconfirmedGogInstallation: false })
+                await Task.Delay(20, timeout.Token);
+            var saved = Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items);
+            Assert.Equal("2.0", saved.GogDlcInstallations!.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
+        }
+        desktop.ResumeQueue();
+        var removeOtherDlc = scenario is "success" or "only DLCs approved" or "unproven variants" or "DLC save pending";
         var removeBase = scenario != "only DLCs approved";
         while (true)
         {

@@ -90,6 +90,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("early", false, false)]
     [InlineData("early", true, false)]
     [InlineData("archive-busy", false, false)]
+    [InlineData("archive-busy-restart", false, false)]
     [InlineData("deferred", false, false)]
     [InlineData("deferred", true, false)]
     [InlineData("transfer-only", false, false)]
@@ -163,7 +164,7 @@ public sealed partial class GogArchiveCleanupTests
         var requests = api.RequestPaths.Count;
         var consumer = job with { Id = Guid.NewGuid(), ItemId = "consumer", State = DownloadState.Paused, InstallRequested = false,
             ArchiveInstallApplied = false, InstalledArchiveGeneration = null };
-        var held = scenario is not ("early" or "no-stage" or "archive-busy");
+        var held = scenario is not ("early" or "no-stage" or "archive-busy" or "archive-busy-restart");
         if (scenario == "external-installer")
             File.WriteAllText(Path.Combine(archivePath, "outside.sh"), "unknown");
         if (scenario == "no-stage")
@@ -177,6 +178,32 @@ public sealed partial class GogArchiveCleanupTests
         }
 
         using var opens = new GogArchiveManifestTests.OpenMonitor(payloadPaths);
+        if (scenario == "archive-busy-restart")
+        {
+            using var competingLease = File.Open(Path.Combine(fixture.Archive, GogArchiveManifest.LeaseName), FileMode.Open, FileAccess.ReadWrite);
+            Assert.True(LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(competingLease));
+            var clock = new ManualSearchTimeProvider();
+            var exhausted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = 0;
+            var blocked = new DownloadManagerService(queuePath, new RecordingErrorService(), clock);
+            try
+            {
+                blocked.Start(fixture.Settings, (_, _) => throw new InvalidOperationException("The finished job must not download again."),
+                    gogStagingTransfer: async action =>
+                    {
+                        await api.Installer.WithInstallerTransferAsync(action);
+                        attempts++;
+                        clock.Advance(16_000);
+                        if (attempts == 4)
+                            exhausted.TrySetResult();
+                    });
+                await exhausted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.True(Directory.Exists(stage));
+                Assert.Equal(release.EvidenceId, Assert.Single(ReadQueue().PendingGogStaging!).EvidenceId);
+            }
+            finally { await blocked.StopAsync(); blocked.Release(); }
+            Assert.Equal(4, attempts);
+        }
         var failed = false;
         int receiptWrites = 0;
         var writer = new GogArchiveManifestStore((checkpoint, file) =>

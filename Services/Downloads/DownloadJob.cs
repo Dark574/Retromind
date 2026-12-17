@@ -63,8 +63,8 @@ internal sealed record DownloadJob(
 {
     internal bool HasUnconfirmedGogInstallation => GogPlan?.HasPendingSave == true || PendingInstallation != null && Store == DownloadStore.Gog;
 
-    internal bool KeepsPreparedGogSources => GogPlan != null && State != DownloadState.Cancelled &&
-        (State != DownloadState.Completed || Reason == DownloadReason.SavePending || PendingInstallation != null);
+    internal bool KeepsPreparedGogSources => GogPlan != null && (HasUnconfirmedGogInstallation || State != DownloadState.Cancelled &&
+        (State != DownloadState.Completed || Reason == DownloadReason.SavePending));
 
     internal bool CanRetryGogArchive => this is
     {

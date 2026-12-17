@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Itch;
@@ -20,7 +21,7 @@ internal abstract class LocalInstallerLease : IDisposable
 
 internal sealed record LocalInstallerSource(string Path, StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
     FileStamp Stamp, LocalInstallPlatform Platform, bool RecommendInstall, string? Interpreter, string? InterpreterOption,
-    bool NeedsShell = false, Func<CancellationToken, LocalInstallerLease>? AcquireLease = null)
+    bool NeedsShell = false, Func<CancellationToken, Task<LocalInstallerLease>>? AcquireLease = null)
 {
     internal static LocalInstallerSource? Inspect(string path)
     {

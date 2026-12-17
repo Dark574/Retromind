@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -151,6 +152,7 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     }
 
     public ArchiveDlcSelectionViewModel? ArchiveDlcs { get; internal set; }
+    internal Func<Avalonia.Controls.Window, Task<bool>>? ConfirmArchiveInstall { get; set; }
 
     private static bool IsInstalledRunner(LocalInstallRunner? runner) =>
         runner != null && LocalGameInstaller.ResolveTool(runner.Executable) != null &&

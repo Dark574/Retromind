@@ -40,7 +40,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         LocalInstallerLease? preparedSource = null, Action<StoreDirectoryDeletionHelper.DirectoryIdentity>? beforeLaunch = null)
     {
         ct.ThrowIfCancellationRequested();
-        using var acquired = preparedSource == null ? request.Source.AcquireLease?.Invoke(ct) : null;
+        using var acquired = preparedSource == null && request.Source.AcquireLease is { } acquire
+            ? await acquire(ct).ConfigureAwait(false) : null;
         var sourceLease = preparedSource ?? acquired;
         RequireOutsideSourceArchive(sourceLease?.Root, request.Destination);
         request.Source.Verify();

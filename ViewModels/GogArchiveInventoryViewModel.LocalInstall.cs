@@ -41,7 +41,11 @@ public sealed partial class GogArchiveInventoryViewModel
                 var source = await _manifestStore.PrepareLocalInstallerAsync(settings, receipt, product.Title, row.Version, ct);
                 if (!_disposed && !ct.IsCancellationRequested && ReferenceEquals(row, SelectedOverviewGeneration) &&
                     settings == ConfirmedSelectionFor(Root))
-                    await install!(source with { Family = receipt.Assignment.BaseProductId == null ? Family(settings, receipt) : null });
+                    await install!(receipt.Assignment.BaseProductId is { } parent
+                        ? source with { ParentGenerations = _archiveFamilies[parent]
+                            .Where(member => member.Id == parent).SelectMany(member => member.InstallerSets)
+                            .Select(set => set.Receipt).OfType<GogArchivePackageReceipt>().ToArray() }
+                        : source with { Family = Family(settings, receipt) });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)

@@ -74,6 +74,25 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     DownloadReason.SavePending, desktop.CurrentJob.Reason);
                 Assert.True(secondDlcSaved ? desktop.RemoveFromHistory(desktop.CurrentJob.Id) : desktop.DiscardRemaining(desktop.CurrentJob.Id));
             }
+            if (boundary == "before-dlc-save")
+            {
+                var stopped = ReadStoredJob(root);
+                Assert.True(stopped.GogPlan!.StopAfterCurrent);
+                Assert.True(stopped.KeepsPreparedGogSources);
+                Assert.Contains(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
+                    .PendingArchiveInstalls!, proof => !proof.Published && proof.Archive.ProductId == CursedSands);
+                Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
+                Assert.True(desktop.DecideRecovery(GogInstallDecision.Save));
+                using var saving = new CancellationTokenSource(Timeout);
+                while (desktop.CurrentJob is not { State: DownloadState.Cancelled, HasUnconfirmedGogInstallation: false })
+                    await Task.Delay(20, saving.Token);
+                var persisted = Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items);
+                Assert.Equal("2.0", persisted.GogDlcInstallations!.Single(dlc => dlc.ProductId == CursedSands).InstalledVersion);
+                Assert.Equal("1.0", persisted.GogDlcInstallations!.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
+                Assert.Contains(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
+                    .PendingArchiveInstalls!, proof => proof.Published && proof.Archive.ProductId == CursedSands);
+                expected.Add(CursedSands);
+            }
             replay = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
             desktop.ResumeQueue();
             await WaitForOriginalRemovalAsync(originals, expected);

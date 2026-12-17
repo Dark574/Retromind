@@ -177,13 +177,37 @@ public partial class LocalMediaSetupView : Window
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close(false);
-    private void Confirm(object? sender, RoutedEventArgs e)
+    private async void SelectAvailableDlcs(object? sender, RoutedEventArgs e)
+    {
+        if (Model.Busy || Model.ArchiveDlcs is not { } dlcs)
+            return;
+        Model.Busy = true;
+        try { await dlcs.SelectAvailableAsync(details => ConfirmArchiveCompatibilityAsync(this, details)); }
+        finally { Model.Busy = false; }
+    }
+
+    internal static Task<bool> ConfirmArchiveCompatibilityAsync(Window owner, string[] details) =>
+        DesktopDialogs.ShowConfirmAsync(owner, Get("ArchiveDlcCompatibilityConfirm",
+            "Retromind could not verify that these add-ons work with the selected game version. Install these exact variants anyway?"),
+            details: details, preferCancel: true, constrainDetailsWidth: true);
+
+    private async void Confirm(object? sender, RoutedEventArgs e)
     {
         if (!Model.Ready)
             return;
         try
         {
             Model.Validate();
+            if (Model.ConfirmArchiveInstall is { } confirm)
+            {
+                Model.Busy = true;
+                try
+                {
+                    if (!await confirm(this))
+                        return;
+                }
+                finally { Model.Busy = false; }
+            }
             if (!Model.IsInstalling && !Model.ShowsCopyOptions)
                 Model.Batch = Model.MultipartDirectBatch;
             Close(true);

@@ -10,8 +10,10 @@ public sealed partial class DownloadManagerService
     private ILookup<string, InstalledGameVersion>? _publishedLocalArchiveDlcs;
     internal static bool CanDecideGogRecovery(DownloadJob job, GogInstallDecision decision)
     {
-        if (job.GogPlan is not { Version: 2 } plan || plan.StopAfterCurrent)
+        if (job.GogPlan is not { Version: 2 } plan)
             return false;
+        if (plan.StopAfterCurrent)
+            return decision == GogInstallDecision.Save && job.State == DownloadState.RepairRequired && plan.HasPendingSave;
         if (decision == GogInstallDecision.Abandon)
             return job.State is DownloadState.RepairRequired or DownloadState.Installing ||
                 plan.HasStarted && plan.Decision != GogInstallDecision.None &&
@@ -131,6 +133,12 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob AbortGogFamily(DownloadJob job, GogPreparedInstallPlan plan)
     {
+        if (plan.HasPendingSave)
+            return RestoreRepair(job with
+            {
+                GogPlan = plan with { Decision = GogInstallDecision.None, StopAfterCurrent = true },
+                Reason = DownloadReason.SavePending
+            });
         foreach (var part in plan.Components.Where(part => part.State is GogInstallComponentState.Ready or
                      GogInstallComponentState.Pending or GogInstallComponentState.Blocked))
             plan = plan.WithComponent(part with { State = GogInstallComponentState.Cancelled });

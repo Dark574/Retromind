@@ -95,8 +95,10 @@ public sealed partial class GogArchiveDownloadTests
         Assert.Equal(requestCount, api.RequestPaths.Count);
     }
 
-    [Fact]
-    public async Task ArchiveLocalInstallationUsesDocumentedWindowsDlcAndItsBinFilesInPlace()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ArchiveLocalInstallationUsesDocumentedWindowsDlcAndItsBinFilesInPlace(bool checkedContent)
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "12"], ["11", "12"]);
@@ -114,6 +116,13 @@ public sealed partial class GogArchiveDownloadTests
             new GogArchiveAssignment("12", "Add-on", "Game", "11", InstallerSets: [new("Game/Versions/Old", "dlc.exe")]));
         var receipt = Saved(await Adopt(api, fixture));
         var count = api.RequestPaths.Count;
+        var cache = new GogArchiveCheckStore(root.RootPath);
+        var store = new GogArchiveManifestStore(checks: cache);
+        if (checkedContent)
+        {
+            var report = await store.CheckGenerationIntegrityAsync(fixture.Settings, receipt, null, default);
+            await cache.RecordContentAsync(GogArchiveTarget.Capture(fixture.Settings), report.CheckBinding!, report.Observations);
+        }
         var library = root.CreateDirectory("library");
         var destination = root.CreateDirectory("library/Games/Game");
         var prefix = root.CreateDirectory("library/Prefixes/Game");
@@ -131,10 +140,10 @@ public sealed partial class GogArchiveDownloadTests
         var mapping = engine.PreviewWindowsTarget(runner, prefix, destination, null);
         Assert.Equal(@"R:\Game", mapping);
         using var opens = new GogArchiveManifestTests.OpenMonitor([executable, bin1, bin2]);
-        var chosen = await fixture.Store.PrepareLocalInstallerAsync(fixture.Settings, receipt, "Add-on", "1.0", default);
+        var chosen = await store.PrepareLocalInstallerAsync(fixture.Settings, receipt, "Add-on", "1.0", default);
         Assert.Equal("11", chosen.BaseProductId);
         Assert.Equal(executable, chosen.Source.Path);
-        Assert.False(chosen.ContentConfirmed);
+        Assert.Equal(checkedContent, chosen.ContentConfirmed);
         var reads = opens.CountOpens();
         Assert.InRange(reads[executable], 1, 2);
         Assert.Equal(0, reads[bin1]);
@@ -150,9 +159,10 @@ public sealed partial class GogArchiveDownloadTests
         await engine.RunAsync(request, _ => { }, default);
         Assert.Equal("installed", File.ReadAllText(Path.Combine(prefix, "addon.ok")));
         var executionReads = opens.CountOpens();
-        Assert.Equal(0, executionReads[executable]);
-        Assert.Equal(1, executionReads[bin1]);
-        Assert.Equal(1, executionReads[bin2]);
+        var hashReads = checkedContent ? 0 : 1;
+        Assert.Equal(hashReads, executionReads[executable]);
+        Assert.Equal(1 + hashReads, executionReads[bin1]);
+        Assert.Equal(1 + hashReads, executionReads[bin2]);
         Assert.Equal(count, api.RequestPaths.Count);
         File.Delete(bin2);
         await Assert.ThrowsAsync<IOException>(() => engine.RunAsync(request, _ => { }, default));

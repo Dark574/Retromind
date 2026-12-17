@@ -19,32 +19,29 @@ namespace Retromind.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    private static void RecordLocalArchiveDlc(MediaItem item, GogPreparedInstallComponent part, string token) =>
+        item.GogDlcInstallations = [.. ArchiveInstalledDlcs(item).Where(state => state.ProductId != part.Product), new()
+        {
+            ProductId = part.Product, Title = part.Title ?? part.Product, Platform = part.Platform,
+            InstalledVersion = part.ArchiveVersion, InstalledLocalRevision = part.Revision, InstallationReceipt = token
+        }];
+
     private void ConfigureArchiveFamily(LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer, MediaItem? existing)
     {
         if (installer.Family is not { } family ||
             existing != null && !IsArchiveInstallMatch(existing, installer.ProductId))
             return;
         var canClean = existing != null && GogInstallDirectorySafety.HasOwnershipMarker(setup.Destination, existing);
-        if (family.Dlcs.Count == 0 && !canClean)
-            return;
         var installed = ArchiveInstalledDlcs(existing).Where(part => !part.Incomplete).ToDictionary(part => part.ProductId, part =>
             part.InstalledLocalRevision ?? (GogInstallerFingerprint.IsProviderSignature(part.InstalledProviderSignature)
                 ? GogInstallerArchive.GetRevision(part.InstalledVersion, part.InstalledProviderSignature) : null),
             StringComparer.Ordinal);
-        setup.ArchiveDlcs = new(family, _downloads.CompletedManagedGogPlans(), installed, canClean);
-    }
-
-    private async Task<bool> QueueArchiveFamilyAsync(Window owner, LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer,
-        MediaItem? existing, StoreDirectoryDeletionHelper.DirectoryIdentity? existingDirectory)
-    {
-        if (installer.Family is not { } family || setup.ArchiveDlcs is not { } selection)
-            return false;
-        var selected = selection.Rows.Where(row => row.Selected).ToArray();
-        if (selected.Length == 0 && !selection.Clean)
-            return false;
-        try
+        var selection = new ArchiveDlcSelectionViewModel(family, _downloads.CompletedManagedGogPlans(), installed, canClean);
+        if (family.Dlcs.Count > 0 || canClean)
+            setup.ArchiveDlcs = selection;
+        setup.ConfirmArchiveInstall = async owner =>
         {
-            var request = setup.GetInstallRequest();
+            var selected = selection.Rows.Where(row => row.Selected).ToArray();
             var selectedProducts = selected.Select(row => row.Product).ToHashSet(StringComparer.Ordinal);
             var missing = selected.SelectMany(row => row.SelectedVariant!.Requires ?? []).Where(id => !selectedProducts.Contains(id))
                 .Distinct(StringComparer.Ordinal).Select(id => selection.Rows.SingleOrDefault(row => row.Product == id)?.Title ?? id).ToArray();
@@ -52,24 +49,31 @@ public partial class MainWindowViewModel
             {
                 await ShowInfoDialog(owner, Get("ArchiveDlcMissingPrerequisites", "Select the required add-ons before installing.") +
                     Environment.NewLine + string.Join(Environment.NewLine, missing));
-                return true;
+                return false;
             }
-            var unknown = selected.Where(row => row.SelectedVariant!.Status == GogArchiveDlcStatus.Unknown).ToArray();
-            if (unknown.Length != 0 && !await DesktopDialogs.ShowConfirmAsync(owner,
-                    Get("ArchiveDlcCompatibilityConfirm",
-                        "Retromind could not verify that these add-ons work with the selected game version. Install these exact variants anyway?"),
-                    details: unknown.Select(row => row.Title + " · " + row.SelectedVariant).ToArray(), preferCancel: true,
-                    constrainDetailsWidth: true))
-                return true;
 
+            if (!await selection.ConfirmSelectedAsync(details => LocalMediaSetupView.ConfirmArchiveCompatibilityAsync(owner, details)))
+                return false;
+            return !selection.Clean || await DesktopDialogs.ShowConfirmAsync(owner,
+                Get("ArchiveDlcCleanConfirm",
+                    "Clean reinstall permanently removes files from this game folder, including mods. Add-ons listed below are installed now and will not be restored. Continue?"),
+                details: [setup.Destination, .. ArchiveInstalledDlcs(existing).Where(part => !part.Incomplete &&
+                    !selectedProducts.Contains(part.ProductId)).Select(part => part.Title)], preferCancel: true,
+                constrainDetailsWidth: true);
+        };
+    }
+
+    private async Task<bool> QueueArchiveFamilyAsync(Window owner, LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer,
+        MediaItem? existing, StoreDirectoryDeletionHelper.DirectoryIdentity? existingDirectory)
+    {
+        if (installer.Family is not { } family || existing != null && !IsArchiveInstallMatch(existing, installer.ProductId))
+            return false;
+        var selected = setup.ArchiveDlcs?.Rows.Where(row => row.Selected).ToArray() ?? [];
+        var clean = setup.ArchiveDlcs?.Clean == true;
+        try
+        {
+            var request = setup.GetInstallRequest();
             var installed = ArchiveInstalledDlcs(existing);
-            if (selection.Clean && !await DesktopDialogs.ShowConfirmAsync(owner,
-                    Get("ArchiveDlcCleanConfirm",
-                        "Clean reinstall permanently removes files from this game folder, including mods. Add-ons listed below are installed now and will not be restored. Continue?"),
-                    details: [request.Destination, .. installed.Where(part => !part.Incomplete &&
-                        selected.All(row => row.Product != part.ProductId)).Select(part => part.Title)], preferCancel: true,
-                    constrainDetailsWidth: true))
-                return true;
 
             var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Destination));
             var archive = GogArchiveTarget.Capture(family.Settings);
@@ -102,10 +106,10 @@ public partial class MainWindowViewModel
                 var part = GogArchiveManifestStore.CaptureLocalArchiveComponent(variant.Receipt, row.Title, variant.Version);
                 return part with { ArchiveCompatibilityApproval = GogArchiveDlcChoice.CompatibilityBinding(main, part),
                     Requires = row.SelectedVariant.Requires,
-                    Previous = selection.Clean ? null : DlcBinding(installed.SingleOrDefault(state => state.ProductId == part.Product)) };
+                    Previous = clean ? null : DlcBinding(installed.SingleOrDefault(state => state.ProductId == part.Product)) };
             }).ToArray();
             var plan = new GogPreparedInstallPlan(2, main, dlcs, ArchiveScope(existing), StoreInstallationReceipt.Hash(local.Path),
-                Clean: selection.Clean, Local: local);
+                Clean: clean, Local: local);
             if (!CanStartLocalInstallation() || !_downloads.EnqueueLocalArchiveInstallation(Guid.NewGuid(), setup.Draft.Id, plan, archive))
                 await ShowInfoDialog(owner, Get("ArchiveDlcQueueFailed",
                     "The local installation could not be saved in the download manager. Check queue space and any active job for this target."));
@@ -300,12 +304,7 @@ public partial class MainWindowViewModel
                     var previous = states.SingleOrDefault(state => state.ProductId == part.Product);
                     if (DlcBinding(previous) != part.Previous && !(plan.Clean == true && previous?.Incomplete == true))
                         return false;
-                    item.GogDlcInstallations = [.. states.Where(state => state.ProductId != part.Product), new()
-                    {
-                        ProductId = part.Product, Title = part.Title ?? part.Product, Platform = part.Platform,
-                        InstalledVersion = part.ArchiveVersion, InstalledLocalRevision = part.Revision,
-                        InstallationReceipt = part.Completion.Token
-                    }];
+                    RecordLocalArchiveDlc(item, part, part.Completion.Token);
                 }
 
                 bool saved;

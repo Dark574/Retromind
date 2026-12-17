@@ -100,7 +100,7 @@ public sealed partial class GogArchiveDownloadTests
     }
 
     [Fact]
-    public void LocalArchiveFamilySelectionAndQueueSizeUseCompactGenerationReferences()
+    public async Task LocalArchiveFamilySelectionAndQueueSizeUseCompactGenerationReferences()
     {
         using var root = new TemporaryDirectory();
         var id = Guid.NewGuid().ToString("N");
@@ -130,6 +130,46 @@ public sealed partial class GogArchiveDownloadTests
         Assert.Equal(GogArchiveDlcStatus.WrongProduct, GogArchiveDlcChoice.Classify(mainReceipt,
             addons[0] with { Assignment = addons[0].Assignment with { BaseProductId = null } }, true, true));
         Assert.Equal(GogArchiveDlcStatus.Unavailable, GogArchiveDlcChoice.Classify(mainReceipt, addons[0], false, false));
+
+        var choices = variants.Select((row, index) => row with
+        {
+            Variants = index switch
+            {
+                0 => row.Variants,
+                1 => row.Variants,
+                2 => [row.Variants[0] with { Available = false }],
+                3 => [row.Variants[0] with { Receipt = row.Variants[0].Receipt with { Language = "de" } }],
+                4 => [row.Variants[0] with { Receipt = row.Variants[0].Receipt with
+                    { Assignment = row.Variants[0].Receipt.Assignment with { BaseProductId = null } } }],
+                _ => [row.Variants[0]]
+            }
+        }).ToArray();
+        var limitedProof = managedProof with { Dlcs = [managedProof.Dlcs![0], managedProof.Dlcs[5] with { Requires = ["999"] }] };
+        var bulk = new ArchiveDlcSelectionViewModel(new(new(), mainReceipt, choices), [limitedProof],
+            new Dictionary<string, string?>(), false);
+        bulk.SelectCompatible.Execute(null);
+        Assert.Equal([bulk.Rows[0]], bulk.Rows.Where(row => row.Selected).ToArray());
+        var prompts = 0;
+        await bulk.SelectAvailableAsync(details =>
+        {
+            prompts++;
+            Assert.Equal(28, details.Length);
+            return Task.FromResult(false);
+        });
+        Assert.Equal([bulk.Rows[0]], bulk.Rows.Where(row => row.Selected).ToArray());
+        Assert.Null(bulk.Rows[1].SelectedVariant);
+        bulk.Rows[1].SelectedVariant = bulk.Rows[1].Variants[1];
+        await bulk.SelectAvailableAsync(details =>
+        {
+            prompts++;
+            Assert.Equal(29, details.Length);
+            Assert.Contains(details, detail => detail.Contains(bulk.Rows[1].Variants[1].ToString(), StringComparison.Ordinal));
+            return Task.FromResult(true);
+        });
+        Assert.Equal(2, prompts);
+        Assert.Equal(30, bulk.Rows.Count(row => row.Selected));
+        Assert.All(bulk.Rows.Skip(2).Take(4), row => Assert.False(row.Selected));
+        Assert.True(await bulk.ConfirmSelectedAsync(_ => throw new InvalidOperationException("The variants are already approved.")));
         var dlcs = physical.Select(part => part with { ArchiveCompatibilityApproval = GogArchiveDlcChoice.CompatibilityBinding(main, part) }).ToArray();
         var jobs = Enumerable.Range(1, 20).Select(CreateJob).ToArray();
         var queuePath = root.GetPath("queue", "downloads.json");
@@ -142,19 +182,38 @@ public sealed partial class GogArchiveDownloadTests
         {
             var plan = job.GogPlan!;
             foreach (var part in plan.Components)
-                plan = plan.WithComponent(part with { State = GogInstallComponentState.Applied,
-                    Completion = new(Guid.NewGuid().ToString("N"), part.Revision, plan.Target!) });
+            {
+                var operation = Guid.NewGuid().ToString("N");
+                plan = plan.WithComponent(part with { State = GogInstallComponentState.Applied, Operation = operation,
+                    Previous = StoreInstallationReceipt.Hash(part.Product), Destination = plan.Target,
+                    Completion = new(operation, part.Revision, plan.Target!) });
+            }
             return job with { State = DownloadState.Completed, InstallRequested = false, OverrideWindow = false, GogPlan = plan };
         }).ToArray();
         queue.Save(finished);
         var saved = File.ReadAllBytes(queuePath);
+        var compact = finished.Select(DownloadManagerService.CompactGogHistory).ToArray();
+        Assert.All(compact, job => Assert.True(DownloadQueueStore.IsValid(job)));
+        Assert.Equal(finished[0].GogPlan!.Components.Select(part => part.Completion), compact[0].GogPlan!.Components.Select(part => part.Completion));
+        queue.Save(compact);
+        var compactBytes = File.ReadAllBytes(queuePath);
+        Assert.True(compactBytes.Length < saved.Length);
         Assert.Throws<GogQueueCapacityException>(() => queue.Save(Enumerable.Range(1, 40).Select(CreateJob).ToArray()));
-        Assert.Equal(saved, File.ReadAllBytes(queuePath));
+        Assert.Equal(compactBytes, File.ReadAllBytes(queuePath));
         Assert.Throws<InvalidDataException>(() => queue.Save(Enumerable.Range(1, DownloadQueueStore.Capacity + 1).Select(CreateJob).ToArray()));
-        Assert.Equal(saved, File.ReadAllBytes(queuePath));
+        Assert.Equal(compactBytes, File.ReadAllBytes(queuePath));
         Console.WriteLine($"E7b.5 local DLC selection 34 × 2: {stopwatch.Elapsed.TotalMilliseconds:F3} ms; " +
-            $"20 jobs x 35 components: {prepared.Length} bytes ready; {saved.Length} bytes applied; " +
+            $"20 jobs x 35 components: {prepared.Length} bytes ready; {saved.Length} bytes applied; {compactBytes.Length} bytes compacted; " +
             $"reserve={jobs.Sum(job => DownloadQueueStore.ReservedFamilyBytes(job.GogPlan!))}");
+        queue.Dispose();
+        var future = JsonNode.Parse(compactBytes)!;
+        future["Jobs"]![0]!["GogPlan"]!["v"] = 99;
+        var unknown = future.ToJsonString();
+        File.WriteAllText(queuePath, unknown);
+        Assert.Throws<InvalidDataException>(() => queue.Load());
+        Assert.Equal(unknown, File.ReadAllText(queuePath));
+        File.WriteAllBytes(queuePath, compactBytes);
+        Assert.Equal(compact.Length, queue.Load().Jobs.Count);
 
         DownloadJob CreateJob(int index)
         {

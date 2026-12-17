@@ -5203,6 +5203,12 @@ Destination
   <data name="Downloads.Reason.GogRecoveredSourceReady" xml:space="preserve"><value>The replacement installer was verified. You can continue locally.</value></data>
   <data name="LocalInstall.ArchiveDlcHeading" xml:space="preserve"><value>Additional content</value></data>
   <data name="LocalInstall.ArchiveDlcSelectCompatible" xml:space="preserve"><value>Select all confirmed compatible</value></data>
+  <data name="LocalInstall.ArchiveDlcSelectAvailable" xml:space="preserve"><value>Select all available add-ons</value></data>
+  <data name="LocalInstall.ArchiveDlcSelectionMenu" xml:space="preserve"><value>Select add-ons</value></data>
+  <data name="LocalInstall.ArchiveDlcChooseVariant" xml:space="preserve"><value>Multiple suitable versions are available. Choose an installer for this add-on.</value></data>
+  <data name="LocalInstall.ArchiveDlcSingleSaveFailed" xml:space="preserve"><value>The add-on installer finished, but its result could not be saved to the library.</value></data>
+  <data name="LocalInstall.ArchiveDlcInstalledLanguage" xml:space="preserve"><value>Retromind needs a matching installed game language or a confirmed language-neutral add-on.</value></data>
+  <data name="LocalInstall.ArchiveDlcSingleSpace" xml:space="preserve"><value>There is not enough free space to install this add-on.</value></data>
   <data name="LocalInstall.ArchiveDlcClear" xml:space="preserve"><value>Clear selection</value></data>
   <data name="LocalInstall.ArchiveDlcClean" xml:space="preserve"><value>Clean reinstall (empties the game folder)</value></data>
   <data name="LocalInstall.ArchiveDlcSummary" xml:space="preserve"><value>{0} components selected · Installer size {1}</value></data>

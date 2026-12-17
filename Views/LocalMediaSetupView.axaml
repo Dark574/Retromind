@@ -63,10 +63,15 @@
                 <Panel IsVisible="{Binding ArchiveDlcs, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
                     <StackPanel DataContext="{Binding ArchiveDlcs}" Spacing="6">
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" />
-                        <WrapPanel ItemSpacing="8" LineSpacing="4">
-                            <Button Content="{Binding SelectLabel}" Command="{Binding SelectCompatible}" />
-                            <Button Content="{Binding ClearLabel}" Command="{Binding Clear}" />
-                        </WrapPanel>
+                        <Button Content="{Binding SelectionMenuLabel}">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuItem Header="{Binding SelectLabel}" Command="{Binding SelectCompatible}" />
+                                    <MenuItem Header="{Binding SelectAvailableLabel}" Click="SelectAvailableDlcs" />
+                                    <MenuItem Header="{Binding ClearLabel}" Command="{Binding Clear}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                         <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

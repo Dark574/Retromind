@@ -38,7 +38,7 @@ public sealed partial class DownloadManagerService
     private ExecuteDownloadAsync? _execute;
     private Func<Action, Task>? _gogStagingTransfer;
     private IReadOnlyList<GogQueuedStagingRelease> _pendingGogStaging = [];
-    private readonly Dictionary<Guid, DateTimeOffset> _gogStagingLeaseRetry = new();
+    private readonly Dictionary<string, (int Attempts, DateTimeOffset? RetryAt)> _gogStagingLeaseRetry = new(StringComparer.Ordinal);
     private Func<DownloadSettings, IReadOnlyList<DownloadJob>, IReadOnlyList<GogArchiveLibraryCompletion>, Func<bool>, Action<GogStagingReceiptWrite>?,
         Task<GogArchiveCompletionRun>>? _archiveHandoff;
     private IReadOnlyList<DownloadJob> _pendingArchiveJobs = [];
@@ -312,11 +312,12 @@ public sealed partial class DownloadManagerService
                 confirmed.Dlcs!.All(part => part.State is GogInstallComponentState.Retained or GogInstallComponentState.Skipped ||
                     savedDlcs?.Where(dlc => dlc.StoreGameId == part.Product).Take(2).ToArray() is [var savedDlc] &&
                     savedDlc.Platform == part.Platform && savedDlc.Receipt == part.Completion))
-                return FinishGogFamily(job with { GogPlan = confirmed });
-            return job with { GogPlan = confirmed,
+                return FinishGogFamily(job with { GogPlan = confirmed with { StopAfterCurrent = false } });
+            var reconciled = job with { GogPlan = confirmed,
                 Reason = job.State == DownloadState.RepairRequired && confirmed != family && job.Reason == DownloadReason.SavePending
                     ? FamilyReason(confirmed) : job.Reason,
                 PendingInstallation = confirmed.Base.State == GogInstallComponentState.Applied ? null : job.PendingInstallation };
+            return confirmed.StopAfterCurrent && !confirmed.HasPendingSave ? AbortGogFamily(reconciled, confirmed) : reconciled;
         }
         if (job is not
             {
@@ -380,6 +381,8 @@ public sealed partial class DownloadManagerService
             family.Decision != GogInstallDecision.None || family.StopAfterCurrent ||
             family.Components.Any(part => part.State == GogInstallComponentState.Started)))
             return RecoverGogFamily(job, family);
+        if (job is { State: DownloadState.Cancelled, GogPlan: { Version: 2, HasPendingSave: true } pending })
+            return AbortGogFamily(job, pending);
         if (job is { State: DownloadState.Installing, Reason: DownloadReason.SavePending,
                 PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform } &&
             (job.Kind == DownloadKind.Update || (job.ArchiveInstallConsent != null || job.PreparedOriginals != null || job.GogPlan != null) &&
@@ -532,7 +535,15 @@ public sealed partial class DownloadManagerService
             var recovered = _jobs.Select(job => ConfirmPendingInstallation(ApplyAutomaticUpdateExclusion(RecoverAppliedInstallation(job)))).ToList();
             var installs = ConfirmArchiveInstalls();
             if (openingQueue && _hasPublishedLibrary)
-                installs = installs.Where(proof => proof.Published).ToArray();
+            {
+                var openSaves = recovered.Where(job => job.GogPlan is { Version: 2, Local: null, HasPendingSave: true })
+                    .ToLookup(job => job.ItemId, StringComparer.Ordinal);
+                installs = installs.Where(proof => proof.Published || openSaves[proof.ItemId].Any(job =>
+                    job.ArchiveTarget == proof.Archive.Target && job.GogPlan!.Components.Any(part =>
+                        part.State == GogInstallComponentState.AppliedPendingSave && part.Completion == proof.Installation &&
+                        part.Product == proof.Archive.ProductId && part.Platform == proof.Archive.Platform &&
+                        proof.IsDlc == (part != job.GogPlan.Base)))).ToArray();
+            }
             if ((!_jobs.SequenceEqual(recovered) || !_pendingArchiveInstalls.SequenceEqual(installs)) && !Save(recovered, installs))
                 return;
 
@@ -576,6 +587,8 @@ public sealed partial class DownloadManagerService
         _archiveRetryAt = default;
         _archiveLeaseAttempts = 0;
         _probeArchiveVolume = false;
+        foreach (var path in _gogStagingLeaseRetry.Where(entry => entry.Value.RetryAt == null).Select(entry => entry.Key).ToArray())
+            _gogStagingLeaseRetry.Remove(path);
     }
 
     internal bool CanRunArchiveCleanup(DownloadSettings requested)
@@ -1120,7 +1133,11 @@ public sealed partial class DownloadManagerService
     {
         if (!CanReleaseGogStaging(release))
             return false;
-        if (_gogStagingLeaseRetry.TryGetValue(release.JobId, out var retry) && retry - _time.GetUtcNow() is { Ticks: > 0 } delay)
+        if (!_gogStagingLeaseRetry.TryGetValue(release.Path, out var retry))
+            return true;
+        if (retry.RetryAt == null)
+            return false;
+        if (retry.RetryAt.Value - _time.GetUtcNow() is { Ticks: > 0 } delay)
         {
             wait = Earlier(wait, delay);
             return false;
@@ -1135,10 +1152,16 @@ public sealed partial class DownloadManagerService
             if (_stopping || _persistenceFailed || !CanReleaseGogStaging(release))
                 return;
             var result = release.Remove(_settings);
-            if (result.Status == GogStagingCleanupStatus.Deferred &&
-                _gogStagingLeaseRetry.TryAdd(release.JobId, _time.GetUtcNow() + ArchiveLeaseRetries[0]))
+            if (result.Status == GogStagingCleanupStatus.Deferred)
+            {
+                var attempts = _gogStagingLeaseRetry.GetValueOrDefault(release.Path).Attempts;
+                // Keep the durable release after a bounded burst. A new archive cleanup request
+                // or restart can try it again, including after the history row has been removed.
+                _gogStagingLeaseRetry[release.Path] = (attempts + 1, attempts < ArchiveLeaseRetries.Length
+                    ? _time.GetUtcNow() + ArchiveLeaseRetries[attempts] : null);
                 return;
-            _gogStagingLeaseRetry.Remove(release.JobId);
+            }
+            _gogStagingLeaseRetry.Remove(release.Path);
             var pending = _pendingGogStaging.Where(entry => entry != release).ToArray();
             var protectedStaging = result.Status is not (GogStagingCleanupStatus.Removed or GogStagingCleanupStatus.Missing);
             var jobs = _jobs.Select(job => job.Id == release.JobId && job.Revision == release.Revision &&
@@ -1553,6 +1576,7 @@ public sealed partial class DownloadManagerService
             }
             if (_exclusiveInstallAccess || _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
+                _jobs.Find(current => current.Id == active.Id)?.GogPlan is { StopAfterCurrent: true } && job.GogPlan?.Decision != GogInstallDecision.Save ||
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
                 job.Automatic && (_settings.AutomaticUpdates != AutomaticUpdateMode.DownloadAndInstall ||
                                   _automaticUpdateExclusions.Contains(job.ItemId)) ||
@@ -1699,6 +1723,8 @@ public sealed partial class DownloadManagerService
     private bool Save(List<DownloadJob> next, IReadOnlyList<GogArchiveLibraryCompletion>? installs = null,
         GogQueuedStagingRelease? stagingRelease = null)
     {
+        for (var index = 0; index < next.Count; index++)
+            next[index] = CompactGogHistory(next[index]);
         var old = _jobs.Select(ArchiveCompletionJob).Where(job => job.HasCleanupCompletion).ToDictionary(job => job.Id);
         var additions = next.Select(ArchiveCompletionJob).Where(job => job.HasCleanupCompletion &&
             old.GetValueOrDefault(job.Id) != job && !_pendingArchiveJobs.Contains(job)).ToArray();
@@ -1735,6 +1761,23 @@ public sealed partial class DownloadManagerService
             _progress.Remove(id);
         Notify();
         return true;
+    }
+
+    internal static DownloadJob CompactGogHistory(DownloadJob job)
+    {
+        if (job is not { State: DownloadState.Completed, KeepsPreparedGogSources: false,
+                HasUnconfirmedGogInstallation: false, GogPlan: { Version: 2, IsSettled: true } plan })
+            return job;
+        var compact = plan;
+        foreach (var part in plan.Components.Where(part => part is { State: GogInstallComponentState.Applied, Completion: not null }))
+        {
+            var applied = part with { Previous = null, Operation = null, Destination = null };
+            if (part.Archive != null && plan.DependencyApproval == null && !job.GogArchivePendingAfterInstall)
+                applied = applied with { Staging = null, Installer = null };
+            if (applied != part)
+                compact = compact.WithComponent(applied);
+        }
+        return plan == compact ? job : job with { GogPlan = compact };
     }
 
     private static DownloadJob ArchiveCompletionJob(DownloadJob job)

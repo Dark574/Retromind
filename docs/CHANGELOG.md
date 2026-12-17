@@ -12,7 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
-- Install a selected GOG game version with local add-ons from **Game archive**, even while signed out. Resume the local installation from the Download Manager and review any add-ons left unfinished.
+- Install a selected GOG game version with local add-ons from **Game archive**, even while signed out. Select all available add-ons at once and confirm any versions whose compatibility is unknown together. The library records the installed archive version, and the Download Manager can resume unfinished installations.
 - Opt in to automatic removal of imported GOG installers verified against GOG after a future update has completed and the newer installer has been verified. The Downloads settings separate this permission from ordinary automatic cleanup.
 - Install local Linux and Windows games from **Add media**, choose and test the installed start file, and run local add-ons in an existing game's setup. Direct file use can also copy an explicitly selected set of files and folders into the library.
 - Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.

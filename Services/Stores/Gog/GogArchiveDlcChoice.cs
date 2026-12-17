@@ -15,13 +15,18 @@ internal static class GogArchiveDlcChoice
             return GogArchiveDlcStatus.WrongProduct;
         if (addon.Platform != main.Platform)
             return GogArchiveDlcStatus.WrongPlatform;
-        var language = GogInstallerFingerprint.NormalizeLanguage(addon.Language);
-        if (!(addon.Evidence == GogArchiveReceiptEvidence.Provider && language is "all" or "neutral") &&
-            (language.Length == 0 || language != GogInstallerFingerprint.NormalizeLanguage(main.Language)))
+        if (!MatchesLanguage(main.Language, addon))
             return GogArchiveDlcStatus.WrongLanguage;
         if (!available || GogArchiveManifestStore.LocalInstallEntry(addon) == null)
             return GogArchiveDlcStatus.Unavailable;
         return preparedTogether ? GogArchiveDlcStatus.Confirmed : GogArchiveDlcStatus.Unknown;
+    }
+
+    internal static bool MatchesLanguage(string? main, GogArchivePackageReceipt addon)
+    {
+        var language = GogInstallerFingerprint.NormalizeLanguage(addon.Language);
+        return addon.Evidence == GogArchiveReceiptEvidence.Provider && language is "all" or "neutral" ||
+            language.Length != 0 && language == GogInstallerFingerprint.NormalizeLanguage(main);
     }
 
     internal static bool AppliedBaseMatches(GogPreparedInstallPlan previous, GogArchivePackageReceipt main) =>
