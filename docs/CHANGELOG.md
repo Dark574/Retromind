@@ -50,6 +50,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Open **Game archive** in the Download Manager to browse, filter and install GOG and itch.io packages from one list. Download, import and maintenance actions stay available for each provider, and opening the list works offline.
 - Check the local GOG installer archive when you manually search for updates. The local and GOG offer results are shown separately in the Download Manager and saved for the archive overview.
 - Keep GOG archive check results across restarts and remounts of the same archive. See when the last GOG comparison, local scan, or content check ran and distinguish historical, outdated, and unchecked results.
 - See which phase of the Download Manager’s update search is running, how many games or archive products have been checked, and how long the search has been waiting for progress.

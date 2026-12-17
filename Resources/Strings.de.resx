@@ -5103,4 +5103,44 @@ Zielordner
   <data name="LocalInstall.ArchiveCategoryRequired" xml:space="preserve">
     <value>Lege vor der Installation aus dem Archiv eine Bibliothekskategorie an.</value>
   </data>
+  <data name="GameArchive.Title" xml:space="preserve"><value>Spielearchiv</value></data>
+  <data name="GameArchive.Download" xml:space="preserve"><value>Herunterladen …</value></data>
+  <data name="GameArchive.Add" xml:space="preserve"><value>Hinzufügen …</value></data>
+  <data name="GameArchive.Check" xml:space="preserve"><value>Archiv lokal prüfen</value></data>
+  <data name="GameArchive.Source" xml:space="preserve"><value>Herkunft</value></data>
+  <data name="GameArchive.Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="GameArchive.AllSources" xml:space="preserve"><value>Alle Herkünfte</value></data>
+  <data name="GameArchive.AllUpdates" xml:space="preserve"><value>Alle Update-Status</value></data>
+  <data name="GameArchive.ImportGog" xml:space="preserve"><value>Vorhandene GOG-Installer importieren</value></data>
+  <data name="GameArchive.ImportItch" xml:space="preserve"><value>Vorhandene itch.io-Pakete importieren</value></data>
+  <data name="GameArchive.CheckGog" xml:space="preserve"><value>GOG-Installerinhalte prüfen</value></data>
+  <data name="GameArchive.RecoverGog" xml:space="preserve"><value>GOG-Archiv wiederherstellen</value></data>
+  <data name="GameArchive.ReviewGogCleanup" xml:space="preserve"><value>GOG-Bereinigungsstatus erneut prüfen</value></data>
+  <data name="GameArchive.ConfigureItch" xml:space="preserve"><value>itch.io-Archiv wählen oder verbinden</value></data>
+  <data name="GameArchive.Packages" xml:space="preserve"><value>Archivierte Pakete</value></data>
+  <data name="GameArchive.InstallItch" xml:space="preserve"><value>Offline installieren …</value></data>
+  <data name="GameArchive.Empty" xml:space="preserve"><value>Keine passenden Archivprodukte.</value></data>
+  <data name="GameArchive.Local" xml:space="preserve"><value>Lokal</value></data>
+  <data name="GameArchive.Historical" xml:space="preserve"><value>Historisch</value></data>
+  <data name="GameArchive.Unchecked" xml:space="preserve"><value>Ungeprüft</value></data>
+  <data name="GameArchive.Recheck" xml:space="preserve"><value>Erneut prüfen</value></data>
+  <data name="GameArchive.Incomplete" xml:space="preserve"><value>Unvollständig</value></data>
+  <data name="GameArchive.NotConnected" xml:space="preserve"><value>Nicht verbunden</value></data>
+  <data name="GameArchive.NotConfigured" xml:space="preserve"><value>Nicht eingerichtet</value></data>
+  <data name="GameArchive.ManifestMissing" xml:space="preserve"><value>Archivmanifest fehlt</value></data>
+  <data name="GameArchive.RecoveryRequired" xml:space="preserve"><value>Archivwiederherstellung erforderlich</value></data>
+  <data name="GameArchive.CheckMissingManifest" xml:space="preserve"><value>Prüfe das Archiv lokal oder öffne die GOG-Wiederherstellung, um vorhandene Belege zu finden.</value></data>
+  <data name="GameArchive.Unavailable" xml:space="preserve"><value>Archiv nicht verfügbar</value></data>
+  <data name="GameArchive.Loading" xml:space="preserve"><value>Wird geladen …</value></data>
+  <data name="GameArchive.Multiple" xml:space="preserve"><value>Mehrere</value></data>
+  <data name="GameArchive.Unknown" xml:space="preserve"><value>Unbekannt</value></data>
+  <data name="GameArchive.Build" xml:space="preserve"><value>Build {0}</value></data>
+  <data name="GameArchive.NoValidator" xml:space="preserve"><value>Kein starker HTTP-Validator gespeichert.</value></data>
+  <data name="GameArchive.Validator" xml:space="preserve"><value>Starker HTTP-Validator gespeichert.</value></data>
+  <data name="GameArchive.Origin.Classic" xml:space="preserve"><value>Klassischer itch.io-Upload</value></data>
+  <data name="GameArchive.Origin.Wharf" xml:space="preserve"><value>Vollständiger Wharf-Build</value></data>
+  <data name="GameArchive.Origin.External" xml:space="preserve"><value>Externer Download</value></data>
+  <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manuell zugeordnetes Paket</value></data>
+  <data name="GameArchive.FolderUnavailable" xml:space="preserve"><value>Der Paketordner konnte nicht geöffnet werden.</value></data>
+  <data name="GameArchive.AtLeast" xml:space="preserve"><value>Mindestens {0}</value></data>
 </root>

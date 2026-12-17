@@ -139,7 +139,7 @@ internal sealed partial class DesktopDownloadWorkflow
             if (workspace.Settings.Downloads == settings)
             {
                 _knownArchiveUpdates = offers;
-                if (_gogArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+                if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
                     await archive.ApplyUpdateSearchAsync(settings, overview, offers, _archiveHealth.ArchiveChecks, ct);
                 ct.ThrowIfCancellationRequested();
                 if (workspace.Settings.Downloads != settings ||

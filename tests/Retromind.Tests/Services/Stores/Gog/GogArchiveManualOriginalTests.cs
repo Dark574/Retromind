@@ -156,6 +156,8 @@ public sealed partial class GogArchiveCleanupTests
             return;
         }
         Assert.Equal(replacement.GenerationId, Assert.Single(model.SelectedInstallerSets).Receipt?.GenerationId);
+        Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(settings)).Assignments).BoundInstallers);
+        await model.ReviewGogCleanup.ExecuteAsync(null);
         Assert.DoesNotContain(reference, Assert.Single((await fixture.Store.LoadAsync(settings)).Assignments).BoundInstallers);
         Assert.Equal("Cleaned", Assert.Single((await fixture.Store.PreviewReviewedCleanupAsync(settings, default)).Originals).State);
     }

@@ -10,6 +10,10 @@ window for one job. Select a pending update or a completed GOG offline installer
 **Install** to open the store installation flow. The archive download completes on its own and
 installation always requires your approval. The existing store dialogs also handle separate DLC maintenance.
 
+**Game archive** shows GOG and itch.io products together. Filter by source and select a product to see
+its packages and installation actions. **Download…** and **Add…** open the selected provider's
+workflow. **Manage** contains provider-specific checks and archive management.
+
 GOG and Epic installation, update and maintenance actions from the game context menu or editor also
 complete matching update jobs after success. GOG reuses verified installer files from queue staging or
 the archive, including for a clean reinstall. Matching uses the store game, platform and installed version;

@@ -497,9 +497,14 @@ public sealed class GogArchiveManagerTests
         Assert.True(overview.RequiresRecovery);
         Assert.False(overview.CanCompare);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => context.Settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(true));
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(true), context.Store,
+            libraryHealth: new(root.RootPath, root.GetPath("Library")));
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.True(model.ShowArchiveStatus);
+        Assert.Empty(model.GameArchiveRows);
+        Assert.Equal("GOG · " + GameArchiveStrings.Get("ManifestMissing", "Archive manifest missing"), model.GogArchiveConnection);
+        Assert.True(model.RunLocalArchiveCheck.CanExecute(null));
+        await model.RunLocalArchiveCheck.ExecuteAsync(null);
         Assert.Equal(DownloadStrings.Archive, model.ArchiveStatusTitle);
         Assert.Equal(GogArchiveStrings.Get("Manager.PreviousArchive",
             "Package receipts exist without a manifest. Restore the archive metadata to continue."), model.ArchiveSetupNotice);

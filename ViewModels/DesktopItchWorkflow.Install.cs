@@ -622,6 +622,7 @@ internal sealed partial class DesktopItchWorkflow
         var archive = operation.Plan.Archive == null ? null : new ItchArchiveStore(AppPaths.DataRoot);
         if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct), ct) is { } recovered)
         {
+            ArchiveChanged?.Invoke(recovered.Receipt.GameId);
             var proof = await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
             var expected = recovered.Receipt.Package;
             var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
@@ -664,6 +665,7 @@ internal sealed partial class DesktopItchWorkflow
             if (archive == null)
                 return (input, package);
             var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
+            ArchiveChanged?.Invoke(published.Receipt.GameId);
             input.Dispose();
             return (await OpenArchivedInputAsync(published, package), package);
         }

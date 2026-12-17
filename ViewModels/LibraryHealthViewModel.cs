@@ -85,7 +85,7 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     public bool CanOpenArchive => HasArchiveStatus && _openArchive != null;
     public string ArchiveStatusText => _report?.Archive is { } archive
         ? GogArchiveStrings.LocalCheck + " · " + GogArchiveStrings.DescribeLocalCheck(archive) : string.Empty;
-    public string OpenArchiveText => DownloadStrings.Archive;
+    public string OpenArchiveText => GameArchiveStrings.Title;
     public int MissingAssetCount => Count(LibraryHealthIssueKind.MissingAsset);
     public int OrphanedAssetCount => Count(LibraryHealthIssueKind.OrphanedAsset);
     public int MissingLaunchFileCount => Count(LibraryHealthIssueKind.MissingLaunchFile);

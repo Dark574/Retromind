@@ -11,8 +11,11 @@ namespace Retromind.Services.Stores.Itch;
 
 internal sealed partial class ItchArchiveStore
 {
+    internal enum Availability { Available, Missing, Unassessable }
+
     internal sealed record Entry(ItchArchiveTarget Target, ItchArchiveReceipt Receipt, bool Available)
     {
+        internal Availability Local { get; init; } = Available ? Availability.Available : Availability.Unassessable;
         internal ItchArchivedSource Source => new(Target, Receipt.Generation, Receipt.Sha256, Receipt.Origin);
 
         internal ItchPackageSelection Selection => new(0, Guid.Empty,
@@ -22,13 +25,26 @@ internal sealed partial class ItchArchiveStore
             Receipt.Platform);
     }
 
-    internal Entry[] List(DownloadSettings settings, long? gameId = null)
+    internal Entry[] List(DownloadSettings settings, long? gameId = null, CancellationToken ct = default)
     {
         var (directory, target) = ReadTarget(settings);
         return ReadManifest(directory, target.Id, initialize: false).Packages
             .Where(receipt => gameId == null || receipt.GameId == gameId)
             .OrderByDescending(receipt => receipt.ArchivedAt)
-            .Select(receipt => new Entry(target, receipt, IsAvailable(directory, receipt))).ToArray();
+            .Select(receipt =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var local = ObserveAvailability(directory, receipt);
+                return new Entry(target, receipt, local == Availability.Available) { Local = local };
+            }).ToArray();
+    }
+
+    internal string ResolvePackageFolder(DownloadSettings settings, Entry entry)
+    {
+        var root = Open(entry.Target, settings);
+        if (!ReadManifest(root, entry.Target.Id, initialize: false).Packages.Contains(entry.Receipt))
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        return Locate(root, entry.Receipt).Directory.Path;
     }
 
     internal (ItchPackageFile Input, ItchLocalPackage Package) OpenSource(ItchArchivedSource source,
@@ -83,10 +99,11 @@ internal sealed partial class ItchArchiveStore
         return located;
     }
 
-    private static bool IsAvailable(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveReceipt receipt)
+    private static Availability ObserveAvailability(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveReceipt receipt)
     {
-        try { _ = Locate(root, receipt); return true; }
-        catch (ItchException) { return false; }
+        try { _ = Locate(root, receipt); return Availability.Available; }
+        catch (ItchException ex) when (ex.Failure == ItchFailure.LocalSourceUnavailable) { return Availability.Missing; }
+        catch (ItchException) { return Availability.Unassessable; }
     }
 
     private static Published Locate(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveReceipt receipt)

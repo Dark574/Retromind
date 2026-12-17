@@ -1561,9 +1561,14 @@ using their own current handles, package receipts and approval documents.
   For an older unlinked download, a saved GOG comparison can nominate a pair for manual review.
   Retromind checks the complete contents of both packages and records the relationship before
   the existing removal journal starts. A saved comparison alone cannot authorize removal.
-  The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
-  catalog on request and resolves offers and owned DLCs for the selected product family. Archive
-  management screens reuse the import, verification, cleanup preview and recovery commands.
+  The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
+  metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
+  installer details retain their existing commands. The itch.io panel uses recorded packages and
+  their local availability. Installed-game update comparisons do not supply itch.io archive status.
+  Each provider keeps its own archive path and metadata. Opening and filtering the overview perform
+  no recovery, installer hashing or catalogue requests. Explicit GOG cleanup review retains the
+  interrupted-journal workflow. The installer picker loads the owned catalog on request and resolves
+  offers and owned DLCs for the selected family.
   The selected committed installer can also open the local setup workflow with its original entry file.
   The archive adapter rechecks the manifest, selected receipt and all part stamps. It reads the saved
   content observation for that generation and uses the existing explicit check for a new digest pass.

@@ -26,8 +26,8 @@ public partial class GogArchiveInventoryView : Window
     private GogArchiveInventoryViewModel? _model;
     private GogArchiveImportProductView? _importPicker;
     private GogArchiveImportResultsView? _importResults;
-    private string? _detailsProduct;
-    private (string Search, string? Offer, string? Local, string? Platform, string? Language, string? Cleanup)? _tableFilter;
+    private GameArchiveProductKey? _detailsProduct;
+    private (string Search, string? Source, string? Offer, string? Local, string? Platform, string? Language, string? Cleanup)? _tableFilter;
 
     public GogArchiveInventoryView()
     {
@@ -54,10 +54,11 @@ public partial class GogArchiveInventoryView : Window
         if (!isImport && header != ArchiveColumnHeader) return;
 
         // GridSplitter writes local column widths. Share them with the rows after the resize.
-        var columns = isImport ? model.ImportColumns : model.ArchiveColumns;
+        var columns = isImport ? model.ImportColumns : model.GameArchiveColumns;
         var widths = header.ColumnDefinitions.Where((_, index) => index % 2 == 1).Select(column => column.Width).ToArray();
-        columns.SetWidths(widths, includeFolder: isImport);
-        model.CompleteColumnResize(isImport);
+        columns.SetWidths(widths, includeFolder: isImport, gameArchive: !isImport);
+        if (isImport) model.CompleteColumnResize(isImport: true);
+        else model.CompleteGameArchiveColumnResize();
     }
 
     private static void SetHeaderWidths(Grid header, IReadOnlyList<GridLength> widths)
@@ -79,7 +80,7 @@ public partial class GogArchiveInventoryView : Window
         _model = model;
         if (_model != null)
         {
-            SetHeaderWidths(ArchiveColumnHeader, _model.ArchiveColumns.GetWidths(includeFolder: false));
+            SetHeaderWidths(ArchiveColumnHeader, _model.GameArchiveColumns.GetWidths(includeFolder: false, gameArchive: true));
             SetHeaderWidths(ImportColumnHeader, _model.ImportColumns.GetWidths(includeFolder: true));
             _model.PropertyChanged += OnArchiveModelChanged;
         }
@@ -89,18 +90,20 @@ public partial class GogArchiveInventoryView : Window
     {
         if (sender is not GogArchiveInventoryViewModel model)
             return;
-        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.SelectedOverviewProduct))
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.SelectedGameArchiveRow))
         {
-            var product = model.SelectedOverviewProduct?.Id;
+            var product = model.SelectedGameArchiveRow?.Key;
             if (product != _detailsProduct)
             {
                 _detailsProduct = product;
                 ArchiveDetailsScroll.ScrollToHome();
                 ArchiveTechnicalDetails.IsExpanded = false;
                 ArchiveCleanupDetails.IsExpanded = false;
+                ItchDetailsScroll.ScrollToHome();
+                ItchTechnicalDetails.IsExpanded = false;
             }
         }
-        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.ArchiveRows))
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.GameArchiveRows))
             PreserveArchiveScroll(model);
         if (e.PropertyName == nameof(GogArchiveInventoryViewModel.LastImportVerification) && model.LastImportVerification == null)
         {
@@ -129,7 +132,7 @@ public partial class GogArchiveInventoryView : Window
 
     private void PreserveArchiveScroll(GogArchiveInventoryViewModel model)
     {
-        var filter = (model.TitleSearch, model.StatusFilter?.Key, model.LocalStatusFilter?.Key,
+        var filter = (model.TitleSearch, model.ArchiveSourceFilter?.Key, model.StatusFilter?.Key, model.LocalStatusFilter?.Key,
             model.PlatformFilter?.Key, model.LanguageFilter?.Key, model.CleanupFilter?.Key);
         var unchanged = _tableFilter == filter;
         _tableFilter = filter;
@@ -148,25 +151,25 @@ public partial class GogArchiveInventoryView : Window
 
     private void OnArchiveProductKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_model is not { SelectedArchiveRow: { } row } model || e.KeyModifiers != KeyModifiers.None)
+        if (_model is not { SelectedGameArchiveRow.GogGroup: { } row } model || e.KeyModifiers != KeyModifiers.None)
             return;
         if (row.HasChildren && (e.Key == Key.Right && row.Indicator == "▸" || e.Key == Key.Left && row.Indicator == "▾"))
         {
             model.ToggleDlcGroup.Execute(row);
         }
         else if (e.Key == Key.Left && row.Product.FamilyId != row.Product.Id &&
-            model.ArchiveRows.FirstOrDefault(item => item.Product.Id == row.Product.FamilyId) is { } parent)
+            model.GameArchiveRows.FirstOrDefault(item => item.GogGroup?.Product.Id == row.Product.FamilyId) is { } parent)
         {
-            model.SelectedArchiveRow = parent;
+            model.SelectedGameArchiveRow = parent;
         }
         else return;
 
         e.Handled = true;
-        var target = model.SelectedArchiveRow;
+        var target = model.SelectedGameArchiveRow;
         ArchiveProductList.ScrollIntoView(target);
         Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(model, _model) && model.SelectedArchiveRow == target &&
+            if (ReferenceEquals(model, _model) && model.SelectedGameArchiveRow == target &&
                 ArchiveProductList.ContainerFromIndex(ArchiveProductList.SelectedIndex) is ListBoxItem item)
                 item.Focus(NavigationMethod.Directional);
         }, DispatcherPriority.Loaded);
@@ -192,22 +195,25 @@ public partial class GogArchiveInventoryView : Window
 
         var item = (e.Source as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
         var pointer = e.TryGetPosition(list, out _);
-        var row = item?.DataContext as GogArchiveInventoryViewModel.ArchiveTableRow ??
-            (pointer ? null : model.SelectedArchiveRow);
-        if (row == null || !model.ArchiveRows.Contains(row))
+        var product = item?.DataContext as GameArchiveRow ?? (pointer ? null : model.SelectedGameArchiveRow);
+        if (product == null || product.Historical || !model.GameArchiveRows.Contains(product))
             return;
 
-        model.SelectedArchiveRow = row;
+        model.SelectedGameArchiveRow = product;
         var menu = new ContextMenu
         {
             Placement = pointer ? PlacementMode.Pointer : PlacementMode.Bottom,
-            ItemsSource = new[]
+            ItemsSource = product.Gog is { } row ? new[]
             {
                 new MenuItem { Header = GogArchiveStrings.DownloadInstaller, Command = model.DownloadProductInstaller, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenProductFolder, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.ProviderVerification, Command = model.CompareProductInstallers, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.ChangeArchiveFolder, Command = model.ChangeProductFolder, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.RemoveArchiveAssignment, Command = model.RemoveProductAssignment, CommandParameter = row }
+            } : new[]
+            {
+                new MenuItem { Header = GameArchiveStrings.InstallItch, Command = model.InstallItchArchive },
+                new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenItchArchiveFolder }
             }
         };
         menu.Open(item ?? (Control)list);

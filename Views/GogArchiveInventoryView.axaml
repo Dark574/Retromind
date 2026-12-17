@@ -6,12 +6,11 @@
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         x:Class="Retromind.Views.GogArchiveInventoryView"
         x:DataType="vm:GogArchiveInventoryViewModel"
-        Title="{x:Static p:DownloadStrings.Archive}"
+        Title="{x:Static p:GameArchiveStrings.Title}"
         Width="1240" Height="800" MinWidth="760" MinHeight="545"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Window.Resources>
         <SolidColorBrush x:Key="ArchiveAttentionBrush" Color="{DynamicResource SystemAccentColor}" />
-        <Geometry x:Key="ArchiveIcon">M2 3H22V9H21V22H3V9H2Z M4 5V7H20V5Z M5 9V20H19V9Z M9 12H15V14H9Z</Geometry>
         <DataTemplate x:Key="ArchiveFilterLabel" x:DataType="vm:GogArchiveInventoryViewModel+OverviewFilter">
             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
@@ -117,32 +116,57 @@
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTargetLocked}" />
         </Panel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="5" IsVisible="{Binding IsArchiveHome}">
-            <StackPanel Spacing="3" IsVisible="{Binding ShowArchiveTable}">
+            <StackPanel Spacing="3">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <TextBlock Text="{x:Static p:GogArchiveStrings.Overview}" FontSize="20" FontWeight="SemiBold"
+                    <TextBlock Text="{x:Static p:GameArchiveStrings.Title}" FontSize="20" FontWeight="SemiBold"
                                VerticalAlignment="Center" />
                     <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="4" HorizontalAlignment="Right">
-                        <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding DownloadInstaller}" />
-                        <Button Content="{x:Static p:GogArchiveStrings.ImportInstallersCompact}" Command="{Binding OpenLocalImport}"
-                                ToolTip.Tip="{x:Static p:GogArchiveStrings.ImportExisting}" />
-                        <Button Content="{x:Static p:GogArchiveStrings.RunLocalCheck}" Command="{Binding RunLocalArchiveCheck}" />
+                        <Button Content="{x:Static p:GameArchiveStrings.Download}">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuItem Header="GOG" Command="{Binding DownloadInstaller}" />
+                                    <MenuItem Header="itch.io" Command="{Binding DownloadItchArchive}" IsVisible="{Binding HasItchArchiveActions}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Content="{x:Static p:GameArchiveStrings.Add}">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.ImportGog}" Command="{Binding OpenLocalImport}" />
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.ImportItch}" Command="{Binding ImportItchArchive}"
+                                              IsVisible="{Binding HasItchArchiveActions}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Content="{x:Static p:GameArchiveStrings.Check}" Command="{Binding CheckGameArchive}" />
                         <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding CancelLocalArchiveCheck}"
                                 IsVisible="{Binding RunLocalArchiveCheck.CanBeCanceled}" />
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}" />
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.CheckAllIntegrity}" Command="{Binding CheckIntegrity}" />
-                                    <MenuItem Header="{x:Static p:GogArchiveStrings.RestoreArchive}" Command="{Binding OpenRecovery}" />
-                                    <Separator />
-                                    <MenuItem Header="{Binding ArchiveCleanupPolicy}" IsEnabled="False" />
+                                    <MenuItem Header="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding ReloadGameArchive}" />
+                                    <MenuItem Header="GOG">
+                                        <MenuItem Header="{x:Static p:GameArchiveStrings.CheckGog}" Command="{Binding CheckIntegrity}" />
+                                        <MenuItem Header="{x:Static p:GameArchiveStrings.RecoverGog}" Command="{Binding OpenRecovery}" />
+                                        <MenuItem Header="{x:Static p:GameArchiveStrings.ReviewGogCleanup}" Command="{Binding ReviewGogCleanup}" />
+                                        <Separator />
+                                        <MenuItem Header="{Binding ArchiveCleanupPolicy}" IsEnabled="False" />
+                                    </MenuItem>
+                                    <MenuItem Header="itch.io" IsVisible="{Binding HasItchArchiveActions}">
+                                        <MenuItem Header="{x:Static p:GameArchiveStrings.ConfigureItch}" Command="{Binding ConfigureItchArchive}" />
+                                    </MenuItem>
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
                     </WrapPanel>
                 </Grid>
-                <TextBlock Text="{Binding ArchivePathForDisplay}" TextTrimming="CharacterEllipsis" Opacity="0.8"
-                           ToolTip.Tip="{Binding ArchivePathForDisplay}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <TextBlock Text="{Binding GogArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
+                               ToolTip.Tip="{Binding GogArchiveConnectionDetails}" />
+                    <TextBlock Grid.Column="1" Text="{Binding ItchArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
+                               IsVisible="{Binding HasItchArchiveActions}" ToolTip.Tip="{Binding ItchArchiveConnectionDetails}" />
+                </Grid>
+                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowInitialArchiveLoading}" />
                 <WrapPanel ItemSpacing="12" LineSpacing="3">
                     <TextBlock Text="{Binding ArchiveSummary}" FontWeight="SemiBold" ToolTip.Tip="{Binding ArchiveTotals}" />
                     <TextBlock Text="{Binding LastSuccessfulLocalCheck}" Opacity="0.75"
@@ -162,47 +186,7 @@
                 </Grid>
             </StackPanel>
             <Grid Grid.Row="1">
-                <StackPanel x:Name="ArchiveLoadingPanel" IsVisible="{Binding ShowInitialArchiveLoading}"
-                            Width="220" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Static p:GogArchiveStrings.LoadingArchive}" TextAlignment="Center" Opacity="0.75" />
-                    <ProgressBar Height="3" IsIndeterminate="True" />
-                </StackPanel>
-                <ScrollViewer x:Name="ArchiveStatusPanel" IsVisible="{Binding ShowArchiveStatus}" HorizontalScrollBarVisibility="Disabled">
-                    <Border MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Margin="12" Padding="32,26" CornerRadius="8" BorderThickness="1" BorderBrush="#44888888">
-                        <StackPanel Spacing="12">
-                            <PathIcon Data="{StaticResource ArchiveIcon}" Width="42" Height="42"
-                                      HorizontalAlignment="Center" Margin="0,0,0,4" />
-                            <TextBlock Text="{Binding ArchiveStatusTitle}" FontSize="25" FontWeight="SemiBold"
-                                       TextAlignment="Center" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ArchiveSetupError}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
-                                       IsVisible="{Binding ArchiveSetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            <TextBlock Text="{Binding ArchiveSetupNotice}" TextWrapping="Wrap" TextAlignment="Center" />
-                            <TextBlock Text="{Binding ArchiveCleanupPolicy}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75" />
-                            <StackPanel Spacing="3" IsVisible="{Binding HasLocalArchiveCheck}">
-                                <TextBlock Text="{Binding LocalArchiveSummary}" TextWrapping="Wrap" TextAlignment="Center" />
-                                <TextBlock Text="{Binding LastSuccessfulLocalCheck}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75"
-                                           IsVisible="{Binding LastSuccessfulLocalCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            </StackPanel>
-                            <StackPanel Width="310" HorizontalAlignment="Center" Spacing="8" Margin="0,10,0,0">
-                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
-                                        Content="{x:Static p:GogArchiveStrings.ImportExisting}" Command="{Binding OpenLocalImport}" />
-                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                        Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding DownloadInstaller}" />
-                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
-                                        BorderBrush="Transparent" Content="{x:Static p:GogArchiveStrings.RestoreArchive}"
-                                        Command="{Binding OpenRecovery}" />
-                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                        Content="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding LoadAssignments}"
-                                        IsVisible="{Binding CanReloadUnavailableArchive}" />
-                            </StackPanel>
-                        <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
-                                   IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
-                        </StackPanel>
-                    </Border>
-                </ScrollViewer>
-                <Grid x:Name="ArchiveOverviewPanel" IsVisible="{Binding ShowArchiveTable}" RowDefinitions="Auto,*" RowSpacing="5">
+                <Grid x:Name="ArchiveOverviewPanel" RowDefinitions="Auto,*" RowSpacing="5">
                     <StackPanel Spacing="5">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="100" />
@@ -210,8 +194,11 @@
                                        IsVisible="{Binding ShowArchiveFilterTotal}" />
                         </Grid>
                         <WrapPanel ItemSpacing="6" LineSpacing="5">
+                            <ComboBox ItemsSource="{Binding ArchiveSourceOptions}" SelectedItem="{Binding ArchiveSourceFilter}"
+                                      PlaceholderText="{x:Static p:GameArchiveStrings.Source}" ItemTemplate="{StaticResource ArchiveFilterLabel}"
+                                      AutomationProperties.Name="{x:Static p:GameArchiveStrings.Source}" />
                             <ComboBox ItemsSource="{Binding OverviewStatusOptions}" SelectedItem="{Binding StatusFilter}" MaxWidth="180"
-                                      PlaceholderText="{x:Static p:GogArchiveStrings.AnyOfferStatus}"
+                                      PlaceholderText="{x:Static p:GameArchiveStrings.Updates}"
                                       ItemTemplate="{StaticResource ArchiveFilterLabel}" ToolTip.Tip="{Binding StatusFilter.Label}" />
                             <ComboBox ItemsSource="{Binding OverviewLocalOptions}" SelectedItem="{Binding LocalStatusFilter}" MaxWidth="180"
                                       PlaceholderText="{x:Static p:GogArchiveStrings.AnyLocalStatus}"
@@ -243,35 +230,42 @@
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                     </StackPanel>
-                    <Grid Grid.Row="1" ColumnDefinitions="11.2*,8.8*" ColumnSpacing="12">
+                    <Grid Grid.Row="1" ColumnDefinitions="11.8*,8.2*" ColumnSpacing="12">
                         <Grid RowDefinitions="Auto,*">
                             <Grid x:Name="ArchiveColumnHeader" Margin="6,2,14,4">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="26" />
+                                    <ColumnDefinition Width="22" />
                                     <ColumnDefinition MinWidth="65" />
-                                    <ColumnDefinition Width="6" />
-                                    <ColumnDefinition MinWidth="61" />
-                                    <ColumnDefinition Width="6" />
-                                    <ColumnDefinition MinWidth="66" />
-                                    <ColumnDefinition Width="6" />
-                                    <ColumnDefinition MinWidth="156" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition MinWidth="45" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition MinWidth="43" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition MinWidth="49" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition MinWidth="52" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition MinWidth="48" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.GameColumn}" />
                                 <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="3" Text="{x:Static p:GogArchiveStrings.InstallerPlatform}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="3" Text="{x:Static p:GameArchiveStrings.Source}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GameArchiveStrings.Source}" />
                                 <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.InstallerPlatform}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.InstallerPlatform}" />
                                 <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <Grid Grid.Column="7" ColumnSpacing="4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition MinWidth="76" />
-                                        <ColumnDefinition MinWidth="76" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{x:Static p:GogArchiveStrings.GogColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.LocalColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                </Grid>
+                                <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.VersionColumn}" />
+                                <GridSplitter Grid.Column="8" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Column="9" Text="{x:Static p:GameArchiveStrings.Updates}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GameArchiveStrings.Updates}" />
+                                <GridSplitter Grid.Column="10" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Column="11" Text="{x:Static p:GogArchiveStrings.LocalColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.LocalColumn}" />
                             </Grid>
-                            <ListBox x:Name="ArchiveProductList" Grid.Row="1" ItemsSource="{Binding ArchiveRows}" SelectedItem="{Binding SelectedArchiveRow}"
+                            <ListBox x:Name="ArchiveProductList" Grid.Row="1" ItemsSource="{Binding GameArchiveRows}" SelectedItem="{Binding SelectedGameArchiveRow}"
                                      ContextRequested="OnArchiveProductContextRequested"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.Styles>
@@ -283,45 +277,46 @@
                                 </ListBox.Styles>
                                 <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
                                 <ListBox.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+ArchiveTableRow">
+                                    <DataTemplate x:DataType="vm:GameArchiveRow">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="22" />
                                                 <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="65" />
-                                                <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="61" />
-                                                <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="66" />
-                                                <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="156" />
+                                                <ColumnDefinition Width="5" />
+                                                <ColumnDefinition Width="{Binding Columns.Folder}" MinWidth="45" />
+                                                <ColumnDefinition Width="5" />
+                                                <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="43" />
+                                                <ColumnDefinition Width="5" />
+                                                <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="49" />
+                                                <ColumnDefinition Width="5" />
+                                                <ColumnDefinition Width="{Binding Columns.Updates}" MinWidth="52" />
+                                                <ColumnDefinition Width="5" />
+                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="48" />
                                             </Grid.ColumnDefinitions>
                                             <Button Padding="3,0" MinHeight="0" MinWidth="18" VerticalAlignment="Center"
-                                                    Content="{Binding Indicator}" IsVisible="{Binding HasChildren}"
+                                                    Content="{Binding GogGroup.Indicator}" IsVisible="{Binding GogGroup.HasChildren, FallbackValue=False}"
                                                     Command="{Binding $parent[ListBox].((vm:GogArchiveInventoryViewModel)DataContext).ToggleDlcGroup}"
-                                                    CommandParameter="{Binding}" AutomationProperties.Name="{x:Static p:GogArchiveStrings.ToggleDlcs}" />
+                                                    CommandParameter="{Binding GogGroup}" AutomationProperties.Name="{x:Static p:GogArchiveStrings.ToggleDlcs}" />
                                             <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                                                       ToolTip.Tip="{Binding Product.Title}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="3" Text="{Binding Platform}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Title}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Source}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Source}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="5" Text="{Binding Platform}" TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding PlatformDetails}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="5" Text="{Binding Version}" TextTrimming="CharacterEllipsis"
+                                            <TextBlock Grid.Column="7" Text="{Binding Version}" TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding VersionDetails}" VerticalAlignment="Center" />
-                                            <Grid Grid.Column="7" ColumnSpacing="4" VerticalAlignment="Center">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition MinWidth="76" />
-                                                    <ColumnDefinition MinWidth="76" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding ShortOfferStatus}" TextTrimming="CharacterEllipsis"
-                                                           Classes.archiveAttention="{Binding OfferAttention}" ToolTip.Tip="{Binding StatusDetails}" />
-                                                <TextBlock Grid.Column="1" Text="{Binding ShortLocalStatus}" TextTrimming="CharacterEllipsis"
-                                                           Classes.archiveAttention="{Binding LocalAttention}" ToolTip.Tip="{Binding LocalStatus}" />
-                                            </Grid>
+                                            <TextBlock Grid.Column="9" Text="{Binding Updates}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding UpdateDetails}" VerticalAlignment="Center" Classes.archiveAttention="{Binding UpdateAttention}" />
+                                            <TextBlock Grid.Column="11" Text="{Binding Local}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding LocalDetails}" VerticalAlignment="Center" Classes.archiveAttention="{Binding LocalAttention}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <TextBlock Grid.Row="1" Text="{x:Static p:GameArchiveStrings.Empty}" IsVisible="{Binding GameArchiveEmpty}"
+                                       IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.75" />
                         </Grid>
-                        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="6"
-                              IsVisible="{Binding SelectedOverviewProduct, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="6" IsVisible="{Binding ShowGogDetails}">
                             <StackPanel Spacing="5">
                                 <TextBlock Text="{Binding SelectedOverviewProduct.Title}" FontSize="19" FontWeight="SemiBold"
                                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
@@ -537,6 +532,53 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
+                        <ScrollViewer Grid.Column="1" x:Name="ItchDetailsScroll" IsVisible="{Binding ShowItchDetails}"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding SelectedGameArchiveRow.Title}" />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <TextBlock Text="{x:Static p:GogArchiveStrings.ProductArchiveSize}" Opacity="0.8" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedItchSize}" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding SelectedItchSize}" />
+                                </Grid>
+                                <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                    <Button Classes="accent" Content="{x:Static p:GameArchiveStrings.InstallItch}" Command="{Binding InstallItchArchive}" />
+                                    <Button Content="{x:Static p:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenItchArchiveFolder}" />
+                                </WrapPanel>
+                                <TextBlock FontWeight="SemiBold" Text="{x:Static p:GameArchiveStrings.Packages}" />
+                                <ListBox ItemsSource="{Binding SelectedItchPackages}" SelectedItem="{Binding SelectedItchPackage}" MaxHeight="180"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.Styles>
+                                        <Style Selector="ListBoxItem">
+                                            <Setter Property="Padding" Value="6,2" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        </Style>
+                                    </ListBox.Styles>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ItchArchivePackageRow">
+                                            <Grid ColumnDefinitions="0.8*,1.2*,*,*" ColumnSpacing="5" ToolTip.Tip="{Binding Name}">
+                                                <TextBlock Text="{Binding Platform}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Platform}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Version}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Version}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Size}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Size}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding Local}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Local}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <Expander x:Name="ItchTechnicalDetails" Header="{x:Static p:GogArchiveStrings.TechnicalDetails}"
+                                          HorizontalAlignment="Stretch" IsVisible="{Binding SelectedItchPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <SelectableTextBlock Text="{Binding SelectedItchPackage.Details}" TextWrapping="Wrap" />
+                                </Expander>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <StackPanel Grid.Column="1" IsVisible="{Binding ShowHistoricalGogDetails}" Spacing="6">
+                            <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedGameArchiveRow.Title}" />
+                            <TextBlock Text="{Binding SelectedGameArchiveRow.Local}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedGameArchiveRow.VersionDetails}" TextWrapping="Wrap" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
             </Grid>

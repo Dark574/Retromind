@@ -1319,7 +1319,7 @@ public partial class MainWindowViewModel
             message => ShowConfirmDialog(owner, message),
             _libraryTracker.MarkDirty,
             SaveData,
-            healthDialog => _downloads.ShowGogArchive(healthDialog, showLocalCheck: true));
+            healthDialog => _downloads.ShowGameArchive(healthDialog, showLocalCheck: true));
 
         settingsVm.RequestOpenHelpGuides += OpenHelpGuides;
         settingsVm.RequestSortPreviewRefresh += UpdateContent;

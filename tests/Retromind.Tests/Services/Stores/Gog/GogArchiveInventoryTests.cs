@@ -106,8 +106,8 @@ public sealed class GogArchiveInventoryTests(ITestOutputHelper output)
             _ => false, (_, _) => { }, _ => Task.FromResult(false), () => opened = true);
 
         Assert.False(model.HasSelectedGame);
-        Assert.True(model.ShowGogArchive.CanExecute(null));
-        model.ShowGogArchive.Execute(null);
+        Assert.True(model.ShowGameArchive.CanExecute(null));
+        model.ShowGameArchive.Execute(null);
 
         Assert.True(opened);
         Assert.Empty(Directory.GetFileSystemEntries(root.RootPath));

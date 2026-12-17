@@ -29,9 +29,9 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     internal DownloadManagerViewModel(DownloadManagerService manager, Func<string, string?> title, MediaItem? game,
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
-        Func<string, Task<bool>> confirm, Action? showGogArchive = null, Action? showUpdates = null,
+        Func<string, Task<bool>> confirm, Action? showGameArchive = null, Action? showUpdates = null,
         Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null,
-        Func<Task>? showItchArchive = null, Func<DownloadJob, Task>? retryGogArchive = null)
+        Func<DownloadJob, Task>? retryGogArchive = null)
     {
         _manager = manager;
         _title = title;
@@ -47,8 +47,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         AddLinuxInstaller = new AsyncRelayCommand(() => Enqueue(DownloadKind.OfflineInstaller, "linux"),
             () => _selectedStore() == DownloadStore.Gog && !QueueUnavailable);
         ToggleQueuePause = new RelayCommand(_manager.ToggleQueuePause, () => !QueueUnavailable);
-        ShowGogArchive = new RelayCommand(() => showGogArchive?.Invoke(), () => showGogArchive != null);
-        ShowItchArchive = new AsyncRelayCommand(() => showItchArchive?.Invoke() ?? Task.CompletedTask, () => showItchArchive != null);
+        ShowGameArchive = new RelayCommand(() => showGameArchive?.Invoke(), () => showGameArchive != null);
         ShowUpdates = new RelayCommand(() => showUpdates?.Invoke(), () => showUpdates != null);
         Start = Create(DownloadAction.Start, DownloadState.Queued, DownloadState.WaitingForWindow, DownloadState.WaitingForSpace,
             DownloadState.WaitingForGame, DownloadState.Paused);
@@ -139,9 +138,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand AddWindowsInstaller { get; }
     public IRelayCommand AddLinuxInstaller { get; }
     public IRelayCommand ToggleQueuePause { get; }
-    public IRelayCommand ShowGogArchive { get; }
-    public IAsyncRelayCommand ShowItchArchive { get; }
-    public string ItchArchiveLabel => T("Itch.Archive.Title", "itch.io offline archive");
+    public IRelayCommand ShowGameArchive { get; }
     public IRelayCommand ShowUpdates { get; }
     public IRelayCommand Start { get; }
     public IRelayCommand Pause { get; }

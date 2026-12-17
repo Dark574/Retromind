@@ -102,7 +102,11 @@ internal sealed partial class DesktopDownloadWorkflow(
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         manager.UpdateSettings(settings);
         gog.ApplyGogUpdateSettings(settings);
-        (_gogArchiveWindow?.DataContext as GogArchiveInventoryViewModel)?.RefreshConfiguredArchive();
+        if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+        {
+            archive.RefreshConfiguredArchive();
+            archive.RefreshConfiguredItchArchive();
+        }
         if (_running)
         {
             TransferKnownUpdatesAndStartGogChecks(requestImmediateSweep: previousMode == AutomaticUpdateMode.Disabled);

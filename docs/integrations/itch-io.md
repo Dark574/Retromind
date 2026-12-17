@@ -111,10 +111,10 @@ If removal was interrupted, choose the uninstall action again to continue the sa
 
 ## Offline archive
 
-**Upcoming in 0.2.6-alpha.** Open **Download Manager → itch.io offline archive** and choose or reconnect
-the archive folder. You can also confirm an existing folder to keep its files and register packages in place.
+**Upcoming in 0.2.6-alpha.** Open **Download Manager → Game archive → Manage → itch.io** to choose or
+reconnect the archive folder. You can also confirm an existing folder to keep its files and register packages in place.
 The archive identity stays tied to each queued order.
-To archive an accessible catalogue package without installing it, choose **Download a package into the archive**.
+To archive an accessible catalogue package without installing it, choose **Download… → itch.io**.
 The game can be absent from your Retromind library. For a regular installation, select **Also save the package in
 the itch.io archive** in the package dialog. The archive picker also supports **Archive a local package…**.
 
@@ -125,7 +125,7 @@ A new file under the same itch.io upload ID can have its own archived generation
 
 ### Import packages you already have
 
-Choose **Import existing packages** and select one or more complete archives. Retromind checks the actual
+Choose **Add… → Import existing itch.io packages** and select one or more complete archives. Retromind checks the actual
 archive format. Confirm the game title, Game ID, Upload ID and platform for each file. You can also enter a
 Build ID and version, or reuse the fields from an existing archive entry. The imported file is treated as
 manually associated. The game can be absent from your Retromind library.
@@ -137,8 +137,8 @@ To keep multiple versions, import each version from a different file.
 
 ### Install from the archive
 
-**Show archived versions** lists versions, platforms, sizes, origins and local availability. Select **Install
-archived package…** and choose a library category if the game has no entry yet. You can also choose an archive
+Select an itch.io product in **Game archive** to see its archived packages, platforms, versions and local
+availability. Select a package and choose **Install offline…**. Choose a library category if the game has no entry yet. You can also choose an archive
 generation during a regular installation or reinstallation. Older versions stay selectable, with the usual
 confirmation for a downgrade and the usual protections for saves, mods and other user changes.
 

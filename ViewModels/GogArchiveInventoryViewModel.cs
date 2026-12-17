@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
@@ -26,7 +27,9 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null,
         AppSettings? profileSettings = null, Action? saveProfileSettings = null, LibraryHealthService? libraryHealth = null,
         Func<string, IReadOnlyList<string>, Task<bool>>? confirmRemoval = null,
-        Func<GogArchiveLocalInstaller, Task>? installLocal = null, Func<string, Task>? showInstallError = null)
+        Func<GogArchiveLocalInstaller, Task>? installLocal = null, Func<string, Task>? showInstallError = null,
+        ItchArchiveStore? itchArchiveStore = null,
+        Func<DesktopItchWorkflow.ArchiveAction, ItchArchiveStore.Entry?, Task>? itchArchiveAction = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -64,6 +67,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
         ConfigureLocalInstall(installLocal, showInstallError);
+        ConfigureGameArchive(itchArchiveStore, itchArchiveAction, showInstallError);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
             () => OpenRecovery.CanBeCanceled ||
             LoadAssignments.CanBeCanceled ||
@@ -119,6 +123,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        _itchArchiveLoad?.Cancel();
+        ReviewGogCleanup.Cancel();
         ClearArchiveRefresh();
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
         CancelWork(GogArchiveVerificationCancellationReason.ViewModelDisposed);

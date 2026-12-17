@@ -133,7 +133,8 @@ public sealed partial class GogArchiveInventoryViewModel
         set { if (SetProperty(ref _titleSearch, value ?? string.Empty)) FilterOverview(); }
     }
 
-    public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } = new[] { AllFilter("Manager.AnyOffer", "All GOG statuses") }
+    public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } =
+        new[] { new OverviewFilter(null, GameArchiveStrings.Get("AllUpdates", "All update statuses")) }
         .Concat(Enum.GetValues<GogArchiveUpdateStatus>().Where(status => status is not
             (GogArchiveUpdateStatus.NoInstallerProven or GogArchiveUpdateStatus.NotRegistered))
             .Select(status => new OverviewFilter(status.ToString(), StatusName(status)))).ToArray();
@@ -143,7 +144,8 @@ public sealed partial class GogArchiveInventoryViewModel
             new("Clear", GogArchiveStrings.Get("Manager.LocalClear", "No local findings")),
             new("Stale", GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date")),
             new("Historical", GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed")),
-            new("Unknown", GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown"))];
+            new("Unknown", GameArchiveStrings.Get("Unchecked", "Unchecked")),
+            new("NotConnected", GameArchiveStrings.Get("NotConnected", "Not connected"))];
     public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
         .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
         .ToArray();
@@ -247,11 +249,11 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private bool CanCheckArchive() => !_disposed && !IsTargetLocked && _overview?.CanCompare == true;
 
-    private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct, bool readOnly = false,
+    private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct,
         GogArchiveOverview? observed = null, bool onlyIfIdle = false)
     {
-        var preview = settings == null ? null : readOnly ? await _manifestStore.PreviewReviewedCleanupAsync(settings, ct, observed) :
-            await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
+        var preview = settings == null ? null : await _manifestStore.PreviewReviewedCleanupAsync(settings, ct, observed,
+            checkMissingReceipts: false);
         var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, ct);
         if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root) ||
             onlyIfIdle && (IsTargetLocked || !IsArchiveHome))
@@ -730,6 +732,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             Receipt = receipt;
             Key = receipt.GenerationId;
+            ArchiveKey = new(new(GameArchiveSource.Gog, receipt.Assignment.ProductId), Key);
             Source = receipt.SourceDirectory;
             Platform = receipt.Platform.ToString();
             Language = receipt.Language;
@@ -763,6 +766,7 @@ public sealed partial class GogArchiveInventoryViewModel
             GogArchiveManualCleanupRow? manual, IReadOnlyList<GogOriginalCleanupStatus> history)
         {
             Key = productId + "/" + Path.Combine(reference.Directory, reference.FileName);
+            ArchiveKey = new(new(GameArchiveSource.Gog, productId), Key);
             Reference = reference;
             Original = original;
             Manual = manual;
@@ -795,6 +799,7 @@ public sealed partial class GogArchiveInventoryViewModel
         internal GogArchivePackageReceipt? Receipt { get; }
         internal GogArchiveInstallerReference? Reference { get; }
         internal string Key { get; }
+        internal GameArchiveSetKey ArchiveKey { get; }
         internal GogOriginalSet? Original { get; set; }
         internal OriginalApprovalRow? Approval { get; set; }
         internal GogArchiveInstallerPresence? Presence { get; set; }

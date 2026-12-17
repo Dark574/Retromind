@@ -64,7 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public int UnassignedInstallerCount => UnassignedArchiveFindings.Count;
     public int ArchiveProblemCount => ArchiveProblems.Count;
     public int MatchingArchiveProducts => OverviewProducts.Count(row => row.Registered);
-    public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts) + " · " +
+    public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts + ItchArchiveProducts) + " · " +
         (_overviewProducts.Any(row => row.Variants.Any(variant =>
                 variant.Status is not (GogArchiveUpdateStatus.Unchecked or GogArchiveUpdateStatus.Stale)))
             ? Format("Manager.UpdatesKnown", "Known installer variant updates {0:N0}", KnownArchiveUpdates)
@@ -75,8 +75,11 @@ public sealed partial class GogArchiveInventoryViewModel
                 "Metadata findings · Affected products {0:N0} · Archive-wide issues {2:N0}",
             AffectedArchiveProducts, UnassignedInstallerCount, ArchiveProblemCount)
         : string.Empty;
-    public string ArchiveFilterTotal => Format("Manager.FilterTotal", "Matching products {0:N0}", MatchingArchiveProducts);
-    public bool ShowArchiveFilterTotal => HasArchiveFilters;
+    internal int MatchingGameArchiveProducts => (ShowArchiveTable && IncludesSource(GameArchiveSource.Gog)
+        ? MatchingArchiveProducts : _matchingHistoricalGogProducts) +
+        GameArchiveRows.Count(row => row.Key.Source != GameArchiveSource.Gog);
+    public string ArchiveFilterTotal => Format("Manager.FilterTotal", "Matching products {0:N0}", MatchingGameArchiveProducts);
+    public bool ShowArchiveFilterTotal => HasArchiveFilters || ArchiveSourceFilter?.Key != null;
     public string ArchiveCleanupPolicy => GogArchiveStrings.DescribeRetention(_settings());
 
     internal void RefreshArchiveCleanupPolicy() => OnPropertyChanged(nameof(ArchiveCleanupPolicy));
@@ -225,7 +228,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             var report = await _libraryHealth.CheckArchiveAsync(selection, ct);
             if (!_disposed && root == Root && !IsTargetLocked)
-                await ReadOverviewAsync(selection, root, ct, readOnly: true, observed: report.Overview);
+                await ReadOverviewAsync(selection, root, ct, observed: report.Overview);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
@@ -254,7 +257,7 @@ public sealed partial class GogArchiveInventoryViewModel
         SetLocalArchiveCheck(checks.Latest, successful: checks.Successful);
         _knownUpdates = offers;
         if (!IsTargetLocked && IsArchiveHome)
-            await ReadOverviewAsync(settings, Root, ct, readOnly: true, observed: overview, onlyIfIdle: true);
+            await ReadOverviewAsync(settings, Root, ct, observed: overview, onlyIfIdle: true);
         else if (_overview is { } current)
             await ReloadStoredChecksAsync(settings, current, ct);
     }
@@ -276,6 +279,8 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(ShowArchiveStatus));
         OnPropertyChanged(nameof(ShowArchiveTable));
+        OnPropertyChanged(nameof(GogArchiveConnection));
+        OnPropertyChanged(nameof(GogArchiveConnectionDetails));
         OnPropertyChanged(nameof(ArchiveStatusTitle));
         OnPropertyChanged(nameof(CanReloadUnavailableArchive));
         OnPropertyChanged(nameof(RegisteredArchiveProducts));
@@ -296,6 +301,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ArchiveSetupNotice));
         RefreshIntegrityPresentation();
         DownloadInstaller?.NotifyCanExecuteChanged();
+        RefreshItchCommands();
     }
 
     private bool HasAttention(OverviewProductRow row) => row.HasProblems || row.HasVerificationFindings || FindingsFor(row).Any();
@@ -422,10 +428,24 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RebuildArchiveTable()
     {
         var selection = SelectedArchiveRow?.Product.Id;
+        var rows = GroupArchiveProducts(_overviewProducts, OverviewProducts);
+        _updatingArchiveRows = true;
+        try { ArchiveRows = rows; }
+        finally { _updatingArchiveRows = false; }
+        SelectedArchiveRow = rows.FirstOrDefault(row => !row.IsContext && row.Product.Id == selection) ??
+            rows.FirstOrDefault(row => !row.IsContext) ?? rows.FirstOrDefault();
+        RefreshArchiveHeader();
+        RefreshLocalProduct();
+        RebuildGameArchiveRows();
+    }
+
+    private IReadOnlyList<ArchiveTableRow> GroupArchiveProducts(IReadOnlyList<OverviewProductRow> products,
+        IEnumerable<OverviewProductRow> matching, bool historical = false)
+    {
         var rows = new List<ArchiveTableRow>();
         var discoveryFilter = HasArchiveFilters;
-        var found = new HashSet<string>(OverviewProducts.Select(row => row.Id), StringComparer.Ordinal);
-        foreach (var family in _overviewProducts.Where(row => row.Registered).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
+        var found = new HashSet<string>(matching.Select(row => row.Id), StringComparer.Ordinal);
+        foreach (var family in products.Where(row => row.Registered).GroupBy(row => row.FamilyId, StringComparer.Ordinal))
         {
             var members = family.Where(row => found.Contains(row.Id)).ToArray();
             if (members.Length == 0)
@@ -438,17 +458,14 @@ public sealed partial class GogArchiveInventoryViewModel
             if (parent == null || expanded)
                 rows.AddRange(children.Select(child => BuildRow(child, false, false, parent != null, false)));
         }
-        _updatingArchiveRows = true;
-        try { ArchiveRows = rows; }
-        finally { _updatingArchiveRows = false; }
-        SelectedArchiveRow = rows.FirstOrDefault(row => !row.IsContext && row.Product.Id == selection) ??
-            rows.FirstOrDefault(row => !row.IsContext) ?? rows.FirstOrDefault();
-        RefreshArchiveHeader();
-        RefreshLocalProduct();
+        return rows;
 
         ArchiveTableRow BuildRow(OverviewProductRow product, bool children, bool expanded, bool child, bool context) =>
-            new(product, ArchiveColumns, children, expanded, child, context, DescribeLocalState(product),
-                HasVariantFilters ? VisibleOfferVariants(product).ToArray() : product.Variants, CachedShortLocal(product));
+            historical
+                ? new(product, ArchiveColumns, children, expanded, child, context, "",
+                    product.Variants.Where(MatchesPlatformAndLanguage).ToArray(), new(""))
+                : new(product, ArchiveColumns, children, expanded, child, context, DescribeLocalState(product),
+                    HasVariantFilters ? VisibleOfferVariants(product).ToArray() : product.Variants, CachedShortLocal(product));
     }
 
     public sealed record ArchiveFindingRow(string Status, string Path, string Advice)

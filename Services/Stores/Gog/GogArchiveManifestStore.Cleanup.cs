@@ -16,10 +16,11 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    internal async Task<GogArchiveCleanupPreview> PreviewCleanupAsync(DownloadSettings selection, CancellationToken ct = default)
+    internal async Task<GogArchiveCleanupPreview> PreviewCleanupAsync(DownloadSettings selection, CancellationToken ct = default,
+        bool checkMissingReceipts = true)
     {
         var clock = Stopwatch.StartNew();
-        var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
+        var overview = await LoadOverviewAsync(selection, ct, checkMissingReceipts).ConfigureAwait(false);
         return BuildCleanupPreview(selection, overview, clock, ct, ReadImportedCleanupDecisions(selection, overview));
     }
 

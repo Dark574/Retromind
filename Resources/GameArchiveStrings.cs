@@ -1,0 +1,23 @@
+namespace Retromind.Resources;
+
+public static class GameArchiveStrings
+{
+    internal static string Get(string key, string fallback) =>
+        Strings.ResourceManager.GetString("GameArchive." + key, Strings.Culture) ?? fallback;
+
+    public static string Title => Get("Title", "Game archive");
+    public static string Download => Get("Download", "Download…");
+    public static string Add => Get("Add", "Add…");
+    public static string Check => Get("Check", "Check local archive");
+    public static string Source => Get("Source", "Source");
+    public static string Updates => Get("Updates", "Updates");
+    public static string ImportGog => Get("ImportGog", "Import existing GOG installers");
+    public static string ImportItch => Get("ImportItch", "Import existing itch.io packages");
+    public static string CheckGog => Get("CheckGog", "Check GOG installer contents");
+    public static string RecoverGog => Get("RecoverGog", "Recover GOG archive");
+    public static string ReviewGogCleanup => Get("ReviewGogCleanup", "Recheck GOG cleanup status");
+    public static string ConfigureItch => Get("ConfigureItch", "Choose or reconnect itch.io archive");
+    public static string Packages => Get("Packages", "Archived packages");
+    public static string InstallItch => Get("InstallItch", "Install offline…");
+    public static string Empty => Get("Empty", "No archived products match.");
+}

@@ -20,68 +20,48 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    private enum ArchiveAction { Download, Browse, Import, Configure }
+    internal enum ArchiveAction { Download, Import, Configure, Install }
 
-    internal async Task ShowArchiveAsync(Window owner)
+    internal event Action<long?>? ArchiveChanged;
+
+    internal async Task RunArchiveActionAsync(Window owner, ArchiveAction action, ItchArchiveStore.Entry? entry = null)
     {
         using var guard = TryBeginStoreOperation();
         if (guard == null)
             return;
         var store = new ItchArchiveStore(AppPaths.DataRoot);
-        while (owner.IsVisible)
+        try
         {
-            var configured = Workspace.Settings.Downloads.ItchArchiveIdentity != null;
-            var actions = new ItchChoiceDialog.Choice<ArchiveAction>[]
+            switch (action)
             {
-                new(ArchiveAction.Download, T("Itch.Archive.Download", "Download a package into the archive"), configured),
-                new(ArchiveAction.Browse, T("Itch.Archive.Browse", "Show archived versions"), configured),
-                new(ArchiveAction.Import, T("Itch.Archive.Import", "Import existing packages"), configured),
-                new(ArchiveAction.Configure, T("Itch.Archive.Configure", "Choose or reconnect an archive folder"))
-            };
-            var title = T("Itch.Archive.Title", "itch.io offline archive");
-            var path = Workspace.Settings.Downloads.ItchArchiveDirectory;
-            var details = new TextBlock { Text = path ?? T("Itch.Archive.Unconfigured", "Choose a dedicated folder to use as your itch.io archive."),
-                TextWrapping = TextWrapping.Wrap };
-            var action = await ItchChoiceDialog.ChooseAsync(owner, title, actions, T("Itch.Archive.Continue", "Continue"),
-                actions[configured ? 1 : 3], details);
-            if (action == null)
-                return;
-            try
-            {
-                switch (action.Value)
-                {
-                    case ArchiveAction.Configure:
-                        await ConfigureArchiveAsync(owner, store);
-                        break;
-                    case ArchiveAction.Browse:
-                        if (await BrowseArchiveAsync(owner, store))
-                            return;
-                        break;
-                    case ArchiveAction.Import:
-                        if (await ImportArchivePackagesAsync(owner, store))
-                            return;
-                        break;
-                    case ArchiveAction.Download:
-                        if (await QueueArchiveAsync(owner, store))
-                            return;
-                        break;
-                }
+                case ArchiveAction.Configure:
+                    await ConfigureArchiveAsync(owner, store);
+                    break;
+                case ArchiveAction.Import:
+                    await ImportArchivePackagesAsync(owner, store);
+                    break;
+                case ArchiveAction.Download:
+                    await QueueArchiveAsync(owner, store);
+                    break;
+                case ArchiveAction.Install when entry is { Available: true }:
+                    await QueueFromArchiveAsync(owner, entry);
+                    break;
             }
-            catch (ItchException exception)
-            {
-                await ShowInfoDialog(owner, ArchiveOutcome(exception.Failure) is { } problem ? ArchiveError(problem.Reason) :
-                    exception.Failure == ItchFailure.TargetOccupied
-                        ? T("Itch.Archive.FolderOccupied", "Choose an empty folder or an existing Retromind itch.io archive.")
-                        : ItchIntegrationViewModel.TextFor(exception.Failure));
-            }
-            catch (OperationCanceledException)
-            {
-                await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(ItchFailure.Offline));
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                await ShowInfoDialog(owner, ArchiveError(DownloadReason.ItchArchiveChanged));
-            }
+        }
+        catch (ItchException exception)
+        {
+            await ShowInfoDialog(owner, ArchiveOutcome(exception.Failure) is { } problem ? ArchiveError(problem.Reason) :
+                exception.Failure == ItchFailure.TargetOccupied
+                    ? T("Itch.Archive.FolderOccupied", "Choose an empty folder or an existing Retromind itch.io archive.")
+                    : ItchIntegrationViewModel.TextFor(exception.Failure));
+        }
+        catch (OperationCanceledException)
+        {
+            await ShowInfoDialog(owner, ItchIntegrationViewModel.TextFor(ItchFailure.Offline));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await ShowInfoDialog(owner, ArchiveError(DownloadReason.ItchArchiveChanged));
         }
     }
 
@@ -123,35 +103,7 @@ internal sealed partial class DesktopItchWorkflow
         Workspace.Settings.Downloads = settings;
         downloads.UpdateSettings(settings);
         Workspace.SaveSettingsOnly?.Invoke();
-    }
-
-    private async Task<bool> BrowseArchiveAsync(Window owner, ItchArchiveStore store)
-    {
-        var settings = Workspace.Settings.Downloads;
-        var entries = await Task.Run(() => store.List(settings));
-        if (entries.Length == 0)
-        {
-            await ShowInfoDialog(owner, T("Itch.Archive.Empty", "This itch.io archive has no published packages."));
-            return false;
-        }
-        var choices = entries.Select(entry => new ItchChoiceDialog.Choice<ItchArchiveStore.Entry>(entry, ArchiveEntryText(entry))).ToArray();
-        var chosen = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Archive.Browse", "Show archived versions"), choices,
-            T("Itch.Archive.Install", "Install archived package…"), choices[0], canConfirm: entry => entry.Available,
-            extraActions:
-            [
-                new(T("Itch.Archive.Details", "Show package details"), _ => true, async (dialog, choice) =>
-                {
-                    var entry = choice.Value.Receipt;
-                    var evidence = entry.Evidence.Validator == null
-                        ? T("Itch.Archive.NoValidator", "No strong HTTP validator was available.")
-                        : T("Itch.Archive.Validator", "A strong HTTP validator is recorded for the artifact and its resource.");
-                    await ShowInfoDialog(dialog, $"{ArchiveEntryText(choice.Value)}\n{entry.PackagePath}\n\n" +
-                        string.Format(CultureInfo.CurrentCulture, T("Itch.Archive.PackageDetails", "Game ID {0} · Upload ID {1} · {2:N0} bytes\nLocal SHA-256\n{3}"),
-                            entry.GameId, entry.UploadId, entry.Length, entry.Sha256) + "\n\n" + evidence);
-                    return true;
-                }, ClosesOnSuccess: false)
-            ]);
-        return chosen != null && await QueueFromArchiveAsync(owner, chosen.Value);
+        ArchiveChanged?.Invoke(null);
     }
 
     private async Task<bool> QueueArchiveAsync(Window owner, ItchArchiveStore store)

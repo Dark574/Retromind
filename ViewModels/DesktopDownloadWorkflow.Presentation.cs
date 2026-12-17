@@ -18,7 +18,7 @@ namespace Retromind.ViewModels;
 internal sealed partial class DesktopDownloadWorkflow
 {
     private Window? _downloadWindow;
-    private Window? _gogArchiveWindow;
+    private Window? _gameArchiveWindow;
     internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
 
     internal void ShowDownloads(MediaItem? selected)
@@ -37,13 +37,13 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            () => ShowGogArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
+            () => ShowGameArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
             () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null,
-            itch == null ? null : () => itch.ShowArchiveAsync(dialog), async job =>
+            async job =>
             {
                 var matching = AllItems().Where(item => item.Id == job.ItemId).Take(2).ToArray();
                 await gog.RetryCompletedArchiveAsync(dialog, manager, job, matching is [var item] ? item : null);
-                if (_gogArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+                if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
                     archive.ArchiveMetadataChanged();
             });
         dialog.DataContext = viewModel;
@@ -56,11 +56,11 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
-    internal void ShowGogArchive(Window owner, bool showLocalCheck = false)
+    internal void ShowGameArchive(Window owner, bool showLocalCheck = false)
     {
         if (!CanShowDownloadWindow(owner))
             return;
-        if (_gogArchiveWindow is { } existing)
+        if (_gameArchiveWindow is { } existing)
         {
             if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
                 ApplyLocalCheck(archive, true);
@@ -80,26 +80,38 @@ internal sealed partial class DesktopDownloadWorkflow
             confirmRemoval: (message, files) => DesktopDialogs.ShowConfirmAsync(dialog, message, details: files,
                 preferCancel: true, constrainDetailsWidth: true),
             installLocal: InstallArchivedGame is { } install ? source => install(dialog, source) : null,
-            showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false));
+            showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
+            itchArchiveStore: itch == null ? null : new ItchArchiveStore(AppPaths.DataRoot),
+            itchArchiveAction: itch == null ? null : (action, entry) => itch.RunArchiveActionAsync(dialog, action, entry));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(_gogArchiveWindow, dialog))
+            if (ReferenceEquals(_gameArchiveWindow, dialog))
                 ApplyLocalCheck(model, false);
         });
         _archiveHealth.ArchiveChecked += RefreshLocalCheck;
         dialog.DataContext = model;
-        StartOnFirstOpen(dialog, () => model.LoadAssignments.Execute(null));
+        StartOnFirstOpen(dialog, () =>
+        {
+            model.LoadAssignments.Execute(null);
+            _ = model.RefreshItchArchiveAsync();
+        });
+        void RefreshItch(long? gameId) => Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_gameArchiveWindow, dialog))
+                _ = model.RefreshItchArchiveAsync(gameId);
+        });
+        if (itch != null) itch.ArchiveChanged += RefreshItch;
         void RefreshPublished() => Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(_gogArchiveWindow, dialog))
+            if (ReferenceEquals(_gameArchiveWindow, dialog))
                 model.ArchivePublished();
         });
         gogDownloads.ArchivePublished += RefreshPublished;
         void RefreshCleanup(GogArchiveCleanupRun result) => Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(_gogArchiveWindow, dialog))
+            if (ReferenceEquals(_gameArchiveWindow, dialog))
                 model.RefreshCleanupResults(result);
         });
         CleanupChanged += RefreshCleanup;
@@ -125,14 +137,15 @@ internal sealed partial class DesktopDownloadWorkflow
             }
             finally { waitingForImport = false; }
         };
-        _gogArchiveWindow = dialog;
+        _gameArchiveWindow = dialog;
         dialog.Closed += (_, _) =>
         {
+            if (itch != null) itch.ArchiveChanged -= RefreshItch;
             gogDownloads.ArchivePublished -= RefreshPublished;
             _archiveHealth.ArchiveChecked -= RefreshLocalCheck;
             CleanupChanged -= RefreshCleanup;
             model.Dispose();
-            _gogArchiveWindow = null;
+            _gameArchiveWindow = null;
         };
         dialog.Show(owner);
 

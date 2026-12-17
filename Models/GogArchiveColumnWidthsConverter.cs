@@ -11,7 +11,7 @@ internal sealed class GogArchiveColumnWidthsConverter : JsonConverter<double[]>
         // A malformed layout preference should not invalidate the user's other settings.
         using var entry = JsonDocument.ParseValue(ref reader);
         var root = entry.RootElement;
-        if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() is not (4 or 5))
+        if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() is not (4 or 5 or 6))
             return null;
 
         var widths = new double[root.GetArrayLength()];

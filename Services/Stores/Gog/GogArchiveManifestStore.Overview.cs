@@ -36,13 +36,14 @@ internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
 
 internal sealed partial class GogArchiveManifestStore
 {
-    internal Task<GogArchiveOverview> LoadOverviewAsync(DownloadSettings selection, CancellationToken ct = default) =>
+    internal Task<GogArchiveOverview> LoadOverviewAsync(DownloadSettings selection, CancellationToken ct = default,
+        bool checkMissingReceipts = true) =>
         Task.Run(() =>
         {
             try
             {
                 using var archive = Open(selection);
-                return ReadOverview(archive, ct);
+                return ReadOverview(archive, ct, checkMissingReceipts);
             }
             catch (Exception ex) when (IsFileError(ex))
             {

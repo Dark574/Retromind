@@ -1,0 +1,359 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using CommunityToolkit.Mvvm.Input;
+using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Resources;
+using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
+using static Retromind.ViewModels.DesktopItchWorkflow;
+
+namespace Retromind.ViewModels;
+
+public sealed partial class GogArchiveInventoryViewModel
+{
+    private ItchArchiveStore? _itchArchiveStore;
+    private CancellationTokenSource? _itchArchiveLoad;
+    private IReadOnlyList<ItchArchivePackageRow> _itchPackages = [];
+    private (string? Path, Guid? Id, ulong Inode, string? FileSystem) _itchTarget;
+    private IReadOnlyList<OverviewProductRow> _lastGogProducts = [];
+    private string? _lastGogRoot;
+    private int _matchingHistoricalGogProducts;
+    private IReadOnlyList<GameArchiveRow> _gameArchiveRows = [];
+    private GameArchiveRow? _selectedGameArchiveRow;
+    private ItchArchivePackageRow? _selectedItchPackage;
+    private OverviewFilter? _archiveSourceFilter;
+    private bool _changingGameArchiveRows, _itchConnected, _itchLoading;
+    private string _itchStatus = "";
+
+    public ImportColumnLayout GameArchiveColumns { get; } = new()
+    {
+        Installer = new(2.2, GridUnitType.Star), Folder = new(0.9, GridUnitType.Star),
+        Kind = new(0.84, GridUnitType.Star), Product = new(1, GridUnitType.Star),
+        Updates = new(0.94, GridUnitType.Star), Status = new(0.94, GridUnitType.Star)
+    };
+
+    public IReadOnlyList<OverviewFilter> ArchiveSourceOptions { get; } =
+    [
+        new(null, GameArchiveStrings.Get("AllSources", "All sources")),
+        new(nameof(GameArchiveSource.Gog), "GOG"), new(nameof(GameArchiveSource.Itch), "itch.io"),
+        new(nameof(GameArchiveSource.Local), GameArchiveStrings.Get("Local", "Local"))
+    ];
+
+    public OverviewFilter? ArchiveSourceFilter
+    {
+        get => _archiveSourceFilter;
+        set { if (SetProperty(ref _archiveSourceFilter, value)) FilterOverview(); }
+    }
+
+    private bool IncludesSource(GameArchiveSource source) =>
+        ArchiveSourceFilter?.Key is not { } key || key == source.ToString();
+
+    public IReadOnlyList<GameArchiveRow> GameArchiveRows
+    {
+        get => _gameArchiveRows;
+        private set => SetProperty(ref _gameArchiveRows, value);
+    }
+
+    public GameArchiveRow? SelectedGameArchiveRow
+    {
+        get => _selectedGameArchiveRow;
+        set
+        {
+            if (_changingGameArchiveRows || !SetProperty(ref _selectedGameArchiveRow, value))
+                return;
+            SelectedArchiveRow = value?.Gog;
+            var prior = SelectedItchPackage?.Key;
+            OnPropertyChanged(nameof(SelectedItchPackages));
+            SelectedItchPackage = SelectedItchPackages.FirstOrDefault(package => package.Key == prior) ??
+                SelectedItchPackages.FirstOrDefault(package => package.Entry.Available) ?? SelectedItchPackages.FirstOrDefault();
+            OnPropertyChanged(nameof(ShowGogDetails));
+            OnPropertyChanged(nameof(ShowItchDetails));
+            OnPropertyChanged(nameof(ShowHistoricalGogDetails));
+            OnPropertyChanged(nameof(SelectedItchSize));
+        }
+    }
+
+    public bool ShowGogDetails => SelectedGameArchiveRow?.Gog is { IsContext: false };
+    public bool ShowItchDetails => SelectedGameArchiveRow?.Key.Source == GameArchiveSource.Itch;
+    public bool ShowHistoricalGogDetails =>
+        SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Gog, Historical: true, Context: false };
+    public IReadOnlyList<ItchArchivePackageRow> SelectedItchPackages => SelectedGameArchiveRow?.Packages ?? [];
+    public ItchArchivePackageRow? SelectedItchPackage
+    {
+        get => _selectedItchPackage;
+        set
+        {
+            if (SetProperty(ref _selectedItchPackage, value))
+                RefreshItchCommands();
+        }
+    }
+
+    public string SelectedItchSize
+    {
+        get
+        {
+            var bytes = SelectedItchPackages.Where(package => !SelectedGameArchiveRow!.Historical && package.Entry.Available)
+                .Aggregate(0L, (total, package) => StoreDiskSpaceHelper.SaturatingAdd(total, package.Entry.Receipt.Length));
+            if (bytes == 0) return "–";
+            var size = GogInstallSpaceService.FormatByteSize(bytes);
+            return SelectedItchPackages.All(package => package.Entry.Available) ? size :
+                string.Format(GameArchiveStrings.Get("AtLeast", "At least {0}"), size);
+        }
+    }
+
+    public string GogArchiveConnection => "GOG · " + (ShowArchiveTable ? ArchivePathForDisplay :
+        (_archiveOverviewLoaded ? GogConnectionText : GameArchiveStrings.Get("Loading", "Loading…")));
+    private string GogConnectionText => _overview is { RequiresRecovery: true }
+        ? GameArchiveStrings.Get("RecoveryRequired", "Archive recovery required") : _overview?.Manifest.Status switch
+    {
+        GogArchiveManifestStatus.VolumeMissing or GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.Unavailable =>
+            GameArchiveStrings.Get("NotConnected", "Not connected"),
+        GogArchiveManifestStatus.Unconfirmed => GameArchiveStrings.Get("NotConfigured", "Not configured"),
+        GogArchiveManifestStatus.Missing => GameArchiveStrings.Get("ManifestMissing", "Archive manifest missing"),
+        _ => ArchiveSetupError
+    };
+    public string GogArchiveConnectionDetails => ShowArchiveTable ? ArchivePathForDisplay :
+        string.Join(Environment.NewLine, ArchivePathForDisplay, ArchiveSetupError,
+            _overview is { Manifest.Status: GogArchiveManifestStatus.Missing, RequiresRecovery: false }
+                ? GameArchiveStrings.Get("CheckMissingManifest", "Check the local archive or open GOG recovery to look for existing receipts.")
+                : ArchiveSetupNotice);
+    public bool HasItchArchiveActions => _itchArchiveStore != null;
+    public string ItchArchiveConnection => "itch.io · " + (_itchLoading ? GameArchiveStrings.Get("Loading", "Loading…") : _itchStatus);
+    public string ItchArchiveConnectionDetails => string.Join(Environment.NewLine, ItchArchiveConnection, _itchTarget.Path);
+    public bool GameArchiveEmpty => _archiveOverviewLoaded && !_itchLoading && GameArchiveRows.Count == 0;
+    private bool CanActOnItchPackage => _itchConnected && !IsTargetLocked &&
+        SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Itch, Historical: false } &&
+        SelectedItchPackage is { Entry.Available: true };
+
+    public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
+    public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
+    public IAsyncRelayCommand ConfigureItchArchive { get; private set; } = null!;
+    public IAsyncRelayCommand InstallItchArchive { get; private set; } = null!;
+    public IAsyncRelayCommand OpenItchArchiveFolder { get; private set; } = null!;
+    public IAsyncRelayCommand ReloadGameArchive { get; private set; } = null!;
+    public IAsyncRelayCommand CheckGameArchive { get; private set; } = null!;
+    public IAsyncRelayCommand ReviewGogCleanup { get; private set; } = null!;
+
+    private void ConfigureGameArchive(ItchArchiveStore? store, Func<ArchiveAction, ItchArchiveStore.Entry?, Task>? itchio,
+        Func<string, Task>? showError)
+    {
+        _itchArchiveStore = store;
+        _itchStatus = GameArchiveStrings.Get("NotConfigured", "Not configured");
+        var savedWidths = _profileSettings?.GogArchiveOverviewColumnWidths;
+        if (savedWidths is [var title, var platform, var version, var status])
+            savedWidths = [title * 0.88, 0.12, platform * 0.88, version * 0.88, status * 0.44, status * 0.44];
+        GameArchiveColumns.Restore(savedWidths, includeFolder: false, gameArchive: true);
+
+        DownloadItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Download), CanManageItch);
+        ImportItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Import), CanManageItch);
+        ConfigureItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Configure), () => itchio != null && !IsTargetLocked);
+        InstallItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Install), () => itchio != null && CanActOnItchPackage);
+        OpenItchArchiveFolder = new AsyncRelayCommand(async ct =>
+        {
+            if (store == null || _openFolder == null || SelectedItchPackage is not { } package)
+                return;
+            var settings = _settings();
+            try
+            {
+                var folder = await Task.Run(() => store.ResolvePackageFolder(settings, package.Entry), ct);
+                if (!_disposed && !ct.IsCancellationRequested && ReferenceEquals(package, SelectedItchPackage) &&
+                    SettingsTarget(_settings()) == SettingsTarget(settings) && await _openFolder(folder, ct))
+                    return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException or ArgumentException) { }
+            if (!_disposed && !ct.IsCancellationRequested && showError != null)
+                await showError(GameArchiveStrings.Get("FolderUnavailable", "The package folder could not be opened."));
+        }, () => store != null && _openFolder != null && CanActOnItchPackage);
+        ReloadGameArchive = new AsyncRelayCommand(() => Task.WhenAll(LoadAssignments.ExecuteAsync(null), RefreshItchArchiveAsync()),
+            () => !IsTargetLocked);
+        CheckGameArchive = new AsyncRelayCommand(() => Task.WhenAll(
+            RunLocalArchiveCheck.CanExecute(null) ? RunLocalArchiveCheck.ExecuteAsync(null) : Task.CompletedTask,
+            _itchConnected ? RefreshItchArchiveAsync() : Task.CompletedTask),
+            () => !IsTargetLocked && (_itchConnected || RunLocalArchiveCheck.CanExecute(null)));
+        ReviewGogCleanup = new AsyncRelayCommand(async ct =>
+        {
+            if (ConfirmedSelectionFor(Root) is { } settings)
+            {
+                var root = Root;
+                IsManifestBusy = true;
+                try
+                {
+                    await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
+                    await ReadOverviewAsync(settings, root, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                finally { IsManifestBusy = false; }
+            }
+        }, () => !IsTargetLocked && ShowArchiveTable);
+        RunLocalArchiveCheck.CanExecuteChanged += (_, _) => CheckGameArchive.NotifyCanExecuteChanged();
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IsTargetLocked))
+                RefreshItchCommands();
+        };
+
+        bool CanManageItch() => itchio != null && _itchConnected && !IsTargetLocked;
+        Task RunItch(ArchiveAction action) => itchio?.Invoke(action,
+            action == ArchiveAction.Install ? SelectedItchPackage?.Entry : null) ?? Task.CompletedTask;
+    }
+
+    internal async Task RefreshItchArchiveAsync(long? gameId = null)
+    {
+        if (_disposed || _itchArchiveStore is not { } store)
+            return;
+        var settings = _settings();
+        var target = SettingsTarget(settings);
+        if (_itchArchiveLoad != null || !_itchConnected)
+            gameId = null;
+        _itchArchiveLoad?.Cancel();
+        using var load = new CancellationTokenSource();
+        _itchArchiveLoad = load;
+        if (target != _itchTarget)
+        {
+            _itchPackages = [];
+            _itchConnected = false;
+            _itchTarget = target;
+            gameId = null;
+        }
+        try
+        {
+            _itchLoading = true;
+            if (gameId == null)
+                OnPropertyChanged(nameof(ItchArchiveConnection));
+            if (target.Id == null)
+            {
+                _itchStatus = GameArchiveStrings.Get("NotConfigured", "Not configured");
+                return;
+            }
+            var packages = await Task.Run(() => store.List(settings, gameId, load.Token)
+                .Select(entry => new ItchArchivePackageRow(entry)).ToArray(), load.Token);
+            if (!Current()) return;
+            _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.Receipt.GameId != gameId)
+                .Concat(packages).ToArray();
+            _itchStatus = target.Path ?? "";
+            _itchConnected = true;
+        }
+        catch (OperationCanceledException) when (load.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            if (!Current()) return;
+            _itchConnected = false;
+            _itchStatus = ex is ItchException { Failure: ItchFailure.ArchiveMissing or ItchFailure.ArchiveChanged }
+                ? GameArchiveStrings.Get("NotConnected", "Not connected")
+                : GameArchiveStrings.Get("Unavailable", "Archive unavailable");
+        }
+        finally
+        {
+            if (ReferenceEquals(_itchArchiveLoad, load))
+            {
+                _itchArchiveLoad = null;
+                _itchLoading = false;
+                if (Current())
+                {
+                    OnPropertyChanged(nameof(ItchArchiveConnection));
+                    OnPropertyChanged(nameof(ItchArchiveConnectionDetails));
+                    OnPropertyChanged(nameof(ArchiveSummary));
+                    OnPropertyChanged(nameof(ArchiveTotals));
+                    RebuildGameArchiveRows();
+                    RefreshItchCommands();
+                }
+            }
+        }
+
+        bool Current() => !_disposed && !load.IsCancellationRequested && target == SettingsTarget(_settings());
+    }
+
+    private static (string? Path, Guid? Id, ulong Inode, string? FileSystem) SettingsTarget(DownloadSettings selection) =>
+        (selection.ItchArchiveDirectory, selection.ItchArchiveIdentity, selection.ItchArchiveInode, selection.ItchArchiveFileSystem);
+
+    internal void RefreshConfiguredItchArchive()
+    {
+        if (_itchTarget != SettingsTarget(_settings()))
+            _ = RefreshItchArchiveAsync();
+    }
+
+    private void RefreshItchCommands()
+    {
+        DownloadItchArchive?.NotifyCanExecuteChanged();
+        ImportItchArchive?.NotifyCanExecuteChanged();
+        ConfigureItchArchive?.NotifyCanExecuteChanged();
+        InstallItchArchive?.NotifyCanExecuteChanged();
+        OpenItchArchiveFolder?.NotifyCanExecuteChanged();
+        ReloadGameArchive?.NotifyCanExecuteChanged();
+        CheckGameArchive?.NotifyCanExecuteChanged();
+        ReviewGogCleanup?.NotifyCanExecuteChanged();
+    }
+
+    private int ItchArchiveProducts => _itchPackages.Select(package => package.Key.Product).Distinct().Count();
+    private int ItchLocalFindings => _itchConnected ? _itchPackages.Count(package => !package.Entry.Available) : 0;
+
+    private void RebuildGameArchiveRows()
+    {
+        GameArchiveProductKey? selection = _itchArchiveStore == null && SelectedArchiveRow is { } gog
+            ? new(GameArchiveSource.Gog, gog.Product.Id) : SelectedGameArchiveRow?.Key;
+        var rows = new List<GameArchiveRow>();
+        _matchingHistoricalGogProducts = 0;
+        if (ShowArchiveTable)
+        {
+            _lastGogProducts = _overviewProducts;
+            _lastGogRoot = Root;
+            if (IncludesSource(GameArchiveSource.Gog))
+                rows.AddRange(ArchiveRows.Select(row => new GameArchiveRow(new(GameArchiveSource.Gog, row.Product.Id),
+                    row.Title, row.Product.Family, row.Product.FamilyId, GameArchiveColumns, row)));
+        }
+        else if (_lastGogRoot == Root && IncludesSource(GameArchiveSource.Gog) && CleanupFilter?.Key == null &&
+            StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Stale) &&
+            LocalStatusFilter?.Key is null or "Historical" or "NotConnected")
+        {
+            var search = TitleSearch.Trim();
+            var matching = _lastGogProducts.Where(row => row.Registered && MatchesProductSearch(row, search) &&
+                row.Variants.Any(MatchesPlatformAndLanguage)).ToArray();
+            _matchingHistoricalGogProducts = matching.Length;
+            rows.AddRange(GroupArchiveProducts(_lastGogProducts, matching, historical: true).Select(row =>
+                new GameArchiveRow(new(GameArchiveSource.Gog, row.Product.Id), row.Title, row.Product.Family,
+                    row.Product.FamilyId, GameArchiveColumns, row, historical: true)));
+        }
+
+        var itchLocal = LocalStatusFilter?.Key;
+        if (IncludesSource(GameArchiveSource.Itch) && CleanupFilter?.Key == null && LanguageFilter?.Key == null &&
+            StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Unchecked))
+        {
+            foreach (var group in _itchPackages.GroupBy(package => package.Key.Product))
+            {
+                var title = group.First().Entry.Receipt.Title;
+                if (!title.Contains(TitleSearch.Trim(), StringComparison.CurrentCultureIgnoreCase) &&
+                    !group.Key.Id.Contains(TitleSearch.Trim(), StringComparison.Ordinal))
+                    continue;
+                var packages = group.Where(package => PlatformFilter?.Key == null || package.Platform == PlatformFilter.Key).ToArray();
+                if (packages.Length == 0 || !MatchesItchLocal(packages, itchLocal))
+                    continue;
+                if (!_itchConnected)
+                    packages = packages.Select(package => new ItchArchivePackageRow(package.Entry, historical: true)).ToArray();
+                rows.Add(new(group.Key, title, title, group.Key.Id, GameArchiveColumns, packages: packages,
+                    historical: !_itchConnected));
+            }
+        }
+
+        var ordered = rows.OrderBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(row => row.Key.Source).ThenBy(row => row.GroupId, StringComparer.Ordinal).ToArray();
+        _changingGameArchiveRows = true;
+        try { GameArchiveRows = ordered; }
+        finally { _changingGameArchiveRows = false; }
+        SelectedGameArchiveRow = ordered.FirstOrDefault(row => row.Key == selection) ??
+            ordered.FirstOrDefault(row => !row.Context) ?? ordered.FirstOrDefault();
+        OnPropertyChanged(nameof(GameArchiveEmpty));
+        OnPropertyChanged(nameof(ArchiveFilterTotal));
+
+        bool MatchesItchLocal(ItchArchivePackageRow[] packages, string? key) => key == null ||
+            (!_itchConnected ? key is "NotConnected" or "Historical" :
+                key == (packages.Any(package => !package.Entry.Available) ? "Attention" : "Clear"));
+    }
+}
