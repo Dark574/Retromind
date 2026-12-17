@@ -5147,7 +5147,7 @@ Destination
   <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>This GOG job has no complete local installer description. Choose Retry to prepare it again.</value></data>
   <data name="Downloads.Reason.GogDlcInstallerUnavailable" xml:space="preserve"><value>An installed add-on has no verifiable installer for this game, platform and language. The installation has not started.</value></data>
   <data name="Downloads.Reason.GogPreparationCapacity" xml:space="preserve"><value>The download queue has no room for all installer references and installation receipts. Remove completed jobs and choose Retry.</value></data>
-  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Some components could not be completed. Confirmed installations are kept. Check the installation log before discarding the remaining work.</value></data>
+  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Some components could not be completed. Confirmed installations are kept. Review the components and choose how to proceed.</value></data>
   <data name="Downloads.Gog.FamilyReadyOffline" xml:space="preserve"><value>Game and add-ons ready offline</value></data>
   <data name="Downloads.Gog.FamilyPartial" xml:space="preserve"><value>Installation partially completed</value></data>
   <data name="Downloads.Gog.CheckPreparation" xml:space="preserve"><value>Check installation sources</value></data>
@@ -5158,4 +5158,47 @@ Destination
   <data name="Gog.Install.BaseCompleted" xml:space="preserve"><value>Main game installed. Applying prepared add-ons…</value></data>
   <data name="Gog.Install.FamilySpaceWarning" xml:space="preserve"><value>The game and all add-ons may need at least {0}. Available in the installation folder is {1}. Continue?</value></data>
   <data name="Downloads.Reason.GogPreparedScopeChanged" xml:space="preserve"><value>The installation scope changed. Prepare the update again to account for the installed add-ons.</value></data>
+  <data name="Downloads.Gog.Limited" xml:space="preserve"><value>Completed with exceptions</value></data>
+  <data name="Downloads.Gog.Uncertain" xml:space="preserve"><value>Installation needs review</value></data>
+  <data name="Downloads.Gog.SaveRequired" xml:space="preserve"><value>Installation needs saving</value></data>
+  <data name="Downloads.Gog.StopAfterCurrent" xml:space="preserve"><value>The update will end after the current installer finishes.</value></data>
+  <data name="Downloads.Gog.PendingSaveHint" xml:space="preserve"><value>Save the installation result before continuing. This only saves the result already obtained.</value></data>
+  <data name="Downloads.Gog.UncertainHint" xml:space="preserve"><value>The installer started, but its result could not be confirmed. Review the installation. You can end this update and use the game’s repair actions if needed.</value></data>
+  <data name="Downloads.Gog.Continue" xml:space="preserve"><value>Continue installation</value></data>
+  <data name="Downloads.Gog.RetryLocal" xml:space="preserve"><value>Retry with local installer</value></data>
+  <data name="Downloads.Gog.Redownload" xml:space="preserve"><value>Download installer again</value></data>
+  <data name="Downloads.Gog.Skip" xml:space="preserve"><value>Skip add-on</value></data>
+  <data name="Downloads.Gog.End" xml:space="preserve"><value>End remaining installation</value></data>
+  <data name="Downloads.Gog.Save" xml:space="preserve"><value>Save installation result</value></data>
+  <data name="Downloads.Gog.ReleaseBlocked" xml:space="preserve"><value>Omit blocked add-ons</value></data>
+  <data name="Downloads.Gog.ComponentDetails" xml:space="preserve"><value>Installation components</value></data>
+  <data name="Downloads.Gog.Version" xml:space="preserve"><value>Main game version {0}</value></data>
+  <data name="Downloads.Gog.Revision" xml:space="preserve"><value>Main game revision {0}</value></data>
+  <data name="Downloads.Gog.MainGame" xml:space="preserve"><value>Main game</value></data>
+  <data name="Downloads.Gog.ConfirmSkip" xml:space="preserve"><value>Skip ‘{0}’? Its files may have been changed by the failed installer. Saves that depend on this add-on may be affected.</value></data>
+  <data name="Downloads.Gog.ConfirmRedownload" xml:space="preserve"><value>Download the original installer for ‘{0}’ again from GOG? A different revision needs its own update plan.</value></data>
+  <data name="Downloads.Gog.ConfirmRetry" xml:space="preserve"><value>Run the local installer for ‘{0}’ again? The previous attempt may have changed files.</value></data>
+  <data name="Downloads.Gog.ConfirmEnd" xml:space="preserve"><value>End the remaining installation? Confirmed installations and any changes the installer already made will stay on disk. A running installer will finish before the update stops.</value></data>
+  <data name="Downloads.Gog.ConfirmReleaseBlocked" xml:space="preserve"><value>Omit the blocked add-ons listed below? They may be unavailable, and saves that depend on them may be affected.</value></data>
+  <data name="Downloads.Gog.Status.Ready" xml:space="preserve"><value>Ready · not started</value></data>
+  <data name="Downloads.Gog.Status.Started" xml:space="preserve"><value>Installer running</value></data>
+  <data name="Downloads.Gog.Status.Applied" xml:space="preserve"><value>Installed and saved</value></data>
+  <data name="Downloads.Gog.Status.AppliedPendingSave" xml:space="preserve"><value>Installed · saving pending</value></data>
+  <data name="Downloads.Gog.Status.Failed" xml:space="preserve"><value>Installation failed</value></data>
+  <data name="Downloads.Gog.Status.Uncertain" xml:space="preserve"><value>Result uncertain</value></data>
+  <data name="Downloads.Gog.Status.Skipped" xml:space="preserve"><value>Skipped by user</value></data>
+  <data name="Downloads.Gog.Status.Blocked" xml:space="preserve"><value>Blocked</value></data>
+  <data name="Downloads.Gog.Status.Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="Downloads.Gog.Status.Retained" xml:space="preserve"><value>Kept installed</value></data>
+  <data name="Downloads.Gog.Status.Pending" xml:space="preserve"><value>Not prepared</value></data>
+  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>The installer could not finish. See the installation log for details.</value></data>
+  <data name="Downloads.Gog.ComponentPrerequisite" xml:space="preserve"><value>A required add-on has not completed.</value></data>
+  <data name="Downloads.Gog.ComponentUnverifiedDependency" xml:space="preserve"><value>Retromind could not verify that this add-on works without the skipped add-on.</value></data>
+  <data name="Downloads.Gog.ComponentUserSkipped" xml:space="preserve"><value>Omitted at your request after an installation error or interruption.</value></data>
+  <data name="Downloads.Gog.ComponentReleased" xml:space="preserve"><value>Omitted at your request because a prerequisite was unavailable.</value></data>
+  <data name="Downloads.Reason.GogInstallationLimited" xml:space="preserve"><value>The update ended with the listed omissions.</value></data>
+  <data name="Downloads.Reason.GogInstallationUncertain" xml:space="preserve"><value>The result of a started installer needs to be checked.</value></data>
+  <data name="Downloads.Reason.GogDependencyBlocked" xml:space="preserve"><value>Review the requirements of the remaining add-ons.</value></data>
+  <data name="Downloads.Reason.GogRecoveryConflict" xml:space="preserve"><value>The saved installation or its target has changed. Check the game in the library before continuing.</value></data>
+  <data name="Downloads.Reason.GogRecoveredSourceReady" xml:space="preserve"><value>The replacement installer was verified. You can continue locally.</value></data>
 </root>

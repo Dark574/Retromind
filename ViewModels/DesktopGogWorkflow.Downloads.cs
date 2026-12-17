@@ -76,6 +76,9 @@ internal sealed partial class DesktopGogWorkflow
         string? installPath = null;
         var revision = GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item)
             ? InstalledGogArchiveRevision(item) : null;
+        if (job.GogPlan is { Version: 2, Decision: not GogInstallDecision.None } recovering)
+            return await RunGogRecoveryAsync(service, item, execution, recovering, ct);
+
         if (job.Kind == DownloadKind.Update || job is
             { Kind: DownloadKind.OfflineInstaller, InstallRequested: true, ArchiveDownload: null } &&
             GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item))
@@ -214,14 +217,22 @@ internal sealed partial class DesktopGogWorkflow
         var dlcs = states.DistinctBy(state => state.ProductId, StringComparer.Ordinal).Select(state =>
         {
             var title = new string(state.Title.Where(ch => !char.IsControl(ch)).Take(160).ToArray());
-            return new GogQueuedDlc(state.ProductId, string.IsNullOrWhiteSpace(title) ? state.ProductId : title);
+            return new GogQueuedDlc(state.ProductId, string.IsNullOrWhiteSpace(title) ? state.ProductId : title,
+                CaptureDlcBinding(state));
         }).ToArray();
         return new(identity, target, dlcs);
     }
 
+    private static string CaptureDlcBinding(GogDlcInstallationState state) => GogArchiveManifestStore.CheckKey(new
+    {
+        state.ProductId, state.Platform, state.Incomplete, state.InstalledVersion,
+        state.InstalledInstallerSignature, state.InstalledProviderSignature, state.InstalledLocalRevision, state.InstallationReceipt
+    });
+
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
         GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null,
-        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false, bool preparedInstall = false)
+        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false, bool preparedInstall = false,
+        Guid? installationToken = null)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         if (providerVerified || confirmsRepair || preparedInstall)
@@ -230,7 +241,8 @@ internal sealed partial class DesktopGogWorkflow
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
                 ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation,
                 ArchiveGeneration: fromQueue ? archiveCompletion?.Generation : null), release,
-                onApplied: !fromQueue && archiveCompletion != null ? installed => StageArchiveInstallation(archiveCompletion, installed, isDlc: false) : null);
+                onApplied: !fromQueue && archiveCompletion != null ? installed => StageArchiveInstallation(archiveCompletion, installed, isDlc: false) : null,
+                installationToken: installationToken);
 
         StampInstallation(item);
         var proof = StoreInstallationReceipt.Read(item);

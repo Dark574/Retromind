@@ -124,7 +124,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
     // Multipart archive release proofs also contain an observation for each published file.
     internal static long ReservedFamilyBytes(GogPreparedInstallPlan plan) =>
         2048L + plan.Components.Where(part => part.State != GogInstallComponentState.Applied).Sum(part =>
-            1800L + (part.Staging == null ? 0 : 520L * part.Installer!.Parts.Length));
+            1850L + (part.Staging == null ? 0 : 520L * part.Installer!.Parts.Length));
 
     private void VerifyLease()
     {
@@ -177,7 +177,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.PreparedDlcs is not { } dlcs || job is
             { Store: DownloadStore.Gog, Kind: DownloadKind.Update, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
                 PayloadReady: true, PayloadRevision: not null, Revision.Length: 64, StoreGameId: not null,
-                InstallRequested: true, Automatic: false, RepairRequested: false } &&
+                Automatic: false, RepairRequested: false } &&
+            (job.InstallRequested || job.GogPlan is { Version: 2, HasStarted: true }) &&
             dlcs.Consent != Guid.Empty && dlcs.Scope?.IsValid == true && dlcs.Scope.Operation != job.Id &&
             dlcs.Scope.Claims.All(c => c.ProductId != job.StoreGameId)) &&
         (job.PreparedOriginals is not { } prepared || job is

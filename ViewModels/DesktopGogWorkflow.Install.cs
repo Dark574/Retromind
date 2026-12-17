@@ -101,8 +101,8 @@ internal sealed partial class DesktopGogWorkflow
         DownloadSettings? queuedSettings = null,
         GogArchiveInstallAuthorization? queuedArchiveAuthorization = null,
         GogPreparedInstallPlan? installPlan = null, Func<bool>? markPreparedStarted = null,
-        Func<string, GogInstallComponentState, StoreInstallationReceipt?, GogQueuedStagingRelease?, bool>? checkpointComponent = null,
-        Func<bool, bool>? confirmInstallMode = null)
+        GogComponentCheckpoint? checkpointComponent = null,
+        Func<bool, bool, bool>? confirmInstallMode = null)
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
@@ -154,11 +154,11 @@ internal sealed partial class DesktopGogWorkflow
             preferredWindowsInstallerPreference,
             isUpdate: operation == GogInstallOperation.Update,
             installedDlcsToReinstall: installedDlcsToReapply,
-            keepOfflineInstallers: downloadSettings.KeepGogInstallers,
+            keepOfflineInstallers: installPlan?.KeepArchive ?? downloadSettings.KeepGogInstallers,
             hasArchivedInstaller: hasArchivedInstaller,
             allowCleanUpdate: installPlan is { Version: 2 });
         if (queuedPayload != null || installPlan != null)
-            dialogVm.CleanInstall = false;
+            dialogVm.CleanInstall = installPlan?.Clean ?? false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
 
         var dialog = new GogInstallDialogView { DataContext = dialogVm };
@@ -266,7 +266,7 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
         }
 
-        if (family != null && confirmInstallMode?.Invoke(installRequest.CleanInstall) != true)
+        if (family != null && confirmInstallMode?.Invoke(installRequest.CleanInstall, installRequest.KeepOfflineInstallers) != true)
             return stopped;
 
         var destination = await PrepareGogInstallDirectoryAsync(owner, item, installRequest, operation);
@@ -286,6 +286,7 @@ internal sealed partial class DesktopGogWorkflow
 
         var failurePhase = GogInstallationPhase.StoppedBeforeExecution;
         var confirmedResult = stopped;
+        Guid? operationToken = family == null ? null : Guid.NewGuid();
         try
         {
             try
@@ -320,7 +321,10 @@ internal sealed partial class DesktopGogWorkflow
                     progressLogVm.Token,
                     () =>
                     {
-                        if (markPreparedStarted != null && !markPreparedStarted())
+                        var recorded = family == null ? markPreparedStarted?.Invoke() ?? true :
+                            checkpointComponent?.Invoke(storeGameId, GogInstallComponentState.Started,
+                                attempt: new(operationToken!.Value.ToString("N"))) == true;
+                        if (!recorded)
                             throw new IOException(OperationSavePendingMessage());
                         failurePhase = GogInstallationPhase.MayBeIncomplete;
                     }, preparedSource);
@@ -328,6 +332,11 @@ internal sealed partial class DesktopGogWorkflow
                     preparedSource!.Dispose();
                 if (!workflowResult.Success)
                 {
+                    if (family != null && workflowResult.FailureStage != GogInstallerWorkflowFailureStage.Cancelled &&
+                        failurePhase == GogInstallationPhase.MayBeIncomplete)
+                        checkpointComponent?.Invoke(storeGameId, GogInstallComponentState.Failed, problem:
+                            workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Storage
+                                ? GogInstallProblem.Storage : GogInstallProblem.Installer);
                     NotifyPlayAvailabilityChanged();
                     if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.PayloadUnavailable && preparedSource != null)
                     {
@@ -511,7 +520,8 @@ internal sealed partial class DesktopGogWorkflow
                     preparedOperation = null;
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
                     confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation,
-                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue, preparedInstall: installPlan != null);
+                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue, preparedInstall: installPlan != null,
+                    installationToken: operationToken);
                 var installation = StoreInstallationReceipt.Read(item);
                 if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation,
                     ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null,
@@ -559,7 +569,6 @@ internal sealed partial class DesktopGogWorkflow
                             workflowResult.QueuedStagingRelease) != true)
                         return confirmedResult;
 
-                    progressLogVm.EnableCancel();
                     if (!await ApplyPreparedGogDlcsAsync(item, family, installedDlcsToReapply, owner,
                             progressLogVm, downloadSettings, windowsPrefix, destination.IsReferenced,
                             archiveAuthorization, queuedPayload, checkpointComponent))

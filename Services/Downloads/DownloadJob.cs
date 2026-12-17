@@ -33,7 +33,8 @@ internal enum DownloadReason
     ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict,
     GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError,
     GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired,
-    GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial
+    GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial,
+    GogInstallationLimited, GogInstallationUncertain, GogDependencyBlocked, GogRecoveryConflict, GogRecoveredSourceReady
 }
 
 internal sealed record DownloadJob(
@@ -60,6 +61,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null)
 {
+    internal bool HasUnconfirmedGogInstallation => GogPlan?.HasPendingSave == true || PendingInstallation != null && Store == DownloadStore.Gog;
+
     internal bool KeepsPreparedGogSources => GogPlan != null && State != DownloadState.Cancelled &&
         (State != DownloadState.Completed || Reason == DownloadReason.SavePending || PendingInstallation != null);
 
@@ -121,7 +124,13 @@ internal sealed record DownloadExecution(
     Action<DownloadProgress> Progress, Func<bool> BeginInstallation, bool QueueManagesGogStaging = false,
     Func<GogPreparedInstallPlan, bool>? BeginPreparedGogInstallation = null, Func<bool>? MarkPreparedGogStarted = null,
     Func<GogPreparedInstallPlan, bool>? CheckpointGogPlan = null,
-    Func<string, GogInstallComponentState, StoreInstallationReceipt?, GogQueuedStagingRelease?, bool>? CheckpointGogComponent = null,
-    Func<bool, bool>? ConfirmGogInstallMode = null);
+    GogComponentCheckpoint? CheckpointGogComponent = null,
+    Func<bool, bool, bool>? ConfirmGogInstallMode = null);
+
+internal delegate bool GogComponentCheckpoint(string product, GogInstallComponentState state,
+    StoreInstallationReceipt? receipt = null, GogQueuedStagingRelease? release = null,
+    GogInstallProblem problem = GogInstallProblem.None, GogComponentAttempt? attempt = null);
+
+internal sealed record GogComponentAttempt(string Operation, string? Destination = null, string? Previous = null);
 
 internal delegate Task<DownloadOutcome> ExecuteDownloadAsync(DownloadExecution execution, CancellationToken token);

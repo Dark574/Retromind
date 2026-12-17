@@ -65,7 +65,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var completed = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
         var partial = scenario is "failed DLC" or "DLC save pending";
         Assert.Equal(partial ? DownloadState.RepairRequired : DownloadState.Completed, completed.State);
-        Assert.Equal(partial ? DownloadReason.GogInstallationPartial : DownloadReason.None, completed.Reason);
+        Assert.Equal(scenario == "DLC save pending" ? DownloadReason.SavePending :
+            partial ? DownloadReason.GogInstallationPartial : DownloadReason.None, completed.Reason);
         Assert.NotNull(desktop.JobAtDialog);
         var savedRequest = desktop.JobAtDialog!;
         Assert.True(DownloadQueueStore.IsValid(savedRequest));

@@ -400,6 +400,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal bool RemoveFromHistory(Guid id) => _manager.Change(id, DownloadAction.Remove);
         internal bool DiscardRemaining(Guid id) => _manager.Change(id, DownloadAction.DiscardRepair);
         internal bool RetryJob(Guid id) => _manager.Change(id, DownloadAction.Retry);
+        internal bool CanDecideRecovery(GogInstallDecision decision) => DownloadManagerService.CanDecideGogRecovery(CurrentJob, decision);
+        internal bool DecideRecovery(GogInstallDecision decision) => _manager.DecideGogRecovery(CurrentJob.Id, decision);
         internal DownloadJob CurrentJob => Assert.Single(_manager.Snapshot()).Job;
 
         internal static async Task<DesktopSession> StartAsync(TemporaryDirectory temp, AppSettings settings, HttpClient http,

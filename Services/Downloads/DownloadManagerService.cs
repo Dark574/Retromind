@@ -13,7 +13,7 @@ using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
-public sealed class DownloadManagerService
+public sealed partial class DownloadManagerService
 {
     private static readonly TimeSpan BlockedRetryDelay = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan[] ArchiveLeaseRetries = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)];
@@ -282,28 +282,33 @@ public sealed class DownloadManagerService
 
     private DownloadJob ConfirmPendingInstallation(DownloadJob job)
     {
-        if (job is { GogPlan: { Version: 2 } family, State: DownloadState.RepairRequired })
+        if (job is { GogPlan: { Version: 2 } family, State: DownloadState.RepairRequired or DownloadState.Cancelled })
         {
             var confirmed = family;
-            foreach (var component in family.Components.Where(part => part.State == GogInstallComponentState.AppliedPendingSave))
+            foreach (var component in family.Components.Where(part => part.State == GogInstallComponentState.AppliedPendingSave ||
+                         part.State == GogInstallComponentState.Uncertain && part.Operation != null))
             {
                 var matching = component.Product == family.Base.Product
                     ? _publishedInstallations.TryGetValue(job.ItemId, out var game) ? game : null
                     : _publishedDlcs?[job.ItemId].Where(dlc => dlc.StoreGameId == component.Product).Take(2).ToArray()
                         is [var dlc] ? dlc : null;
-                if (matching is { Store: DownloadStore.Gog } && matching.Platform == component.Platform &&
-                    matching.Receipt == component.Completion)
-                    confirmed = confirmed.WithComponent(component with { State = GogInstallComponentState.Applied });
+                if (matching is { Store: DownloadStore.Gog, Receipt: { } proof } &&
+                    matching.StoreGameId == component.Product && matching.Platform == component.Platform &&
+                    (component.Completion == proof || component.Completion == null && component.Operation == proof.Token &&
+                     component.Revision == proof.Revision && proof.PathHash == (component == family.Base
+                         ? family.Target : family.Base.Completion?.PathHash)))
+                    confirmed = confirmed.WithComponent(component with { State = GogInstallComponentState.Applied, Completion = proof });
             }
-            if (confirmed.IsApplied && _publishedInstallations.TryGetValue(job.ItemId, out var savedBase) &&
+            if (job.State != DownloadState.Cancelled && confirmed.IsSettled && _publishedInstallations.TryGetValue(job.ItemId, out var savedBase) &&
                 savedBase.Store == job.Store && savedBase.StoreGameId == job.StoreGameId && savedBase.Platform == job.Platform &&
                 savedBase.Receipt == confirmed.Base.Completion &&
-                confirmed.Dlcs!.All(part => part.State == GogInstallComponentState.Retained ||
+                confirmed.Dlcs!.All(part => part.State is GogInstallComponentState.Retained or GogInstallComponentState.Skipped ||
                     _publishedDlcs?[job.ItemId].Where(dlc => dlc.StoreGameId == part.Product).Take(2).ToArray() is [var savedDlc] &&
                     savedDlc.Platform == part.Platform && savedDlc.Receipt == part.Completion))
-                return ReconcileInstallation(job with { GogPlan = confirmed },
-                    savedBase with { ArchiveGeneration = job.InstalledArchiveGeneration }, librarySaved: true);
+                return FinishGogFamily(job with { GogPlan = confirmed });
             return job with { GogPlan = confirmed,
+                Reason = job.State == DownloadState.RepairRequired && confirmed != family && job.Reason == DownloadReason.SavePending
+                    ? FamilyReason(confirmed) : job.Reason,
                 PendingInstallation = confirmed.Base.State == GogInstallComponentState.Applied ? null : job.PendingInstallation };
         }
         if (job is not
@@ -353,6 +358,10 @@ public sealed class DownloadManagerService
                 PreparedOriginals = job.Revision == installed.Revision ? job.PreparedOriginals?.Confirm(installed) : null,
                 InstalledArchiveGeneration = installed.ArchiveGeneration,
                 PendingInstallation = installed.Receipt,
+                GogPlan = job.GogPlan is { Version: 2, Base.State: GogInstallComponentState.Started } family
+                    ? family.WithComponent(family.Base with { State = GogInstallComponentState.AppliedPendingSave,
+                        Completion = installed.Receipt })
+                    : job.GogPlan,
                 Reason = DownloadReason.SavePending
             });
         }
@@ -360,10 +369,10 @@ public sealed class DownloadManagerService
 
     private static DownloadJob RecoverAppliedInstallation(DownloadJob job)
     {
-        if (job is { State: DownloadState.Installing, GogPlan: { Version: 2 } family })
-            return family.HasStarted
-                ? RestoreRepair(job with { Reason = DownloadReason.GogInstallationPartial })
-                : RestorePendingInstallation(job);
+        if (job.GogPlan is { Version: 2 } family && (job.State == DownloadState.Installing ||
+            family.Decision != GogInstallDecision.None || family.StopAfterCurrent ||
+            family.Components.Any(part => part.State == GogInstallComponentState.Started)))
+            return RecoverGogFamily(job, family);
         if (job is { State: DownloadState.Installing, Reason: DownloadReason.SavePending,
                 PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform } &&
             (job.Kind == DownloadKind.Update || (job.ArchiveInstallConsent != null || job.PreparedOriginals != null || job.GogPlan != null) &&
@@ -415,7 +424,7 @@ public sealed class DownloadManagerService
 
     private static bool CanReconcileInstallation(DownloadJob job, InstalledGameVersion installed)
     {
-        if (job.Kind != DownloadKind.Update || IsHistory(job.State) ||
+        if (job.Kind != DownloadKind.Update || IsHistory(job.State) || job.GogPlan is { Version: 2, HasStarted: true } ||
             job.Store == DownloadStore.Itch && installed.Receipt?.Token != job.Id.ToString("N") ||
             job.ItemId != installed.ItemId || job.Store != installed.Store ||
             (job.Platform ?? installed.PreviousPlatform ?? installed.Platform) != installed.Platform ||
@@ -788,6 +797,9 @@ public sealed class DownloadManagerService
     {
         if (action == DownloadAction.Install)
             return RequestInstallation(id);
+        if (action == DownloadAction.DiscardRepair && Snapshot().Any(row =>
+                row.Job.Id == id && row.Job.GogPlan is { Version: 2, HasStarted: true }))
+            return DecideGogRecovery(id, GogInstallDecision.Abandon);
         lock (_gate)
         {
             if (_stopping || _persistenceFailed ||
@@ -798,6 +810,8 @@ public sealed class DownloadManagerService
                 return false;
             var job = _jobs[index];
             if (job.ItchCommitStarted && action is DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)
+                return false;
+            if (job.GogPlan is { Version: 2, HasStarted: true } && action is DownloadAction.Retry or DownloadAction.Repair)
                 return false;
             if (_active is { } active && active.Id == id)
             {
@@ -1286,9 +1300,9 @@ public sealed class DownloadManagerService
             BeginPreparedGogInstallation: plan => BeginInstallation(active, job, cancellation.Token, plan),
             MarkPreparedGogStarted: () => MarkPreparedGogStarted(active),
             CheckpointGogPlan: plan => CheckpointGogPlan(active, plan),
-            CheckpointGogComponent: (product, state, receipt, release) =>
-                CheckpointGogComponent(active, product, state, receipt, release),
-            ConfirmGogInstallMode: clean => ConfirmGogInstallMode(active, clean));
+            CheckpointGogComponent: (product, state, receipt, release, problem, attempt) =>
+                CheckpointGogComponent(active, product, state, receipt, release, problem, attempt),
+            ConfirmGogInstallMode: (clean, keep) => ConfirmGogInstallMode(active, clean, keep));
         bool stoppedBeforeExecution;
         lock (_gate)
         {
@@ -1359,7 +1373,10 @@ public sealed class DownloadManagerService
             if (job.Store == DownloadStore.Gog && outcome.GogRecoveryAttempt is { } recoveryAttempt)
                 finished = finished with { GogRecoveryAttempt = recoveryAttempt };
 
-            if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
+            if (finished.GogPlan is { Version: 2 } family && (family.HasStarted || family.StopAfterCurrent ||
+                family.Decision != GogInstallDecision.None))
+                finished = SettleGogFamilyExecution(finished, family, outcome, installationDeferred, active.InterruptedJob != null);
+            else if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
                 active.InterruptedJob == null && applied.ItemId == job.ItemId && applied.Store == job.Store &&
                 (job.StoreGameId == null || job.StoreGameId == applied.StoreGameId) &&
                 (job.Platform == null || job.Platform == applied.Platform))
@@ -1397,7 +1414,7 @@ public sealed class DownloadManagerService
                  finished.State != DownloadState.Completed && (!finished.InstallRequested ||
                     finished.State is DownloadState.Failed or DownloadState.Cancelled or DownloadState.RepairRequired)))
                 finished = finished with { PreparedOriginals = null };
-            if (finished.PreparedDlcs != null && (!finished.InstallRequested ||
+            if (finished.PreparedDlcs != null && finished.GogPlan is not { Version: 2, HasStarted: true } && (!finished.InstallRequested ||
                 finished.State is DownloadState.Completed or DownloadState.Failed or DownloadState.Cancelled or DownloadState.RepairRequired))
                 finished = finished with { PreparedDlcs = null };
             if (job.Itch?.Replacement != null)
@@ -1550,23 +1567,27 @@ public sealed class DownloadManagerService
             var next = job with { GogPlan = plan, StoreGameId = plan.Base.Product, Platform = plan.Base.Platform,
                 Revision = plan.Base.Revision, PayloadRevision = plan.Base.Payload, PayloadReady = true,
                 GogRecoveryAttempt = plan.Base.Staging?.Attempt ?? job.GogRecoveryAttempt };
+            if (job.GogPlan is { StopAfterCurrent: true })
+                return false;
             return plan.IsValidFor(next) && Update(next);
         }
     }
 
-    private bool ConfirmGogInstallMode(ActiveJob active, bool clean)
+    private bool ConfirmGogInstallMode(ActiveJob active, bool clean, bool keepArchive)
     {
         lock (_gate)
         {
             if (_active != active || _persistenceFailed ||
                 _jobs.Find(job => job.Id == active.Id) is not { State: DownloadState.Installing, GogPlan: { Version: 2 } plan } job)
                 return false;
-            return plan.Clean is { } recorded ? recorded == clean : Update(job with { GogPlan = plan with { Clean = clean } });
+            return plan.Clean is { } recorded
+                ? recorded == clean && (plan.KeepArchive == null || plan.KeepArchive == keepArchive)
+                : Update(job with { GogPlan = plan with { Clean = clean, KeepArchive = keepArchive } });
         }
     }
 
     private bool CheckpointGogComponent(ActiveJob active, string product, GogInstallComponentState state,
-        StoreInstallationReceipt? receipt, GogQueuedStagingRelease? release)
+        StoreInstallationReceipt? receipt, GogQueuedStagingRelease? release, GogInstallProblem problem, GogComponentAttempt? attempt)
     {
         lock (_gate)
         {
@@ -1574,7 +1595,14 @@ public sealed class DownloadManagerService
                 _jobs.Find(job => job.Id == active.Id) is not { State: DownloadState.Installing, GogPlan: { Version: 2 } plan } job ||
                 plan.Components.FirstOrDefault(part => part.Product == product) is not { } component)
                 return false;
-            var changed = component with { State = state, Completion = receipt };
+            if (state == GogInstallComponentState.Failed && plan.StopAfterCurrent && component.State != GogInstallComponentState.Started ||
+                state == GogInstallComponentState.Started && (plan.StopAfterCurrent ||
+                component.State is not (GogInstallComponentState.Ready or GogInstallComponentState.Failed or GogInstallComponentState.Blocked) ||
+                product != plan.Base.Product && (!plan.Base.IsSatisfied || plan.DependencyProblem(component) != GogInstallProblem.None)))
+                return false;
+            var changed = component with { State = state, Completion = receipt, Problem = problem,
+                Operation = attempt?.Operation ?? component.Operation, Destination = attempt?.Destination ?? component.Destination,
+                Previous = attempt?.Previous ?? component.Previous };
             return changed.IsValid && Update(job with { GogPlan = plan.WithComponent(changed) }, release);
         }
     }
@@ -1690,8 +1718,15 @@ public sealed class DownloadManagerService
 
     private static bool SourcesReleased(IReadOnlyCollection<DownloadJob> before, IReadOnlyCollection<DownloadJob> after)
     {
-        var old = before.Where(job => job.KeepsPreparedGogSources).Select(job => job.Id).ToHashSet();
-        return old.Count != 0 && !old.IsSubsetOf(after.Where(job => job.KeepsPreparedGogSources).Select(job => job.Id));
+        var old = BoundArchiveSources(before);
+        if (old.Count != 0 && !old.IsSubsetOf(BoundArchiveSources(after)))
+            return true;
+        var remaining = after.Where(job => job.KeepsPreparedGogSources).Select(job => job.Id).ToHashSet();
+        return before.Any(job => job.KeepsPreparedGogSources && !remaining.Contains(job.Id));
+
+        static HashSet<GogPreparedArchiveSource> BoundArchiveSources(IEnumerable<DownloadJob> jobs) =>
+            jobs.Where(job => job.KeepsPreparedGogSources).SelectMany(job => job.GogPlan!.Components)
+                .Select(part => part.Archive).OfType<GogPreparedArchiveSource>().ToHashSet();
     }
 
     private bool Persist(List<DownloadJob> jobs, bool isPaused, IReadOnlyList<DownloadJob>? completions = null,
@@ -1792,19 +1827,21 @@ public sealed class DownloadManagerService
     internal static bool CanRetryCancelledInstaller(DownloadJob job) => job is
     {
         State: DownloadState.Cancelled, Store: DownloadStore.Gog, PayloadReady: true, PayloadRevision: not null
-    };
+    } && (job.GogPlan is not { Version: 2 } plan || !plan.HasStarted &&
+        plan.Components.All(part => part.State != GogInstallComponentState.Cancelled));
 
     internal static bool NeedsArchiveRetryApproval(DownloadJob job, GogArchiveTarget current) =>
         job is { Store: DownloadStore.Gog, State: DownloadState.Failed, Reason: DownloadReason.ArchiveTargetChanged,
             ArchiveTarget: { } queued } && queued != current;
 
     private static bool CanRunDuringQueuePause(DownloadJob job) =>
-        job.InstallRequested && !job.Automatic && HasPreparedGogInstaller(job);
+        job.InstallRequested && !job.Automatic && (HasPreparedGogInstaller(job) ||
+            job.GogPlan?.Decision is GogInstallDecision.Continue or GogInstallDecision.Retry or GogInstallDecision.Save);
 
     private static bool IsWaiting(DownloadState state) =>
         state is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace or DownloadState.WaitingForGame;
     private static bool CanRemoveHistory(DownloadJob job) => IsHistory(job.State) && !job.KeepsPreparedGogSources &&
-        !job.HasUnconfirmedItchInstallation && !job.ItchCommitStarted;
+        !job.HasUnconfirmedItchInstallation && !job.HasUnconfirmedGogInstallation && !job.ItchCommitStarted;
 
     private static bool IsHistory(DownloadState state) =>
         state is DownloadState.Completed or DownloadState.Cancelled;
@@ -1814,6 +1851,9 @@ public sealed class DownloadManagerService
 
     private static DownloadJob CancelJob(DownloadJob job)
     {
+        if (job.GogPlan is { Version: 2, Decision: GogInstallDecision.Redownload } plan)
+            return RestoreRepair(job with { GogPlan = plan with { Decision = GogInstallDecision.None },
+                Reason = FamilyReason(plan) });
         if (job.RepairRequested)
             return RestoreRepair(job);
         if (job.InstallRequested && job.State != DownloadState.InstallationPending)
@@ -1828,7 +1868,8 @@ public sealed class DownloadManagerService
 
     private static DownloadJob RestoreRepair(DownloadJob job) => job with
     {
-        State = DownloadState.RepairRequired, PreparedOriginals = null, PreparedDlcs = null,
+        State = DownloadState.RepairRequired, PreparedOriginals = null,
+        PreparedDlcs = job.GogPlan is { Version: 2, HasStarted: true } ? job.PreparedDlcs : null,
         Reason = job.Reason == DownloadReason.None ? DownloadReason.InstallInterrupted : job.Reason,
         OverrideWindow = false, InstallRequested = false, RepairRequested = false
     };

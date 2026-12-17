@@ -45,7 +45,7 @@ internal sealed partial class DesktopDownloadWorkflow
                 await gog.RetryCompletedArchiveAsync(dialog, manager, job, matching is [var item] ? item : null);
                 if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
                     archive.ArchiveMetadataChanged();
-            });
+            }, confirmGogRecovery: message => DesktopDialogs.ShowConfirmAsync(dialog, message, preferCancel: true));
         dialog.DataContext = viewModel;
         _downloadWindow = dialog;
         dialog.Closed += (_, _) =>

@@ -5149,7 +5149,7 @@ Zielordner
   <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>Für diesen GOG-Auftrag fehlt eine vollständige lokale Installerbeschreibung. Wähle „Erneut versuchen“, um den Auftrag erneut vorzubereiten.</value></data>
   <data name="Downloads.Reason.GogDlcInstallerUnavailable" xml:space="preserve"><value>Für einen installierten Zusatzinhalt fehlt ein überprüfbarer Installer für dieses Spiel, diese Plattform und diese Sprache. Die Installation wurde nicht begonnen.</value></data>
   <data name="Downloads.Reason.GogPreparationCapacity" xml:space="preserve"><value>Die Warteschlange hat keinen Platz für alle Installerverweise und Installationsnachweise. Entferne abgeschlossene Aufträge und wähle „Erneut versuchen“.</value></data>
-  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Einige Bestandteile wurden nicht abgeschlossen. Bestätigte Installationen bleiben erhalten. Prüfe das Installationsprotokoll, bevor du den verbleibenden Auftrag verwirfst.</value></data>
+  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Einige Bestandteile wurden nicht abgeschlossen. Bestätigte Installationen bleiben erhalten. Prüfe die Liste der Bestandteile und wähle, wie du fortfahren möchtest.</value></data>
   <data name="Downloads.Gog.FamilyReadyOffline" xml:space="preserve"><value>Spiel und Zusatzinhalte offline vorbereitet</value></data>
   <data name="Downloads.Gog.FamilyPartial" xml:space="preserve"><value>Installation teilweise abgeschlossen</value></data>
   <data name="Downloads.Gog.CheckPreparation" xml:space="preserve"><value>Installationsquellen prüfen</value></data>
@@ -5160,4 +5160,47 @@ Zielordner
   <data name="Gog.Install.BaseCompleted" xml:space="preserve"><value>Hauptspiel installiert. Vorbereitete Zusatzinhalte werden installiert …</value></data>
   <data name="Gog.Install.FamilySpaceWarning" xml:space="preserve"><value>Das Spiel und alle Zusatzinhalte benötigen möglicherweise mindestens {0}. Im Installationsordner sind {1} verfügbar. Fortfahren?</value></data>
   <data name="Downloads.Reason.GogPreparedScopeChanged" xml:space="preserve"><value>Der Installationsumfang hat sich geändert. Bereite das Update erneut vor, damit die installierten Zusatzinhalte berücksichtigt werden.</value></data>
+  <data name="Downloads.Gog.Limited" xml:space="preserve"><value>Mit Einschränkungen abgeschlossen</value></data>
+  <data name="Downloads.Gog.Uncertain" xml:space="preserve"><value>Installation muss geprüft werden</value></data>
+  <data name="Downloads.Gog.SaveRequired" xml:space="preserve"><value>Installation muss gespeichert werden</value></data>
+  <data name="Downloads.Gog.StopAfterCurrent" xml:space="preserve"><value>Das Update endet, sobald der laufende Installer fertig ist.</value></data>
+  <data name="Downloads.Gog.PendingSaveHint" xml:space="preserve"><value>Speichere das vorliegende Installationsergebnis, bevor du fortfährst.</value></data>
+  <data name="Downloads.Gog.UncertainHint" xml:space="preserve"><value>Der Installer wurde gestartet. Sein Ergebnis ist unklar. Prüfe die Installation. Bei Bedarf kannst du dieses Update beenden und die Reparaturfunktionen des Spiels verwenden.</value></data>
+  <data name="Downloads.Gog.Continue" xml:space="preserve"><value>Installation fortsetzen</value></data>
+  <data name="Downloads.Gog.RetryLocal" xml:space="preserve"><value>Mit lokalem Installer erneut versuchen</value></data>
+  <data name="Downloads.Gog.Redownload" xml:space="preserve"><value>Installer erneut herunterladen</value></data>
+  <data name="Downloads.Gog.Skip" xml:space="preserve"><value>DLC überspringen</value></data>
+  <data name="Downloads.Gog.End" xml:space="preserve"><value>Verbleibende Installation abbrechen</value></data>
+  <data name="Downloads.Gog.Save" xml:space="preserve"><value>Installationsergebnis speichern</value></data>
+  <data name="Downloads.Gog.ReleaseBlocked" xml:space="preserve"><value>Blockierte DLCs auslassen</value></data>
+  <data name="Downloads.Gog.ComponentDetails" xml:space="preserve"><value>Installationsbestandteile</value></data>
+  <data name="Downloads.Gog.Version" xml:space="preserve"><value>Hauptspielversion {0}</value></data>
+  <data name="Downloads.Gog.Revision" xml:space="preserve"><value>Revision des Hauptspiels {0}</value></data>
+  <data name="Downloads.Gog.MainGame" xml:space="preserve"><value>Hauptspiel</value></data>
+  <data name="Downloads.Gog.ConfirmSkip" xml:space="preserve"><value>„{0}“ überspringen? Der fehlgeschlagene Installer könnte Dateien verändert haben. Spielstände können von diesem DLC abhängen.</value></data>
+  <data name="Downloads.Gog.ConfirmRedownload" xml:space="preserve"><value>Den ursprünglich vorbereiteten Installer für „{0}“ erneut von GOG laden? Eine andere Revision erfordert eine neue Updateplanung.</value></data>
+  <data name="Downloads.Gog.ConfirmRetry" xml:space="preserve"><value>Den lokalen Installer für „{0}“ erneut ausführen? Der vorige Versuch könnte Dateien verändert haben.</value></data>
+  <data name="Downloads.Gog.ConfirmEnd" xml:space="preserve"><value>Die verbleibende Installation abbrechen? Bestätigte Installationen und bisherige Dateiänderungen bleiben erhalten. Ein laufender Installer wird zuerst beendet.</value></data>
+  <data name="Downloads.Gog.ConfirmReleaseBlocked" xml:space="preserve"><value>Die unten aufgeführten blockierten DLCs auslassen? Sie könnten dann im Spiel fehlen. Spielstände können von diesen DLCs abhängen.</value></data>
+  <data name="Downloads.Gog.Status.Ready" xml:space="preserve"><value>Vorbereitet · ausstehend</value></data>
+  <data name="Downloads.Gog.Status.Started" xml:space="preserve"><value>Installer läuft</value></data>
+  <data name="Downloads.Gog.Status.Applied" xml:space="preserve"><value>Installiert und gespeichert</value></data>
+  <data name="Downloads.Gog.Status.AppliedPendingSave" xml:space="preserve"><value>Installiert · Speicherung ausstehend</value></data>
+  <data name="Downloads.Gog.Status.Failed" xml:space="preserve"><value>Installation fehlgeschlagen</value></data>
+  <data name="Downloads.Gog.Status.Uncertain" xml:space="preserve"><value>Installationsergebnis unklar</value></data>
+  <data name="Downloads.Gog.Status.Skipped" xml:space="preserve"><value>Auf Wunsch übersprungen</value></data>
+  <data name="Downloads.Gog.Status.Blocked" xml:space="preserve"><value>Blockiert</value></data>
+  <data name="Downloads.Gog.Status.Cancelled" xml:space="preserve"><value>Abgebrochen</value></data>
+  <data name="Downloads.Gog.Status.Retained" xml:space="preserve"><value>Unverändert beibehalten</value></data>
+  <data name="Downloads.Gog.Status.Pending" xml:space="preserve"><value>Vorbereitung ausstehend</value></data>
+  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>Der Installer ist fehlgeschlagen. Einzelheiten stehen im Installationsprotokoll.</value></data>
+  <data name="Downloads.Gog.ComponentPrerequisite" xml:space="preserve"><value>Ein erforderlicher DLC wurde noch nicht erfolgreich installiert.</value></data>
+  <data name="Downloads.Gog.ComponentUnverifiedDependency" xml:space="preserve"><value>Die Kompatibilität dieses DLCs ohne den übersprungenen DLC ist ungeklärt.</value></data>
+  <data name="Downloads.Gog.ComponentUserSkipped" xml:space="preserve"><value>Nach einem Installationsfehler oder Abbruch auf Wunsch ausgelassen.</value></data>
+  <data name="Downloads.Gog.ComponentReleased" xml:space="preserve"><value>Wegen einer fehlenden Voraussetzung auf Wunsch ausgelassen.</value></data>
+  <data name="Downloads.Reason.GogInstallationLimited" xml:space="preserve"><value>Das Update ist mit den aufgeführten Ausnahmen abgeschlossen.</value></data>
+  <data name="Downloads.Reason.GogInstallationUncertain" xml:space="preserve"><value>Das Ergebnis eines gestarteten Installers muss geprüft werden.</value></data>
+  <data name="Downloads.Reason.GogDependencyBlocked" xml:space="preserve"><value>Prüfe die Voraussetzungen der verbleibenden DLCs.</value></data>
+  <data name="Downloads.Reason.GogRecoveryConflict" xml:space="preserve"><value>Die gespeicherte Installation oder ihr Ziel hat sich geändert. Prüfe das Spiel in der Bibliothek.</value></data>
+  <data name="Downloads.Reason.GogRecoveredSourceReady" xml:space="preserve"><value>Der erneut geladene Installer wurde geprüft. Du kannst lokal fortfahren.</value></data>
 </root>

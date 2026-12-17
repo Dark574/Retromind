@@ -63,10 +63,11 @@ internal sealed partial class DesktopGogWorkflow
         IReadOnlyList<GogDlcInstallationState> previous, Window owner, ProcessLogViewModel log, DownloadSettings settings,
         PrefixResolution? prefix, Func<string, Task<bool>> isReferenced, GogArchiveInstallAuthorization? authorization,
         QueuedGogPayload? queuedPayload,
-        Func<string, GogInstallComponentState, StoreInstallationReceipt?, GogQueuedStagingRelease?, bool> checkpoint)
+        GogComponentCheckpoint checkpoint)
     {
         var platform = plan.Base.Platform == "linux" ? GogInstallPlatform.Linux : GogInstallPlatform.Windows;
-        var entries = plan.Dlcs!.Where(part => part.State != GogInstallComponentState.Retained)
+        var executable = plan.ExecutionOrder();
+        var entries = executable
             .Select(part => new GogDlcCatalogEntry(new GogDlcCatalogItem(part.Product, part.Title ?? part.Product, [platform]),
                 T("Gog.Install.PlatformLinux", "Linux"), T("Gog.Install.PlatformWindows", "Windows"),
                 T("Gog.Dlc.NoSeparateInstaller", "No separate installer"), T("Gog.Dlc.UpToDate", "Up to date"),
@@ -78,6 +79,15 @@ internal sealed partial class DesktopGogWorkflow
             preparedDlcs: queuedPayload?.Dlcs, localPlan: plan, queueJob: queuedPayload?.Job, checkpointComponent: checkpoint);
         var complete = entries.All(entry => result.InstalledProductIds.Contains(entry.ProductId)) &&
             !Workspace.StorePersistence.IsDlcSavePending(item);
+        if (complete)
+        {
+            foreach (var part in executable)
+                plan = plan.WithComponent(part with { State = GogInstallComponentState.Applied });
+            plan = plan.SettleBlocked();
+            foreach (var part in plan.Dlcs!.Where(part => part.State == GogInstallComponentState.Blocked))
+                checkpoint(part.Product, part.State, problem: part.Problem);
+            complete = plan.Dlcs!.All(part => part.IsSatisfied || part.State == GogInstallComponentState.Skipped);
+        }
         SetGogDlcUpdateAvailability(item, !complete);
         return await Workspace.SaveStoreMetadata() && complete;
     }

@@ -240,16 +240,41 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
                     Completion = new(Guid.NewGuid().ToString("N"), component.Revision, digest) };
         }
 
-        var sample = new[] { prototype, Family(1, 3), Family(2, 32, partial: true), Family(3, 32, applied: true) };
+        DownloadJob RecoveryFamily(int index, int count, DownloadState state)
+        {
+            var job = Family(index, count, applied: true);
+            var plan = job.GogPlan!;
+            var parts = plan.Dlcs!.Select((part, number) => part with
+            {
+                State = state == DownloadState.Cancelled && number % 4 == 3 ? GogInstallComponentState.Cancelled :
+                    number % 4 == 0 ? GogInstallComponentState.Applied : number % 4 == 1
+                    ? GogInstallComponentState.Failed : number % 4 == 2 ? GogInstallComponentState.Skipped :
+                      GogInstallComponentState.AppliedPendingSave,
+                Completion = number % 4 == 0 || state != DownloadState.Cancelled && number % 4 == 3 ? part.Completion : null,
+                Operation = number % 4 == 0 || state != DownloadState.Cancelled && number % 4 == 3
+                    ? part.Completion!.Token : Guid.NewGuid().ToString("N"),
+                Destination = digest, Previous = digest,
+                Problem = number % 4 == 1 ? GogInstallProblem.Installer :
+                    number % 4 == 2 ? GogInstallProblem.UserSkipped : GogInstallProblem.None,
+                Requires = number % 4 == 0 ? [] : [plan.Dlcs![number - number % 4].Product]
+            }).ToArray();
+            return job with { State = state, PendingInstallation = null,
+                Reason = state == DownloadState.Cancelled ? DownloadReason.None : DownloadReason.SavePending,
+                GogPlan = plan with { Base = plan.Base with { State = GogInstallComponentState.Applied }, Dlcs = parts } };
+        }
+
+        var sample = new[] { prototype, Family(1, 3), Family(2, 32, partial: true), Family(3, 32, applied: true),
+            RecoveryFamily(4, 32, DownloadState.RepairRequired), RecoveryFamily(5, 32, DownloadState.Cancelled) };
         Assert.All(sample, job => Assert.True(DownloadQueueStore.IsValid(job)));
         foreach (var job in sample)
         {
             queue.Save([job]);
-            Console.WriteLine($"E7b.3 queue parts={job.GogPlan!.Components.Count()} state={job.State} " +
+            Console.WriteLine($"E7b.4 queue parts={job.GogPlan!.Components.Count()} state={job.State} " +
                 $"bytes={new FileInfo(path).Length} reserve={(job.GogPlan.Version == 2 ? DownloadQueueStore.ReservedFamilyBytes(job.GogPlan) : 0)}");
         }
         var mixed = Enumerable.Range(0, 1000).Select(index => index switch
         {
+            < 2 => RecoveryFamily(index, 32, index == 0 ? DownloadState.Cancelled : DownloadState.RepairRequired),
             < 4 => Family(index, 32, partial: index % 2 == 0),
             < 39 => Family(index, 3, applied: index % 11 == 0),
             < 420 => prototype with { Id = Guid.NewGuid(), ItemId = "simple" + index },
@@ -261,8 +286,9 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             { JobId = Guid.NewGuid(), Attempt = attempt }).ToArray();
         queue.Save(mixed, pendingGogStaging: releases);
         var saved = File.ReadAllBytes(path);
-        Console.WriteLine($"E7b.3 queue jobs={mixed.Length} releases={releases.Length} bytes={saved.Length} reserve=" +
-            mixed.Where(job => job.GogPlan is { Version: 2 }).Sum(job => DownloadQueueStore.ReservedFamilyBytes(job.GogPlan!)));
+        Console.WriteLine($"E7b.4 queue jobs={mixed.Length} releases={releases.Length} bytes={saved.Length} reserve=" +
+            mixed.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { Version: 2 })
+                .Sum(job => DownloadQueueStore.ReservedFamilyBytes(job.GogPlan!)));
         Assert.Throws<GogQueueCapacityException>(() => queue.Save(Enumerable.Range(0, 1000).Select(index => Family(index, 32)).ToArray()));
         Assert.Equal(saved, File.ReadAllBytes(path));
         queue.Dispose();

@@ -70,7 +70,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             if (!direct)
             {
                 Assert.Equal(secondDlcSaved ? DownloadState.Completed : DownloadState.RepairRequired, desktop.CurrentJob.State);
-                Assert.Equal(secondDlcSaved ? DownloadReason.None : DownloadReason.GogInstallationPartial, desktop.CurrentJob.Reason);
+                Assert.Equal(secondDlcSaved ? DownloadReason.None : firstDlcSaved ? DownloadReason.GogInstallationPartial :
+                    DownloadReason.SavePending, desktop.CurrentJob.Reason);
                 Assert.True(secondDlcSaved ? desktop.RemoveFromHistory(desktop.CurrentJob.Id) : desktop.DiscardRemaining(desktop.CurrentJob.Id));
             }
             replay = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;

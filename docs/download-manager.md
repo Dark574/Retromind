@@ -44,9 +44,13 @@ the installers for the game and its installed add-ons. The same row shows how ma
 are ready and, during download, the transfer for the current component. Retromind can use the
 verified archive or staging after a restart. Reconnect an unavailable archive and select **Install** again,
 or confirm **Retry** to prepare the package online. The selected installer and its runtime may still
-need external services. If an add-on fails to install, the row shows the partial result and retains the
-confirmed installations. Discarding the remaining work leaves those installations in place. Starting a
-new download or an Epic update requires resuming the queue.
+need external services. If an installation stops, expand **Installation components** for the saved
+result of each component. Retry a failed component from its local installer, or explicitly download a
+fresh copy of the same revision. A different offer requires a new plan. A save failure has a separate
+action that saves an already applied result. A running installer can finish before the update ends.
+Confirmed components stay installed and a resumed clean update continues from its saved main game.
+Skip applies to DLCs and may leave dependent or unverified add-ons blocked. The history records deliberate
+omissions and cancelled work. Starting an ordinary new download or an Epic update requires resuming the queue.
 
 Excluding a game from automatic updates pauses its queued or active automatic download.
 Removing the exclusion resumes jobs paused for this reason and queues any known update that

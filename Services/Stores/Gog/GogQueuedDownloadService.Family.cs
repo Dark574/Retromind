@@ -12,7 +12,7 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogQueuedInstallScope(string Identity, string Target, IReadOnlyList<GogQueuedDlc> Dlcs);
 
-internal sealed record GogQueuedDlc(string Product, string Title);
+internal sealed record GogQueuedDlc(string Product, string Title, string Previous);
 
 public sealed partial class GogQueuedDownloadService
 {
@@ -46,9 +46,11 @@ public sealed partial class GogQueuedDownloadService
                 language = ReadPreparedPackage(plan.Base)?.Language;
             }
             var current = plan!;
-            var pending = scope.Dlcs.Select(dlc => current.Dlcs?.FirstOrDefault(component => component.Product == dlc.Product)
-                ?? new GogPreparedInstallComponent(dlc.Product, current.Base.Platform, "", "",
-                    State: GogInstallComponentState.Pending, Parent: product, Title: dlc.Title)).ToArray();
+            var pending = scope.Dlcs.Select(dlc =>
+                (current.Dlcs?.FirstOrDefault(component => component.Product == dlc.Product)
+                 ?? new GogPreparedInstallComponent(dlc.Product, current.Base.Platform, "", "",
+                     State: GogInstallComponentState.Pending, Parent: product))
+                with { Title = dlc.Title, Previous = dlc.Previous }).ToArray();
             if (pending.Length is 0 or > 256 || string.IsNullOrWhiteSpace(language))
                 return Result(DownloadState.Failed, DownloadReason.GogDlcInstallerUnavailable);
 
@@ -94,7 +96,7 @@ public sealed partial class GogQueuedDownloadService
                 if (result.GogPlan?.Base is not { } prepared)
                     return Result(result.State, result.Reason, result.RetryAt);
 
-                var next = plan.WithComponent(prepared with { Parent = product, Title = component.Title });
+                var next = plan.WithComponent(prepared with { Parent = product, Title = component.Title, Previous = component.Previous });
                 if (!Checkpoint(next))
                     return Result(DownloadState.Failed, DownloadReason.GogPreparationCapacity);
                 plan = next;

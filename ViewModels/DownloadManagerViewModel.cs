@@ -14,7 +14,7 @@ using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
-public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
+public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposable
 {
     private readonly DownloadManagerService _manager;
     private readonly Func<string, string?> _title;
@@ -31,7 +31,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Func<DownloadStore?> selectedStore, Func<MediaItem, bool> isExcluded, Action<MediaItem, bool> setExcluded,
         Func<string, Task<bool>> confirm, Action? showGameArchive = null, Action? showUpdates = null,
         Func<DownloadJob, IReadOnlyCollection<string>>? reapplyProducts = null, Func<bool>? selectedItchInstallation = null,
-        Func<DownloadJob, Task>? retryGogArchive = null)
+        Func<DownloadJob, Task>? retryGogArchive = null, Func<string, Task<bool>>? confirmGogRecovery = null)
     {
         _manager = manager;
         _title = title;
@@ -77,9 +77,12 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             DownloadState.WaitingForGame, DownloadState.WaitingForSpace);
         Remove = new AsyncRelayCommand(() => RemoveAsync(confirm),
             () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Remove) &&
-                  !selected.Job.HasUnconfirmedItchInstallation &&
+                  !selected.Job.HasUnconfirmedItchInstallation && !selected.Job.HasUnconfirmedGogInstallation &&
                   (selected.Job.State != DownloadState.Completed || !selected.Job.KeepsPreparedGogSources) &&
-                selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
+                  (selected.Job.State != DownloadState.Cancelled || !selected.Job.KeepsPreparedGogSources) &&
+                  (selected.Job.State != DownloadState.RepairRequired || selected.Job.GogPlan is not { Version: 2, HasStarted: true }) &&
+                  selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
+        InitializeGogRecoveryCommands(confirmGogRecovery ?? confirm);
         _manager.Changed += OnQueueChanged;
         Refresh();
     }
@@ -154,7 +157,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
     public IRelayCommand Repair { get; }
     public IAsyncRelayCommand Remove { get; }
 
-    private bool CanRetry() => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Retry) &&
+    private bool CanRetry() => !QueueUnavailable && Selected is { } selected &&
+        selected.Job.GogPlan is not { Version: 2, HasStarted: true } && MayChange(selected.Job, DownloadAction.Retry) &&
         (selected.Job.State is DownloadState.Failed or DownloadState.WaitingForSpace or DownloadState.WaitingForGame ||
             selected.Job is { State: DownloadState.InstallationPending, Reason: DownloadReason.GogPreparedScopeChanged } ||
             selected.Job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
@@ -216,6 +220,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   (action is not (DownloadAction.Start or DownloadAction.Repair) ||
                    !_manager.IsQueuePaused && !IsPausedForGameplay) &&
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
+                  (action != DownloadAction.Cancel || selected.Job.GogPlan?.Decision == GogInstallDecision.Redownload ||
+                   selected.Job.GogPlan is not { Version: 2, HasStarted: true }) &&
                   MayChange(selected.Job, action) &&
                   allowed.Contains(selected.Job.State));
 
@@ -291,6 +297,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(InterruptionCompletionHint));
         OnPropertyChanged(nameof(InstallOrRepairHint));
         OnPropertyChanged(nameof(ShowGogArchiveRetry));
+        RefreshGogRecovery();
         foreach (var command in new[] { Start, Pause, Resume, Cancel, Retry, RetryGogArchive, Earlier, Later, Install, Repair, Remove,
                      AddUpdate, AddWindowsInstaller, AddLinuxInstaller, ToggleQueuePause })
             command.NotifyCanExecuteChanged();
@@ -366,6 +373,14 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                 : T("Downloads.Update", "Update");
         public string Status => Job switch
         {
+            { State: DownloadState.Completed, Reason: DownloadReason.GogInstallationLimited } =>
+                T("Downloads.Gog.Limited", "Completed with exceptions"),
+            { Reason: DownloadReason.GogInstallationUncertain } =>
+                T("Downloads.Gog.Uncertain", "Installation needs review"),
+            { State: DownloadState.RepairRequired, Reason: DownloadReason.SavePending } =>
+                T("Downloads.Gog.SaveRequired", "Installation needs saving"),
+            { State: DownloadState.RepairRequired, GogPlan: { HasSavedWork: true } } =>
+                T("Downloads.Gog.FamilyPartial", "Installation partially completed"),
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
                 State: DownloadState.Completed, Reason: DownloadReason.None, GogArchivePendingAfterInstall: false } =>
                 T("Downloads.Gog.Archived", "Archived"),
@@ -446,8 +461,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             {
                 if (Job.GogPlan is not { Version: 2, Dlcs: { } dlcs } plan)
                     return null;
-                var applying = Job.State is DownloadState.Installing or DownloadState.Completed ||
-                    Job.Reason == DownloadReason.GogInstallationPartial;
+                var applying = plan.HasStarted ||
+                    Job.State is DownloadState.Installing or DownloadState.RepairRequired or DownloadState.Completed or DownloadState.Cancelled;
                 var count = applying ? plan.Components.Count(part => part.State is GogInstallComponentState.Applied
                     or GogInstallComponentState.Retained) : plan.Components.Count(part => part.State != GogInstallComponentState.Pending);
                 var format = applying

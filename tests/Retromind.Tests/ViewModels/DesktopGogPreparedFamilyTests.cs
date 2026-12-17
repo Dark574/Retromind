@@ -32,6 +32,24 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("modified")]
     [InlineData("scope")]
     [InlineData("installer-failed")]
+    [InlineData("recover-local")]
+    [InlineData("recover-restart")]
+    [InlineData("recover-clean")]
+    [InlineData("recover-redownload")]
+    [InlineData("recover-offer")]
+    [InlineData("recover-transfer")]
+    [InlineData("recover-skip")]
+    [InlineData("recover-dependent")]
+    [InlineData("recover-abort")]
+    [InlineData("recover-repeat")]
+    [InlineData("recover-base")]
+    [InlineData("recover-save")]
+    [InlineData("recover-save-restart")]
+    [InlineData("recover-uncertain")]
+    [InlineData("recover-stop-active")]
+    [InlineData("recover-source-missing")]
+    [InlineData("recover-two-failures")]
+    [InlineData("recover-decision")]
     public async Task PreparedGogFamilyReusesLocalPackagesAndRunsInANewOfflineProcess(string scenario)
     {
         using var root = new TemporaryDirectory();
@@ -127,6 +145,59 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
         }
         root.CreateFile("family-settings.json", JsonSerializer.Serialize(settings));
+        if (scenario.StartsWith("recover-", StringComparison.Ordinal))
+        {
+            using (var queue = new DownloadQueueStore(QueuePath(root)))
+            {
+                var existing = queue.Load();
+                var plan = prepared.GogPlan!;
+                var last = plan.Dlcs!.Single(part => part.Product == "503");
+                queue.Save([Assert.Single(existing.Jobs) with { GogPlan = plan.WithComponent(last with
+                { Requires = scenario == "recover-dependent" ? ["502"] : [] }) }]);
+            }
+            root.CreateFile("fail-" + (scenario == "recover-base" ? FamilyGame : "502"), "");
+            if (scenario is "recover-uncertain" or "recover-stop-active")
+                root.CreateFile("hold-502", "");
+            if (scenario == "recover-two-failures")
+                root.CreateFile("fail-501", "");
+            if (scenario is "recover-local" or "recover-save" or "recover-stop-active")
+            {
+                await RunFamilyChildAsync(root, scenario == "recover-local" ? "recover-same-process" : scenario);
+                return;
+            }
+            await RunFamilyChildAsync(root, scenario == "recover-clean" ? "recover-initial-clean" :
+                scenario == "recover-base" ? "recover-initial-base" :
+                scenario == "recover-dependent" ? "recover-initial-dependent" :
+                scenario == "recover-two-failures" ? "recover-initial-first-dlc" :
+                scenario == "recover-save-restart" ? "recover-initial-save-crash" :
+                scenario == "recover-uncertain" ? "recover-initial-crash" : "recover-initial");
+            if (scenario == "recover-source-missing")
+            {
+                using var queue = new DownloadQueueStore(QueuePath(root));
+                var part = Assert.Single(queue.Load().Jobs).GogPlan!.Dlcs!.Single(component => component.Product == "502");
+                using var source = GogPreparedInstallSource.OpenStaging(part);
+                File.Delete(source.Files.EntryFilePath);
+            }
+            if (scenario == "recover-redownload")
+            {
+                await RunFamilyChildAsync(root, "recover-redownload");
+                scenario = "recover-restart";
+            }
+            if (scenario == "recover-decision")
+            {
+                await RunFamilyChildAsync(root, "recover-saved-decision-crash");
+                scenario = "recover-after-decision";
+            }
+            await RunFamilyChildAsync(root, scenario);
+            if (scenario is "recover-skip" or "recover-abort" or "recover-dependent")
+                await RunFamilyChildAsync(root, "recover-history-" + scenario["recover-".Length..]);
+            return;
+        }
+        await RunFamilyChildAsync(root, scenario);
+    }
+
+    private async Task RunFamilyChildAsync(TemporaryDirectory root, string scenario)
+    {
         var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         { WorkingDirectory = root.RootPath, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in new[] { GetType().Assembly.Location, "--gog-prepared-family-probe", root.RootPath, scenario })
@@ -134,9 +205,30 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var childProcess = Process.Start(info)!;
         var stdout = childProcess.StandardOutput.ReadToEndAsync();
         var stderr = childProcess.StandardError.ReadToEndAsync();
+        if (scenario == "recover-initial-crash")
+        {
+            try
+            {
+                await WaitForFileAsync(root.GetPath("running-502"));
+                Assert.False(childProcess.HasExited);
+            }
+            finally
+            {
+                if (!childProcess.HasExited)
+                    childProcess.Kill(entireProcessTree: true);
+                await childProcess.WaitForExitAsync().WaitAsync(Timeout);
+            }
+            Assert.NotEqual(0, childProcess.ExitCode);
+            return;
+        }
         try { await childProcess.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(35)); }
         finally { if (!childProcess.HasExited) { childProcess.Kill(entireProcessTree: true); await childProcess.WaitForExitAsync(); } }
-        Assert.True(childProcess.ExitCode == 0, (await stdout) + (await stderr));
+        if (scenario == "recover-initial-save-crash")
+            Assert.Equal(72, childProcess.ExitCode);
+        else if (scenario == "recover-saved-decision-crash")
+            Assert.Equal(73, childProcess.ExitCode);
+        else
+            Assert.True(childProcess.ExitCode == 0, (await stdout) + (await stderr));
         Console.WriteLine(await stdout);
     }
 
@@ -153,6 +245,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var root = new TemporaryDirectory(path);
         using var scope = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
         var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(root.GetPath("family-settings.json")))!;
+        if (scenario.StartsWith("recover-", StringComparison.Ordinal))
+            return await RunFamilyRecoveryProbeAsync(root, settings, scenario);
         using var denied = new DeniedFamilyRequests();
         using var http = new HttpClient(denied);
         AvaloniaTestDispatcher.EnsureStarted();
@@ -272,6 +366,14 @@ public sealed partial class DesktopGogQueuedInstallationTests
             while [ "$#" -gt 0 ]; do
                 if [ "$1" = --destination ]; then
                     touch "$2/started-{{id}}"
+                    if [ -n "${RETROMIND_TEST_GOG_FAILURES:-}" ]; then
+                        printf '%s\n' '{{id}}' >> "$RETROMIND_TEST_GOG_FAILURES/installer-calls"
+                        if [ -f "$RETROMIND_TEST_GOG_FAILURES/hold-{{id}}" ]; then
+                            touch "$RETROMIND_TEST_GOG_FAILURES/running-{{id}}"
+                            while [ -f "$RETROMIND_TEST_GOG_FAILURES/hold-{{id}}" ]; do sleep 0.02; done
+                        fi
+                    fi
+                    if [ -f "${RETROMIND_TEST_GOG_FAILURES:-/dev/null}/fail-{{id}}" ]; then exit 17; fi
                     {{(id == FamilyGame ? """printf '#!/bin/sh\nexit 0\n' > "$2/start.sh"; chmod +x "$2/start.sh" """ : "")}}
                     exit {{(failInstaller && id == "503" ? "17" : "0")}}
                 fi
