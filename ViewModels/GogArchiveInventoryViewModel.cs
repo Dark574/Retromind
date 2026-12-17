@@ -29,7 +29,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<string, IReadOnlyList<string>, Task<bool>>? confirmRemoval = null,
         Func<GogArchiveLocalInstaller, Task>? installLocal = null, Func<string, Task>? showInstallError = null,
         ItchArchiveStore? itchArchiveStore = null,
-        Func<DesktopItchWorkflow.ArchiveAction, ItchArchiveStore.Entry?, Task>? itchArchiveAction = null)
+        Func<DesktopItchWorkflow.ArchiveAction, ItchArchiveStore.Entry?, Task>? itchArchiveAction = null,
+        Func<Task>? importLocalArchive = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -68,6 +69,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureArchiveManager(downloadInstaller);
         ConfigureLocalInstall(installLocal, showInstallError);
         ConfigureGameArchive(itchArchiveStore, itchArchiveAction, showInstallError);
+        HasLocalArchiveImport = importLocalArchive != null;
+        ImportLocalArchive = new AsyncRelayCommand(importLocalArchive ?? (() => Task.CompletedTask), () => !_disposed && HasLocalArchiveImport);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
             () => OpenRecovery.CanBeCanceled ||
             LoadAssignments.CanBeCanceled ||
@@ -100,6 +103,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     }
 
     public IAsyncRelayCommand Browse { get; }
+    public bool HasLocalArchiveImport { get; }
+    public IAsyncRelayCommand ImportLocalArchive { get; }
     public IRelayCommand Cancel { get; }
     public bool IsTargetLocked => IsPackageBusy || IsManifestBusy;
 

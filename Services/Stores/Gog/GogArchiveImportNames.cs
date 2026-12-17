@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Retromind.Services.LocalInstall;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -98,7 +99,7 @@ internal static partial class GogArchiveImportNames
         return value;
     }
 
-    internal static string PartStem(string name) => Multipart.Replace(Path.GetFileNameWithoutExtension(name), string.Empty);
+    internal static string PartStem(string name) => InstallerPartNames.PartStem(name);
 
     internal static string Title(string value)
     {

@@ -57,6 +57,10 @@ internal static class CometProbeProgram
                     return await GogInstallServiceDownloadIntegrityTests.RunPreparedInstallProbeAsync(args[1], args[2]);
                 case "--gog-prepared-family-probe":
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunPreparedFamilyProbeAsync(args[1], args[2]);
+                case "--local-archive-measure":
+                    return await Services.LocalArchive.LocalArchiveStoreTests.MeasureAsync(args[1]);
+                case "--local-archive-probe":
+                    return await Services.LocalArchive.LocalArchiveStoreTests.RunProbeAsync(args[1], args[2], args[3]);
                 case "--gog-local-archive-family-probe":
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunLocalArchiveFamilyProbeAsync(args[1], args[2]);
                 case "--gog-staging-release-probe":

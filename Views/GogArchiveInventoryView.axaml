@@ -135,6 +135,8 @@
                                     <MenuItem Header="{x:Static p:GameArchiveStrings.ImportGog}" Command="{Binding OpenLocalImport}" />
                                     <MenuItem Header="{x:Static p:GameArchiveStrings.ImportItch}" Command="{Binding ImportItchArchive}"
                                               IsVisible="{Binding HasItchArchiveActions}" />
+                                    <MenuItem Header="{x:Static p:LocalArchiveStrings.Add}" Command="{Binding ImportLocalArchive}"
+                                              IsVisible="{Binding HasLocalArchiveImport}" />
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>

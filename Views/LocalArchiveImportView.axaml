@@ -1,0 +1,106 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        x:Class="Retromind.Views.LocalArchiveImportView"
+        x:DataType="vm:LocalArchiveImportViewModel"
+        Title="{Binding DialogTitle}" Width="760" Height="680"
+        MinWidth="480" MinHeight="400" WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16">
+        <StackPanel Spacing="6">
+            <TextBlock Text="{Binding LocationHint}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding ArchivePath, Mode=OneWay}" IsReadOnly="True"
+                         ToolTip.Tip="{Binding ArchivePath}" AutomationProperties.Name="{Binding OpenLabel}" />
+                <Button Grid.Column="1" Content="{Binding OpenLabel}" Command="{Binding OpenFolder}" />
+            </Grid>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,8,0" IsEnabled="{Binding !Busy}">
+                <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
+                      ColumnSpacing="8" RowSpacing="7">
+                    <TextBlock Text="{Binding ProductLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Products}" SelectedItem="{Binding Product}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding ProductLabel}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+ProductChoice">
+                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Row="1" Text="{Binding TitleLabel}" VerticalAlignment="Center"
+                               TextWrapping="Wrap" IsVisible="{Binding IsNewProduct}" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Title}" MaxLength="256" IsVisible="{Binding IsNewProduct}"
+                             AutomationProperties.Name="{Binding TitleLabel}" />
+                    <TextBlock Grid.Row="2" Text="{Binding TypeLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding PackageTypes}" SelectedItem="{Binding PackageType}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding TypeLabel}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+TypeChoice">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Row="3" Text="{Binding NameLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding PackageName}" MaxLength="256"
+                             AutomationProperties.Name="{Binding NameLabel}" />
+                    <TextBlock Grid.Row="4" Text="{Binding VersionLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Version}" MaxLength="256" PlaceholderText="{Binding UnknownVersion}"
+                             AutomationProperties.Name="{Binding VersionLabel}" />
+                    <TextBlock Grid.Row="5" Text="{Binding LanguageLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Language}" MaxLength="64"
+                             AutomationProperties.Name="{Binding LanguageLabel}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding InstallerLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{Binding PickInstallerLabel}" Command="{Binding SelectInstaller}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasInstaller}">
+                    <TextBlock Text="{Binding Installer}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Installer}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Platform}" AutomationProperties.Name="{Binding PlatformLabel}" />
+                </Grid>
+                <StackPanel Spacing="4" IsVisible="{Binding HasInstaller}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding CompanionLabel}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                        <Button Grid.Column="1" Content="{Binding PickPartsLabel}" Command="{Binding SelectParts}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Parts}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+PartChoice">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <CheckBox IsChecked="{Binding Selected}" AutomationProperties.Name="{Binding Name}">
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                    </CheckBox>
+                                    <TextBlock Grid.Column="1" Text="{Binding Size}" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <CheckBox IsChecked="{Binding ConfirmedParts}" IsVisible="{Binding NeedsConfirmation}">
+                        <TextBlock Text="{Binding ConfirmationLabel}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <TextBlock Text="{Binding TotalSize}" />
+                    <TextBlock Text="{Binding RequiredDetails}" IsVisible="{Binding RequiredDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding IntegrityHint}" TextWrapping="Wrap" Opacity="0.8" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2" Spacing="6">
+            <TextBlock Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" MaxLines="4" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding Status}" />
+            <StackPanel IsVisible="{Binding Import.IsRunning}" Spacing="4">
+                <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" />
+                <ProgressBar Value="{Binding ProgressPercent}" Minimum="0" Maximum="100" />
+            </StackPanel>
+            <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+                <Button Content="{Binding RefreshLabel}" Command="{Binding Refresh}" />
+                <Button Content="{Binding CloseLabel}" IsCancel="True" Click="CloseDialog" IsVisible="{Binding !Import.IsRunning}" />
+                <Button Content="{Binding CancelLabel}" Command="{Binding CancelImport}" IsCancel="True" IsVisible="{Binding Import.IsRunning}" />
+                <Button Content="{Binding AddLabel}" Command="{Binding Import}" IsDefault="True" Classes="accent"
+                        IsVisible="{Binding !Import.IsRunning}" />
+            </WrapPanel>
+        </StackPanel>
+    </Grid>
+</Window>

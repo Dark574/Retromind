@@ -16,6 +16,8 @@ Thumbs.db
 
 # User Data & Prefixes (WICHTIG!)
 Library/
+/Spielearchiv/Lokal/
+/.retromind-local-archive-binding-v1
 retromind_tree.json
 retromind_tree.bak
 retromind_tree.tmp

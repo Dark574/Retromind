@@ -51,6 +51,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Register local Linux and Windows installers, including multipart packages and patches, in the game archive from their existing folders.
 - Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
 - Prepare and install GOG games and their installed add-ons together from the Download Manager. Resume partial updates from their confirmed components after a restart, retry individual installers offline and review skipped or cancelled add-ons in the download history.
 - Resume a single GOG add-on installation from the game archive in the Download Manager after an interruption. If saving the library fails after the installer succeeds, save the result again without rerunning the installer.

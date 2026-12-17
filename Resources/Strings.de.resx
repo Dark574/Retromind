@@ -5241,4 +5241,57 @@ Zielordner
   <data name="Downloads.Gog.ArchiveRecheck" xml:space="preserve"><value>Lokale Quellen erneut prüfen</value></data>
   <data name="Downloads.Gog.AcceptUnknown" xml:space="preserve"><value>Trotz unbekannter Abhängigkeiten fortfahren</value></data>
   <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Weitere DLCs installieren? Retromind konnte nicht prüfen, ob die folgenden DLCs {0} benötigen. Die Installation kann fehlschlagen oder es können Probleme im Spiel auftreten.</value></data>
+  <data name="LocalArchive.Add" xml:space="preserve"><value>Lokalen Installer hinzufügen …</value></data>
+  <data name="LocalArchive.NewProduct" xml:space="preserve"><value>Neues lokales Spiel anlegen</value></data>
+  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Lege den Installer im Ordner „Lokal“ deines Spielearchivs ab. Du kannst eigene Unterordner verwenden. Retromind registriert die Dateien an ihrem vorhandenen Speicherort.</value></data>
+  <data name="LocalArchive.OpenFolder" xml:space="preserve"><value>Archivordner öffnen</value></data>
+  <data name="LocalArchive.Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
+  <data name="LocalArchive.Product" xml:space="preserve"><value>Spiel</value></data>
+  <data name="LocalArchive.Title" xml:space="preserve"><value>Titel</value></data>
+  <data name="LocalArchive.PackageType" xml:space="preserve"><value>Pakettyp</value></data>
+  <data name="LocalArchive.Name" xml:space="preserve"><value>Bezeichnung</value></data>
+  <data name="LocalArchive.Version" xml:space="preserve"><value>Version (optional)</value></data>
+  <data name="LocalArchive.Language" xml:space="preserve"><value>Sprache (optional)</value></data>
+  <data name="LocalArchive.Installer" xml:space="preserve"><value>Installer</value></data>
+  <data name="LocalArchive.PickInstaller" xml:space="preserve"><value>Installer auswählen …</value></data>
+  <data name="LocalArchive.Companions" xml:space="preserve"><value>Zugehörige Dateien</value></data>
+  <data name="LocalArchive.PickParts" xml:space="preserve"><value>Dateien hinzufügen …</value></data>
+  <data name="LocalArchive.Platform" xml:space="preserve"><value>Erkannte Plattform</value></data>
+  <data name="LocalArchive.ConfirmParts" xml:space="preserve"><value>Ich bestätige, dass die ausgewählten Dateien das vollständige Paket bilden.</value></data>
+  <data name="LocalArchive.Register" xml:space="preserve"><value>Hinzufügen</value></data>
+  <data name="LocalArchive.Close" xml:space="preserve"><value>Schließen</value></data>
+  <data name="LocalArchive.CancelImport" xml:space="preserve"><value>Import abbrechen</value></data>
+  <data name="LocalArchive.MainGame" xml:space="preserve"><value>Hauptspiel</value></data>
+  <data name="LocalArchive.Expansion" xml:space="preserve"><value>Erweiterung</value></data>
+  <data name="LocalArchive.Patch" xml:space="preserve"><value>Patch</value></data>
+  <data name="LocalArchive.Other" xml:space="preserve"><value>Sonstiges</value></data>
+  <data name="LocalArchive.IntegrityHint" xml:space="preserve"><value>Retromind erfasst den Dateiinhalt für spätere Vergleiche. Herkunft und Vertrauenswürdigkeit des Installers beurteilst du selbst.</value></data>
+  <data name="LocalArchive.Size" xml:space="preserve"><value>Gesamtgröße: {0}</value></data>
+  <data name="LocalArchive.Checking" xml:space="preserve"><value>Inhaltsprüfung wird vorbereitet …</value></data>
+  <data name="LocalArchive.CheckingFile" xml:space="preserve"><value>{0} wird geprüft · {1} von {2}</value></data>
+  <data name="LocalArchive.Registered" xml:space="preserve"><value>Das Paket wurde dem lokalen Archiv hinzugefügt.</value></data>
+  <data name="LocalArchive.RegisteredRefresh" xml:space="preserve"><value>Das Paket wurde gespeichert. Aktualisiere die Spieleliste vor dem nächsten Import.</value></data>
+  <data name="LocalArchive.NeedTitle" xml:space="preserve"><value>Gib dem neuen Spiel einen Titel.</value></data>
+  <data name="LocalArchive.NeedName" xml:space="preserve"><value>Gib dem Installerpaket eine Bezeichnung.</value></data>
+  <data name="LocalArchive.Cancelled" xml:space="preserve"><value>Import abgebrochen. Es wurde kein Paket hinzugefügt.</value></data>
+  <data name="LocalArchive.FolderUnavailable" xml:space="preserve"><value>Der Dateimanager konnte den lokalen Archivordner nicht öffnen.</value></data>
+  <data name="LocalArchive.Unavailable" xml:space="preserve"><value>Das lokale Archiv ist nicht erreichbar. Schließe den ursprünglichen Datenträger an und versuche es erneut.</value></data>
+  <data name="LocalArchive.DifferentArchive" xml:space="preserve"><value>Unter diesem Pfad ist das ursprüngliche lokale Archiv nicht mehr erreichbar. Schließe den ursprünglichen Datenträger an.</value></data>
+  <data name="LocalArchive.ProviderOverlap" xml:space="preserve"><value>Der lokale Archivordner überschneidet sich mit einem bestehenden GOG- oder itch.io-Archiv. Das bestehende Archiv bleibt an seinem Ort. Der lokale Import ist hier nicht verfügbar.</value></data>
+  <data name="LocalArchive.Busy" xml:space="preserve"><value>Das lokale Archiv wird gerade bearbeitet. Versuche es nach Abschluss des anderen Vorgangs erneut.</value></data>
+  <data name="LocalArchive.Damaged" xml:space="preserve"><value>Die gespeicherten Daten des lokalen Archivs sind beschädigt oder unlesbar. Bewahre die vorhandenen Dateien zur Wiederherstellung auf.</value></data>
+  <data name="LocalArchive.FormatVersion" xml:space="preserve"><value>Für dieses Archiv ist eine andere Retromind-Version erforderlich.</value></data>
+  <data name="LocalArchive.ArchiveTooLarge" xml:space="preserve"><value>Das lokale Archiv überschreitet die unterstützte Größe.</value></data>
+  <data name="LocalArchive.CannotSave" xml:space="preserve"><value>Das lokale Archiv konnte nicht gespeichert werden. Prüfe den freien Speicher und die Schreibrechte und öffne das Archiv erneut.</value></data>
+  <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Lege die ausgewählte Datei zuerst im lokalen Archivordner ab.</value></data>
+  <data name="LocalArchive.UnsafeFile" xml:space="preserve"><value>Retromind konnte diese Datei nicht als reguläre Datei innerhalb des Archivs prüfen. Prüfe den Pfad und mögliche Verknüpfungen.</value></data>
+  <data name="LocalArchive.MissingFile" xml:space="preserve"><value>Die ausgewählte Datei fehlt. Stelle sie wieder her und wähle das Paket erneut aus.</value></data>
+  <data name="LocalArchive.UnsupportedInstaller" xml:space="preserve"><value>Wähle einen unterstützten Windows- oder Linux-Installer. Die ausgewählte Datei konnte nicht als solcher erkannt werden.</value></data>
+  <data name="LocalArchive.MissingPart" xml:space="preserve"><value>Ein nummerierter Installerteil fehlt oder die Auswahl ist mehrdeutig. Prüfe die Installerteile.</value></data>
+  <data name="LocalArchive.UnconfirmedParts" xml:space="preserve"><value>Bestätige vor dem Hinzufügen die vollständige Auswahl der zugehörigen Dateien.</value></data>
+  <data name="LocalArchive.ChangedFile" xml:space="preserve"><value>Eine ausgewählte Datei wurde verändert. Prüfe die Originaldatei und wähle das Paket erneut aus.</value></data>
+  <data name="LocalArchive.AlreadyRegistered" xml:space="preserve"><value>Dieses unveränderte Paket ist bereits im lokalen Archiv registriert.</value></data>
+  <data name="LocalArchive.DifferentPackage" xml:space="preserve"><value>Dieser Installer ist bereits mit anderen zugehörigen Dateien registriert. Die bestehende Zuordnung wurde beibehalten.</value></data>
+  <data name="LocalArchive.UnknownProduct" xml:space="preserve"><value>Das ausgewählte Spiel ist nicht mehr verfügbar. Aktualisiere die Liste und wähle ein Spiel.</value></data>
+  <data name="LocalArchive.InvalidDetails" xml:space="preserve"><value>Prüfe Spiel, Bezeichnung und Dateiauswahl. Ein Paket kann bis zu 256 Dateien enthalten.</value></data>
 </root>

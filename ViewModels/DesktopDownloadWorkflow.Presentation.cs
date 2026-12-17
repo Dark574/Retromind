@@ -10,6 +10,8 @@ using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
+using Retromind.Services.LocalArchive;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
 using Retromind.Views;
@@ -93,7 +95,8 @@ internal sealed partial class DesktopDownloadWorkflow
             installLocal: InstallArchivedGame is { } install ? source => install(dialog, source) : null,
             showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             itchArchiveStore: itch == null ? null : new ItchArchiveStore(AppPaths.DataRoot),
-            itchArchiveAction: itch == null ? null : (action, entry) => itch.RunArchiveActionAsync(dialog, action, entry));
+            itchArchiveAction: itch == null ? null : (action, entry) => itch.RunArchiveActionAsync(dialog, action, entry),
+            importLocalArchive: () => ShowLocalArchiveImportAsync(dialog));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -165,6 +168,17 @@ internal sealed partial class DesktopDownloadWorkflow
             var checks = _archiveHealth.ArchiveChecks;
             archive.SetLocalArchiveCheck(checks.Latest, show, checks.Successful);
         }
+    }
+
+    private Task ShowLocalArchiveImportAsync(GogArchiveInventoryView owner)
+    {
+        var settings = workspace.Settings.Downloads ?? new DownloadSettings();
+        var roots = new List<string> { GogInstallerArchive.DefaultRoot };
+        foreach (var configured in new[] { settings.GogArchiveDirectory, settings.ItchArchiveDirectory })
+            if (StoreInstallPathHelper.TryResolveStoredPath(configured, out var path))
+                roots.Add(path);
+        return new LocalArchiveImportView().OpenAsync(owner, new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: roots.ToArray()),
+            owner.LaunchArchiveFolderAsync);
     }
 
     private static bool CanShowDownloadWindow(Window owner) =>
