@@ -26,12 +26,12 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         }
     }
 
-    internal bool IsCurrent(GogArchiveOfferObservation row, GogArchivePresence presence)
+    internal bool IsCurrent(GogArchiveOfferObservation row, GogArchivePresence presence, GogArchiveCheckBinding? previous = null)
     {
         if (!_assignments.ContainsKey(row.ProductId))
             return false;
         var receipts = Relevant(row.ProductId, row.Platform, row.Language, row.MatchingGeneration).ToArray();
-        if (row.Basis != Key(row.ProductId, receipts))
+        if (row.Basis != Key(row.ProductId, receipts, previous))
             return false;
         return receipts.All(receipt => presence[row.ProductId].Any(set =>
             set.Receipt?.GenerationId == receipt.GenerationId && set.State == GogArchivePresenceState.Complete));
@@ -42,7 +42,7 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         ? receipt.GenerationId == anchor
         : platform == null || receipt.Platform == platform && (receipt.Language == null || receipt.Language == language)));
 
-    private string Key(string product, GogArchivePackageReceipt[] receipts) =>
+    private string Key(string product, GogArchivePackageReceipt[] receipts, GogArchiveCheckBinding? previous = null) =>
         overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == product)
             ? GogArchiveManifestStore.CheckKey(overview.Issues.Where(issue => issue.Pending?.Assignment.ProductId == product)
                 .Select(issue => issue.Pending!.GenerationId).Order(StringComparer.Ordinal).ToArray())
@@ -53,10 +53,16 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
                 .Select(receipt => new
                 {
                     Scope = GogArchiveManifestStore.CheckReceiptKey(receipt),
-                    Identity = overview.Directories.GetValueOrDefault(receipt.Assignment.RelativePath)?.Metadata
-                        .FirstOrDefault(file => file.Name == receipt.FileName)?.Stamp.Identity
+                    Identity = ReceiptIdentity(receipt, previous)
                 }).ToArray()
         });
+
+    private Helpers.LinuxFileSystemHelper.EntryIdentity? ReceiptIdentity(GogArchivePackageReceipt receipt, GogArchiveCheckBinding? previous)
+    {
+        var identity = overview.Directories.GetValueOrDefault(receipt.Assignment.RelativePath)?.Metadata
+            .FirstOrDefault(file => file.Name == receipt.FileName)?.Stamp.Identity;
+        return previous != null && overview.CheckBinding is { } current ? current.InPreviousMount(identity, previous) : identity;
+    }
 
     private static string Revision(string product, GogArchiveOffer offer) => GogArchivePackageReceipt.CurrentRevision(product,
         new(offer.Platform, offer.Language, offer.GroupId, offer.VersionLabel,

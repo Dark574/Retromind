@@ -303,7 +303,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private string LocalState(OverviewProductRow row) => HasAttention(row) ? "Attention" :
         _storedChecks.Local is { } stored
-            ? stored.Stale.Contains(row.Id) ? "Stale" : stored.Checked.Contains(row.Id) ? "Clear" : "Unknown" :
+            ? stored.Stale.Contains(row.Id) ? "Stale" : stored.Checked.Contains(row.Id) ? "Clear" :
+                stored.Historical && _historicallyCheckedProducts.Contains(row.Id) ? "Historical" : "Unknown" :
         LocalArchive?.Status == GogArchiveLocalStatus.Complete ? "Clear" : "Unknown";
 
     private string DescribeLocalState(OverviewProductRow row) => LocalState(row) switch
@@ -311,6 +312,7 @@ public sealed partial class GogArchiveInventoryViewModel
         "Attention" => GogArchiveStrings.Attention,
         "Clear" => GogArchiveStrings.Get("Manager.LocalClear", "No local findings"),
         "Stale" => GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date"),
+        "Historical" => GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed"),
         _ => GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown")
     };
 

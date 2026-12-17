@@ -22,6 +22,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveLocalCheck? _lastSuccessfulLocalCheck;
     private bool _localCheckInvalidated;
     private bool _localCheckStale;
+    private HashSet<string> _historicallyCheckedProducts = [];
     private bool _showLocalArchive;
     private GogArchiveComparison? _lastComparison;
     private string _overviewStatus = string.Empty;
@@ -46,7 +47,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private GogArchiveLocalCheck? LatestLocalAttempt => _lastLocalCheck is { } report &&
         ConfirmedSelectionFor(Root) is { } settings && report.Target == GogArchiveTarget.Capture(settings) ? report : null;
 
-    private GogArchiveLocalCheck? LocalArchive => _storedChecks.Local is { History.Observation: { } observed } stored &&
+    private GogArchiveLocalCheck? LocalArchive => _storedChecks.Local is { Historical: false, History.Observation: { } observed } stored &&
         _overview?.CanCompare == true && ConfirmedSelectionFor(Root) is { } selection
             ? new(GogArchiveTarget.Capture(selection), observed.Status, observed.CheckedAt, stored.Findings, observed.Products.Length)
             : !_localCheckStale && LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report
@@ -55,6 +56,8 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool HasLocalArchiveCheck => LatestLocalAttempt != null || _storedChecks.Local != null;
     public string LocalArchiveSummary => _localCheckStale
         ? GogArchiveStrings.Get("Manager.LocalStale", "Local check is out of date. Run it again.")
+        : _storedChecks.Local?.Historical == true && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running
+        ? GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed")
         : _storedChecks.Local?.HasStaleDirectories == true && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running
         ? GogArchiveStrings.Get("Manager.LocalPartlyStale", "Some local results are out of date.") :
         (LatestLocalAttempt?.Status ?? _storedChecks.Local?.History.Status) switch
@@ -63,7 +66,9 @@ public sealed partial class GogArchiveInventoryViewModel
             GogArchiveLocalStatus.Partial => GogArchiveStrings.Get("Manager.LocalPartial", "Local archive check partial"),
             { } status => GogArchiveStrings.DescribeLocalCheck(LatestLocalAttempt ??
                 new(new(null, null), status, _storedChecks.Local!.History.AttemptedAt, [])),
-            _ => GogArchiveStrings.Get("Manager.LocalNotChecked", "Local archive not yet checked")
+            _ => _inventory.CheckStore == null
+                ? GogArchiveStrings.Get("Manager.LocalNotChecked", "Local archive not yet checked")
+                : GogArchiveStrings.Get("Manager.LocalNotStored", "No local result saved in this profile")
         };
     public string LocalArchiveDetails => LocalArchive is { } report ? GogArchiveStrings.DescribeLocalCheck(report) : LocalArchiveSummary;
     public string LastSuccessfulLocalCheck => _storedChecks.Local?.History.CompletedAt is { } stored
@@ -94,6 +99,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshLocalArchiveCheck()
     {
         _localPresentation.Clear();
+        _historicallyCheckedProducts = _storedChecks.Local is { Historical: true, History.Observation: { } historical }
+            ? historical.Products.ToHashSet(StringComparer.Ordinal) : [];
         _localCheckStale = _storedChecks.Local == null &&
             LatestLocalAttempt is { Status: GogArchiveLocalStatus.Complete or GogArchiveLocalStatus.Partial } report &&
             (_localCheckInvalidated || report.Overview is { } observed && _archiveOverviewLoaded &&
@@ -133,6 +140,7 @@ public sealed partial class GogArchiveInventoryViewModel
             new("Attention", GogArchiveStrings.Attention),
             new("Clear", GogArchiveStrings.Get("Manager.LocalClear", "No local findings")),
             new("Stale", GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date")),
+            new("Historical", GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed")),
             new("Unknown", GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown"))];
     public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
         .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
@@ -411,7 +419,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var title = Title(id);
             var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
             var stored = _storedChecks.Offers[id].ToDictionary(item => (item.Observation.Platform, item.Observation.Language),
-                item => accountChanged ? item with { Stale = true } : item);
+                item => accountChanged ? item with { Stale = true, Historical = true } : item);
             var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
             var productComparison = listed.GetValueOrDefault((null, null));
             var storedProduct = stored.GetValueOrDefault((null, null));
@@ -419,8 +427,7 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 var matching = stored.GetValueOrDefault(key);
                 var cached = storedProduct is { } product && (matching == null || product.Observation.AttemptedAt > matching.Observation.AttemptedAt)
-                    ? product with { Observation = product.Observation with
-                        { SucceededAt = product.Observation.SucceededAt ?? matching?.Observation.SucceededAt } }
+                    ? product with { Observation = product.Observation.CarryPreviousSuccess(matching?.Observation) }
                     : matching;
                 return new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key) ?? productComparison, prior[key], cached);
             }).ToList();
@@ -615,8 +622,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 stored != null ? GogArchiveUpdateStatus.Stale : GogArchiveUpdateStatus.Unchecked);
             Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
                 (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
-            StatusLabel = StatusName(Status);
-            ShortStatus = ShortOffer(Status);
+            var historical = comparison == null && stored?.Historical == true;
+            StatusLabel = historical ? Label("HistoricalCheck", "Historical") : StatusName(Status);
+            ShortStatus = historical ? new(StatusLabel) : ShortOffer(Status);
             PreferredGeneration = Status == GogArchiveUpdateStatus.Current
                 ? comparison?.MatchingGeneration ?? (stored is { Stale: false } ? stored.Observation.MatchingGeneration : null) : null;
             var available = Generations.Where(row => !row.HasCompletedRemoval).ToArray();
@@ -636,13 +644,19 @@ public sealed partial class GogArchiveInventoryViewModel
             if (stored is { Observation: { } observation } &&
                 (comparison == null || !stored.Stale && comparison.Status == observation.Status))
             {
-                var name = stored.Stale ? Format("Manager.PreviousOffer", "Previous result: {0}", StatusName(observation.Status))
-                    : StatusName(observation.Status);
+                var name = stored.Stale ? StatusLabel + " · " +
+                    Format("Manager.PreviousOffer", "Previous result: {0}", StatusName(observation.Status)) : StatusName(observation.Status);
                 Details = Format("Manager.CheckedAt", "{0} · checked {1:g}", name, observation.AttemptedAt.ToLocalTime());
                 if (observation.Version is { Length: > 0 } version)
                     Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", version);
                 if (observation.SucceededAt is { } success && success != observation.AttemptedAt)
+                {
                     Details += " · " + Format("Manager.LastOfferSuccess", "Last successful comparison {0:g}", success.ToLocalTime());
+                    if (observation.LastSuccessfulStatus is { } outcome)
+                        Details += " · " + StatusName(outcome);
+                    if (observation.LastSuccessfulVersion is { Length: > 0 } previousVersion)
+                        Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", previousVersion);
+                }
             }
             else if (comparison == null && providerChecked is { } when)
                 Details += " · " + Format("Manager.ProviderEvidenceAt", "Provider evidence recorded {0:g}", when.ToLocalTime());
@@ -821,11 +835,12 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 if (Cleanup is { Status: GogArchiveCleanupStatus.MissingReplacement })
                     return Label("MissingReplacement", "The replacement installer is incomplete.");
-                if (Cleanup is { Status: GogArchiveCleanupStatus.VolumeUnavailable } ||
-                    ProtectionReasons.Any(reason => reason.Kind == GogOriginalProtection.UnconfirmedMount))
-                    return Label("UnconfirmedMedium", "The archive drive could not be confirmed.");
                 if (HasChangedMetadata)
                     return Label("CleanupChanged", "Installer or folder metadata has changed.");
+                if ((Cleanup?.Replacement != null || Manual?.Replacement != null) &&
+                    (Cleanup?.Status == GogArchiveCleanupStatus.VolumeUnavailable ||
+                     ProtectionReasons.Any(reason => reason.Kind == GogOriginalProtection.UnconfirmedMount)))
+                    return Label("UnconfirmedCleanupMedium", "The drive has not been confirmed for cleanup.");
                 return CleanupNeedsAttention && (Cleanup?.Replacement != null || History.Count > 0 || Original?.Protected == true)
                     ? Label("CleanupBlocked", "Review the cleanup details.") : string.Empty;
             }

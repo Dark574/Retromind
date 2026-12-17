@@ -32,7 +32,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    public string LocalCheckNotice => _localCheckStale || _storedChecks.Local?.HasStaleDirectories == true ||
+    public string LocalCheckNotice => _localCheckStale || _storedChecks.Local is { HasStaleDirectories: true } or { Historical: true } ||
         LatestLocalAttempt is { Status: not GogArchiveLocalStatus.Complete } ||
         _storedChecks.Local is { History.Status: GogArchiveLocalStatus.Partial }
         ? LocalArchiveSummary : string.Empty;
@@ -156,7 +156,8 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         var statuses = variants.Select(variant => variant.Status).Distinct().ToArray();
         if (statuses is [var single])
-            return ShortOffer(single);
+            return variants.Select(variant => variant.ShortStatus).Distinct().Take(2).ToArray() is [var display]
+                ? display : ShortOffer(single);
         if (statuses.Length == 0)
             return ShortOffer(GogArchiveUpdateStatus.Unchecked);
         if (statuses.Contains(GogArchiveUpdateStatus.UpdateAvailable))
@@ -232,6 +233,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 new(Label("LocalOk", "OK")),
             "Clear" => new(Label("NoLocalFindings", "No findings")),
             "Stale" => new(Label("Stale", "Outdated")),
+            "Historical" => new(Label("HistoricalCheck", "Historical")),
             _ => new(Label("Unchecked", "Unchecked"))
         };
     }

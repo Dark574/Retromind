@@ -1353,8 +1353,12 @@ Candidate findings respect the import assistant's file-level exclusions. Explici
 and package receipts take precedence, and the same safety checks apply to excluded filenames.
 The archive overview can start the same archive-only check on demand. The library health service shares
 the latest attempt and the last complete check with the overview. Explicit local checks record observations
-in the portable profile under `State/GogArchiveChecks`. The overview checks registered and previously
-observed scopes using file and directory metadata. It uses the existing import and verification flows
+in the portable profile under `State/GogArchiveChecks`. The overview restores these observations
+after confirming the archive marker and root continuity. It rechecks registered and previously observed
+scopes using file and directory metadata. A boot or mount change can preserve this display history.
+Actual changes mark the affected scopes as outdated. When continuity cannot be established, the
+overview can show previous check times as historical. Cleanup, staging and publication still require
+their own current operational checks. The overview uses the existing import and verification flows
 for candidate actions. The local check makes no provider requests and hashes no installer files.
 See [archive status and filters](gog-provider.md#status-filters-and-local-check-results).
 

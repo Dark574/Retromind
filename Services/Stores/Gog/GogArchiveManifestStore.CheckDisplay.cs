@@ -12,7 +12,7 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveLocalDisplay(GogArchiveLocalHistory History, IReadOnlySet<string> Checked,
-    IReadOnlySet<string> Stale, GogArchiveLocalFinding[] Findings, bool HasStaleDirectories);
+    IReadOnlySet<string> Stale, GogArchiveLocalFinding[] Findings, bool HasStaleDirectories, bool Historical = false);
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -41,14 +41,13 @@ internal sealed partial class GogArchiveManifestStore
         if (history == null)
             return null;
         var observed = history.Observation;
-        if (observed is not { Binding: not null, Directories: not null, Products: not null, Findings: not null } ||
-            overview.CheckBinding == null || !overview.CanCompare)
+        if (observed is not { Binding: not null, Directories: not null, Products: not null, Findings: not null })
             return new(history, new HashSet<string>(), new HashSet<string>(), [], false);
         var old = observed.Products.ToHashSet(StringComparer.Ordinal);
         var current = overview.Manifest.Assignments.Select(assignment => assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+        if (overview.CheckBinding is not { } binding || !overview.CanCompare || !binding.Continues(observed.Binding))
+            return Historical();
         old.IntersectWith(current);
-        if (observed.Binding != overview.CheckBinding)
-            return new(history, new HashSet<string>(), old, [], true);
 
         var changed = new HashSet<string>(StringComparer.Ordinal);
         var stale = new HashSet<string>(StringComparer.Ordinal);
@@ -61,13 +60,14 @@ internal sealed partial class GogArchiveManifestStore
         try
         {
             using var archive = Open(selection);
-            if (archive.Directory.Identity != observed.Binding.Directory)
-                return new(history, new HashSet<string>(), old, [], true);
+            if (archive.Directory.Identity != binding.Directory ||
+                (binding.Mount is { } mount && archive.Directory.ReadUniqueMountId() != mount))
+                return Historical();
             foreach (var (path, previous) in observed.Directories)
             {
                 ct.ThrowIfCancellationRequested();
                 if (previous is not { Products: not null, Files: not null } || !IsRelativeDirectory(path))
-                    return new(history, new HashSet<string>(), old, [], true);
+                    return Historical();
                 if (DirectoryMatches(path, previous))
                     continue;
                 changed.Add(path);
@@ -82,23 +82,23 @@ internal sealed partial class GogArchiveManifestStore
                     return false;
                 try
                 {
-                    if (overview.Directories.TryGetValue(path, out var fromOverview) && fromOverview.Stamp != previous.Stamp)
+                    if (overview.Directories.TryGetValue(path, out var fromOverview) && !Matches(fromOverview.Stamp, previous.Stamp))
                         return false;
                     if (fromOverview != null && previous.Files.All(file => receiptParts.TryGetValue((path, file.Key), out var stamp) &&
-                            stamp == file.Value))
+                            Matches(stamp, file.Value)))
                         return true;
                     using var directory = archive.OpenDirectory(path);
-                    if (directory?.ObserveDirectory() != previous.Stamp)
+                    if (!Matches(directory?.ObserveDirectory(), previous.Stamp))
                         return false;
                     return previous.Files.All(file => IsReceiptPart(file.Key) &&
-                        (receiptParts.TryGetValue((path, file.Key), out var stamp) ? stamp : directory?.ObserveFile(file.Key)) == file.Value);
+                        Matches(receiptParts.TryGetValue((path, file.Key), out var stamp) ? stamp : directory?.ObserveFile(file.Key), file.Value));
                 }
                 catch (Exception ex) when (IsFileError(ex)) { return false; }
             }
         }
         catch (Exception ex) when (IsFileError(ex))
         {
-            return new(history, new HashSet<string>(), old, [], true);
+            return Historical();
         }
         var findings = observed.Findings.Where(finding => finding is { Path: not null } && !changed.Contains(
             finding.Kind is GogArchiveLocalFindingKind.MissingDirectory or GogArchiveLocalFindingKind.UnassignedDirectory
@@ -106,6 +106,9 @@ internal sealed partial class GogArchiveManifestStore
         old.ExceptWith(stale);
         stale.IntersectWith(current);
         return new(history, old, stale, findings, changed.Count > 0);
+
+        GogArchiveLocalDisplay Historical() => new(history, new HashSet<string>(), new HashSet<string>(), [], false, Historical: true);
+        bool Matches(FileStamp? actual, FileStamp? stored) => binding.Matches(actual, stored, observed.Binding);
     }, ct);
 
     private static string Parent(string path) => Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir : ".";

@@ -37,6 +37,10 @@ public sealed partial class GogArchiveCleanupTests
         var folder = adopted ? old.SourceDirectory : old.Assignment.RelativePath;
         var foreign = extras.Select(name => fixture.Root.CreateFile("Archive/" + folder + "/" + name, name)).ToArray();
         var replacementReceipt = File.ReadAllBytes(ReceiptPath(fixture, replacement));
+        var archiveChecks = new GogArchiveCheckStore(fixture.Root.RootPath);
+        var local = fixture.Store.CheckLocalInventory(fixture.Settings, default, captureObservation: true);
+        Assert.Equal(GogArchiveLocalStatus.Complete, local.Status);
+        archiveChecks.RecordLocal(local);
         var (oldPreview, oldProof) = await CheckPair(fixture.Store, fixture.Settings, old);
         using var proof = oldProof;
         var recordedMount = old.SourceIdentity!.Value.MountId;
@@ -60,6 +64,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(old.SourceIdentity.Value, observed with { MountId = recordedMount });
         output.WriteLine($"Restart with changed mount: recorded mount {recordedMount}, current mount {observed.MountId}.");
 
+        await RunProbe("restore-checks", old.Assignment.ProductId);
         await RunProbe("remove", old.GenerationId, old);
         await RunProbe("verify", old.GenerationId);
         Assert.All(PartPaths(fixture, old), file => Assert.False(File.Exists(file)));
@@ -226,6 +231,16 @@ public sealed partial class GogArchiveCleanupTests
 
         var store = new GogArchiveManifestStore();
         var preview = await store.PreviewReviewedCleanupAsync(settings, default);
+        if (action == "restore-checks")
+        {
+            var state = await new GogArchiveCheckStore(root).ReadAsync(GogArchiveTarget.Capture(settings), default);
+            Assert.NotEqual(state.Local!.Observation!.Binding.Directory.MountId, preview.Overview.CheckBinding!.Directory.MountId);
+            var display = await store.ReadLocalCheckDisplayAsync(settings, preview.Overview, preview.InstallerPresence, state.Local, default);
+            Assert.Contains(predecessor, display!.Checked);
+            Assert.Empty(display.Stale);
+            Assert.False(display.Historical);
+            return 0;
+        }
         var row = Assert.Single(preview.Rows, item => item.Previous.GenerationId == predecessor);
         var old = row.Previous;
         if (action == "verify")

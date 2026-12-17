@@ -74,6 +74,21 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             Assert.Single(overview.Overview.Receipts, receipt => receipt.GenerationId == native.GenerationId), null, default);
         await store.RecordContentAsync(target, content.CheckBinding!, content.Observations);
 
+        // The previous development build writes version 1 without a filesystem binding. Simulate a later boot
+        // using actual stored observations from all three check types.
+        foreach (var file in Directory.EnumerateFiles(root.GetPath("State", "GogArchiveChecks"), "*.json", SearchOption.AllDirectories))
+        {
+            var json = JsonNode.Parse(File.ReadAllText(file))!;
+            var data = json["data"]!;
+            var bindings = new[] { data["observation"]?["binding"], data["offerBinding"], data["contentBinding"] };
+            foreach (var binding in bindings.OfType<JsonObject>())
+            {
+                binding["boot"] = Guid.NewGuid().ToString("N");
+                binding.Remove("fileSystem");
+            }
+            File.WriteAllText(file, json.ToJsonString());
+        }
+
         var requestCount = api.MetadataRequests;
         var readStart = Stopwatch.StartNew();
         GogArchiveLocalDisplay restored;
@@ -209,17 +224,30 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         Assert.Null((await store.ReadAsync(target, default)).Local);
         var check = setup.Store.CheckLocalInventory(setup.Settings, default, captureObservation: true);
         store.RecordLocal(check);
-        var checkpoint = new GogArchiveCheckStore(root.RootPath, () => throw new IOException("injected before rename"));
+        var errors = new RecordingErrorService();
+        var checkpoint = new GogArchiveCheckStore(root.RootPath, () => throw new IOException("injected before rename"), errors);
         checkpoint.RecordLocal(check with { CheckedAt = check.CheckedAt.AddHours(1), Status = GogArchiveLocalStatus.Unavailable });
+        Assert.Equal("GogArchiveChecks.Write", Assert.Single(errors.Reports).Code);
         var file = Assert.Single(Directory.GetFiles(root.GetPath("State", "GogArchiveChecks"), "local.json", SearchOption.AllDirectories));
         Assert.Equal(check.CheckedAt, (await store.ReadAsync(target, default)).Local!.AttemptedAt);
         File.WriteAllText(file, "{");
-        Assert.Null((await store.ReadAsync(target, default)).Local);
+        Assert.Null((await checkpoint.ReadAsync(target, default)).Local);
+        Assert.Contains(errors.Reports, report => report.Code == "GogArchiveChecks.Read");
         var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
         Assert.True(overview.CanCompare);
         Assert.Single(overview.Manifest.Assignments);
         store.RecordLocal(check);
         Assert.NotNull((await store.ReadAsync(target, default)).Local);
+
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(file)!, "products-0.json"));
+        var reporting = new GogArchiveCheckStore(root.RootPath, errors: errors);
+        reporting.RecordOffers(target, overview.CheckBinding!, "test-account", [Offer("11"), Offer("12")]);
+        var unaffected = Assert.Single((await reporting.ReadAsync(target, default)).Shards.SelectMany(shard => shard.Offers));
+        Assert.Equal("12", unaffected.ProductId);
+        Assert.Contains(errors.Reports, report => report.Code == "GogArchiveChecks.Write" && report.Message.Contains("products-0"));
+
+        GogArchiveOfferObservation Offer(string product) => new(product, null, null, null, null, null, "basis", [], null,
+            GogArchiveUpdateStatus.NotOffered, check.CheckedAt, check.CheckedAt);
     }
 
     [Fact]
@@ -255,6 +283,16 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             Assert.Equal(GogArchiveUpdateStatus.Stale, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Windows).Status);
         }
         await api.Auth.SignOutAsync(forgetPersistentToken: true);
+        using (var offline = Inventory(root, api, setup))
+        {
+            await offline.LoadAssignments.ExecuteAsync(null);
+            Assert.All(Assert.Single(offline.OverviewProducts).Variants, row =>
+            {
+                Assert.Equal(GogArchiveUpdateStatus.Stale, row.Status);
+                Assert.Contains(GogArchiveStrings.Get("Presentation.HistoricalCheck", "Historical"), row.Details);
+                Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "1"), row.Details);
+            });
+        }
         await api.SignInAsync("other");
         using var other = Inventory(root, api, setup);
         await other.LoadAssignments.ExecuteAsync(null);
@@ -294,23 +332,72 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         using var model = Inventory(root, api, setup);
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(model.OverviewProducts.Single(row => row.Id == "11").Variants).Status);
-        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, Assert.Single(model.OverviewProducts.Single(row => row.Id == "22").Variants).Status);
+        var failed = Assert.Single(model.OverviewProducts.Single(row => row.Id == "22").Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, failed.Status);
+        Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "1"), failed.Details);
         Assert.Equal(count, api.MetadataRequests);
     }
 
     [Fact]
-    public async Task PrivateMount_RemountAndMissingMediaDoNotReuseCurrentResults()
+    public async Task ExpiredOfferKeepsItsOutcomeAndTimestampAndOtherRowsSurviveANewBinding()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11", "22"], ["11", "22"]);
+        api.AddProduct("11", "First", [], api.Group("linux", "en", "first", "1", api.Part("setup.sh", "first")));
+        api.AddProduct("22", "Second", [], api.Group("linux", "en", "second", "2", api.Part("setup.sh", "second")));
+        root.CreateFile("archive/First/setup.sh", "first");
+        root.CreateFile("archive/Second/setup.sh", "second");
+        var setup = await Prepare(root, api, new("11", "First", "First"), new("22", "Second", "Second"));
+        Assert.Equal(2, (await Adopt(api, setup)).Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
+        var comparison = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, overview);
+        var requests = api.MetadataRequests;
+        var target = GogArchiveTarget.Capture(setup.Settings);
+        var store = new GogArchiveCheckStore(root.RootPath);
+        var current = overview.CheckBinding!;
+        var previousBoot = current with { Boot = Guid.NewGuid().ToString("N") };
+        var account = api.Inventory.ArchiveAccount(comparison.AccountGeneration)!;
+        var basis = new GogArchiveOfferBasis(overview);
+        var old = basis.Create(comparison.Variants, DateTimeOffset.UtcNow.AddDays(-8)).ToArray();
+        store.RecordOffers(target, previousBoot, account, old);
+        // 11 and 22 hash into the same result document.
+        store.RecordOffers(target, current, account, basis.Create(comparison.Variants.Where(row => row.ProductId == "11"), DateTimeOffset.UtcNow));
+        var state = await store.ReadAsync(target, default);
+        var shard = Assert.Single(state.Shards);
+        Assert.Equal(previousBoot, Assert.Single(shard.Offers, row => row.ProductId == "22").Binding);
+
+        using var model = Inventory(root, api, setup);
+        await model.LoadAssignments.ExecuteAsync(null);
+        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(model.OverviewProducts.Single(row => row.Id == "11").Variants).Status);
+        var stale = Assert.Single(model.OverviewProducts.Single(row => row.Id == "22").Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Stale, stale.Status);
+        Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "2"), stale.Details);
+        Assert.Contains(Assert.Single(old, row => row.ProductId == "22").AttemptedAt.ToLocalTime().ToString("g"), stale.Details);
+        Assert.Equal(requests, api.MetadataRequests);
+    }
+
+    [Fact]
+    public async Task PrivateMount_RemountRestoresDisplayAndMissingMediaKeepsOnlyHistory()
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
             return;
         using var root = new TemporaryDirectory();
-        using var api = new Api([], []);
-        root.CreateDirectory("archive", "Game");
+        using var api = new Api(["11"], ["11"]);
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "linux", "1", api.Part("setup.sh", "native")));
+        var pathToInstaller = root.CreateFile("archive/Game/setup.sh", "native");
         var setup = await Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
+        Assert.Single((await Adopt(api, setup)).Items, item => item.Status == GogArchiveAdoptionStatus.Saved);
         var state = new GogArchiveCheckStore(root.RootPath);
         state.RecordLocal(setup.Store.CheckLocalInventory(setup.Settings, default, captureObservation: true));
         var path = root.GetPath("archive");
         var baseline = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
+        var receipt = Assert.Single(baseline.Overview.Receipts);
+        var target = GogArchiveTarget.Capture(setup.Settings);
+        var offers = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, baseline.Overview);
+        state.RecordOffers(target, baseline.Overview.CheckBinding!, api.Inventory.ArchiveAccount(offers.AccountGeneration)!,
+            new GogArchiveOfferBasis(baseline.Overview).Create(offers.Variants, DateTimeOffset.UtcNow));
+        var content = await setup.Store.CheckGenerationIntegrityAsync(setup.Settings, receipt, null, default);
+        await state.RecordContentAsync(target, content.CheckBinding!, content.Observations);
         GogArchiveManifestTests.MountCommand("mount", "--bind", path, path);
         try
         {
@@ -318,7 +405,17 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             Assert.True(after.Overview.CanCompare);
             Assert.Equal(baseline.Overview.CheckBinding!.Boot, after.Overview.CheckBinding!.Boot);
             Assert.NotEqual(baseline.Overview.CheckBinding, after.Overview.CheckBinding);
-            Assert.Empty((await Read(root, setup, after)).Checked);
+            using var monitor = new GogArchiveManifestTests.OpenMonitor([pathToInstaller]);
+            Assert.Equal(["11"], (await Read(root, setup, after)).Checked);
+            using var model = Inventory(root, api, setup);
+            await model.LoadAssignments.ExecuteAsync(null);
+            var game = Assert.Single(model.OverviewProducts);
+            Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(game.Variants).Status);
+            var installer = Assert.Single(game.InstallerSets);
+            Assert.Contains(GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed"), installer.ContentCheck);
+            Assert.Empty(model.SelectedInstallerCleanup);
+            Assert.True(installer.HasCleanupDetails);
+            Assert.False(monitor.HasActivity());
         }
         finally { GogArchiveManifestTests.MountCommand("umount", path); }
         Assert.Equal(["11"], (await Read(root, setup, baseline)).Checked);
@@ -326,7 +423,18 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         var unavailable = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
         var history = await Read(root, setup, unavailable);
         Assert.Empty(history.Checked);
+        Assert.True(history.Historical);
         Assert.NotNull(history.History.CompletedAt);
+
+        Directory.CreateDirectory(path);
+        File.Copy(root.GetPath("removed-volume", GogArchiveVolume.MarkerName), root.GetPath("archive", GogArchiveVolume.MarkerName));
+        File.Copy(root.GetPath("removed-volume", GogArchiveManifest.FileName), root.GetPath("archive", GogArchiveManifest.FileName));
+        var replacement = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
+        Assert.True(replacement.Overview.CanCompare);
+        var foreign = await Read(root, setup, replacement);
+        Assert.True(foreign.Historical);
+        Assert.Empty(foreign.Checked);
+        Assert.Empty(foreign.Findings);
     }
 
     private static async Task<GogArchiveLocalDisplay> Read(TemporaryDirectory root, Context setup, GogArchiveCleanupPreview overview)

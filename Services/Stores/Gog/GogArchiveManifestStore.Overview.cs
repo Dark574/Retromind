@@ -62,8 +62,9 @@ internal sealed partial class GogArchiveManifestStore
         var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp,
             checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
         {
-            CheckBinding = manifest.ArchiveId is { } id && ArchiveCheckBoot.Value is { } boot
-                ? new(id, archive.Directory.Identity, archive.Directory.ReadUniqueMountId(), boot) : null
+            CheckBinding = manifest.ArchiveId is { } id
+                ? new(id, archive.Directory.Identity, archive.Directory.ReadUniqueMountId(), ArchiveCheckBoot.Value,
+                    archive.Directory.ReadExtFileSystemBinding()) : null
         };
         if (!result.CanCompare)
             return result;

@@ -300,7 +300,7 @@ public partial class App : Application
         services.AddSingleton<SoundEffectService>();
         services.AddSingleton<MediaDataService>();
         services.AddSingleton<MetadataBackupService>();
-        services.AddSingleton(provider => new GogArchiveCheckStore(AppPaths.DataRoot));
+        services.AddSingleton(provider => new GogArchiveCheckStore(AppPaths.DataRoot, errors: provider.GetRequiredService<IErrorService>()));
         services.AddSingleton(provider => new LibraryHealthService(AppPaths.DataRoot, AppPaths.LibraryRoot,
             provider.GetRequiredService<GogArchiveCheckStore>()));
         services.AddSingleton<IErrorService>(_ => new ErrorService(

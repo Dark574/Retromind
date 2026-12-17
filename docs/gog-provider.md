@@ -589,11 +589,13 @@ offers. The local result remains available offline or when GOG limits requests. 
 archive** in the overview and the library check can still check the archive on their own.
 The local phase shows how many directories it has checked as it discovers the archive tree.
 
-The overview identifies running, completed, partial, cancelled, unavailable and outdated
-results. It restores the last complete check for the current archive across restarts. A
-partial check only reports what it observed and leaves unchecked products open. Changes to
-observed archive files or metadata invalidate the affected findings. Use the separate
-**Check installer** action when you want to verify file contents.
+The overview restores local and content-check results across restarts and remounts when it
+can confirm continuity of the archive and the observed files. Actual changes mark the affected
+results as outdated. A partial check only reports what it observed. Historical results retain
+their original check dates when current validity cannot be established. The last GOG comparison
+is also available without a current sign-in, with its original date and a historical status.
+Once the update interval expires, the last result is shown as outdated. Opening the overview
+uses local metadata. Use the separate **Check installer** action to verify file contents.
 
 The totals use different units. Registered products include DLCs. Known GOG updates count
 compared installer variants with an update. Affected products count each product once across

@@ -13,8 +13,8 @@ public sealed partial class GogArchiveInventoryViewModel
 {
     private StoredChecks _storedChecks = StoredChecks.Empty;
 
-    internal sealed record StoredOffer(GogArchiveOfferObservation Observation, bool Stale);
-    private sealed record StoredContent(GogArchiveContentObservation Observation, bool Stale);
+    internal sealed record StoredOffer(GogArchiveOfferObservation Observation, bool Stale, bool Historical);
+    private sealed record StoredContent(GogArchiveContentObservation Observation, bool Stale, bool Historical);
     private sealed record StoredChecks(GogArchiveLocalDisplay? Local, object? AccountGeneration,
         ILookup<string, StoredOffer> Offers, IReadOnlyDictionary<(string Product, string Generation), StoredContent> Content)
     {
@@ -37,10 +37,14 @@ public sealed partial class GogArchiveInventoryViewModel
             var basis = new GogArchiveOfferBasis(overview);
             var now = DateTimeOffset.UtcNow;
             var maxAge = TimeSpan.FromHours((int)DownloadSettings.NormalizeGogUpdateInterval(settings.GogUpdateCheckInterval));
-            var offers = data.Shards.SelectMany(shard => shard.Offers.Where(row => row is { ProductId: not null } &&
-                Enum.IsDefined(row.Status)).Select(row => new StoredOffer(row,
-                    account == null || account != shard.Account || shard.OfferBinding != overview.CheckBinding ||
-                    now - row.AttemptedAt >= maxAge || row.AttemptedAt > now || !basis.IsCurrent(row, presence))))
+            var current = overview.CheckBinding;
+            var offers = data.Shards.SelectMany(shard => shard.Offers.Select(row =>
+                {
+                    var stored = row.Binding ?? shard.OfferBinding;
+                    var historical = account == null || account != shard.Account || current?.Continues(stored) != true;
+                    return new StoredOffer(row, historical || now - row.AttemptedAt >= maxAge || row.AttemptedAt > now ||
+                        !basis.IsCurrent(row, presence, stored), historical);
+                }))
                 .DistinctBy(row => (row.Observation.ProductId, row.Observation.Platform, row.Observation.Language))
                 .ToLookup(row => row.Observation.ProductId, StringComparer.Ordinal);
             var sets = presence.DocumentedSets.ToLookup(set => (set.ProductId, set.Receipt!.GenerationId));
@@ -51,11 +55,15 @@ public sealed partial class GogArchiveInventoryViewModel
                     ct.ThrowIfCancellationRequested();
                     var key = (row.ProductId, row.Generation);
                     var set = sets[key].FirstOrDefault();
-                    var stale = shard.ContentBinding != overview.CheckBinding || row.AttemptedAt > now ||
+                    var stored = row.Binding ?? shard.ContentBinding;
+                    var historical = current?.Continues(stored) != true;
+                    var stale = historical || row.AttemptedAt > now ||
                         set?.Receipt is not { } receipt || row.ReceiptKey != GogArchiveManifestStore.CheckReceiptKey(receipt) ||
-                        row.Parts.Length != 0 && (set.CheckedParts == null || row.Directory != set.CheckedDirectory ||
-                            row.Parts.Any(part => part?.Name == null || !set.CheckedParts.TryGetValue(part.Name, out var stamp) || stamp != part.Stamp));
-                    content.TryAdd(key, new(row, stale));
+                        row.Parts.Length != 0 && (set.CheckedParts == null ||
+                            row.Directory != current!.InPreviousMount(set.CheckedDirectory, stored!) ||
+                            row.Parts.Any(part => !set.CheckedParts.TryGetValue(part.Name, out var stamp) ||
+                                !current.Matches(stamp, part.Stamp, stored!)));
+                    content.TryAdd(key, new(row, stale, historical));
                 }
             return new StoredChecks(local, generation, offers, content);
         }, ct).ConfigureAwait(false);
@@ -81,14 +89,16 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!_storedChecks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var saved))
             return GogArchiveStrings.Get("Manager.IntegrityUnknown", "Contents not checked");
         var observation = saved.Observation;
-        var outcome = saved.Stale
-            ? GogArchiveStrings.Get("Manager.IntegrityStale", "Previous content check is out of date")
-            : observation.Parts.Length == 0
-                ? GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString())
-                : observation.Status == GogArchiveIntegrityStatus.Complete && observation.Parts.Length == receipt.Files.Length &&
-                    observation.Parts.All(part => part?.Finding == GogArchiveIntegrityFinding.Match)
-                    ? GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed")
-                    : DescribeNonMatchingContent(observation);
+        var outcome = observation.Parts.Length == 0
+            ? GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString())
+            : observation.Status == GogArchiveIntegrityStatus.Complete && observation.Parts.Length == receipt.Files.Length &&
+                observation.Parts.All(part => part.Finding == GogArchiveIntegrityFinding.Match)
+                ? GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed")
+                : DescribeNonMatchingContent(observation);
+        if (saved.Stale)
+            outcome = saved.Historical
+                ? Format("Manager.HistoricalContent", "Historical content result: {0}", outcome)
+                : Format("Manager.StaleContent", "Outdated content result: {0}", outcome);
         var result = Format("Manager.CheckedAt", "{0} · checked {1:g}", outcome, observation.AttemptedAt.ToLocalTime());
         if (observation.SucceededAt is { } success && success != observation.AttemptedAt)
             result += " · " + Format("Manager.LastContentSuccess", "Last successful check {0:g}", success.ToLocalTime());

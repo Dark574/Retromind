@@ -243,7 +243,7 @@
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                     </StackPanel>
-                    <Grid Grid.Row="1" ColumnDefinitions="11*,9*" ColumnSpacing="12">
+                    <Grid Grid.Row="1" ColumnDefinitions="11.2*,8.8*" ColumnSpacing="12">
                         <Grid RowDefinitions="Auto,*">
                             <Grid x:Name="ArchiveColumnHeader" Margin="6,2,14,4">
                                 <Grid.ColumnDefinitions>
@@ -254,7 +254,7 @@
                                     <ColumnDefinition Width="6" />
                                     <ColumnDefinition MinWidth="66" />
                                     <ColumnDefinition Width="6" />
-                                    <ColumnDefinition MinWidth="128" />
+                                    <ColumnDefinition MinWidth="156" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
@@ -262,7 +262,11 @@
                                 <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
                                 <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <Grid Grid.Column="7" ColumnDefinitions="0.85*,1.15*" ColumnSpacing="4">
+                                <Grid Grid.Column="7" ColumnSpacing="4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition MinWidth="76" />
+                                        <ColumnDefinition MinWidth="76" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.GogColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.LocalColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 </Grid>
@@ -289,7 +293,7 @@
                                                 <ColumnDefinition Width="6" />
                                                 <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="66" />
                                                 <ColumnDefinition Width="6" />
-                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="128" />
+                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="156" />
                                             </Grid.ColumnDefinitions>
                                             <Button Padding="3,0" MinHeight="0" MinWidth="18" VerticalAlignment="Center"
                                                     Content="{Binding Indicator}" IsVisible="{Binding HasChildren}"
@@ -301,7 +305,11 @@
                                                        ToolTip.Tip="{Binding PlatformDetails}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="5" Text="{Binding Version}" TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding VersionDetails}" VerticalAlignment="Center" />
-                                            <Grid Grid.Column="7" ColumnDefinitions="0.85*,1.15*" ColumnSpacing="4" VerticalAlignment="Center">
+                                            <Grid Grid.Column="7" ColumnSpacing="4" VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition MinWidth="76" />
+                                                    <ColumnDefinition MinWidth="76" />
+                                                </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding ShortOfferStatus}" TextTrimming="CharacterEllipsis"
                                                            Classes.archiveAttention="{Binding OfferAttention}" ToolTip.Tip="{Binding StatusDetails}" />
                                                 <TextBlock Grid.Column="1" Text="{Binding ShortLocalStatus}" TextTrimming="CharacterEllipsis"

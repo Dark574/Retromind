@@ -4598,7 +4598,11 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Some local results are out of date.</value></data>
   <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Local result out of date</value></data>
   <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Contents not checked</value></data>
-  <data name="GogArchive.Manager.IntegrityStale" xml:space="preserve"><value>Previous content check is out of date</value></data>
+  <data name="GogArchive.Manager.LocalNotStored" xml:space="preserve"><value>No local result saved in this profile</value></data>
+  <data name="GogArchive.Manager.LocalHistorical" xml:space="preserve"><value>Previous local check · current validity unconfirmed</value></data>
+  <data name="GogArchive.Manager.HistoricalContent" xml:space="preserve"><value>Historical content result: {0}</value></data>
+  <data name="GogArchive.Manager.StaleContent" xml:space="preserve"><value>Outdated content result: {0}</value></data>
+  <data name="GogArchive.Presentation.HistoricalCheck" xml:space="preserve"><value>Historical</value></data>
   <data name="GogArchive.Manager.CheckedAt" xml:space="preserve"><value>{0} · checked {1:g}</value></data>
   <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Last successful check {0:g}</value></data>
   <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Last successful comparison {0:g}</value></data>
@@ -4756,8 +4760,8 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
     <value>The replacement installer is incomplete.</value>
   </data>
-  <data name="GogArchive.Presentation.UnconfirmedMedium" xml:space="preserve">
-    <value>The archive drive could not be confirmed.</value>
+  <data name="GogArchive.Presentation.UnconfirmedCleanupMedium" xml:space="preserve">
+    <value>The drive has not been confirmed for cleanup.</value>
   </data>
   <data name="GogArchive.Presentation.CleanupChanged" xml:space="preserve">
     <value>Installer or folder metadata has changed.</value>
