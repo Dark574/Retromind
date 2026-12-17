@@ -63,6 +63,19 @@ Important:
 - Use `--short-tmp` for Linux tests that need short Unix-socket paths. A private mount exposes the SSD-backed directory through a short path.
 - Put reports and final test artifacts in `$RETROMIND_LOCAL_REPORT_DIR` or the prepared distribution directory. Use `$RETROMIND_LOCAL_RUN_DIR` for disposable checkouts, AppImage build products and extractions. Use `--no-log` for authenticated test launches that already keep their own diagnostics.
 
+## Local test execution and process management
+
+- Run only one full Retromind test suite at a time.
+- Complete implementation work and targeted regression tests before starting the full test suite whenever possible.
+- Do not run additional Retromind tests, builds, performance benchmarks or KDE/Wayland acceptance checks concurrently with a full test suite.
+- Run resource-intensive validation steps sequentially to avoid interference and preserve measurement comparability.
+- While a full test suite is running, continue with static analysis, documentation or evaluation of completed results where useful.
+- Wait for an existing test run to finish before starting a replacement run, even if the implementation has changed in the meantime.
+- An unexpected tool session termination does not establish that its child processes have exited. Verify the actual process state before starting another run or removing scratch directories.
+- Never terminate unrelated processes or test runs belonging to another session.
+- Record test results and process exit codes separately. Never suppress, override or reinterpret a failing exit code.
+- Investigate unexpected process termination using existing diagnostics before scheduling additional full test runs.
+
 ## Changelog
 - Changelog entries must describe user-visible changes, not implementation details.
 - Do not add entries for refactoring, tests, internal architecture, or implementation details unless they change observable behavior.
