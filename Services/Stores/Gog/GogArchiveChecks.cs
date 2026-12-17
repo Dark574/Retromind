@@ -123,6 +123,18 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         }
     }
 
+    internal GogArchiveContentObservation? ReadContent(GogArchiveTarget target, string product, string generation)
+    {
+        if (!target.IsConfirmed)
+            return null;
+        lock (_gate)
+        {
+            var shard = ReadShard(DirectoryFor(target), $"products-{Bucket(product):X}");
+            var row = shard?.Content.FirstOrDefault(row => row.ProductId == product && row.Generation == generation);
+            return row == null ? null : row with { Binding = row.Binding ?? shard!.ContentBinding };
+        }
+    }
+
     internal void RecordLocal(GogArchiveLocalCheck result)
     {
         if (!result.Target.IsConfirmed || result.Status == GogArchiveLocalStatus.Running)

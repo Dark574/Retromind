@@ -5040,4 +5040,52 @@ Destination
   <data name="LocalInstall.CopyContents" xml:space="preserve">
     <value>Show files and folders</value>
   </data>
+  <data name="GogArchive.LocalInstall.Action" xml:space="preserve">
+    <value>Install…</value>
+  </data>
+  <data name="GogArchive.LocalInstall.Unsupported" xml:space="preserve">
+    <value>The selected archive entry is not a supported installer.</value>
+  </data>
+  <data name="GogArchive.LocalInstall.Changed" xml:space="preserve">
+    <value>The selected installer is incomplete or has changed. Check it in the archive and select it again.</value>
+  </data>
+  <data name="GogArchive.LocalInstall.Busy" xml:space="preserve">
+    <value>The archive is busy or unavailable. Try again when archive operations have finished.</value>
+  </data>
+  <data name="GogArchive.LocalInstall.Incomplete" xml:space="preserve">
+    <value>Installation requires a complete, unchanged installer set.</value>
+  </data>
+  <data name="GogArchive.LocalInstall.Damaged" xml:space="preserve">
+    <value>The existing integrity check found a damaged installer file.</value>
+  </data>
+  <data name="LocalInstall.ArchiveUnsafeTarget" xml:space="preserve">
+    <value>Choose an installation directory and prefix outside the source archive.</value>
+  </data>
+  <data name="LocalInstall.ArchiveBaseMissing" xml:space="preserve">
+    <value>Install the matching base game for this platform before installing the add-on.</value>
+  </data>
+  <data name="LocalInstall.ArchiveExisting" xml:space="preserve">
+    <value>Use {0} · {1}</value>
+  </data>
+  <data name="LocalInstall.ArchiveSeparate" xml:space="preserve">
+    <value>Install as a separate library entry</value>
+  </data>
+  <data name="LocalInstall.ArchiveChooseTarget" xml:space="preserve">
+    <value>Installation target for {0}</value>
+  </data>
+  <data name="LocalInstall.ArchiveContinue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="LocalInstall.ArchiveVerified" xml:space="preserve">
+    <value>The saved content check still applies to this installer.</value>
+  </data>
+  <data name="LocalInstall.ArchiveCheckOptional" xml:space="preserve">
+    <value>Content integrity is unconfirmed. Use Check installer in the archive to verify the files before installing.</value>
+  </data>
+  <data name="LocalInstall.ArchiveExistingHint" xml:space="preserve">
+    <value>This installer can change files in the selected game folder. Retromind keeps the existing launch and store settings.</value>
+  </data>
+  <data name="LocalInstall.ArchiveCategoryRequired" xml:space="preserve">
+    <value>Create a library category before installing from the archive.</value>
+  </data>
 </root>

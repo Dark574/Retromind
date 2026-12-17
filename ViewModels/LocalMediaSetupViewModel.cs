@@ -74,7 +74,7 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     public bool IsAdditional { get; }
     public bool IsNew => !IsAdditional;
     public bool HasSource => SourceFile.Length != 0;
-    public bool ShowsUse => IsNew && InstallerSource != null;
+    public bool ShowsUse => IsNew && InstallerSource != null && CanChooseSource;
     public bool IsInstalling => Use?.Install == true || IsAdditional;
     public bool ShowsCopy => IsNew && HasSource && !IsInstalling;
     public bool ShowsCopyOptions => ShowsCopy && Copy;
@@ -87,6 +87,8 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     public string DestinationLabel => IsInstalling ? Get("Destination", "Install directory") : Get("CopyDestination", "Copy destination");
     public string ActionLabel => IsInstalling ? Get("Install", "Install") : Get("Add", "Add to library");
     public string PrefixDisplay => IsAdditional && Runner != null ? EffectiveExistingPrefix(Runner) ?? Prefix : Prefix;
+    public bool CanChooseSource => ArchiveSourceInfo.Length == 0;
+    public string ArchiveSourceInfo { get; private set; } = "";
 
     internal MediaItem Draft { get; }
     internal ImportBatch? Batch { get; set; }
@@ -134,6 +136,24 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
         }
         Refresh();
     }
+
+    internal void SetArchiveSource(LocalInstallerSource source, string title, string info)
+    {
+        ArchiveSourceInfo = info;
+        SetSource(source.Path, source);
+        if (IsNew)
+        {
+            Title = title;
+            Use = Uses[1];
+            if (source.Platform == LocalInstallPlatform.Windows && !IsInstalledRunner(Runner))
+                Runner = Runners.FirstOrDefault(IsInstalledRunner) ?? Runner;
+        }
+    }
+
+    private static bool IsInstalledRunner(LocalInstallRunner? runner) =>
+        runner != null && LocalGameInstaller.ResolveTool(runner.Executable) != null &&
+        (runner.Runtime != WinePrefixRuntime.Umu ||
+            RunnerVersionPathHelper.ResolveExecutablePath(RunnerVersionKind.Proton, runner.ProtonPath) != null);
 
     internal void AddCopySelection(IEnumerable<string> paths)
     {

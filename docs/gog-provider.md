@@ -657,6 +657,22 @@ result. Variant and version information remains available in the table tooltips 
 a set is eligible or protected. The automatic retention policy is available in **Manage**.
 An eligible **Remove old installer** action opens the confirmation directly.
 
+### Installing from the archive
+
+Select the installer set for the version, platform and language you want, then choose
+**Install…**. Retromind opens the local setup with the original installer and its
+documented parts in place. The installer runs without a GOG sign-in. Offline setup
+requires an installer and a Windows runner or Linux runtime that can work offline.
+
+Use **Check installer** to perform a content check before installing. Retromind can reuse
+a check that still matches the archived files. An incomplete, changed or known damaged set
+cannot start. Installers without a package receipt need verification in the archive first.
+
+For a new installation, confirm the destination and choose the installed start file before
+Retromind adds a library entry. You can install a separate copy of an older version. A
+documented DLC requires a matching installed base game. Retromind offers the existing local
+setup for that game and keeps its launch and store settings.
+
 ### Where new offline installers are saved
 
 New downloads for a registered game use its assigned archive folder and keep the original GOG

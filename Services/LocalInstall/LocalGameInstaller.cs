@@ -38,6 +38,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
     internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        using var sourceLease = request.Source.AcquireLease?.Invoke(ct);
+        RequireOutsideSourceArchive(request.Destination);
         request.Source.Verify();
         if (request.Platform != request.Source.Platform)
             throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
@@ -66,6 +68,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                         startInfo.Environment[key] = value;
 
                 prefix = ResolvePrefix(runner, request.Prefix!, request.Environment);
+                RequireOutsideSourceArchive(prefix.CompatRoot);
+                RequireOutsideSourceArchive(prefix.ResolvedWindowsPrefix!);
                 if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot))
                     throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
                 target = PrepareTarget(request);
@@ -106,6 +110,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             target.Verify();
             workingDirectory.Verify();
             source.Verify();
+            sourceLease?.Verify();
             if (prefix != null && !WinePrefixService.StillSelectsSameTree(prefix))
                 throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
 
@@ -119,11 +124,19 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                     result.ExitCode) + hint);
             }
             target.Verify();
+            sourceLease?.Verify();
         }
         finally
         {
             if (temporary != null)
                 temporary.Dispose();
+        }
+
+        void RequireOutsideSourceArchive(string path)
+        {
+            if (sourceLease != null && (StoreMutationSafety.Contains(sourceLease.Root, path) ||
+                StoreMutationSafety.Contains(path, sourceLease.Root)))
+                throw new IOException(Get("ArchiveUnsafeTarget", "Choose an installation directory and prefix outside the source archive."));
         }
     }
 
@@ -243,7 +256,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
     private static async Task<(string Executable, TemporaryInstaller? Temporary)> NativeExecutableAsync(LocalInstallerSource source,
         ProcessStartInfo startInfo, CancellationToken ct)
     {
-        if (!source.NeedsShell &&
+        if (!source.NeedsShell && (source.AcquireLease == null || source.Interpreter == null) &&
             (source.Stamp.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
             return (source.Path, null);
         if (source.Interpreter is { } interpreter && Path.IsPathFullyQualified(interpreter))
@@ -253,6 +266,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             startInfo.ArgumentList.Add(source.Path);
             return (interpreter, null);
         }
+        if (source.AcquireLease != null)
+            throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
 
         var temp = StoreDirectoryDeletionHelper.CaptureDirectory(Directory.CreateTempSubdirectory("retromind-local-installer-").FullName);
         using var target = new LinuxFileSystemHelper.DirectoryHandle(temp.Path, temp.Entry);

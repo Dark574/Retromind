@@ -84,6 +84,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Fixed
 
 - GOG archive downloads record a verified replacement from the installer picker as well as from the update search. The archive overview shows archived variants and keeps the original GOG check date when it recognizes the completed update.
+- Install a selected GOG offline installer directly from the archive, including older versions and add-ons for an existing game.
 
 - The GOG archive overview shows verified downloads and refreshes the affected local results after a successful archive operation.
 - Remove an eligible older GOG installer directly from the archive overview. After confirmation, Retromind reads and verifies the installer and its replacement once before removing any files.

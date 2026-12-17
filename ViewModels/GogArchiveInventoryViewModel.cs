@@ -25,7 +25,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<string, CancellationToken, Task<bool>>? openFolder = null,
         MetadataBackupService? backupService = null, Func<string, Task>? openBackupRestore = null,
         AppSettings? profileSettings = null, Action? saveProfileSettings = null, LibraryHealthService? libraryHealth = null,
-        Func<string, IReadOnlyList<string>, Task<bool>>? confirmRemoval = null)
+        Func<string, IReadOnlyList<string>, Task<bool>>? confirmRemoval = null,
+        Func<GogArchiveLocalInstaller, Task>? installLocal = null, Func<string, Task>? showInstallError = null)
     {
         _inventory = inventory;
         _settings = settings;
@@ -62,6 +63,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         OpenLocalImport = new RelayCommand(() => OpenImportFromOverview());
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
+        ConfigureLocalInstall(installLocal, showInstallError);
         Cancel = new RelayCommand(() => CancelWork(GogArchiveVerificationCancellationReason.CancelButton),
             () => OpenRecovery.CanBeCanceled ||
             LoadAssignments.CanBeCanceled ||
@@ -120,6 +122,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ClearArchiveRefresh();
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;
         CancelWork(GogArchiveVerificationCancellationReason.ViewModelDisposed);
+        InstallSelectedArchive.Cancel();
         Browse.Cancel();
     }
 }

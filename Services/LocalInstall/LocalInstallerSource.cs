@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Itch;
@@ -10,9 +11,16 @@ namespace Retromind.Services.LocalInstall;
 
 internal enum LocalInstallPlatform { Linux, Windows }
 
+internal abstract class LocalInstallerLease : IDisposable
+{
+    internal abstract string Root { get; }
+    internal abstract void Verify();
+    public abstract void Dispose();
+}
+
 internal sealed record LocalInstallerSource(string Path, StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
     FileStamp Stamp, LocalInstallPlatform Platform, bool RecommendInstall, string? Interpreter, string? InterpreterOption,
-    bool NeedsShell = false)
+    bool NeedsShell = false, Func<CancellationToken, LocalInstallerLease>? AcquireLease = null)
 {
     internal static LocalInstallerSource? Inspect(string path)
     {

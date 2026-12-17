@@ -338,6 +338,8 @@
                                                ToolTip.Tip="{Binding SelectedArchiveSize}" />
                                 </Grid>
                                 <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                    <Button x:Name="InstallArchiveButton" Content="{Binding ArchiveInstallLabel}" Classes="accent"
+                                            Command="{Binding InstallSelectedArchive}" IsVisible="{Binding ShowsArchiveInstallation}" />
                                     <Button x:Name="CheckInstallerIntegrityButton" Content="{x:Static p:GogArchiveStrings.CompactCheckInstaller}"
                                             Command="{Binding CheckInstallerIntegrity}" IsVisible="{Binding HasSelectedInstaller}" />
                                     <Button Content="{x:Static p:GogArchiveStrings.CleanupManualRemove}" Command="{Binding RemoveReviewedInstaller}"
@@ -348,6 +350,8 @@
                             </StackPanel>
                             <ScrollViewer x:Name="ArchiveDetailsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Spacing="7">
+                                    <TextBlock Text="{Binding ArchiveInstallProblem}" TextWrapping="Wrap" Classes="archiveAttention"
+                                               IsVisible="{Binding ArchiveInstallProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock Classes="archiveAttention" Text="{Binding SelectedActionNotice}" TextWrapping="Wrap"
                                                IsVisible="{Binding SelectedActionNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <StackPanel Spacing="4" IsVisible="{Binding HasSelectedLocalFindings}">

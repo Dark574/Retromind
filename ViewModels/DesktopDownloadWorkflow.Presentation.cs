@@ -19,6 +19,7 @@ internal sealed partial class DesktopDownloadWorkflow
 {
     private Window? _downloadWindow;
     private Window? _gogArchiveWindow;
+    internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
 
     internal void ShowDownloads(MediaItem? selected)
     {
@@ -77,7 +78,9 @@ internal sealed partial class DesktopDownloadWorkflow
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
             profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: _archiveHealth,
             confirmRemoval: (message, files) => DesktopDialogs.ShowConfirmAsync(dialog, message, details: files,
-                preferCancel: true, constrainDetailsWidth: true));
+                preferCancel: true, constrainDetailsWidth: true),
+            installLocal: InstallArchivedGame is { } install ? source => install(dialog, source) : null,
+            showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -105,7 +108,7 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closing += async (_, closing) =>
         {
             if (closingAfterImport) return;
-            if (waitingForImport || dialog.IsVisible && model.CanCancelApprovals)
+            if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.InstallSelectedArchive.IsRunning))
             {
                 closing.Cancel = true;
                 return;

@@ -30,6 +30,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckInstallerIntegrity?.NotifyCanExecuteChanged();
         RebindIntegrity?.NotifyCanExecuteChanged();
         DownloadInstaller?.NotifyCanExecuteChanged();
+        InstallSelectedArchive?.NotifyCanExecuteChanged();
         DownloadProductInstaller?.NotifyCanExecuteChanged();
         CompareProductInstallers?.NotifyCanExecuteChanged();
         RefreshImportCommands();

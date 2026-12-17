@@ -192,18 +192,19 @@ public partial class MainWindowViewModel
             await PlayMediaAsync(setup.Draft);
     }
 
-    private async Task InstallAdditionalSoftwareAsync(MediaItem? item)
+    private Task InstallAdditionalSoftwareAsync(MediaItem? item) =>
+        CurrentWindow is { } owner ? InstallAdditionalSoftwareAsync(owner, item) : Task.CompletedTask;
+
+    private async Task InstallAdditionalSoftwareAsync(Window owner, MediaItem? item, LocalInstallerSource? source = null,
+        string? sourceInfo = null)
     {
-        if (!IsAdditionalSoftwareTarget(item) || !CanStartLocalInstallation() || CurrentWindow is not { } owner ||
+        if (!IsAdditionalSoftwareTarget(item) || !CanStartLocalInstallation() ||
             item == null || FindParentNode(RootItems, item) is not { } node ||
             ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item))
             return;
 
         var launch = item.GetPrimaryLaunchPath()!;
-        var storedDirectory = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ??
-            item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory);
-        var destination = storedDirectory == null ? Path.GetDirectoryName(launch) :
-            StoreInstallPathHelper.TryResolveStoredPath(storedDirectory, out var directory) ? directory : null;
+        var destination = ExistingLocalInstallDirectory(item, launch);
         if (destination == null || !Directory.Exists(destination))
         {
             await ShowInfoDialog(owner, Get("GameFolderMissing", "The existing game directory is unavailable."));
@@ -219,8 +220,7 @@ public partial class MainWindowViewModel
 
         var emulator = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, node, RootItems);
         var env = ResolveEffectiveEnvironmentOverrides(item, emulator, node);
-        var windows = launch.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform), "windows", StringComparison.OrdinalIgnoreCase);
+        var windows = ExistingLocalInstallPlatform(item, launch) == LocalInstallPlatform.Windows;
         var executable = item.LauncherPath ?? emulator?.Path;
         LocalInstallRunner? runner = null;
         if (windows)
@@ -244,9 +244,11 @@ public partial class MainWindowViewModel
 
         var setup = CreateLocalMediaSetup(node, item, destination,
             windows ? LocalInstallPlatform.Windows : LocalInstallPlatform.Linux, runner, env);
+        if (source != null)
+            setup.SetArchiveSource(source, item.Title, sourceInfo!);
         var binding = Binding();
         var view = new LocalMediaSetupView { DataContext = setup };
-        if (!await view.OpenAsync(owner, StorageProvider))
+        if (!await view.OpenAsync(owner, StorageProvider, selectFileImmediately: source == null))
             return;
 
         if (!ReferenceEquals(FindParentNode(RootItems, item), node) || Binding() != binding)
@@ -284,6 +286,19 @@ public partial class MainWindowViewModel
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), item.LauncherPath,
                 item.EmulatorId, item.RunnerVersionId, item.PrefixPath);
     }
+
+    private static string? ExistingLocalInstallDirectory(MediaItem item, string? launch)
+    {
+        var stored = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ??
+            item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory);
+        return stored == null ? Path.GetDirectoryName(launch) :
+            StoreInstallPathHelper.TryResolveStoredPath(stored, out var directory) ? directory : null;
+    }
+
+    private static LocalInstallPlatform ExistingLocalInstallPlatform(MediaItem item, string? launch) =>
+        launch?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true ||
+        string.Equals(item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform), "windows", StringComparison.OrdinalIgnoreCase)
+            ? LocalInstallPlatform.Windows : LocalInstallPlatform.Linux;
 
     private Task<IReadOnlyList<ItchLaunchTarget>> PerformLocalInstallationAsync(Window owner, string title, LocalInstallRequest request) =>
         RunLocalProcessAsync(owner, title, async (log, ct) =>

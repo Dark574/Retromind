@@ -116,6 +116,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshSelectedInstallerDisplay()
     {
+        RefreshArchiveInstallation();
         OnPropertyChanged(nameof(HasSelectedInstaller));
         OnPropertyChanged(nameof(SelectedInstallerPath));
         OnPropertyChanged(nameof(SelectedInstallerHasOwnFolder));

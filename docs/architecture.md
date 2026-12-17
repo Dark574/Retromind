@@ -1564,6 +1564,11 @@ using their own current handles, package receipts and approval documents.
   The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
   catalog on request and resolves offers and owned DLCs for the selected product family. Archive
   management screens reuse the import, verification, cleanup preview and recovery commands.
+  The selected committed installer can also open the local setup workflow with its original entry file.
+  The archive adapter rechecks the manifest, selected receipt and all part stamps. It reads the saved
+  content observation for that generation and uses the existing explicit check for a new digest pass.
+  A shared archive lease covers installer execution and excludes Retromind writers. The local
+  installer accepts a source lease without using GOG product IDs or a store session.
   The download queue retains successful GOG archive completions in its existing atomic state file until
   their package receipts acknowledge them. Removing or evicting visible history leaves pending
   completions intact. Direct installations and individually reapplied DLCs stage the operation,

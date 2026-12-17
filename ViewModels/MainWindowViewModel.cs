@@ -528,6 +528,7 @@ public partial class MainWindowViewModel : ViewModelBase
             SaveSettingsOnly: SaveSettingsOnly);
         _itchWorkflow = storeWorkflowFactory.CreateItch(storeWorkspace);
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace, _itchWorkflow);
+        _downloads.InstallArchivedGame = InstallArchivedGameAsync;
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         

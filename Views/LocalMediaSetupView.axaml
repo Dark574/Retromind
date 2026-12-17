@@ -10,7 +10,8 @@
             <StackPanel Spacing="8" Margin="0,0,6,0">
                 <TextBlock Text="{Binding FileLabel}" />
                 <TextBox Text="{Binding SourceFile}" IsReadOnly="True" ToolTip.Tip="{Binding SourceFile}" />
-                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                <TextBlock Text="{Binding ArchiveSourceInfo}" IsVisible="{Binding !CanChooseSource}" TextWrapping="Wrap" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4" IsVisible="{Binding CanChooseSource}">
                     <Button Content="{Binding SelectFilesLabel}" Click="ChooseFiles" />
                     <Button Content="{Binding SelectFolderLabel}" Click="ChooseFolder" IsVisible="{Binding IsNew}" />
                 </WrapPanel>
@@ -64,7 +65,7 @@
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsNew}">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{Binding PlatformLabel}" />
-                                <ComboBox ItemsSource="{Binding Platforms}" SelectedItem="{Binding Platform}" HorizontalAlignment="Stretch" />
+                                <ComboBox ItemsSource="{Binding Platforms}" SelectedItem="{Binding Platform}" IsEnabled="{Binding CanChooseSource}" HorizontalAlignment="Stretch" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding CanChangeEnvironment}">
                                 <TextBlock Text="{Binding PrefixLabel}" />
