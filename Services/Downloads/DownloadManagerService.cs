@@ -528,6 +528,7 @@ public sealed class DownloadManagerService
         lock (_gate)
             return _loaded && !_stopping && !_persistenceFailed && !_queuePaused &&
                 _settings.ConfirmedGogCleanupConsent is { } consent && consent == requested.ConfirmedGogCleanupConsent &&
+                _settings.ConfirmedGogImportedCleanupConsent == requested.ConfirmedGogImportedCleanupConsent &&
                 _settings.GogCleanupExplicitConfirmation == requested.GogCleanupExplicitConfirmation &&
                 GogArchiveTarget.Capture(_settings) == GogArchiveTarget.Capture(requested);
     }
@@ -622,7 +623,10 @@ public sealed class DownloadManagerService
             var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
                 ArchiveTarget: target, ArchiveInstallConsent: consent, OriginalScope: consent == null ? null : scope,
-                AwaitingFirstStart: store == DownloadStore.Gog, Itch: itch);
+                AwaitingFirstStart: store == DownloadStore.Gog, Itch: itch,
+                ArchiveImportedCleanupConsent: consent != null && kind == DownloadKind.Update &&
+                    authorization?.ImportedCleanupConsent == _settings.ConfirmedGogImportedCleanupConsent
+                    ? authorization?.ImportedCleanupConsent : null);
             if (!DownloadQueueStore.IsValid(job))
                 return false;
 
@@ -666,8 +670,10 @@ public sealed class DownloadManagerService
             foreach (var requested in plans)
             {
                 var consent = _settings.ConfirmedGogCleanupConsent;
-                var plan = requested.CleanupConsent == consent ? requested :
-                    requested with { CleanupConsent = null, CleanupInstallation = null, OriginalScope = null };
+                var plan = requested.CleanupConsent == consent
+                    ? requested with { ImportedCleanupConsent = null }
+                    : requested with { CleanupConsent = null, CleanupInstallation = null, OriginalScope = null, ImportedCleanupConsent = null };
+                var importedConsent = _settings.ConfirmedGogImportedCleanupConsent;
                 var combined = selectedGameUpdates?.Any(update =>
                     update.ProductId == requested.Product.Id && update.Revision == requested.ProviderRevision) == true;
                 Guid? combinedInstallation = null;
@@ -682,6 +688,8 @@ public sealed class DownloadManagerService
                         combinedInstallation = installation.Id;
                     if (installation?.ArchiveInstallConsent != consent)
                         consent = null;
+                    if (installation?.ArchiveImportedCleanupConsent != importedConsent)
+                        importedConsent = null;
                     plan = plan.CleanupConsent != null && installation?.ArchiveTarget == plan.Target &&
                         installation.ArchiveInstallConsent == plan.CleanupConsent
                         ? plan with { CleanupInstallation = installation.Id, OriginalScope = CommonOriginals(plan.OriginalScope, installation.OriginalScope) }
@@ -689,6 +697,8 @@ public sealed class DownloadManagerService
                     if (plan.Reason != GogArchiveDownloadReason.UpdateVariant && plan.OriginalScope == null)
                         plan = plan with { CleanupConsent = null, CleanupInstallation = null };
                 }
+                if (plan is { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupConsent: not null })
+                    plan = plan with { ImportedCleanupConsent = importedConsent };
 
                 if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
                     next.Any(job => job.ArchiveDownload is { } existing && !IsHistory(job.State) &&
@@ -766,7 +776,8 @@ public sealed class DownloadManagerService
                 {
                     if (job.ArchiveDownload != null || !target.IsValid || archiveApproval != (job, target))
                         return false;
-                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null, OriginalScope = null, PreparedOriginals = null, PreparedDlcs = null };
+                    job = job with { ArchiveTarget = target, ArchiveInstallConsent = null, ArchiveImportedCleanupConsent = null,
+                        OriginalScope = null, PreparedOriginals = null, PreparedDlcs = null };
                 }
                 else if (archiveApproval != null)
                     return false;

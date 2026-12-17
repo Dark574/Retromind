@@ -34,7 +34,7 @@ internal sealed partial class GogArchiveManifestStore
     private static GogArchivePackageReceipt WithoutCleanupAuthority(GogArchivePackageReceipt receipt) => receipt with
     {
         SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema), Origin = GogArchiveReceiptOrigin.Restored,
-        Predecessors = default, CleanupConsent = null, Cleanup = null, InstallCleanup = null,
+        Predecessors = default, CleanupConsent = null, ImportedCleanupConsent = null, Cleanup = null, InstallCleanup = null,
         OriginalPublication = null, PreparedPublications = default, PreparedByInstallation = null,
         DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
     };

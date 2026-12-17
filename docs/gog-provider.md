@@ -763,10 +763,19 @@ manual step. Historical file identities remain in the original receipts.
 ### Automatic cleanup consent
 
 Retromind keeps all installer versions by default. Confirming an empty or existing archive folder only
-confirms the storage location. In **Settings → Downloads**, use **Enable automatic cleanup…** and save
+confirms the storage location. In **Settings → Downloads**, check
+**Remove superseded installers automatically after successful replacement** and save
 the settings to give permission for future jobs. Retromind can permanently remove an older version
 only after saving a verified replacement and completing the required download or installation.
-Original installers still require the existing separate approval for each eligible installer set.
+**Also include imported installers verified against GOG** is off by default. It requires a separate
+confirmation and applies to future updates queued for this archive. It can remove an imported
+installer only when its saved provider checksums, current file identities, and completed direct
+replacement can be verified. Retromind requires a higher, comparable version in the same installer
+group, platform and language. Older V2 and V3 receipts without historical file permissions can qualify
+when the other recorded metadata matches and the current permissions are checked during removal.
+Unknown sets, local-only checksums, shared files, exclusions and revocations stay protected.
+Individual approvals continue to use their existing rules. Installer picker downloads retain their
+existing individual-approval behavior.
 
 The explicit confirmation applies to the selected archive path, its marker and its storage identity.
 An application restart keeps valid consent. A different archive path, mismatched identity or restored
@@ -777,10 +786,10 @@ cannot provide a unique mount ID. Older settings recorded the same fields for au
 explicit approval, so they fall back to **Keep all installer versions** until explicitly confirmed.
 Restoring archive metadata cannot create cleanup authority.
 
-Choose **Keep all installer versions** and save to revoke automatic cleanup, including for running jobs
-whose deletion steps have yet to execute. A new approval never grants cleanup permissions to work that
-was already queued without that consent. A job that has yet to start can still pick up individual
-installer-set approvals under the same global consent it had when queued.
+Uncheck either cleanup option and save to withdraw its permission from deletion steps that have yet
+to execute. Re-enabling the imported option creates a new permission for future updates and never
+grants additional permission to an earlier job. A job that has yet to start can still pick up individual
+installer-set approvals under the same ordinary consent it had when queued.
 
 Metadata recovery preserves confirmed removal history, including for generations whose empty folders have
 already been removed. Restoring metadata cannot restore revoked permissions. Current Retromind reads V2

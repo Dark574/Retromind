@@ -119,6 +119,9 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
     internal static bool IsValid(DownloadJob? job) =>
         job != null && job.Id != Guid.Empty && IsIdentifier(job.ItemId) &&
+        (job.ArchiveImportedCleanupConsent == null || job.ArchiveImportedCleanupConsent != Guid.Empty &&
+            job.Store == DownloadStore.Gog && job.Kind == DownloadKind.Update && job.ArchiveDownload == null &&
+            job.ArchiveInstallConsent != null && job.ArchiveTarget?.IsConfirmed == true) &&
         (job.Revision is "" || job.Revision is { Length: 64 } && job.Revision.All(Uri.IsHexDigit)) &&
         (job.PayloadRevision == null || job.Store == DownloadStore.Gog &&
             job.PayloadRevision.Length == 64 && job.PayloadRevision.All(Uri.IsHexDigit)) &&

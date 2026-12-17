@@ -59,6 +59,8 @@ public sealed record DownloadSettings
     public string? GogCleanupFileSystem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GogCleanupConfirmation? GogCleanupExplicitConfirmation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? GogImportedCleanupConsent { get; init; }
     // Older profiles used this flag before the archive folder was confirmed.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GogCleanupNewProfileDefault { get; init; }
@@ -78,11 +80,14 @@ public sealed record DownloadSettings
 
     internal Guid? CleanupConsentFor(string archiveId) => GogCleanupArchiveId == archiveId ? ConfirmedGogCleanupConsent : null;
 
+    internal Guid? ConfirmedGogImportedCleanupConsent => ConfirmedGogCleanupConsent != null &&
+        GogImportedCleanupConsent is { } consent && consent != Guid.Empty ? consent : null;
+
     internal DownloadSettings ProtectExistingInstallers() => this with
     {
         GogRetention = GogInstallerRetention.KeepAll, GogCleanupConsent = null,
         GogCleanupArchiveId = null, GogCleanupFileSystem = null,
-        GogCleanupExplicitConfirmation = null, GogCleanupNewProfileDefault = false
+        GogCleanupExplicitConfirmation = null, GogCleanupNewProfileDefault = false, GogImportedCleanupConsent = null
     };
 
     internal DownloadSettings AllowFutureCleanup(string archiveId, string? fileSystem, string medium)
@@ -94,6 +99,7 @@ public sealed record DownloadSettings
         {
             GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = consent,
             GogCleanupArchiveId = archiveId, GogCleanupFileSystem = fileSystem, GogCleanupNewProfileDefault = false,
+            GogImportedCleanupConsent = null,
             GogCleanupExplicitConfirmation = new(consent, GogArchiveDirectory, GogArchiveIdentity, fileSystem, medium)
         };
     }

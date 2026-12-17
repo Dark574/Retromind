@@ -90,16 +90,16 @@ public static class GogArchiveStrings
     public static string CleanupSafety => Get("Cleanup.Safety", "Removal requires approval and a verified replacement.");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");
-    internal static string DescribeRetention(DownloadSettings selection) => GogArchiveVolume.ReadRetentionStatus(selection) switch
+    public static string CleanupIncludeImported => Get("Cleanup.IncludeImported", "Also include imported installers verified against GOG");
+    internal static string DescribeRetention(DownloadSettings selection, bool warningsOnly = false) => GogArchiveVolume.ReadRetentionStatus(selection) switch
     {
-        GogArchiveRetentionStatus.CleanupEffective => CleanupRemove,
+        GogArchiveRetentionStatus.CleanupEffective => warningsOnly ? string.Empty : CleanupRemove,
         GogArchiveRetentionStatus.ConsentInactive => Get("Cleanup.ConsentInactive",
             "Cleanup approval is saved. It does not apply to the currently connected archive drive."),
         GogArchiveRetentionStatus.VolumeUnavailable => Get("Cleanup.VolumeUnavailable",
             "The archive drive is unavailable or could not be verified. Automatic cleanup is paused."),
-        _ => CleanupKeep
+        _ => warningsOnly ? string.Empty : CleanupKeep
     };
-    public static string CleanupEnable => Get("Cleanup.Enable", "Enable automatic cleanup");
     public static string CleanupRetry => Get("Cleanup.Retry", "Retry cleanup");
     public static string CleanupCheck => Get("Cleanup.Check", "Check predecessor and replacement");
     public static string CleanupPrevious => Get("Cleanup.Previous", "Predecessor");

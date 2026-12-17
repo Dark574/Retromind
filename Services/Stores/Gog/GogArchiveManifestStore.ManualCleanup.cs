@@ -17,7 +17,8 @@ internal sealed partial class GogArchiveManifestStore
         GogArchiveOverview? observed = null)
     {
         var preview = observed == null ? null : await Task.Run(() => IsCurrentOverview(selection, observed, ct)
-            ? BuildCleanupPreview(selection, observed, Stopwatch.StartNew(), ct) : null, ct).ConfigureAwait(false);
+            ? BuildCleanupPreview(selection, observed, Stopwatch.StartNew(), ct, ReadImportedCleanupDecisions(selection, observed))
+            : null, ct).ConfigureAwait(false);
         preview ??= await PreviewCleanupAsync(selection, ct).ConfigureAwait(false);
         if (preview.Overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             return preview;

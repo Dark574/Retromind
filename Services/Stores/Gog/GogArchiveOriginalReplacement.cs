@@ -72,6 +72,7 @@ internal sealed record GogPreparedDlcApprovals(Guid Consent, GogOriginalScope Sc
         return new(Scope.Operation, GogArchiveTarget.Capture(settings), Consent,
             allowed with { OriginalsOnly = originalAuthorization?.Consent != Consent ||
                 originalAuthorization.OriginalScope?.OriginalsOnly == true },
-            GogOriginalCompletion.ReappliedDlc);
+            GogOriginalCompletion.ReappliedDlc,
+            originalAuthorization?.Consent == Consent ? originalAuthorization.ImportedCleanupConsent : null);
     }
 }

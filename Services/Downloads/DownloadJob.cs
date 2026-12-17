@@ -54,7 +54,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogStagingCleanupProtected = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int GogRecoveryAttempt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null)
 {
     internal bool CanRetryGogArchive => this is
     {
@@ -67,7 +68,7 @@ internal sealed record DownloadJob(
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
             ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?
-                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation) : null;
+                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation, ArchiveImportedCleanupConsent) : null;
 
     internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
         State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;

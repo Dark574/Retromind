@@ -34,6 +34,7 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
     internal string? CheckPath { get; init; }
     internal GogArchivePackageReceipt? RemovalReplacement { get; init; }
     internal bool ProposedReplacementLink { get; init; }
+    internal Guid? ImportedConsent { get; init; }
     internal GogArchiveManualCleanupProof? ManualProof { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
         Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
@@ -112,7 +113,9 @@ internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement,
     ImmutableArray<GogArchiveCleanupStep> Steps, GogArchiveCleanupBlock Block = GogArchiveCleanupBlock.None,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? OriginalRevision = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    bool ReviewedOriginal = false)
+    bool ReviewedOriginal = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? ImportedConsent = null)
 {
     internal bool HasRemoval => Steps.Any(step => step.State is GogArchiveCleanupStepState.Pending or
         GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain);

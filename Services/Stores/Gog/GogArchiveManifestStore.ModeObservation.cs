@@ -57,6 +57,9 @@ internal sealed partial class GogArchiveManifestStore
             if (ReadPackage(archive, folder, gamePath, publishedName).Receipt is not { Replaces: [var link] } published ||
                 order is { } update && !update.Generations.Contains(link.GenerationId))
                 return;
+            // These originals get a fresh mode observation during their single full cleanup check.
+            if (published.ImportedCleanupConsent is { } imported && imported == settings.ConfirmedGogImportedCleanupConsent)
+                return;
             previous = priorReceipts.SingleOrDefault(receipt => GogArchivePredecessor.From(receipt) == link &&
                 published.IsReplacementFor(receipt) && (installedRevision == null || order != null ||
                     receipt.PackageRevision == installedRevision));

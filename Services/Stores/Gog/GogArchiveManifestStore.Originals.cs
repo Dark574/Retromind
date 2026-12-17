@@ -667,7 +667,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         using var archive = Open(selection);
         var withdrawing = choices.Any(c => c.Kind != GogOriginalDecisionKind.Approved &&
-            c.Set.Decision?.Kind == GogOriginalDecisionKind.Approved);
+            (c.Set.Decision?.Kind == GogOriginalDecisionKind.Approved || selection.ConfirmedGogImportedCleanupConsent != null));
         using var lease = await AcquireDecisionLeaseAsync(archive, withdrawing, ct).ConfigureAwait(false);
         var overview = ReadOverview(archive, ct);
         if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)

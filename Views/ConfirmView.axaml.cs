@@ -37,6 +37,26 @@ public partial class ConfirmView : Window
         Opened += (_, _) => CancelButton.Focus();
     }
 
+    internal void SetButtonLabels(string? confirm, string? cancel)
+    {
+        if (confirm == null && cancel == null)
+            return;
+
+        MinWidth = 440;
+        Message.MaxWidth = 400;
+        SetLabel(ConfirmButton, confirm);
+        SetLabel(CancelButton, cancel);
+
+        static void SetLabel(Button button, string? label)
+        {
+            if (label == null)
+                return;
+            button.Content = label;
+            button.MinWidth = 80;
+            button.Width = double.NaN;
+        }
+    }
+
     private void OnOkClick(object? sender, RoutedEventArgs e)
     {
         Close(true);

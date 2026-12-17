@@ -20,11 +20,11 @@ internal sealed partial class GogArchiveManifestStore
     {
         var clock = Stopwatch.StartNew();
         var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
-        return BuildCleanupPreview(selection, overview, clock, ct);
+        return BuildCleanupPreview(selection, overview, clock, ct, ReadImportedCleanupDecisions(selection, overview));
     }
 
     private static GogArchiveCleanupPreview BuildCleanupPreview(DownloadSettings selection, GogArchiveOverview overview,
-        Stopwatch clock, CancellationToken ct)
+        Stopwatch clock, CancellationToken ct, ImportedCleanupDecisions? importedDecisions = null)
     {
         var consent = overview.Manifest.ArchiveId is { } id ? selection.CleanupConsentFor(id) : null;
         var edges = overview.Receipts.SelectMany(receipt => receipt.Replaces.Select(link => (link, receipt)))
@@ -50,6 +50,7 @@ internal sealed partial class GogArchiveManifestStore
             var status = GogArchiveCleanupStatus.Protected;
             var reason = GogArchiveCleanupReason.NoReplacement;
             var canCheck = false;
+            Guid? importedConsent = null;
             var visited = new HashSet<string>(StringComparer.Ordinal) { receipt.GenerationId };
             var currentConsent = consent != null;
             var awaitingInstallation = false;
@@ -100,10 +101,12 @@ internal sealed partial class GogArchiveManifestStore
                     reason = GogArchiveCleanupReason.SharedFiles;
                 else
                 {
+                    if (TryGetImportedCleanup(selection, overview, receipt, replacement, importedDecisions, out var granted))
+                        importedConsent = granted;
                     reason = selection.GogRetention == GogInstallerRetention.KeepAll ? GogArchiveCleanupReason.RetentionDisabled :
                         !currentConsent ? GogArchiveCleanupReason.NoCurrentConsent :
                         awaitingInstallation ? GogArchiveCleanupReason.AwaitingInstallation :
-                        receipt.Origin != GogArchiveReceiptOrigin.Downloaded &&
+                        receipt.Origin != GogArchiveReceiptOrigin.Downloaded && importedConsent == null &&
                         !(receipt.Cleanup is { OriginalApproved: true } approved && approved.Consent == consent &&
                             approved.Replacement == replacement.GenerationId) ? GogArchiveCleanupReason.AdoptedConsentRequired :
                         GogArchiveCleanupReason.None;
@@ -112,7 +115,8 @@ internal sealed partial class GogArchiveManifestStore
                         status = GogArchiveCleanupStatus.Pending;
                 }
             }
-            var row = new GogArchiveCleanupRow(receipt, replacement, status, reason, bytes, canCheck);
+            var row = new GogArchiveCleanupRow(receipt, replacement, status, reason, bytes, canCheck)
+                { ImportedConsent = importedConsent };
             if (canCheck && !receipt.IsFullyRemoved && edges[receipt.GenerationId].FirstOrDefault().receipt is { } direct)
             {
                 var reviewedOriginal = IsReviewedOriginalPair(receipt, direct);

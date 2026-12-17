@@ -481,6 +481,9 @@ internal sealed partial class GogArchiveManifestStore
                 link.GenerationId == receipt.GenerationId || !IsHex(link.PackageRevision, 64) || !IsHex(link.PayloadRevision, 64)) ||
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
             receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null ||
+            receipt.ImportedCleanupConsent is { } imported && (imported == Guid.Empty || receipt.CleanupConsent == null ||
+                receipt.Replaces.IsEmpty || receipt.Pending != null || receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+                receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
             receipt.DownloadCompletion is { } completed && (completed.Operation == Guid.Empty || receipt.CleanupConsent == null ||
                 receipt.InstallCleanup != null || receipt.Replaces.IsEmpty || completed.Predecessors.IsDefaultOrEmpty ||
@@ -532,18 +535,20 @@ internal sealed partial class GogArchiveManifestStore
              cleanup.Steps.Any(step => step == null || step.Index < 0 || step.Index >= receipt.Files.Length ||
                 !Enum.IsDefined(step.State) || !Enum.IsDefined(step.Failure) ||
                 step.ReviewedStamp is { } reviewed && (step.State != GogArchiveCleanupStepState.Pending ||
-                    cleanup.JobId != cleanup.Consent || cleanup.OriginalRevision != null ||
-                    !cleanup.ReviewedOriginal && !IsManagedPublishedGeneration(receipt) ||
+                    cleanup.ImportedConsent == null && (cleanup.JobId != cleanup.Consent ||
+                        !cleanup.ReviewedOriginal && !IsManagedPublishedGeneration(receipt)) || cleanup.OriginalRevision != null ||
                     ((int)reviewed.Mode & ~0x0fff) != 0 ||
                     !receipt.Files[step.Index].RecordedFileIdentity.MatchesArchiveObservation(reviewed, allowMountChange: true)) ||
-                cleanup.ReviewedOriginal && (step.OriginalFile != null ||
+                (cleanup.ReviewedOriginal || cleanup.ImportedConsent != null) && (step.OriginalFile != null ||
                     step.State == GogArchiveCleanupStepState.Pending && step.ReviewedStamp == null) ||
                 step.Failure != GogArchiveCleanupFailure.None && step.State != GogArchiveCleanupStepState.Failed) ||
              cleanup.Steps.Select(step => step.Index).Distinct().Count() != cleanup.Steps.Length ||
              cleanup.Steps.Count(step => step.State == GogArchiveCleanupStepState.Pending) > 1 ||
              cleanup.OriginalRevision == Guid.Empty || cleanup.OriginalRevision != null && (receipt.Origin != GogArchiveReceiptOrigin.Adopted || cleanup.OriginalApproved) ||
+             cleanup.ImportedConsent is { } importedCleanup && (importedCleanup == Guid.Empty || !IsReviewableAdoptedReceipt(receipt) ||
+                 cleanup.OriginalApproved || cleanup.ReviewedOriginal || cleanup.OriginalRevision != null) ||
              receipt.Origin == GogArchiveReceiptOrigin.Adopted && !cleanup.OriginalApproved && !cleanup.ReviewedOriginal &&
-                 cleanup.OriginalRevision == null && !cleanup.Steps.IsEmpty))
+                 cleanup.OriginalRevision == null && cleanup.ImportedConsent == null && !cleanup.Steps.IsEmpty))
             return false;
         if (receipt.Evidence == GogArchiveReceiptEvidence.Historical)
             return true;

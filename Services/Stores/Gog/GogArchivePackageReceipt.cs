@@ -90,7 +90,9 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     GogArchivePublicationLayout Layout = GogArchivePublicationLayout.Unspecified,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchivePendingPublication? Pending = null)
+    GogArchivePendingPublication? Pending = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? ImportedCleanupConsent = null)
 {
     internal const int PreviousSchema = 2;
     internal const int CurrentSchema = 3;

@@ -1580,6 +1580,13 @@ using their own current handles, package receipts and approval documents.
   restart and the existing file-step journal tracks actual removals. The scheduler retries a busy
   lease a bounded number of times. While the confirmed archive is absent it checks the volume identity
   before scheduling another transfer. Queue pause and the current cleanup consent still govern execution.
+  The optional imported-installer consent is captured separately when the update is queued or a direct
+  installation is prepared. A new provider-verified package can record it with its ordinary cleanup
+  authority. Only the completed, directly linked, newer replacement of its own product and variant
+  can use it. Each installation and DLC confirms its own result. Expanded cleanup respects individual
+  decisions and uses the existing checked removal journal. The journal binds pending file stamps and
+  the imported consent for recovery. Turning the option off or re-enabling it invalidates earlier
+  expanded permissions. The settings flow leaves archival files untouched.
   Confirmed base-game installation/update/reinstall results from both store workflows also reconcile matching
   update jobs through the download workflow. Matching uses item/store identity, platform and installed revision;
   offline-installer jobs and different target versions remain untouched. In-flight preflights cannot install

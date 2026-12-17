@@ -12,6 +12,24 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopSettingsWorkflowTests
 {
+    [Fact]
+    public async Task RestoringSettingsClearsTheImportedInstallerCleanupPermission()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var archive = Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests.Confirm(temp);
+        var authorized = Retromind.Services.Stores.Gog.GogArchiveVolume.Validate(archive).AllowFutureCleanup(archive) with
+        {
+            GogImportedCleanupConsent = Guid.NewGuid()
+        };
+        var service = new SettingsService();
+        await service.RestoreJsonAsync(System.Text.Json.JsonSerializer.Serialize(new AppSettings { Downloads = authorized }));
+        var restored = (await service.LoadAsync()).Downloads!;
+        Assert.Null(restored.GogImportedCleanupConsent);
+        Assert.Null(restored.ConfirmedGogCleanupConsent);
+        Assert.Equal(authorized.GogArchiveIdentity, restored.GogArchiveIdentity);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -56,14 +74,26 @@ public sealed class DesktopSettingsWorkflowTests
         viewModel.RetroAchievementsApiKey = "new-achievement-key";
         Assert.Single(viewModel.Scrapers).ApiKey = "new-scraper-key";
         viewModel.UsePortableHomeInAppImage = true;
-        var keepAllLabel = viewModel.GogRetentionStatus;
         var prompts = 0;
+        Assert.False(viewModel.AutomaticGogCleanupEnabled);
+        Assert.False(viewModel.ImportedGogCleanupEnabled);
+        await viewModel.ConfirmImportedCleanupAsync(() => { prompts++; return Task.FromResult(true); });
+        Assert.Equal(0, prompts);
         await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(false); });
-        Assert.Equal(keepAllLabel, viewModel.GogRetentionStatus);
+        Assert.False(viewModel.AutomaticGogCleanupEnabled);
         await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(true); });
-        Assert.NotEqual(keepAllLabel, viewModel.GogRetentionStatus);
         await viewModel.ConfirmAutomaticCleanupAsync(() => { prompts++; return Task.FromResult(false); });
         Assert.Equal(2, prompts);
+        Assert.True(viewModel.AutomaticGogCleanupEnabled);
+        await viewModel.ConfirmImportedCleanupAsync(() => Task.FromResult(false));
+        Assert.False(viewModel.ImportedGogCleanupEnabled);
+        await viewModel.ConfirmImportedCleanupAsync(() => Task.FromResult(true));
+        Assert.True(viewModel.ImportedGogCleanupEnabled);
+        Assert.Null(settings.Downloads!.GogImportedCleanupConsent);
+        viewModel.DisableImportedGogCleanup();
+        Assert.True(viewModel.AutomaticGogCleanupEnabled);
+        Assert.False(viewModel.ImportedGogCleanupEnabled);
+        await viewModel.ConfirmImportedCleanupAsync(() => Task.FromResult(true));
         await viewModel.SaveCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsSaved);
         Assert.NotNull(settings.Downloads!.GogCleanupConsent);
@@ -102,6 +132,8 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(settingsSaved, persisted.UsePortableHomeInAppImage);
         Assert.Equal(settingsSaved ? GogUpdateInterval.Days7 : GogUpdateInterval.Hours24, persisted.Downloads.GogUpdateCheckInterval);
         Assert.Equal(settingsSaved ? settings.Downloads.GogCleanupConsent : null, persisted.Downloads!.GogCleanupConsent);
+        Assert.NotNull(settings.Downloads.GogImportedCleanupConsent);
+        Assert.Equal(settingsSaved ? settings.Downloads.GogImportedCleanupConsent : null, persisted.Downloads.GogImportedCleanupConsent);
         Assert.Equal(!settingsSaved, File.Exists(retroCacheFile));
         Assert.Equal(!settingsSaved, File.Exists(storeCacheFile));
         Assert.True(File.Exists(Path.Combine(retroCachePaths.GetCacheDirectory(), "catalog.json")));

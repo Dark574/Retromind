@@ -980,13 +980,15 @@
                                 </StackPanel>
                                 <CheckBox IsChecked="{Binding KeepGogOfflineInstallers}"
                                           Content="{x:Static p:DownloadStrings.KeepInstallers}" />
-                                <TextBlock Text="{Binding GogRetentionStatus}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <WrapPanel ItemSpacing="8" LineSpacing="6">
-                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupKeep}"
-                                            Command="{Binding KeepAllGogInstallerVersionsCommand}" />
-                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupEnable}"
-                                            Command="{Binding AllowGogCleanupCommand}" />
-                                </WrapPanel>
+                                <CheckBox IsChecked="{Binding AutomaticGogCleanupEnabled, Mode=OneWay}"
+                                          Command="{Binding ToggleGogCleanupCommand}"
+                                          Content="{x:Static p:GogArchiveStrings.CleanupRemove}" />
+                                <CheckBox Margin="24,0,0,0" IsEnabled="{Binding AutomaticGogCleanupEnabled}"
+                                          IsChecked="{Binding ImportedGogCleanupEnabled, Mode=OneWay}"
+                                          Command="{Binding ToggleImportedGogCleanupCommand}"
+                                          Content="{x:Static p:GogArchiveStrings.CleanupIncludeImported}" />
+                                <TextBlock Text="{Binding GogRetentionStatus}" TextWrapping="Wrap"
+                                           IsVisible="{Binding GogRetentionStatus, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
                                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupSafety}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

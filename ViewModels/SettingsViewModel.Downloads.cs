@@ -131,7 +131,7 @@ public partial class SettingsViewModel
             DownloadOptions = DownloadOptions.ProtectExistingInstallers() with { GogArchiveDirectory = path, GogArchiveIdentity = null };
             OnPropertyChanged();
             OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
-            OnPropertyChanged(nameof(GogRetentionStatus));
+            RefreshGogRetentionStatus();
         }
     }
 
@@ -160,7 +160,7 @@ public partial class SettingsViewModel
 
             DownloadOptions = GogArchiveVolume.ConfirmWithRetention(settings);
             OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
-            OnPropertyChanged(nameof(GogRetentionStatus));
+            RefreshGogRetentionStatus();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -175,19 +175,47 @@ public partial class SettingsViewModel
         set => DownloadOptions = DownloadOptions with { KeepGogInstallers = value };
     }
 
-    public string GogRetentionStatus => GogArchiveStrings.DescribeRetention(DownloadOptions);
+    public string GogRetentionStatus => GogArchiveStrings.DescribeRetention(DownloadOptions, warningsOnly: true);
+    public bool AutomaticGogCleanupEnabled => DownloadOptions.ConfirmedGogCleanupConsent != null;
+    public bool ImportedGogCleanupEnabled => DownloadOptions.ConfirmedGogImportedCleanupConsent != null;
 
-    internal void RefreshGogRetentionStatus() => OnPropertyChanged(nameof(GogRetentionStatus));
-
-    [RelayCommand]
-    private void KeepAllGogInstallerVersions()
+    internal void RefreshGogRetentionStatus()
     {
-        DownloadOptions = DownloadOptions.ProtectExistingInstallers();
         OnPropertyChanged(nameof(GogRetentionStatus));
+        OnPropertyChanged(nameof(AutomaticGogCleanupEnabled));
+        OnPropertyChanged(nameof(ImportedGogCleanupEnabled));
     }
 
     [RelayCommand]
-    private async Task AllowGogCleanupAsync()
+    private async Task ToggleGogCleanupAsync()
+    {
+        if (AutomaticGogCleanupEnabled)
+        {
+            DownloadOptions = DownloadOptions.ProtectExistingInstallers();
+            RefreshGogRetentionStatus();
+            return;
+        }
+        await PromptForGogCleanupAsync(includeImported: false);
+    }
+
+    [RelayCommand]
+    private async Task ToggleImportedGogCleanupAsync()
+    {
+        if (ImportedGogCleanupEnabled)
+        {
+            DisableImportedGogCleanup();
+            return;
+        }
+        await PromptForGogCleanupAsync(includeImported: true);
+    }
+
+    internal void DisableImportedGogCleanup()
+    {
+        DownloadOptions = DownloadOptions with { GogImportedCleanupConsent = null };
+        RefreshGogRetentionStatus();
+    }
+
+    private async Task PromptForGogCleanupAsync(bool includeImported)
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
             (desktop.Windows.LastOrDefault(window => window.IsActive) ?? desktop.MainWindow) is not { } owner)
@@ -195,7 +223,17 @@ public partial class SettingsViewModel
 
         try
         {
-            await ConfirmAutomaticCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
+            if (includeImported)
+            {
+                await ConfirmImportedCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.ImportedConfirm",
+                        "Retromind may permanently remove installers you originally added and verified against GOG once a newer version has been archived and verified.\n\n" +
+                        "This setting applies to future updates for this archive and can be turned off at any time."),
+                    GogArchiveStrings.Get("Cleanup.ImportedConfirmTitle", "Automatically remove imported original installers?"),
+                    preferCancel: true, confirmLabel: GogArchiveStrings.Get("Cleanup.Activate", "Enable"),
+                    cancelLabel: GogArchiveStrings.Get("Cleanup.Cancel", "Cancel")));
+            }
+            else
+                await ConfirmAutomaticCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
                     "For future jobs, Retromind can remove superseded installers once a verified replacement is saved and the required download or installation has completed.\n\n" +
                     "Removal is permanent and cannot be undone. Original installers still require separate approval.\n\n" +
                     "Keep all installer versions turns off automatic cleanup."),
@@ -206,6 +244,7 @@ public partial class SettingsViewModel
             await DesktopDialogs.ShowInfoAsync(owner, ex is GogArchiveVolumeException ? ex.Message :
                 GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
         }
+        finally { RefreshGogRetentionStatus(); }
     }
 
     internal async Task ConfirmAutomaticCleanupAsync(Func<Task<bool>> confirm)
@@ -219,7 +258,23 @@ public partial class SettingsViewModel
         if (!await confirm() || DownloadOptions != settings)
             return;
         DownloadOptions = volume.AllowFutureCleanup(settings);
-        OnPropertyChanged(nameof(GogRetentionStatus));
+        RefreshGogRetentionStatus();
+    }
+
+    internal async Task ConfirmImportedCleanupAsync(Func<Task<bool>> confirm)
+    {
+        var settings = DownloadOptions;
+        if (!AutomaticGogCleanupEnabled || ImportedGogCleanupEnabled)
+            return;
+        var volume = GogArchiveVolume.Validate(settings);
+        if (!volume.HasCleanupConsent(settings))
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
+        if (!await confirm() || DownloadOptions != settings)
+            return;
+        if (!volume.HasCleanupConsent(settings))
+            throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
+        DownloadOptions = settings with { GogImportedCleanupConsent = Guid.NewGuid() };
+        RefreshGogRetentionStatus();
     }
 
     [RelayCommand]

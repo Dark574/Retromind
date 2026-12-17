@@ -686,7 +686,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
             GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false,
-            Action<GogArchivePublicationStep, string>? publicationCheckpoint = null)
+            Action<GogArchivePublicationStep, string>? publicationCheckpoint = null, GogArchiveDownload? orderOverride = null)
         {
             var target = await Destination(id, parent);
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
@@ -707,11 +707,11 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             var paths = files.Select(file => Path.Combine(staging, file.FileName!)).ToArray();
             var package = new GogInstallerPackage(id, platform, target.Product.Title, version, files)
                 { GroupId = group, Language = language, BaseProductId = parent };
-            var order = previous == null && originalOrder == null ? null : new GogArchiveDownload(GogArchiveTarget.Capture(Settings), new string('A', 64),
+            var order = orderOverride ?? (previous == null && originalOrder == null ? null : new GogArchiveDownload(GogArchiveTarget.Capture(Settings), new string('A', 64),
                 target.Product, target.BaseProduct, target.RelativePath, platform, language, group, GogInstallerArchive.GetRevision(package),
                 [.. (previous ?? []).Select(receipt => receipt.GenerationId)],
                 previous == null ? GogArchiveDownloadReason.ArchiveOffer : GogArchiveDownloadReason.UpdateVariant,
-                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder);
+                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder));
             GogArchivePackageReceipt? receipt = null;
             await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
                 installedRevision: installedRevision, installAuthorization: installAuthorization, publishedReceipt: value => receipt = value,

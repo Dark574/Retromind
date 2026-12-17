@@ -4072,8 +4072,12 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
-  <data name="GogArchive.Cleanup.Enable" xml:space="preserve"><value>Automatische Bereinigung aktivieren</value></data>
-  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Nach ausdrücklicher Aktivierung gilt die automatische Bereinigung für künftige Aufträge. Für Original-Installer gelten gesonderte Freigaberegeln.</value></data>
+  <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Auch importierte, gegen GOG verifizierte Installer einbeziehen</value></data>
+  <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Importierte Original-Installer automatisch entfernen?</value></data>
+  <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind darf künftig auch ursprünglich von dir hinzugefügte und gegen GOG verifizierte Installer dauerhaft entfernen, sobald eine neuere Version erfolgreich archiviert und geprüft wurde.&#xA;&#xA;Die Einstellung gilt für zukünftige Aktualisierungen dieses Archivs und kann jederzeit deaktiviert werden.</value></data>
+  <data name="GogArchive.Cleanup.Activate" xml:space="preserve"><value>Aktivieren</value></data>
+  <data name="GogArchive.Cleanup.Cancel" xml:space="preserve"><value>Abbrechen</value></data>
+  <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind entfernt ausschließlich eindeutig zugeordnete Installer nach erfolgreicher Prüfung ihres Ersatzes. Unbekannte oder veränderte Dateien bleiben erhalten.</value></data>
   <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>Für diesen Installer liegt ein Problem mit den Archivmetadaten vor.</value></data>
   <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>Der Installer oder ein Dateiteil ist widersprüchlich zugeordnet.</value></data>
   <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>Die Datei ist kein unterstützter Installer.</value></data>

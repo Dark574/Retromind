@@ -115,8 +115,14 @@ internal sealed partial class GogArchiveManifestStore
                     archive.VerifyLease();
                     actual = null;
                 }
-                if (actual == null || directory is { } expectedDirectory && !DirectoryMatches(expectedDirectory, source!, step, mayRebind) ||
-                    (step.ReviewedStamp ?? part.Stamp) is not { } stamp || !SameCleanupStamp(stamp, actual.Value, mayRebind))
+                if (actual == null || directory is { } expectedDirectory &&
+                    (progress.ImportedConsent != null
+                        ? !GogArchiveRecordedFileStamp.MatchesArchiveIdentity(expectedDirectory, source!.Identity, canRebind)
+                        : !DirectoryMatches(expectedDirectory, source!, step, mayRebind)) ||
+                    (step.ReviewedStamp ?? part.Stamp) is not { } stamp ||
+                    (progress.ImportedConsent != null
+                        ? !new GogArchiveRecordedFileStamp(stamp, HasMode: true).MatchesArchiveObservation(actual.Value, canRebind)
+                        : !SameCleanupStamp(stamp, actual.Value, mayRebind)))
                     steps[index] = step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null };
             }
             return steps.SequenceEqual(progress.Steps) ? progress : progress with { Steps = steps.ToImmutable() };

@@ -296,7 +296,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static bool CanApproveRemoval(GogArchiveCleanupRow? row) =>
         row is { Reason: GogArchiveCleanupReason.AdoptedConsentRequired, Previous.Origin: GogArchiveReceiptOrigin.Adopted,
-            Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null, ReviewedOriginal: false } progress } &&
+            Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null, ReviewedOriginal: false, ImportedConsent: null } progress } &&
         progress.Replacement == row.Replacement?.GenerationId;
 
     private static bool CanRetryRecorded(GogArchiveCleanupRow? row) =>

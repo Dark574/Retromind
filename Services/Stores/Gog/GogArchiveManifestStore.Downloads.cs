@@ -693,25 +693,18 @@ internal sealed partial class GogArchiveManifestStore
             var consent = order != null ? order.CleanupConsent :
                 installAuthorization?.Matches(destination.Settings, archive.Id) == true ? installAuthorization.Consent : null;
             var installation = order != null ? order.CleanupInstallation : installAuthorization?.Operation;
+            var importedConsent = order != null ? order.ImportedCleanupConsent :
+                installedRevision != null ? installAuthorization?.ImportedCleanupConsent : null;
             return published with
             {
                 Predecessors = predecessors.Select(GogArchivePredecessor.From).ToImmutableArray(),
                 CleanupConsent = consent == currentConsent ? currentConsent : published.CleanupConsent,
+                ImportedCleanupConsent = currentConsent != null && consent == currentConsent
+                    ? CaptureImportedCleanup(archive, destination.Settings, published, predecessors, importedConsent)
+                    : published.ImportedCleanupConsent,
                 InstallCleanup = consent != null && consent == currentConsent && installation is { } operation
                     ? new(operation) : published.InstallCleanup
             };
-        }
-
-        static bool HasNewerVersion(GogArchivePackageReceipt current, GogArchivePackageReceipt previous)
-        {
-            // Without an installed fingerprint, use only a uniquely matched
-            // provider variant with reliably ordered official version labels.
-            return Version.TryParse(current.VersionLabel, out var currentVersion) &&
-                Version.TryParse(previous.VersionLabel, out var previousVersion) &&
-                Normalize(currentVersion) > Normalize(previousVersion);
-
-            static Version Normalize(Version version) =>
-                new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
         }
 
         void SaveReceipt(GogArchivePackageReceipt value, LinuxFileSystemHelper.FileStamp? expected)
