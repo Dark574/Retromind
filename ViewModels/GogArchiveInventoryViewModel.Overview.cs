@@ -60,6 +60,8 @@ public sealed partial class GogArchiveInventoryViewModel
         ? GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed")
         : _storedChecks.Local?.HasStaleDirectories == true && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running
         ? GogArchiveStrings.Get("Manager.LocalPartlyStale", "Some local results are out of date.") :
+        LatestLocalAttempt == null && _storedChecks.Local?.History is { Observation.RefreshedAt: not null, CompletedAt: null }
+        ? GogArchiveStrings.Get("Manager.LocalScopedResults", "Local results for checked folders") :
         (LatestLocalAttempt?.Status ?? _storedChecks.Local?.History.Status) switch
         {
             GogArchiveLocalStatus.Complete => GogArchiveStrings.Get("Manager.LocalComplete", "Local archive check complete"),
@@ -820,6 +822,7 @@ public sealed partial class GogArchiveInventoryViewModel
             : string.Empty;
         internal bool HasChangedMetadata => ProtectionReasons.Any(reason => reason.Kind is
             GogOriginalProtection.ChangedFile or GogOriginalProtection.ChangedDirectory);
+        public bool InstallerNeedsAttention => ShortInstallerIssue.Length != 0;
         public string ShortInstallerIssue => CleanupInterruption ??
             (HasChangedMetadata ? Label("Changed", "Changed") :
                 Presence?.State is GogArchivePresenceState.Missing or GogArchivePresenceState.Incomplete

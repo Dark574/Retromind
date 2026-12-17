@@ -167,6 +167,11 @@ internal sealed partial class GogArchiveManifestStore
                 return GogArchiveModeObservationIssue.Unavailable;
             GogArchivePublication.RequirePersistentFileSystem(folder);
             Write(archive, updated.FileName, expectedReceipt.Identity, bytes, () => metadataRenamed = true, RequireCurrent, folder);
+            if (checks != null && VerifiedContent(updated, source.Identity, updated.Files.Select((part, index) =>
+                    (part.RelativePath, Stamp: observations[index]))
+                .ToDictionary(file => file.RelativePath, file => file.Stamp, StringComparer.Ordinal),
+                updated.ModeObservation!.ObservedUtc) is { } content)
+                RecordArchiveCheckChanges(settings, archive, [], content);
             return null;
 
             bool ExpectedParts()

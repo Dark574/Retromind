@@ -226,6 +226,7 @@ internal sealed partial class GogArchiveManifestStore
                     ?? throw new IOException("The archive package receipt is missing.");
                 SynchronizeExistingMetadata(directory, receipt.FileName, previousStamp);
                 archive.VerifyLease();
+                RecordVerifiedImport(previous);
                 return new(assignment.ProductId, source, GogArchiveAdoptionStatus.AlreadyRecorded, previous);
             }
 
@@ -236,7 +237,20 @@ internal sealed partial class GogArchiveManifestStore
             directory.Flush();
             Write(archive, receipt.FileName, null, bytes, () => published = true, VerifyFiles, directory);
             VerifyFiles();
+            RecordVerifiedImport(receipt);
             return new(assignment.ProductId, source, GogArchiveAdoptionStatus.Saved, receipt, bytes.Length);
+
+            void RecordVerifiedImport(GogArchivePackageReceipt saved)
+            {
+                if (checks == null)
+                    return;
+                var observation = package.CheckedAt is { } checkedAt
+                    ? VerifiedContent(saved, sourceIdentity,
+                        package.Parts.ToDictionary(part => part.Name, part => part.Stamp!.Value, StringComparer.Ordinal), checkedAt)
+                    : null;
+                RecordArchiveCheckChanges(selection, archive, [saved.Assignment.RelativePath, source],
+                    observation == null ? [] : [observation]);
+            }
 
             void VerifyFiles()
             {

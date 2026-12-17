@@ -82,7 +82,7 @@ internal enum GogArchiveManifestCheckpoint
 {
     BeforeFileSync, BeforeRename, AfterRename, BeforeDirectorySync, Synced, BackupCaptured, CleanupFileChecked,
     CleanupIntentSaved, CleanupUnlinked, CleanupDirectorySynced, CleanupResultSaved, OriginalWithdrawalRequested,
-    PredecessorPartHashing
+    PredecessorPartHashing, LocalCheckDirectoryListed
 }
 internal enum GogArchiveDirectoryPlanKind { Registered, BaseProduct, New, Collision, BaseProductNeeded, Unavailable, AssignmentRequired }
 internal sealed record GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind Kind, string? RelativePath = null);

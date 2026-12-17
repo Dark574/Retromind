@@ -251,6 +251,18 @@ internal sealed partial class GogArchiveManifestStore
 
                 if (mountWatch?.IsCurrent() == false)
                     return Result(GogArchiveCleanupStatus.VolumeUnavailable);
+                if (!prepareRemoval && checks != null)
+                {
+                    var checkedAt = DateTimeOffset.UtcNow;
+                    var checksForPair = new[]
+                    {
+                        VerifiedContent(previous, source!.Identity,
+                            oldFiles.ToDictionary(part => part.Name, part => part.Stamp, StringComparer.Ordinal), checkedAt),
+                        VerifiedContent(replacement, target!.Identity,
+                            newFiles.ToDictionary(part => part.Name, part => part.Stamp, StringComparer.Ordinal), checkedAt)
+                    };
+                    RecordArchiveCheckChanges(selection, archive, [], checksForPair.OfType<GogArchiveContentObservation>().ToArray());
+                }
                 var result = Result(prepareRemoval ? GogArchiveCleanupStatus.Pending : GogArchiveCleanupStatus.Passed);
                 if ((!reviewedPair && !oldRoute) || oldFiles.IsEmpty)
                     return result;

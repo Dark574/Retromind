@@ -3638,6 +3638,9 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
     <value>Manuelle Freigabe möglich</value>
   </data>
+  <data name="GogArchive.Cleanup.ManualRemovedSingle" xml:space="preserve">
+    <value>1 Datei wurde nachweislich entfernt.</value>
+  </data>
   <data name="GogArchive.Cleanup.ManualRemoved" xml:space="preserve">
     <value>{0} Dateien nachweislich entfernt.</value>
   </data>
@@ -3707,6 +3710,9 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   </data>
   <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
     <value>Beide Installersätze wurden geprüft.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedRemovalSingle" xml:space="preserve">
+    <value>1 Datei von {0} wurde entfernt. Die Ersatzversion {1} bleibt erhalten.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
     <value>{0} Dateien von {1} wurden entfernt. Die Ersatzversion {2} bleibt erhalten.</value>
@@ -4598,6 +4604,7 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   </data>
   <data name="GogArchive.Update.Stale" xml:space="preserve"><value>Früherer Abgleich ist veraltet</value></data>
   <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Einige lokale Prüfergebnisse sind veraltet.</value></data>
+  <data name="GogArchive.Manager.LocalScopedResults" xml:space="preserve"><value>Lokale Ergebnisse für geprüfte Ordner</value></data>
   <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Lokales Prüfergebnis veraltet</value></data>
   <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Inhalt noch nicht geprüft</value></data>
   <data name="GogArchive.Manager.LocalNotStored" xml:space="preserve"><value>Kein lokales Prüfergebnis in diesem Profil gespeichert</value></data>

@@ -75,6 +75,8 @@ internal sealed partial class GogArchiveManifestStore
             overview = overview with { Directories = observations };
             var interruptOriginals = new OriginalCleanupInterruption();
             var receipts = overview.Receipts.ToArray();
+            var changedFolders = new HashSet<string>(StringComparer.Ordinal);
+            var checkedSets = new Dictionary<string, GogArchiveContentObservation>(StringComparer.Ordinal);
             if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
                 ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent, SaveReceipt, RequireCurrent);
             if (handoff?.TransferOnly == true)
@@ -100,10 +102,15 @@ internal sealed partial class GogArchiveManifestStore
                     ActiveOriginalCleanup[archive.Id] = interruptOriginals;
                     await RunOriginalReplacementsAsync(archive, selection, overview, receipts, consent, retry,
                         reviewed, buffer, path => TrackDirectory(path), canRebind, CleanRecordedPredecessors, SaveReceipt,
-                        RequireCurrent, RequireSnapshot, RequireRequested, ct).ConfigureAwait(false);
+                        RequireCurrent, RequireSnapshot, RequireRequested, ct, RecordReplacement).ConfigureAwait(false);
                 }
                 if (reviewed != null)
-                    return ReviewedRemovalCompleted(archive, receipts, reviewed) ? GogArchiveCleanupRun.Finished : GogArchiveCleanupRun.Protected;
+                {
+                    if (!ReviewedRemovalCompleted(archive, receipts, reviewed))
+                        return GogArchiveCleanupRun.Protected;
+                    RecordChecks();
+                    return GogArchiveCleanupRun.Finished;
+                }
                 foreach (var group in candidates.Where(group => !finishedGroups.Contains(group.Key)))
                 {
                     RequireCurrent();
@@ -154,6 +161,7 @@ internal sealed partial class GogArchiveManifestStore
                             SaveProgress(previous, state with { Block = GogArchiveCleanupBlock.Replacement });
                             continue;
                         }
+                        RecordReplacement(replacement);
 
                         using var source = OpenCleanupSource(archive, previous, canRebind);
                         if (source == null)
@@ -263,7 +271,16 @@ internal sealed partial class GogArchiveManifestStore
                 ActiveOriginalCleanup.TryRemove(new KeyValuePair<string, OriginalCleanupInterruption>(archive.Id, interruptOriginals));
                 ArrayPool<byte>.Shared.Return(buffer);
             }
+            RecordChecks();
             return GogArchiveCleanupRun.Finished;
+
+            void RecordReplacement(HeldCleanupReplacement replacement)
+            {
+                if (checks != null && replacement.ContentObservation() is { } content)
+                    checkedSets.TryAdd(content.Generation, content);
+            }
+
+            void RecordChecks() => RecordArchiveCheckChanges(selection, archive, changedFolders, checkedSets.Values.ToArray());
 
             void SaveReceipt(GogArchivePackageReceipt receipt)
             {
@@ -316,8 +333,11 @@ internal sealed partial class GogArchiveManifestStore
                 }
             }
 
-            void TrackDirectory(string path, string? updated = null) =>
+            void TrackDirectory(string path, string? updated = null)
+            {
                 TrackCleanupDirectory(archive, observations, path, updated);
+                changedFolders.Add(path);
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -472,6 +492,7 @@ internal sealed partial class GogArchiveManifestStore
         private LinuxFileSystemHelper.DirectoryHandle? _directory;
         private readonly List<(string Name, LinuxFileSystemHelper.FileStamp Stamp, FileStream Input)> _files = [];
         private bool? _verified;
+        private DateTimeOffset _checkedAt;
 
         internal async Task<bool> VerifyAsync(byte[] buffer, Action current, Action requested,
             Action<GogArchiveManifestCheckpoint, string>? checkpoint, CancellationToken ct, Action<long>? read = null)
@@ -503,6 +524,7 @@ internal sealed partial class GogArchiveManifestStore
                     checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(receipt.SourceDirectory, part.RelativePath));
                 }
                 _verified = IsCurrent();
+                _checkedAt = DateTimeOffset.UtcNow;
                 return _verified.Value;
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
@@ -523,6 +545,10 @@ internal sealed partial class GogArchiveManifestStore
             }
             catch (IOException) { archive.VerifyLease(); return false; }
         }
+
+        internal GogArchiveContentObservation? ContentObservation() =>
+            _verified == true && _directory != null ? VerifiedContent(receipt, _directory.Identity,
+                _files.ToDictionary(file => file.Name, file => file.Stamp, StringComparer.Ordinal), _checkedAt) : null;
 
         public void Dispose()
         {

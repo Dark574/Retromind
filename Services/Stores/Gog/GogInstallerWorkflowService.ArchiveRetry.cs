@@ -19,7 +19,7 @@ public sealed partial class GogInstallerWorkflowService
         if (!job.CanRetryGogArchive || job.ArchiveTarget != GogArchiveTarget.Capture(settings) || !current())
             throw new GogArchiveVolumeException(DownloadReason.ArchiveTargetChanged);
 
-        var archive = new GogArchiveManifestStore();
+        var archive = new GogArchiveManifestStore(checks: _installService.ArchiveChecks);
         var volume = GogArchiveVolume.Validate(settings);
         var existing = archive.FindCompletedInstallationArchive(settings, volume, job, ct);
         GogInstallerPackage? package = null;

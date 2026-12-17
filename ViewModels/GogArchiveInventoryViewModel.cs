@@ -30,7 +30,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         _inventory = inventory;
         _settings = settings;
         _libraryHealth = libraryHealth;
-        _manifestStore = manifestStore ?? new GogArchiveManifestStore();
+        _manifestStore = manifestStore ?? new GogArchiveManifestStore(checks: inventory.CheckStore);
         _confirm = confirm;
         _chooseFolder = chooseFolder;
         _openFolder = openFolder;

@@ -141,6 +141,7 @@ public sealed partial class GogInstallService
     private readonly int _maxChecksumMetadataBytes;
     private readonly SemaphoreSlim _transfer = new(1, 1);
     internal Action<GogArchivePublicationStep, string>? ArchivePublicationCheckpoint { get; set; }
+    internal GogArchiveCheckStore? ArchiveChecks { get; set; }
     private readonly object _queuedStagingGate = new();
     private readonly Dictionary<string, (Guid Evidence, Guid? Job, int Attempt)?> _activeQueuedStaging = new(StringComparer.Ordinal);
 
@@ -725,7 +726,7 @@ public sealed partial class GogInstallService
             directory = registeredArchive == null
                 ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume,
                     ArchivePublicationCheckpoint, confirm).ConfigureAwait(false)
-                : await new GogArchiveManifestStore().PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
+                : await new GogArchiveManifestStore(checks: ArchiveChecks).PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
                     publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm,
                     checkpoint: ArchivePublicationCheckpoint)
                     .ConfigureAwait(false);

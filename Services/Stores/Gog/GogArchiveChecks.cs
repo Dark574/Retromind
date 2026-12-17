@@ -58,10 +58,13 @@ internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPl
         };
     }
 }
-internal sealed record GogArchiveLocalDirectory(FileStamp? Stamp, string Scope, string[] Products, Dictionary<string, FileStamp?> Files);
+internal sealed record GogArchiveLocalDirectory(FileStamp? Stamp, string Scope, string[] Products, Dictionary<string, FileStamp?> Files,
+    GogArchiveCheckBinding? Binding = null, bool Unscanned = false, Dictionary<string, FileStamp?>? IgnoredFiles = null,
+    Dictionary<string, FileStamp?>? UnmanagedFiles = null, bool UnconfirmedExternalChanges = false,
+    string[]? UnconfirmedCandidates = null);
 internal sealed record GogArchiveLocalObservation(GogArchiveCheckBinding Binding, DateTimeOffset CheckedAt,
     GogArchiveLocalStatus Status, string[] Products, Dictionary<string, GogArchiveLocalDirectory> Directories,
-    GogArchiveLocalFinding[] Findings);
+    GogArchiveLocalFinding[] Findings, DateTimeOffset? RefreshedAt = null);
 internal sealed record GogArchiveLocalHistory(DateTimeOffset AttemptedAt, GogArchiveLocalStatus Status,
     DateTimeOffset? CompletedAt, GogArchiveLocalObservation? Observation);
 internal sealed record GogArchiveCheckShard(string? Account, GogArchiveCheckBinding? OfferBinding,
@@ -118,11 +121,76 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             {
                 using var lease = Lease(directory);
                 var prior = ReadLocal(directory);
+                if (prior is { Observation: { RefreshedAt: { } refreshed } latest } && refreshed > result.CheckedAt)
+                {
+                    if (result.Status == GogArchiveLocalStatus.Complete && result.Observation is { } full &&
+                        latest.Binding.Continues(full.Binding) && (prior.CompletedAt == null || prior.CompletedAt < result.CheckedAt))
+                        Write(directory, "local", prior with { CompletedAt = result.CheckedAt });
+                    return;
+                }
                 if (prior?.AttemptedAt > result.CheckedAt)
                     return;
                 Write(directory, "local", new GogArchiveLocalHistory(result.CheckedAt, result.Status,
                     result.Status == GogArchiveLocalStatus.Complete ? result.CheckedAt : prior?.CompletedAt,
                     result.Observation ?? prior?.Observation));
+            }
+            catch (Exception ex) when (IsCacheError(ex)) { Report("Write", "local", ex); }
+        }
+    }
+
+    internal GogArchiveLocalObservation? ReadLocalObservation(GogArchiveTarget target)
+    {
+        if (!target.IsConfirmed)
+            return null;
+        lock (_gate)
+            return ReadLocal(DirectoryFor(target))?.Observation;
+    }
+
+    internal void RefreshLocal(GogArchiveLocalCheck result, IReadOnlySet<string> roots)
+    {
+        if (!result.Target.IsConfirmed || result.Observation is not { } latest)
+            return;
+        lock (_gate)
+        {
+            var path = DirectoryFor(result.Target);
+            try
+            {
+                using var lease = Lease(path);
+                var previous = ReadLocal(path);
+                var saved = previous?.Observation;
+                if (saved != null && (!latest.Binding.Continues(saved.Binding) ||
+                    (saved.RefreshedAt ?? saved.CheckedAt) > latest.CheckedAt))
+                    return;
+
+                var directories = saved?.Directories.ToDictionary(entry => entry.Key,
+                    entry => saved.Binding == latest.Binding || entry.Value.Binding != null
+                        ? entry.Value : entry.Value with { Binding = saved.Binding }, StringComparer.Ordinal) ??
+                    new Dictionary<string, GogArchiveLocalDirectory>(StringComparer.Ordinal);
+                bool Replaces(string directory) => latest.Directories.ContainsKey(directory) ||
+                    latest.Status == GogArchiveLocalStatus.Complete && roots.Any(root =>
+                        root != "." && GogArchiveManifestStore.ContainsDirectory(root, directory));
+
+                foreach (var directory in directories.Keys.Where(Replaces).ToArray())
+                    directories.Remove(directory);
+                foreach (var (directory, observation) in latest.Directories)
+                    directories[directory] = observation;
+                foreach (var child in result.SkippedChildren ?? new HashSet<string>())
+                    if (saved != null && !directories.ContainsKey(child))
+                        directories[child] = new(null, "", [], new(StringComparer.Ordinal), Unscanned: true);
+
+                var findings = (saved?.Findings ?? []).Where(finding => !Replaces(GogArchiveManifestStore.FindingDirectory(finding)));
+                var observationTime = saved?.CheckedAt ?? latest.CheckedAt;
+                var merged = latest with
+                {
+                    CheckedAt = observationTime,
+                    RefreshedAt = latest.CheckedAt,
+                    Status = saved?.Status ?? GogArchiveLocalStatus.Partial,
+                    Products = (saved?.Products ?? []).Concat(latest.Products).Distinct(StringComparer.Ordinal).ToArray(),
+                    Directories = directories,
+                    Findings = [.. findings, .. latest.Findings]
+                };
+                Write(path, "local", new GogArchiveLocalHistory(previous?.AttemptedAt ?? latest.CheckedAt,
+                    previous?.Status ?? GogArchiveLocalStatus.Partial, previous?.CompletedAt, merged));
             }
             catch (Exception ex) when (IsCacheError(ex)) { Report("Write", "local", ex); }
         }
@@ -153,6 +221,10 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
 
     internal Task RecordContentAsync(GogArchiveTarget target, GogArchiveCheckBinding binding,
         IReadOnlyList<GogArchiveContentObservation> observations) => Task.Run(() =>
+            RecordContent(target, binding, observations));
+
+    internal void RecordContent(GogArchiveTarget target, GogArchiveCheckBinding binding,
+        IReadOnlyList<GogArchiveContentObservation> observations) =>
         UpdateBuckets(target, observations, row => row.ProductId, (prior, rows) =>
         {
             var previous = prior.ContentBinding == binding ? prior.Content :
@@ -167,7 +239,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                 byGeneration[key] = row with { SucceededAt = row.SucceededAt ?? old?.SucceededAt };
             }
             return prior with { ContentBinding = binding, Content = byGeneration.Values.ToArray() };
-        }));
+        });
 
     private void UpdateBuckets<T>(GogArchiveTarget target, IEnumerable<T> observations, Func<T, string> product,
         Func<GogArchiveCheckShard, IEnumerable<T>, GogArchiveCheckShard> update)
@@ -219,6 +291,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         if (local == null || !Enum.IsDefined(local.Status))
             return null;
         if (local.Observation is { } existing && (existing.Binding == null || existing.Products == null || existing.Directories == null ||
+            existing.Directories.Values.Any(row => row is not { Products: not null, Files: not null }) ||
             existing.Findings == null || existing.Findings.Any(row => row?.Path == null)))
             return null;
         return local;
@@ -285,6 +358,8 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
     private void Report(string operation, string document, Exception error) => errors?.Report(new(
         $"GogArchiveChecks.{operation}", ErrorSeverity.Warning, nameof(GogArchiveCheckStore),
         $"Could not {operation.ToLowerInvariant()} stored GOG archive results ({document}, {error.GetType().Name}, 0x{error.HResult:X8})."));
+
+    internal void ReportObservationFailure(Exception error) => Report("Observe", "archive change", error);
 
     private static bool IsCacheError(Exception ex) =>
         ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException;

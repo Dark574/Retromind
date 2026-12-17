@@ -345,6 +345,13 @@ internal sealed partial class GogArchiveManifestStore
                 if (!reviewedOriginal)
                     TryRemoveCleanedGenerationDirectory(archive, previous, source, canRebind: false,
                         reviewedSource: proof?.Candidate.Source.Identity);
+                if (checks != null)
+                {
+                    var observed = replacement.ContentObservation();
+                    RecordArchiveCheckChanges(selection, archive,
+                        [previous.Assignment.RelativePath, folder, candidate.Replacement.SourceDirectory],
+                        observed == null ? [] : [observed]);
+                }
                 return Result(GogArchiveCleanupRun.Finished);
 
                 bool MatchesSource((GogArchiveCleanupFile Part, FileStream Input) file) =>

@@ -310,6 +310,7 @@ internal sealed partial class GogArchiveManifestStore
             var expectedPart = (prior ?? pendingReceipt)!.Files.Single(file => file.RelativePath == name);
             files.Add(await VerifyPartAsync(final, index, expectedPart, syncFile: !freshPublication).ConfigureAwait(false));
         }
+        var checkedAt = DateTimeOffset.UtcNow;
         LinuxFileSystemHelper.FileStamp? localPayloadStamp = null;
         if (!provider)
         {
@@ -398,6 +399,10 @@ internal sealed partial class GogArchiveManifestStore
             await ObservePredecessorModesAsync(archive, destination.Settings, registered, directory, assignment.RelativePath, receipt.FileName,
                 receipts, order, installedRevision, RequireFiles, ct).ConfigureAwait(false);
         }
+        if (checks != null &&
+            VerifiedContent(prior ?? receipt, final.Identity, files.ToDictionary(file => file.RelativePath, file => file.FileIdentity,
+                StringComparer.Ordinal), checkedAt) is { } observation)
+            RecordArchiveCheckChanges(destination.Settings, archive, [assignment.RelativePath, source], observation);
         return fullPath;
 
         bool MatchesDownload(GogArchivePackageReceipt candidate) =>

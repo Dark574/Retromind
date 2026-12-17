@@ -17,7 +17,8 @@ internal sealed partial class GogArchiveManifestStore
         GogArchivePackageReceipt[] receipts, Guid consent, string? retry,
         GogArchiveManualCleanupRow? reviewed, byte[] buffer,
         Action<string> trackDirectory, bool canRebind, Func<string, HeldCleanupReplacement, Task> cleanRecordedPredecessors,
-        Action<GogArchivePackageReceipt> save, Action current, Action snapshot, Action requested, CancellationToken ct)
+        Action<GogArchivePackageReceipt> save, Action current, Action snapshot, Action requested, CancellationToken ct,
+        Action<HeldCleanupReplacement> recordReplacement)
     {
         Dictionary<GogOriginalKey, GogOriginalDecision> decisions;
         LinuxFileSystemHelper.FileStamp? authority;
@@ -159,6 +160,7 @@ internal sealed partial class GogArchiveManifestStore
                     }
                     if (!await replacement.VerifyAsync(buffer, current, requested, checkpoint, ct).ConfigureAwait(false))
                     { Block(GogArchiveCleanupBlock.Replacement); continue; }
+                    recordReplacement(replacement);
                     foreach (var i in indices)
                     {
                         current();

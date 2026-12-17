@@ -23,8 +23,18 @@ internal sealed partial class GogArchiveManifestStore
         var overview = observed with { Directories = directories };
         var canRebind = selection.GogCleanupFileSystem != null &&
             selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
-        return RecordInterruptedCleanup(archive, overview.Receipts.ToArray(), canRebind,
-            receipt => WriteCleanupReceipt(archive, overview, directories, receipt), ct);
+        var affected = new HashSet<string>(StringComparer.Ordinal);
+        var changed = RecordInterruptedCleanup(archive, overview.Receipts.ToArray(), canRebind, receipt =>
+        {
+            WriteCleanupReceipt(archive, overview, directories, receipt);
+            affected.Add(receipt.Assignment.RelativePath);
+            affected.Add(receipt.SourceDirectory);
+            foreach (var original in receipt.OriginalPublications().SelectMany(publication => publication.Originals))
+                affected.Add(original.Installer.Directory);
+        }, ct);
+        if (changed)
+            RecordArchiveCheckChanges(selection, archive, affected);
+        return changed;
     }
 
     private static bool HasPendingCleanup(GogArchivePackageReceipt receipt) =>

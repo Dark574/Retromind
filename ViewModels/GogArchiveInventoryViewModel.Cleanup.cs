@@ -152,10 +152,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (Current() && result.Removed.Count > 0) InvalidateLocalArchiveCheck();
                 if (Current())
                 {
-                    var outcome = review != null && result.Status == GogArchiveCleanupRun.Finished
-                        ? Format("Cleanup.CheckedRemovalResult", "{0} files removed from {1}. Replacement {2} was kept.",
-                            result.Removed.Count, row.Version, OverviewGenerationRow.GetDisplayVersion(manual.Replacement))
-                        : Format("Cleanup.ManualRemoved", "{0} files confirmed removed.", result.Removed.Count);
+                    var count = result.Removed.Count;
+                    var replacement = OverviewGenerationRow.GetDisplayVersion(manual.Replacement);
+                    var outcome = result.Status == GogArchiveCleanupRun.Finished
+                        ? count == 1
+                            ? Format("Cleanup.CheckedRemovalSingle", "1 file was removed from {0}. Replacement {1} was kept.", row.Version, replacement)
+                            : Format("Cleanup.CheckedRemovalResult", "{0} files removed from {1}. Replacement {2} was kept.",
+                                count, row.Version, replacement)
+                        : count == 1
+                            ? GogArchiveStrings.Get("Cleanup.ManualRemovedSingle", "1 file confirmed removed.")
+                            : Format("Cleanup.ManualRemoved", "{0} files confirmed removed.", count);
                     if (result.Status != GogArchiveCleanupRun.Finished)
                     {
                         outcome += " · " + (result.Cancelled ? GogArchiveStrings.Get("Cleanup.Cancelled", "Installer operation cancelled.") :
@@ -222,8 +228,12 @@ public sealed partial class GogArchiveInventoryViewModel
             using var review = result.ManualProof;
             reading = false;
             if (!_disposed && ReferenceEquals(preview, _cleanupPreview) && settings == ConfirmedSelectionFor(Root))
+            {
                 SetCleanupFeedback(selected.Key, DescribeCheck(row, result) + " · " +
                     Format("Cleanup.Checked", "{0} read for verification", GogInstallSpaceService.FormatByteSize(result.CheckedBytes)));
+                if (result.Status == GogArchiveCleanupStatus.Passed)
+                    await ReloadStoredChecksAsync(settings, preview.Overview, ct);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { if (!_disposed) SetCleanupFeedback(selected.Key, GogArchiveStrings.Get("Cleanup.Cancelled", "Installer operation cancelled.")); }

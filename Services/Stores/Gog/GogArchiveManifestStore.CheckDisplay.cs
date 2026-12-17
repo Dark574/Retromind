@@ -33,6 +33,10 @@ internal sealed partial class GogArchiveManifestStore
 
     internal static string CheckKey<T>(T value) => GogArchiveImportCheckpoint.Hash(JsonSerializer.Serialize(value));
 
+    private static GogArchiveCheckBinding ObserveCheckBinding(Archive archive) =>
+        new(archive.Id, archive.Directory.Identity, archive.Directory.ReadUniqueMountId(),
+            ArchiveCheckBoot.Value, archive.Directory.ReadExtFileSystemBinding());
+
     // Revalidate known scopes from an explicit local scan. The normal overview already
     // observed managed parts. On other paths only verify prior directory and file metadata.
     internal Task<GogArchiveLocalDisplay?> ReadLocalCheckDisplayAsync(DownloadSettings selection, GogArchiveOverview overview,
@@ -51,6 +55,7 @@ internal sealed partial class GogArchiveManifestStore
 
         var changed = new HashSet<string>(StringComparer.Ordinal);
         var stale = new HashSet<string>(StringComparer.Ordinal);
+        var unresolved = false;
         var scope = new LocalCheckScope(overview);
         var receiptParts = presence.DocumentedSets.Where(set => set.CheckedParts != null)
             .SelectMany(set => set.CheckedParts!.Select(part => (set.Directory, part.Key, part.Value)))
@@ -68,29 +73,41 @@ internal sealed partial class GogArchiveManifestStore
                 ct.ThrowIfCancellationRequested();
                 if (previous is not { Products: not null, Files: not null } || !IsRelativeDirectory(path))
                     return Historical();
-                if (DirectoryMatches(path, previous))
-                    continue;
-                changed.Add(path);
-                stale.UnionWith(previous.Products);
-                stale.UnionWith(scope.Products(path));
+                if (!DirectoryMatches(path, previous))
+                {
+                    changed.Add(path);
+                    stale.UnionWith(previous.Products);
+                    stale.UnionWith(scope.Products(path));
+                }
+                else if (previous.UnconfirmedExternalChanges)
+                {
+                    unresolved = true;
+                    stale.UnionWith(previous.Products);
+                    stale.UnionWith(scope.Products(path));
+                }
             }
             archive.Verify();
 
             bool DirectoryMatches(string path, GogArchiveLocalDirectory previous)
             {
-                if (previous.Scope != scope.Key(path))
+                var storedBinding = previous.Binding ?? observed.Binding;
+                if (previous.Unscanned || previous.Scope != scope.Key(path) || !binding.Continues(storedBinding))
                     return false;
+                bool Matches(FileStamp? actual, FileStamp? stored) => binding.Matches(actual, stored, storedBinding);
                 try
                 {
                     if (overview.Directories.TryGetValue(path, out var fromOverview) && !Matches(fromOverview.Stamp, previous.Stamp))
                         return false;
-                    if (fromOverview != null && previous.Files.All(file => receiptParts.TryGetValue((path, file.Key), out var stamp) &&
+                    if (fromOverview != null && previous.UnmanagedFiles is not { Count: > 0 } &&
+                        previous.Files.All(file => receiptParts.TryGetValue((path, file.Key), out var stamp) &&
                             Matches(stamp, file.Value)))
                         return true;
                     using var directory = archive.OpenDirectory(path);
                     if (!Matches(directory?.ObserveDirectory(), previous.Stamp))
                         return false;
-                    return previous.Files.All(file => IsReceiptPart(file.Key) &&
+                    return (previous.UnconfirmedExternalChanges || previous.UnmanagedFiles == null ||
+                        previous.UnmanagedFiles.All(file => IsReceiptPart(file.Key) && Matches(directory?.ObserveFile(file.Key), file.Value))) &&
+                        previous.Files.All(file => IsReceiptPart(file.Key) &&
                         Matches(receiptParts.TryGetValue((path, file.Key), out var stamp) ? stamp : directory?.ObserveFile(file.Key), file.Value));
                 }
                 catch (Exception ex) when (IsFileError(ex)) { return false; }
@@ -100,18 +117,19 @@ internal sealed partial class GogArchiveManifestStore
         {
             return Historical();
         }
-        var findings = observed.Findings.Where(finding => finding is { Path: not null } && !changed.Contains(
-            finding.Kind is GogArchiveLocalFindingKind.MissingDirectory or GogArchiveLocalFindingKind.UnassignedDirectory
-                ? finding.Path : Parent(finding.Path))).ToArray();
+        var findings = observed.Findings.Where(finding => !changed.Contains(FindingDirectory(finding))).ToArray();
         old.ExceptWith(stale);
         stale.IntersectWith(current);
-        return new(history, old, stale, findings, changed.Count > 0);
+        return new(history, old, stale, findings, unresolved || changed.Count > 0);
 
         GogArchiveLocalDisplay Historical() => new(history, new HashSet<string>(), new HashSet<string>(), [], false, Historical: true);
-        bool Matches(FileStamp? actual, FileStamp? stored) => binding.Matches(actual, stored, observed.Binding);
     }, ct);
 
     private static string Parent(string path) => Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir : ".";
+
+    internal static string FindingDirectory(GogArchiveLocalFinding finding) =>
+        finding.ScopeDirectory ?? (finding.Kind is GogArchiveLocalFindingKind.MissingDirectory or GogArchiveLocalFindingKind.UnassignedDirectory or
+            GogArchiveLocalFindingKind.PublicationPending ? finding.Path : Parent(finding.Path));
 
     private sealed class LocalCheckScope(GogArchiveOverview overview)
     {

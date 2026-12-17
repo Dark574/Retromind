@@ -52,26 +52,28 @@ internal sealed partial class GogArchiveManifestStore
         }, ct);
 
     private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true,
-        IReadOnlySet<string>? integrityProducts = null, Dictionary<string, List<string>>? directoryEntries = null)
+        IReadOnlySet<string>? integrityProducts = null, Dictionary<string, List<string>>? directoryEntries = null,
+        Func<string, bool>? localDirectories = null)
     {
         var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
-        var manifest = Read(archive);
+        // A targeted presentation scan checks directory identities in its own scope below.
+        // Operational readers still validate all assignments.
+        var manifest = Read(archive, verifyDirectories: localDirectories == null);
         var directories = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
         var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp,
             checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
         {
-            CheckBinding = manifest.ArchiveId is { } id
-                ? new(id, archive.Directory.Identity, archive.Directory.ReadUniqueMountId(), ArchiveCheckBoot.Value,
-                    archive.Directory.ReadExtFileSystemBinding()) : null
+            CheckBinding = manifest.ArchiveId != null ? ObserveCheckBinding(archive) : null
         };
         if (!result.CanCompare)
             return result;
 
         var selected = manifest.Assignments.Where(entry => integrityProducts is not { Count: > 0 } ||
             integrityProducts.Contains(entry.ProductId));
-        foreach (var path in selected.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal))
+        foreach (var path in selected.Select(entry => entry.RelativePath).Distinct(StringComparer.Ordinal)
+            .Where(path => localDirectories?.Invoke(path) != false))
         {
             ct.ThrowIfCancellationRequested();
             List<string>? names = directoryEntries == null ? null : [];

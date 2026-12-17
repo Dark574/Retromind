@@ -29,7 +29,7 @@ internal sealed record GogArchivePartResult(string Name, GogArchivePartStatus St
     LinuxFileSystemHelper.FileStamp? Stamp = null, long? ExpectedSize = null, long? ObservedSize = null);
 internal sealed record GogArchivePackageResult(GogArchiveProduct Product, GogArchiveVariant Variant,
     GogArchiveEvidence Evidence, IReadOnlyList<GogArchivePartResult> Parts, string? LegacyRevision = null, bool VariantAmbiguous = false,
-    string? LegacyPayloadRevision = null, GogArchivePackageReceipt? RecordedReceipt = null);
+    string? LegacyPayloadRevision = null, GogArchivePackageReceipt? RecordedReceipt = null, DateTimeOffset? CheckedAt = null);
 internal sealed record GogArchiveDirectoryResult(string RelativePath, GogArchiveMappingStatus Mapping,
     IReadOnlyList<GogArchiveProduct> Products, IReadOnlyList<GogArchivePackageResult> Packages,
     IReadOnlyList<string> ProtectedFiles, bool SharesProductWithAnotherDirectory, GogArchiveProduct? ManualProduct = null)

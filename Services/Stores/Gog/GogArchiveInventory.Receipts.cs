@@ -144,7 +144,9 @@ public sealed partial class GogArchiveInventory
             // V1 binds local bytes but does not encode the provider group, language, or version label.
             var product = _products.GetValueOrDefault(key.Product) ?? new GogArchiveProduct(key.Product, $"GOG {key.Product}", null);
             var variant = new GogArchiveVariant(key.Platform, string.Empty, null, string.Empty, files);
-            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts, key.Revision, LegacyPayloadRevision: payloadRevision));
+            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts, key.Revision,
+                LegacyPayloadRevision: payloadRevision, CheckedAt: evidence == GogArchiveEvidence.Historical &&
+                    parts.All(part => part.Status == GogArchivePartStatus.Verified) ? DateTimeOffset.UtcNow : null));
         }
 
         private GogArchiveDirectoryResult BuildDirectory(Folder folder)

@@ -3636,6 +3636,9 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
     <value>Review for manual removal</value>
   </data>
+  <data name="GogArchive.Cleanup.ManualRemovedSingle" xml:space="preserve">
+    <value>1 file confirmed removed.</value>
+  </data>
   <data name="GogArchive.Cleanup.ManualRemoved" xml:space="preserve">
     <value>{0} files confirmed removed.</value>
   </data>
@@ -3705,6 +3708,9 @@ Keep all installer versions turns off automatic cleanup.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
     <value>Both installer sets verified.</value>
+  </data>
+  <data name="GogArchive.Cleanup.CheckedRemovalSingle" xml:space="preserve">
+    <value>1 file was removed from {0}. Replacement {1} was kept.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
     <value>{0} files removed from {1}. Replacement {2} was kept.</value>
@@ -4596,6 +4602,7 @@ You confirm the association. itch.io has not verified the package.</value>
   </data>
   <data name="GogArchive.Update.Stale" xml:space="preserve"><value>Previous comparison is out of date</value></data>
   <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Some local results are out of date.</value></data>
+  <data name="GogArchive.Manager.LocalScopedResults" xml:space="preserve"><value>Local results for checked folders</value></data>
   <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Local result out of date</value></data>
   <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Contents not checked</value></data>
   <data name="GogArchive.Manager.LocalNotStored" xml:space="preserve"><value>No local result saved in this profile</value></data>

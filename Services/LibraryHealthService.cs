@@ -72,7 +72,7 @@ public sealed class LibraryHealthService
     private readonly string _dataRoot;
     private readonly string _libraryRoot;
     private readonly StringComparer _pathComparer;
-    private readonly GogArchiveManifestStore _archive = new();
+    private readonly GogArchiveManifestStore _archive;
     private readonly GogArchiveCheckStore? _checkStore;
     private readonly object _archiveCheckLock = new();
     private readonly Dictionary<GogArchiveTarget, ArchiveScan> _archiveScans = [];
@@ -96,6 +96,7 @@ public sealed class LibraryHealthService
         _dataRoot = Path.GetFullPath(dataRoot);
         _libraryRoot = Path.GetFullPath(libraryRoot);
         _checkStore = checkStore;
+        _archive = new(checks: checkStore);
         _pathComparer = OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;

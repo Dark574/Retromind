@@ -647,7 +647,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
     private sealed class Fixture : IDisposable
     {
         internal TemporaryDirectory Root { get; }
-        internal GogArchiveManifestStore Store { get; } = new();
+        internal GogArchiveManifestStore Store { get; }
+        internal GogArchiveCheckStore Checks { get; }
         internal DownloadSettings Settings { get; }
         internal string Archive { get; }
         private readonly EnvironmentVariableScope _environment;
@@ -655,9 +656,11 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         private bool _mounted;
 
         internal Fixture(bool useMount = false, bool enableCleanup = true, TemporaryDirectory? root = null,
-            DownloadSettings? confirmed = null)
+            DownloadSettings? confirmed = null, bool recordChecks = false)
         {
             Root = root ?? new();
+            Checks = new(Root.RootPath);
+            Store = new(checks: recordChecks ? Checks : null);
             _ownsRoot = root == null;
             _environment = new EnvironmentVariableScope(("APPIMAGE", Root.GetPath("Retromind.AppImage")));
             Archive = Root.CreateDirectory("Archive");
@@ -682,7 +685,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
-            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false)
+            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false,
+            Action<GogArchivePublicationStep, string>? publicationCheckpoint = null)
         {
             var target = await Destination(id, parent);
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
@@ -710,13 +714,14 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
                 withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder);
             GogArchivePackageReceipt? receipt = null;
             await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
-                installedRevision: installedRevision, installAuthorization: installAuthorization, publishedReceipt: value => receipt = value);
+                installedRevision: installedRevision, installAuthorization: installAuthorization, publishedReceipt: value => receipt = value,
+                checkpoint: publicationCheckpoint);
             afterPublication?.Invoke();
             var result = Assert.IsType<GogArchivePackageReceipt>(receipt);
             return legacyLayout ? GogHistoricalArchiveFixture.UseVersionsDirectory(Archive, result) : result;
         }
 
-        internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null)
+        internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null, string version = "old")
         {
             var source = subdirectory == null ? "My custom game" : "My custom game/" + subdirectory;
             var local = Root.CreateFile("Archive/" + source + "/setup.sh", "original");
@@ -727,9 +732,10 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             using var dir = new LinuxFileSystemHelper.DirectoryHandle(directory, LinuxFileSystemHelper.ReadEntryIdentity(directory)!.Value);
             var bytes = File.ReadAllBytes(local);
             var metadata = new GogArchiveFileMetadata(null, "setup.sh", bytes.Length, Convert.ToHexString(MD5.HashData(bytes)));
-            var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "fixture-group", "old", [metadata]);
+            var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "fixture-group", version, [metadata]);
             var package = new GogArchivePackageResult(new("11", "Game 11", null), variant, GogArchiveEvidence.Current,
-                [new("setup.sh", GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile("setup.sh"))]);
+                [new("setup.sh", GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile("setup.sh"))],
+                CheckedAt: DateTimeOffset.UtcNow);
             var adopted = Store.PublishPackage(Settings, saved.Snapshot!, assignment, source, dir.Identity, package,
                 () => true, default);
             Assert.Equal(GogArchiveAdoptionStatus.Saved, adopted.Status);

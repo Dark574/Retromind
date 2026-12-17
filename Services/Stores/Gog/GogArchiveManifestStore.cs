@@ -13,7 +13,8 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null)
+internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null,
+    GogArchiveCheckStore? checks = null)
 {
     private const int MaxManifestBytes = 8 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -263,6 +264,12 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             if (ignore != null && (stamp == null || result.PrimaryIdentity != stamp.Value.Identity ||
                 !SameIgnoredImports(result.IgnoredImports, next.IgnoredImports.IsDefault ? [] : next.IgnoredImports)))
                 return new(GogArchiveManifestWriteStatus.Uncertain, result);
+            if (checks != null && import != null && result.Status == GogArchiveManifestStatus.Ready)
+            {
+                var ids = import.Select(choice => choice.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+                RecordArchiveCheckChanges(selection, archive, current.Assignments.Concat(result.Assignments)
+                    .Where(entry => ids.Contains(entry.ProductId)).Select(entry => entry.RelativePath));
+            }
             return result.Status == GogArchiveManifestStatus.Ready
                 ? new(GogArchiveManifestWriteStatus.Saved, result, stamp)
                 : new(GogArchiveManifestWriteStatus.Uncertain, result);
@@ -429,17 +436,17 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         }
     }
 
-    private static GogArchiveManifestSnapshot Read(Archive archive)
+    private static GogArchiveManifestSnapshot Read(Archive archive, bool verifyDirectories = true)
     {
         archive.Verify();
-        var primary = ReadDocument(archive, GogArchiveManifest.FileName);
+        var primary = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories);
         var status = primary.Status;
         var document = primary.Document;
         LinuxFileSystemHelper.EntryIdentity? backupIdentity = null;
         GogArchiveManifestStatus? recoveryCause = null;
         if (status is GogArchiveManifestStatus.Missing or GogArchiveManifestStatus.Damaged or GogArchiveManifestStatus.Conflict)
         {
-            var backup = ReadDocument(archive, GogArchiveManifest.BackupName);
+            var backup = ReadDocument(archive, GogArchiveManifest.BackupName, verifyDirectories);
             backupIdentity = backup.Identity;
             if (backup.Status == GogArchiveManifestStatus.Ready)
             {

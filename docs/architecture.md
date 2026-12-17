@@ -1360,6 +1360,10 @@ Actual changes mark the affected scopes as outdated. When continuity cannot be e
 overview can show previous check times as historical. Cleanup, staging and publication still require
 their own current operational checks. The overview uses the existing import and verification flows
 for candidate actions. The local check makes no provider requests and hashes no installer files.
+Successful archive operations reuse their completed content checks with observations of the final files.
+They refresh local metadata in the affected product folders and preserve the date of the last complete check.
+Unchanged results keep their original archive binding until independently revalidated. A scoped refresh
+retains unresolved external changes, including replacements at ignored paths when prior file metadata is available.
 See [archive status and filters](gog-provider.md#status-filters-and-local-check-results).
 
 The archive overview can run an explicitly started offline integrity check for the selected installer

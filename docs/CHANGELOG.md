@@ -82,6 +82,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+
+- The GOG archive overview shows verified downloads and refreshes the affected local results after a successful archive operation.
 - Remove an eligible older GOG installer directly from the archive overview. After confirmation, Retromind reads and verifies the installer and its replacement once before removing any files.
 - Check a GOG installer and its replacement again after reconnecting the same ext4 archive. Previously archived packages can also be reused and pending archive confirmations retried after reconnecting the drive.
 - Update native GOG Linux games whose MojoSetup manifests contain unescaped ampersands in file paths. Installer logs include the specific XML error when a manifest is invalid.

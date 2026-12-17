@@ -384,7 +384,8 @@ public sealed partial class GogArchiveInventory
                     ? GogArchiveEvidence.DifferentFromCurrent :
                 canVerify && parts.All(part => part.Status == GogArchivePartStatus.Verified)
                     ? GogArchiveEvidence.Current : GogArchiveEvidence.Unverified;
-            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts));
+            folder.Packages.Add(new GogArchivePackageResult(product, variant, evidence, parts,
+                CheckedAt: evidence == GogArchiveEvidence.Current ? DateTimeOffset.UtcNow : null));
         }
 
         private void AddRecordedImportPackages(Folder folder)

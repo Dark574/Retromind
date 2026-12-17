@@ -379,7 +379,12 @@ public partial class App : Application
         services.AddSingleton<GogAchievementsApiClient>();
         services.AddSingleton<IGogAchievementsProgressService, GogAchievementsProgressService>();
         services.AddSingleton<GogLibraryService>();
-        services.AddSingleton<GogInstallService>();
+        services.AddSingleton(provider =>
+        {
+            var installer = ActivatorUtilities.CreateInstance<GogInstallService>(provider);
+            installer.ArchiveChecks = provider.GetRequiredService<GogArchiveCheckStore>();
+            return installer;
+        });
         services.AddSingleton(provider => new GogArchiveInventory(provider.GetRequiredService<GogAuthService>(),
             provider.GetRequiredService<GogLibraryService>(), provider.GetRequiredService<GogInstallService>(),
             provider.GetRequiredService<IErrorService>()) { CheckStore = provider.GetRequiredService<GogArchiveCheckStore>() });
