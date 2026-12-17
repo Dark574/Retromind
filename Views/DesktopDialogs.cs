@@ -9,7 +9,7 @@ namespace Retromind.Views;
 internal static class DesktopDialogs
 {
     internal static async Task<bool> ShowConfirmAsync(Window owner, string message, string? title = null,
-        IReadOnlyList<string>? details = null, bool preferCancel = false, bool constrainDetailsWidth = false)
+        IReadOnlyList<string>? details = null, bool preferCancel = false, bool constrainDetailsWidth = false, string? detailsHeading = null)
     {
         if (!await WaitForVisibleOwnerAsync(owner))
             return false;
@@ -17,7 +17,7 @@ internal static class DesktopDialogs
         if (title != null)
             dialog.Title = title;
         if (details is { Count: > 0 })
-            dialog.ShowDetails(details, constrainDetailsWidth);
+            dialog.ShowDetails(details, constrainDetailsWidth, detailsHeading);
         if (preferCancel)
             dialog.PreferCancel();
         var result = await dialog.ShowDialog<bool>(owner);

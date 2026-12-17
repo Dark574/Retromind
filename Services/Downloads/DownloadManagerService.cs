@@ -29,7 +29,7 @@ public sealed class DownloadManagerService
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
     private readonly HashSet<GameplaySession> _gameplaySessions = [];
     private readonly HashSet<Guid> _gogArchiveRetries = [];
-    private bool _itchRemovalActive;
+    private bool _exclusiveInstallAccess;
     private List<DownloadJob> _jobs = [];
     private ImmutableHashSet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
         ImmutableHashSet<(string, string?)>.Empty;
@@ -74,25 +74,27 @@ public sealed class DownloadManagerService
     internal bool PersistenceFailed { get { lock (_gate) return _persistenceFailed; } }
     internal bool IsInstalling { get { lock (_gate) return _active?.Installing == true; } }
 
-    internal IDisposable? TryBeginItchRemoval(string itemId)
+    internal IDisposable? TryBeginItchRemoval(string itemId) => TryBeginExclusiveInstallAccess(itemId);
+
+    internal IDisposable? TryBeginExclusiveInstallAccess(string? itemId)
     {
         lock (_gate)
         {
-            if (_itchRemovalActive || _active?.Installing == true || IsPlayingLocked(itemId) ||
-                _jobs.Exists(job => job.ItemId == itemId && !CanRemoveHistory(job)))
+            if (_exclusiveInstallAccess || _active?.Installing == true || itemId != null &&
+                (IsPlayingLocked(itemId) || _jobs.Exists(job => job.ItemId == itemId && !CanRemoveHistory(job))))
                 return null;
-            _itchRemovalActive = true;
-            return new ItchRemoval(this);
+            _exclusiveInstallAccess = true;
+            return new ExclusiveInstallAccess(this);
         }
     }
 
-    private sealed class ItchRemoval(DownloadManagerService owner) : IDisposable
+    private sealed class ExclusiveInstallAccess(DownloadManagerService owner) : IDisposable
     {
         public void Dispose()
         {
             lock (owner._gate)
             {
-                owner._itchRemovalActive = false;
+                owner._exclusiveInstallAccess = false;
                 owner.Notify();
             }
         }
@@ -607,7 +609,7 @@ public sealed class DownloadManagerService
             ? GogArchiveManifestStore.CaptureOriginalScope(settings, id, [storeGameId]) : null;
         lock (_gate)
         {
-            if (!_loaded || _stopping || _persistenceFailed || store == DownloadStore.Itch && _itchRemovalActive ||
+            if (!_loaded || _stopping || _persistenceFailed || store == DownloadStore.Itch && _exclusiveInstallAccess ||
                 automatic && (_settings.AutomaticUpdates == AutomaticUpdateMode.Disabled || _automaticUpdateExclusions.Contains(itemId)))
                 return false;
 
@@ -1080,7 +1082,7 @@ public sealed class DownloadManagerService
 
     private (DownloadJob?, TimeSpan?) SelectJob(DownloadSettings settings)
     {
-        if (_itchRemovalActive || GameplayPauseApplies)
+        if (_exclusiveInstallAccess || GameplayPauseApplies)
             return (null, null);
 
         var now = _time.GetUtcNow();
@@ -1333,7 +1335,7 @@ public sealed class DownloadManagerService
                 active.InstallationDeferredForGameplay = true;
                 return false;
             }
-            if (_itchRemovalActive || _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
+            if (_exclusiveInstallAccess || _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||
                 job.Automatic && (_settings.AutomaticUpdates != AutomaticUpdateMode.DownloadAndInstall ||

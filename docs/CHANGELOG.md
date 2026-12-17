@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Install local Linux and Windows games from **Add media**, choose and test the installed start file, and run local add-ons in an existing game's setup. Direct file use can also copy an explicitly selected set of files and folders into the library.
 - Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.
 - Browse the GOG installer archive in compact rows with separate GOG and local status. Review the selected installer, open its folder, and find its checks and cleanup actions next to collapsible details.
 - Keep complete itch.io packages in a separate offline archive. Download packages directly from the itch.io catalogue or keep a package while installing the game, and browse saved versions without an account connection.

@@ -1819,6 +1819,21 @@ For detailed GOG-native status and file map, see `docs/gog-provider.md`. The sec
 reproducible Docker workflow, runtime integration, and achievement-presentation handoff are recorded in
 `docs/comet-fork.md`.
 
+## Local media and installation
+
+The desktop's **Add media** workflow offers direct use for media files and an interactive setup
+for supported local executables. Static inspection provides a suggestion. The user selects the
+source and confirms the action. Explicit direct-use copies publish a new directory on the
+destination filesystem after checking the selected files, directory entries and mounted boundaries.
+Local setup uses the existing installer process executor and shared Wine prefix and mapping
+services. Local UMU setup and its optional test launch require an installed Proton version
+and check that its required Steam runtime is ready before launching. They pass the local
+Proton path to UMU and suppress runtime updates. UMU may still request runtime version metadata.
+Installers retain normal network access and the Steam runtime's own container requirements apply.
+A new library entry is published after successful process completion
+and confirmation of the start file. Additional software uses a guarded existing installation and
+prefix. It publishes neither a new item nor Store installation evidence.
+
 ## Launch pipeline
 `LauncherService` resolves and executes media launches:
 - supports `Native`, `Emulator`, and `Command` media types

@@ -20,6 +20,9 @@
 
         <ListBox x:Name="DetailsList" IsVisible="False" Height="230"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+        <Expander x:Name="CollapsibleDetails" IsVisible="False" HorizontalAlignment="Stretch">
+            <ListBox x:Name="CollapsibleDetailsList" Height="230" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+        </Expander>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
             <Button x:Name="ConfirmButton" Content="{x:Static p:Strings.Button_Yes}"

@@ -24,6 +24,10 @@
     <MenuItem Header="{Binding Commands.TestPlayMediaMenuText}"
               Command="{Binding Commands.TestPlayMediaCommand}"
               CommandParameter="{Binding Item}" />
+    <MenuItem Header="{Binding Commands.InstallAdditionalSoftwareMenuText}"
+              IsVisible="{Binding CanInstallAdditionalSoftware}"
+              Command="{Binding Commands.InstallAdditionalSoftwareCommand}"
+              CommandParameter="{Binding Item}" />
     <MenuItem Header="{Binding Commands.ViewLastLaunchLogMenuText}"
               Command="{Binding Commands.ViewLastLaunchLogCommand}"
               CommandParameter="{Binding Item}" />

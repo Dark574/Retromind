@@ -44,6 +44,7 @@ public partial class MainWindowViewModel
     public IAsyncRelayCommand<MediaItem?> EditMediaCommand { get; private set; } = null!;
     public IAsyncRelayCommand BulkEditSelectedMediaCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> TestPlayMediaCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<MediaItem?> InstallAdditionalSoftwareCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> ViewLastLaunchLogCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> MoveMediaCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> DeleteMediaCommand { get; private set; } = null!;
@@ -147,6 +148,8 @@ public partial class MainWindowViewModel
         EditMediaCommand = new AsyncRelayCommand<MediaItem?>(EditMediaAsync);
         BulkEditSelectedMediaCommand = new AsyncRelayCommand(BulkEditSelectedMediaAsync);
         TestPlayMediaCommand = new AsyncRelayCommand<MediaItem?>(TestPlayMediaAsync, CanTestPlayMedia);
+        InstallAdditionalSoftwareCommand = new AsyncRelayCommand<MediaItem?>(InstallAdditionalSoftwareAsync,
+            item => CanStartLocalInstallation() && IsAdditionalSoftwareTarget(item));
         ViewLastLaunchLogCommand = new AsyncRelayCommand<MediaItem?>(
             ViewLastLaunchLogAsync,
             item => item != null && _launchLogService.HasLog(item.Id));
@@ -379,6 +382,7 @@ public partial class MainWindowViewModel
         PlayCommand.NotifyCanExecuteChanged();
         InstallStoreItemCommand.NotifyCanExecuteChanged();
         TestPlayMediaCommand.NotifyCanExecuteChanged();
+        InstallAdditionalSoftwareCommand.NotifyCanExecuteChanged();
         CheckGogUpdatesCommand.NotifyCanExecuteChanged();
         ReinstallGogCommand.NotifyCanExecuteChanged();
         UpdateGogCommand.NotifyCanExecuteChanged();

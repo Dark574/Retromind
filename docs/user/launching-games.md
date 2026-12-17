@@ -4,6 +4,22 @@
 
 Retromind can launch native applications, scripts, emulators and games using Wine, Proton or UMU. Emulator profiles and individual items can supply wrappers and environment overrides. See [Portable library](portable-library.md#portable-layout-on-external-drives) for the portable path settings.
 
+## Install a game from a local file
+
+**Upcoming in 0.2.6-alpha**
+
+1. Select the destination category and choose **Add media**. Choose a local Linux installer or a Windows EXE. For a multipart Windows installer, keep its data files beside the EXE.
+2. Select **Install** and confirm the title, category and an empty installation directory. For Windows, select Wine or a prepared UMU/Proton runner. The dialog shows the Windows path to use in the installer and can copy it to the clipboard. Set a different prefix, installer arguments or working directory in **Advanced settings**.
+3. Use the installer's own prompts. When it finishes, confirm the installed start file or choose it manually. You can test it without recording play statistics or start the game after adding it to the library.
+
+Local setup uses a runner that is already installed. For UMU, prepare the required Steam runtime in UMU before starting the installer. UMU can still check runtime version metadata. A self-contained installer works offline with all its dependencies in place. Installers that need to download components or activate online can use the network. The Steam Linux Runtime still requires a host that can run its container.
+
+By default, Windows installations receive a separate prefix. If you choose a different folder in the installer, select the start file from that actual location. Retromind leaves files in place after an interrupted or failed setup.
+
+To run a local patch, DLC or other add-on in an existing game's directory and prefix, use **Install additional software** from the game's context menu. This uses the existing launch environment and leaves catalog and Store information unchanged.
+
+Use **Use directly** to add files such as movies, books, or emulator media. ZIP ROMs still launch through their configured emulator. To copy media into the library, select the file, the whole source folder, or specific files and folders. Review the size, destination and file list before confirming. Retromind retains your source files and refuses to replace an occupied copy destination.
+
 ## Wine prefixes and portability
 
 When launching items that use Wine/Proton/UMU, Retromind can automatically create and

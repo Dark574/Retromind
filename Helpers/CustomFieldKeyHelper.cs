@@ -6,6 +6,7 @@ namespace Retromind.Helpers;
 public static class CustomFieldKeyHelper
 {
     private const string InternalStorePrefix = "Store.";
+    internal const string LocalInstallDirectory = "Local.InstallDirectory";
 
     public const string StoreProviderId = InternalStorePrefix + "ProviderId";
     public const string StoreGameId = InternalStorePrefix + "GameId";
@@ -38,6 +39,7 @@ public static class CustomFieldKeyHelper
     public static bool IsInternal(string? key)
     {
         return !string.IsNullOrWhiteSpace(key) &&
-               key.Trim().StartsWith(InternalStorePrefix, StringComparison.OrdinalIgnoreCase);
+               (key.Trim().StartsWith(InternalStorePrefix, StringComparison.OrdinalIgnoreCase) ||
+                key.Trim().Equals(LocalInstallDirectory, StringComparison.OrdinalIgnoreCase));
     }
 }

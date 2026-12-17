@@ -146,7 +146,8 @@ public static class PrefixPathHelper
         string prefixRoot,
         string dosDevicesDirectory,
         string libraryRoot,
-        Action<Exception>? reportFailure = null)
+        Action<Exception>? reportFailure = null,
+        bool preview = false)
     {
         if (string.IsNullOrWhiteSpace(prefixRoot) ||
             string.IsNullOrWhiteSpace(dosDevicesDirectory) ||
@@ -168,14 +169,17 @@ public static class PrefixPathHelper
                 return null;
 
             var gamesRoot = Path.Combine(normalizedLibraryRoot, "Games");
-            Directory.CreateDirectory(gamesRoot);
-            Directory.CreateDirectory(dosDevicesDirectory);
+            if (!preview)
+            {
+                Directory.CreateDirectory(gamesRoot);
+                Directory.CreateDirectory(dosDevicesDirectory);
+            }
 
             foreach (var driveName in PortableGamesDriveCandidates)
             {
                 var mappingPath = Path.Combine(dosDevicesDirectory, driveName);
                 var rawDevicePath = Path.Combine(dosDevicesDirectory, $"{driveName}:");
-                if (FileSystemEntryExists(rawDevicePath) && MappingTargets(mappingPath, gamesRoot))
+                if (!preview && FileSystemEntryExists(rawDevicePath) && MappingTargets(mappingPath, gamesRoot))
                     DeleteSymbolicLink(mappingPath);
             }
 
@@ -195,6 +199,8 @@ public static class PrefixPathHelper
                 if (FileSystemEntryExists(mappingPath) || FileSystemEntryExists(rawDevicePath))
                     continue;
 
+                if (preview)
+                    return driveName[..1].ToUpperInvariant();
                 EnsureDosDeviceMapping(dosDevicesDirectory, driveName, relativeTarget, reportFailure);
                 if (MappingTargets(mappingPath, gamesRoot))
                     return driveName[..1].ToUpperInvariant();
@@ -250,7 +256,7 @@ public static class PrefixPathHelper
         }
     }
 
-    private static bool FileSystemEntryExists(string path) =>
+    internal static bool FileSystemEntryExists(string path) =>
         File.Exists(path) || Directory.Exists(path) || GetSymbolicLinkTarget(path) != null;
 
     private static void DeleteSymbolicLink(string path)

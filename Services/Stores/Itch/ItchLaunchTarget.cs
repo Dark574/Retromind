@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
+using System.Threading;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Itch;
@@ -22,7 +23,7 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
     [JsonIgnore] internal string? Wraps { get; init; }
 
     internal static IReadOnlyList<ItchLaunchTarget> Find(StoreDirectoryDeletionHelper.DirectoryIdentity root, string platform,
-        IReadOnlyList<ItchLaunchHint>? hints = null)
+        IReadOnlyList<ItchLaunchHint>? hints = null, CancellationToken cancellationToken = default)
     {
         root.Verify();
         var (actions, restricted) = ItchLaunchManifest.Read(root, platform);
@@ -48,6 +49,7 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
         var wrapped = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var script in toProbe)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 if (ItchShellLaunchProbe.FindWrappedExecutable(root, script) is { } binary && binaries.Contains(binary))
@@ -73,6 +75,7 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
 
         ItchLaunchTarget? Inspect(ItchLaunchTarget target)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var kind = InspectFile(target, root, platform, out var size, out var executable);
             if (kind == ItchExecutableKind.Unknown)
                 return null;
@@ -123,8 +126,8 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
     internal static bool IsSafe(ItchLaunchTarget target, StoreDirectoryDeletionHelper.DirectoryIdentity root, string platform) =>
         !string.IsNullOrEmpty(target.Path) && !IsExcluded(target.Path) && InspectFile(target, root, platform, out _, out _) != ItchExecutableKind.Unknown;
 
-    private static ItchExecutableKind InspectFile(ItchLaunchTarget target, StoreDirectoryDeletionHelper.DirectoryIdentity root,
-        string platform, out long size, out bool executableMode)
+    internal static ItchExecutableKind InspectFile(ItchLaunchTarget target, StoreDirectoryDeletionHelper.DirectoryIdentity root,
+        string platform, out long size, out bool executableMode, bool requireExeExtension = true)
     {
         size = 0;
         executableMode = false;
@@ -168,7 +171,8 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
                 return ItchExecutableKind.Unknown;
             }
 
-            if (platform != "windows" || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || count < 64 || !header[..2].SequenceEqual("MZ"u8))
+            if (platform != "windows" || requireExeExtension && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                count < 64 || !header[..2].SequenceEqual("MZ"u8))
                 return ItchExecutableKind.Unknown;
             var pe = BinaryPrimitives.ReadUInt32LittleEndian(header[60..]);
             if (pe < 64 || pe > file.Length - 24)

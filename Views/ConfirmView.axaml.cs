@@ -11,14 +11,23 @@ public partial class ConfirmView : Window
         InitializeComponent();
     }
 
-    internal void ShowDetails(IReadOnlyList<string> details, bool constrainWidth)
+    internal void ShowDetails(IReadOnlyList<string> details, bool constrainWidth, string? heading = null)
     {
         Width = 620;
         if (constrainWidth)
             SizeToContent = SizeToContent.Height;
         Message.MaxWidth = 580;
-        DetailsList.ItemsSource = details;
-        DetailsList.IsVisible = true;
+        if (heading == null)
+        {
+            DetailsList.ItemsSource = details;
+            DetailsList.IsVisible = true;
+        }
+        else
+        {
+            CollapsibleDetails.Header = heading;
+            CollapsibleDetailsList.ItemsSource = details;
+            CollapsibleDetails.IsVisible = true;
+        }
     }
 
     internal void PreferCancel()

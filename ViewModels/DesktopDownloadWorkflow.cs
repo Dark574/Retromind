@@ -140,6 +140,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations) GetQueueStatus() =>
         manager.GetQueueStatus();
     internal bool IsInstalling => manager.IsInstalling;
+    internal IDisposable? TryBeginLocalInstallation(string? itemId) => manager.TryBeginExclusiveInstallAccess(itemId);
     internal bool HasStoreActivity => IsInstalling || gog.HasForegroundOperation || epic.HasForegroundOperation;
 
     internal Task StopAsync() => _running ? _stopTask = StopCoreAsync() : _stopTask;

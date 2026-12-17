@@ -305,14 +305,17 @@ public partial class MainWindowViewModel
 
         var target = CaptureImportTarget(targetNode);
         if (target == null) return;
-        var storageProvider = StorageProvider ?? owner.StorageProvider;
-        var result = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = Strings.Ctx_Media_Add,
-            AllowMultiple = true
-        });
+        var setup = CreateLocalMediaSetup(targetNode);
+        var view = new LocalMediaSetupView { DataContext = setup };
+        if (!await view.OpenAsync(owner, StorageProvider))
+            return;
 
-        if (result == null || result.Count == 0) return;
+        if (setup.Batch is not { } batch)
+        {
+            await AddSelectedLocalMediaAsync(owner, setup);
+            return;
+        }
+        var result = batch.Files;
 
         var effectiveDefaultEmulatorId = ResolveEffectiveDefaultEmulatorId(targetNode);
         var defaultMediaType = string.IsNullOrWhiteSpace(effectiveDefaultEmulatorId)
@@ -427,45 +430,14 @@ public partial class MainWindowViewModel
                 }
             }
         }
-        else
-        {
-            var file = result[0];
-            var rawTitle = Path.GetFileNameWithoutExtension(file.Name);
-            var title = await PromptForName(
-                owner,
-                $"{Strings.Common_Title} '{file.Name}':",
-                initialText: rawTitle);
-            if (title == null) return;
-            if (string.IsNullOrWhiteSpace(title)) title = rawTitle;
-            var rawPath = file.Path.LocalPath;
-            var storedPath = rawPath;
-            var storedKind = MediaFileKind.Absolute;
-
-            if (usePortablePaths &&
-                PortablePathHelper.TryMakeDataRelativeIfInsideDataRoot(rawPath, out var relativePath))
-            {
-                storedPath = relativePath;
-                storedKind = MediaFileKind.LibraryRelative;
-            }
-
-            itemsToAdd.Add(new MediaItem
-            {
-                Title = title,
-                Files = new List<MediaFileRef>
-                {
-                    new()
-                    {
-                        Kind = storedKind,
-                        Path = storedPath,
-                        Index = 1,
-                        Label = "Disc 1"
-                    }
-                },
-                MediaType = defaultMediaType
-            });
-        }
 
         if (itemsToAdd.Count == 0) return;
+        await PublishAddedMediaAsync(owner, target, itemsToAdd);
+    }
+
+    private async Task<bool> PublishAddedMediaAsync(Window owner, ImportTarget target, List<MediaItem> itemsToAdd)
+    {
+        var targetNode = target.Chain[^1];
 
         // 2) Scan assets off-thread (filesystem only)
         var scanned = await Task.Run(() =>
@@ -497,7 +469,7 @@ public partial class MainWindowViewModel
         if (!published)
         {
             await ShowImportTargetChangedAsync(owner);
-            return;
+            return false;
         }
 
         // Remember the original category without overwriting a different current selection.
@@ -517,7 +489,7 @@ public partial class MainWindowViewModel
         }
 
         // 6) Persist to disk (library + settings)
-        await SaveData();
+        return await SaveData();
     }
 
     private async Task AddEmptyMediaAsync(MediaNode? node)

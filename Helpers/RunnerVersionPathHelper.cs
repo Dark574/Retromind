@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -16,7 +17,12 @@ namespace Retromind.Helpers;
 public static partial class RunnerVersionPathHelper
 {
     public static string? ResolveExecutablePath(RunnerVersionKind kind, string? configuredPath)
+        => ResolveExecutablePath(kind, configuredPath, out _);
+
+    internal static string? ResolveExecutablePath(RunnerVersionKind kind, string? configuredPath,
+        out IReadOnlyList<SteamKeyValue>? protonManifest)
     {
+        protonManifest = null;
         var resolvedPath = ResolveConfiguredPath(configuredPath);
         if (resolvedPath == null)
             return null;
@@ -41,9 +47,11 @@ public static partial class RunnerVersionPathHelper
         var toolManifest = Path.Combine(resolvedPath, "toolmanifest.vdf");
         try
         {
-            return IsExecutable(proton) && IsProtonManifest(toolManifest) &&
-                   (HasWineRuntime(resolvedPath, "files") || HasWineRuntime(resolvedPath, "dist"))
-                ? proton : null;
+            if (!IsExecutable(proton) || ReadProtonManifest(toolManifest) is not { } entries ||
+                !(HasWineRuntime(resolvedPath, "files") || HasWineRuntime(resolvedPath, "dist")))
+                return null;
+            protonManifest = entries;
+            return proton;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -82,23 +90,23 @@ public static partial class RunnerVersionPathHelper
             LinuxFileSystemHelper.ReadEntryIdentity(target));
     }
 
-    private static bool IsProtonManifest(string path)
+    private static IReadOnlyList<SteamKeyValue>? ReadProtonManifest(string path)
     {
         const int maximumLength = 64 * 1024;
         if (!File.Exists(path) || OperatingSystem.IsLinux() && !LinuxFileSystemHelper.IsRegularFile(path))
-            return false;
+            return null;
         using var input = OpenRunnerFile(path);
         if (input.Length is 0 or > maximumLength)
-            return false;
+            return null;
         using var reader = new StreamReader(input);
         var content = new char[maximumLength + 1];
         var count = reader.ReadBlock(content, 0, content.Length);
         if (count > maximumLength)
-            return false;
+            return null;
         var metadata = new SteamKeyValues(new string(content, 0, count)).Read();
         if (metadata is not [{ Key: "manifest", Children: { } entries }] ||
             entries.Any(entry => entry.Children != null))
-            return false;
+            return null;
 
         var versions = entries.Where(entry => entry.Key.Equals("version", StringComparison.OrdinalIgnoreCase)).ToArray();
         var commands = entries.Where(entry => entry.Key.Equals("commandline", StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -107,7 +115,7 @@ public static partial class RunnerVersionPathHelper
                version > 0 &&
                commands is [{ Value: { } command }] &&
                command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                   is ["/proton" or "./proton" or "proton", "%verb%", ..];
+                   is ["/proton" or "./proton" or "proton", "%verb%", ..] ? entries : null;
     }
 
     [LibraryImport("libc", EntryPoint = "access", StringMarshalling = StringMarshalling.Utf8)]

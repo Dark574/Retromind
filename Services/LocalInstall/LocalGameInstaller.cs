@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Helpers;
+using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
+using static Retromind.Services.LocalInstall.LocalInstallText;
+
+namespace Retromind.Services.LocalInstall;
+
+internal sealed record LocalInstallRunner(string Name, WinePrefixRuntime Runtime, string? Executable,
+    string? ProfileId = null, string? RunnerId = null, string? ProtonPath = null)
+{
+    public override string ToString() => Name;
+}
+
+internal sealed record LocalInstallRequest(LocalInstallerSource Source, LocalInstallPlatform Platform, string Destination,
+    string Arguments, string? WorkingDirectory, LocalInstallRunner? Runner = null, string? Prefix = null,
+    string? ExpectedWindowsTarget = null, IReadOnlyDictionary<string, string>? Environment = null, bool AdditionalSoftware = false,
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null);
+
+internal sealed class LocalGameInstaller(string libraryRoot)
+{
+    private readonly GogInstallerProcessService _process = new();
+
+    internal string? PreviewWindowsTarget(LocalInstallRunner runner, string prefixPath, string destination,
+        IReadOnlyDictionary<string, string>? environment)
+    {
+        var prefix = ResolvePrefix(runner, prefixPath, environment);
+        return WindowsTarget(prefix, Path.GetFullPath(destination), preview: true);
+    }
+
+    internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        request.Source.Verify();
+        if (request.Platform != request.Source.Platform)
+            throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
+        if (!string.IsNullOrWhiteSpace(request.WorkingDirectory) && !Path.IsPathFullyQualified(request.WorkingDirectory))
+            throw new IOException(Get("WorkingDirectoryRequired", "Enter an absolute path for the installer working directory."));
+        var workingDirectory = StoreDirectoryDeletionHelper.CaptureDirectory(string.IsNullOrWhiteSpace(request.WorkingDirectory)
+            ? request.Source.Directory.Path : request.WorkingDirectory);
+        var startInfo = _process.CreateStartInfo(workingDirectory.Path);
+        // Keep stdin inherited for installers that read directly from the terminal.
+        var source = request.Source;
+        TemporaryInstaller? temporary = null;
+        try
+        {
+            GogWineInstallerCancellation? windowsCancellation = null;
+            PrefixResolution? prefix = null;
+            StoreDirectoryDeletionHelper.DirectoryIdentity target;
+            if (request.Platform == LocalInstallPlatform.Windows)
+            {
+                var runner = request.Runner ?? throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));
+                var runnerPath = ResolveTool(runner.Executable) ??
+                    throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));
+                foreach (var (key, value) in request.Environment ?? new Dictionary<string, string>())
+                    startInfo.Environment[key] = EnvironmentPathHelper.NormalizeDataRootPathIfNeeded(key, value);
+                if (runner.Runtime == WinePrefixRuntime.Umu)
+                    foreach (var (key, value) in LocalUmuEnvironment.Prepare(startInfo, runner.ProtonPath))
+                        startInfo.Environment[key] = value;
+
+                prefix = ResolvePrefix(runner, request.Prefix!, request.Environment);
+                if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot))
+                    throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
+                target = PrepareTarget(request);
+                PreparePrefix(prefix);
+                if (WindowsTarget(prefix, target.Path, preview: false) is not { } windowsTarget ||
+                    !string.Equals(windowsTarget, request.ExpectedWindowsTarget, StringComparison.Ordinal))
+                    throw new IOException(Get("MappingChanged", "The drive mapping changed. Reopen the setup to confirm the new Windows path."));
+
+                startInfo.FileName = runnerPath;
+                startInfo.Environment["WINEPREFIX"] = runner.Runtime == WinePrefixRuntime.Umu
+                    ? prefix.CompatRoot : prefix.WindowsPrefix;
+                if (runner.Runtime is WinePrefixRuntime.Umu or WinePrefixRuntime.Proton)
+                    startInfo.Environment["STEAM_COMPAT_DATA_PATH"] = prefix.CompatRoot;
+                else
+                {
+                    if (prefix.PortableProfile)
+                        startInfo.Environment["USER"] = WinePrefixService.PortableProfileUser;
+                    startInfo.Environment.Remove("STEAM_COMPAT_DATA_PATH");
+                }
+                if (runner.Runtime == WinePrefixRuntime.Proton)
+                    startInfo.ArgumentList.Add("run");
+
+                startInfo.ArgumentList.Add(source.Path);
+                windowsCancellation = new GogWineInstallerCancellation(source.Path);
+                windowsCancellation.Mark(startInfo);
+                log(windowsTarget);
+            }
+            else
+            {
+                target = PrepareTarget(request);
+                (startInfo.FileName, temporary) = await NativeExecutableAsync(source, startInfo, ct).ConfigureAwait(false);
+            }
+
+            foreach (var argument in LaunchCommandLineHelper.SplitArguments(request.Arguments))
+                startInfo.ArgumentList.Add(argument);
+
+            StoreDirectoryDeletionHelper.RequireNoMountedEntries(target.Path, includeRoot: false);
+            target.Verify();
+            workingDirectory.Verify();
+            source.Verify();
+            if (prefix != null && !WinePrefixService.StillSelectsSameTree(prefix))
+                throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
+
+            var result = await _process.ExecuteAsync(startInfo, log, ct, windowsCancellation).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!result.Started || result.ExitCode != 0 || result.HasRuntimeCrashError)
+            {
+                var hint = request.Runner?.Runtime == WinePrefixRuntime.Umu
+                    ? " " + Get("UmuFailed", "If the Steam runtime could not start, check whether its Linux containers can run on this system.") : "";
+                throw new IOException(string.Format(Get("ExitFailed", "The installer did not complete successfully (exit code {0})."),
+                    result.ExitCode) + hint);
+            }
+            target.Verify();
+        }
+        finally
+        {
+            if (temporary != null)
+                temporary.Dispose();
+        }
+    }
+
+    internal static IReadOnlyList<ItchLaunchTarget> FindLaunchTargets(string destination, LocalInstallPlatform platform,
+        CancellationToken ct) =>
+        ItchLaunchTarget.Find(StoreDirectoryDeletionHelper.CaptureDirectory(destination),
+            platform == LocalInstallPlatform.Windows ? "windows" : "linux", cancellationToken: ct);
+
+    private static StoreDirectoryDeletionHelper.DirectoryIdentity PrepareTarget(LocalInstallRequest request)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Destination));
+        if (StoreInstallPathSafety.IsDangerousInstallPath(path) ||
+            !request.AdditionalSoftware && StoreMutationSafety.Contains(path, request.Source.Path))
+            throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
+
+        var target = request.AdditionalSoftware
+            ? request.ConfirmedDirectory ?? StoreDirectoryDeletionHelper.CaptureDirectory(path)
+            : StoreDirectoryDeletionHelper.PrepareDirectory(path);
+        if (!FileSystemPathIdentity.Equals(target.Path, path))
+            throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
+        StoreDirectoryDeletionHelper.RequireNoMountedEntries(path, includeRoot: false);
+        if (!request.AdditionalSoftware && Directory.EnumerateFileSystemEntries(path).Any())
+            throw new IOException(Get("TargetOccupied", "Choose an empty directory for the new installation."));
+        target.Verify();
+        return target;
+    }
+
+    private PrefixResolution ResolvePrefix(LocalInstallRunner runner, string? path,
+        IReadOnlyDictionary<string, string>? environment)
+    {
+        PrefixResolution? prefix = null;
+        if (environment != null)
+        {
+            prefix = WinePrefixService.ResolveExplicitOverride(runner.Runtime, environment, out var overridden);
+            if (overridden && prefix == null)
+                throw new IOException(Get("UnsafePrefix", "The selected prefix layout cannot be used safely."));
+        }
+        if (prefix == null)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                throw new IOException(Get("MissingPrefix", "Select a Windows prefix."));
+            prefix = WinePrefixService.ResolveManaged(PrefixPathHelper.ResolveAbsolutePrefixPath(path, libraryRoot), runner.Runtime, libraryRoot);
+        }
+        if (!prefix.CanPrepare || StoreInstallPathSafety.IsDangerousInstallPath(prefix.CompatRoot) ||
+            StoreInstallPathSafety.IsDangerousInstallPath(prefix.ResolvedWindowsPrefix!))
+            throw new IOException(Get("UnsafePrefix", "The selected prefix layout cannot be used safely."));
+        return prefix;
+    }
+
+    private void PreparePrefix(PrefixResolution prefix)
+    {
+        WinePrefixService.PreparePortableProfile(prefix, libraryRoot);
+        var windows = prefix.ResolvedWindowsPrefix!;
+        StoreDirectoryDeletionHelper.PrepareDirectory(windows);
+        StoreDirectoryDeletionHelper.PrepareDirectory(Path.Combine(windows, "drive_c"));
+        var devices = StoreDirectoryDeletionHelper.PrepareDirectory(Path.Combine(windows, "dosdevices"));
+        PrefixPathHelper.EnsureDosDeviceMapping(devices.Path, "c:", "../drive_c");
+        PrefixPathHelper.EnsureDosDeviceMapping(devices.Path, "z:", "/");
+        PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices.Path, libraryRoot);
+        devices.Verify();
+    }
+
+    private string? WindowsTarget(PrefixResolution prefix, string target, bool preview)
+    {
+        var windows = prefix.ResolvedWindowsPrefix!;
+        var devices = Path.Combine(windows, "dosdevices");
+        var games = Path.Combine(libraryRoot, "Games");
+        if (StoreMutationSafety.Contains(games, target) &&
+            (preview ? PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices, libraryRoot, preview: true)
+                     : FindGamesDrive()) is { } gamesDrive)
+            return FormatWindows(gamesDrive, games, target);
+
+        return Enumerable.Range('a', 26).Select(code => (Letter: (char)code, Directory: ReadDrive((char)code)))
+            .Where(drive => drive.Directory != null && StoreMutationSafety.Contains(drive.Directory, target))
+            .OrderByDescending(drive => drive.Directory!.Length)
+            .Select(drive => FormatWindows(drive.Letter.ToString().ToUpperInvariant(), drive.Directory!, target))
+            .FirstOrDefault();
+
+        string? FindGamesDrive() => Enumerable.Range('d', 'r' - 'd' + 1).Select(code => (Letter: (char)code, Directory: ReadDrive((char)code)))
+            .Where(drive => drive.Directory != null && FileSystemPathIdentity.Equals(drive.Directory, games))
+            .OrderByDescending(drive => drive.Letter)
+            .Select(drive => drive.Letter.ToString().ToUpperInvariant()).FirstOrDefault();
+
+        string? ReadDrive(char letter)
+        {
+            var link = Path.Combine(devices, $"{letter}:");
+            if (PrefixPathHelper.FileSystemEntryExists(link + ":"))
+                return null;
+            if (PrefixPathHelper.FileSystemEntryExists(link))
+                return WinePrefixService.ResolvePrefixReferencePath(link);
+            return preview ? letter switch { 'c' => Path.Combine(windows, "drive_c"), 'z' => "/", _ => null } : null;
+        }
+    }
+
+    private static string? FormatWindows(string letter, string root, string target)
+    {
+        var relative = Path.GetRelativePath(root, target);
+        if (relative != "." && relative.Split('/').Any(part => part.EndsWith(' ') || part.EndsWith('.') ||
+            part.Any(character => char.IsControl(character) || character is '<' or '>' or ':' or '"' or '\\' or '|' or '?' or '*')))
+            return null;
+        return letter + @":\" + (relative == "." ? "" : relative.Replace('/', '\\'));
+    }
+
+    internal static string? ResolveTool(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            return null;
+        var path = Path.IsPathFullyQualified(command) ? command
+            : command.Contains('/') ? LaunchExecutablePathHelper.ResolveConfiguredPath(command)
+            : EnvironmentPathHelper.TryFindExecutableInCurrentPath(command);
+        if (path == null || !File.Exists(path))
+            return null;
+        return (File.GetUnixFileMode(path) &
+            (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0 ? path : null;
+    }
+
+    private static async Task<(string Executable, TemporaryInstaller? Temporary)> NativeExecutableAsync(LocalInstallerSource source,
+        ProcessStartInfo startInfo, CancellationToken ct)
+    {
+        if (!source.NeedsShell &&
+            (source.Stamp.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+            return (source.Path, null);
+        if (source.Interpreter is { } interpreter && Path.IsPathFullyQualified(interpreter))
+        {
+            if (source.InterpreterOption is { } option)
+                startInfo.ArgumentList.Add(option);
+            startInfo.ArgumentList.Add(source.Path);
+            return (interpreter, null);
+        }
+
+        var temp = StoreDirectoryDeletionHelper.CaptureDirectory(Directory.CreateTempSubdirectory("retromind-local-installer-").FullName);
+        using var target = new LinuxFileSystemHelper.DirectoryHandle(temp.Path, temp.Entry);
+        LinuxFileSystemHelper.EntryIdentity? created = null;
+        try
+        {
+            var path = Path.Combine(temp.Path, "installer");
+            using var directory = new LinuxFileSystemHelper.DirectoryHandle(source.Directory.Path, source.Directory.Entry);
+            await using var input = directory.OpenRegularFile(Path.GetFileName(source.Path), FileMode.Open, FileAccess.Read,
+                source.Stamp.Identity, out _);
+            await using (var output = target.OpenRegularFile("installer", FileMode.CreateNew, FileAccess.Write, null, out var identity))
+            {
+                created = identity;
+                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+                File.SetUnixFileMode(output.SafeFileHandle, GogInstallerExecutionService.PrivateExecutableMode);
+            }
+            source.Verify();
+            return (path, new(temp, created));
+        }
+        catch
+        {
+            new TemporaryInstaller(temp, created).Dispose();
+            throw;
+        }
+    }
+
+    private sealed record TemporaryInstaller(StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
+        LinuxFileSystemHelper.EntryIdentity? FileIdentity) : IDisposable
+    {
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Verify();
+                using var handle = new LinuxFileSystemHelper.DirectoryHandle(Directory.Path, Directory.Entry);
+                if (FileIdentity is { } file)
+                    handle.RemoveTemporary("installer", file);
+                var parent = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(Directory.Path)!);
+                using var parentHandle = new LinuxFileSystemHelper.DirectoryHandle(parent.Path, parent.Entry);
+                parentHandle.RemoveEmptyChildDirectory(Path.GetFileName(Directory.Path), Directory.Entry);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

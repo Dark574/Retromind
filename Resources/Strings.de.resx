@@ -4822,4 +4822,214 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="GogArchive.Presentation.Missing" xml:space="preserve">
     <value>Fehlt</value>
   </data>
+  <data name="LocalInstall.Add" xml:space="preserve">
+    <value>Zur Bibliothek hinzufügen</value>
+  </data>
+  <data name="LocalInstall.Additional" xml:space="preserve">
+    <value>Zusatzsoftware installieren</value>
+  </data>
+  <data name="LocalInstall.AdditionalComplete" xml:space="preserve">
+    <value>Der Installer wurde erfolgreich beendet. Bibliothekseintrag und Startkonfiguration bleiben erhalten.</value>
+  </data>
+  <data name="LocalInstall.AdditionalMenu" xml:space="preserve">
+    <value>Zusatzsoftware installieren …</value>
+  </data>
+  <data name="LocalInstall.Advanced" xml:space="preserve">
+    <value>Erweiterte Einstellungen</value>
+  </data>
+  <data name="LocalInstall.Arguments" xml:space="preserve">
+    <value>Installationsparameter</value>
+  </data>
+  <data name="LocalInstall.Browse" xml:space="preserve">
+    <value>Durchsuchen …</value>
+  </data>
+  <data name="LocalInstall.Busy" xml:space="preserve">
+    <value>Warte, bis das laufende Spiel oder die Installation beendet ist.</value>
+  </data>
+  <data name="LocalInstall.Category" xml:space="preserve">
+    <value>Kategorie</value>
+  </data>
+  <data name="LocalInstall.CategoryChanged" xml:space="preserve">
+    <value>Die Bibliothekskategorie hat sich geändert.</value>
+  </data>
+  <data name="LocalInstall.ChooseFiles" xml:space="preserve">
+    <value>Datei wählen …</value>
+  </data>
+  <data name="LocalInstall.ChooseFolder" xml:space="preserve">
+    <value>Quellordner wählen …</value>
+  </data>
+  <data name="LocalInstall.ChooseFromFolder" xml:space="preserve">
+    <value>Startdatei oder Installer aus dem ausgewählten Ordner wählen</value>
+  </data>
+  <data name="LocalInstall.ChooseStartFile" xml:space="preserve">
+    <value>Startdatei wählen …</value>
+  </data>
+  <data name="LocalInstall.CopyAddFiles" xml:space="preserve">
+    <value>Dateien auswählen …</value>
+  </data>
+  <data name="LocalInstall.CopyAddFolders" xml:space="preserve">
+    <value>Ordner auswählen …</value>
+  </data>
+  <data name="LocalInstall.CopyDestination" xml:space="preserve">
+    <value>Zielordner der Kopie</value>
+  </data>
+  <data name="LocalInstall.CopyDestinationRequired" xml:space="preserve">
+    <value>Gib einen absoluten Pfad für den Zielordner der Kopie ein.</value>
+  </data>
+  <data name="LocalInstall.CopyDiskSpace" xml:space="preserve">
+    <value>Auf dem Zieldatenträger ist nicht genügend Speicherplatz frei.</value>
+  </data>
+  <data name="LocalInstall.CopyExists" xml:space="preserve">
+    <value>Der Zielordner existiert bereits. Wähle einen neuen Ordner.</value>
+  </data>
+  <data name="LocalInstall.CopyFile" xml:space="preserve">
+    <value>Nur die ausgewählte Datei</value>
+  </data>
+  <data name="LocalInstall.CopyFolder" xml:space="preserve">
+    <value>Gesamter Quellordner mit Unterordnern</value>
+  </data>
+  <data name="LocalInstall.CopyOverlap" xml:space="preserve">
+    <value>Wähle für die Kopie einen separaten Zielordner außerhalb der ausgewählten Quelle.</value>
+  </data>
+  <data name="LocalInstall.CopyPreview" xml:space="preserve">
+    <value>{0:N0} Dateien · {1:N0} Unterordner · {2}
+
+Zielordner
+{3}</value>
+  </data>
+  <data name="LocalInstall.CopySelection" xml:space="preserve">
+    <value>Ausgewählte Dateien und Ordner</value>
+  </data>
+  <data name="LocalInstall.CopyToLibrary" xml:space="preserve">
+    <value>In die Bibliothek kopieren</value>
+  </data>
+  <data name="LocalInstall.CopyUnsupportedEntry" xml:space="preserve">
+    <value>Die Auswahl enthält einen Link, einen Einhängepunkt oder eine Sonderdatei.</value>
+  </data>
+  <data name="LocalInstall.Destination" xml:space="preserve">
+    <value>Installationsordner</value>
+  </data>
+  <data name="LocalInstall.Direct" xml:space="preserve">
+    <value>Direkt verwenden</value>
+  </data>
+  <data name="LocalInstall.ExistingPrefixRequired" xml:space="preserve">
+    <value>Konfiguriere zuerst den vorhandenen Windows-Runner und den Prefix im Medieneditor.</value>
+  </data>
+  <data name="LocalInstall.ExitFailed" xml:space="preserve">
+    <value>Der Installer wurde mit einem Fehler beendet (Exitcode {0}).</value>
+  </data>
+  <data name="LocalInstall.Finish" xml:space="preserve">
+    <value>Fertigstellen</value>
+  </data>
+  <data name="LocalInstall.GameFolderMissing" xml:space="preserve">
+    <value>Der vorhandene Spielordner ist nicht verfügbar.</value>
+  </data>
+  <data name="LocalInstall.Install" xml:space="preserve">
+    <value>Installieren</value>
+  </data>
+  <data name="LocalInstall.InstallerHint" xml:space="preserve">
+    <value>Wähle diesen Zielordner im Installer. Falls du einen anderen Ordner verwendest, wähle anschließend die dort installierte Startdatei.</value>
+  </data>
+  <data name="LocalInstall.LocalFileRequired" xml:space="preserve">
+    <value>Wähle eine Datei auf einem lokalen Dateisystem.</value>
+  </data>
+  <data name="LocalInstall.MappingChanged" xml:space="preserve">
+    <value>Die Laufwerkszuordnung hat sich geändert. Öffne den Dialog erneut, um den neuen Windows-Pfad zu bestätigen.</value>
+  </data>
+  <data name="LocalInstall.MappingUnavailable" xml:space="preserve">
+    <value>Der Zielordner ist über keine nutzbare Windows-Laufwerkszuordnung erreichbar.</value>
+  </data>
+  <data name="LocalInstall.MissingPrefix" xml:space="preserve">
+    <value>Wähle einen Windows-Prefix.</value>
+  </data>
+  <data name="LocalInstall.MissingProton" xml:space="preserve">
+    <value>Wähle eine installierte Proton-Version.</value>
+  </data>
+  <data name="LocalInstall.MissingRunner" xml:space="preserve">
+    <value>Wähle einen installierten Windows-Runner.</value>
+  </data>
+  <data name="LocalInstall.MissingStartFile" xml:space="preserve">
+    <value>Wähle eine verfügbare, installierte Startdatei.</value>
+  </data>
+  <data name="LocalInstall.NoCandidates" xml:space="preserve">
+    <value>Im gewählten Ordner wurde keine Startdatei gefunden. Wähle die installierte Startdatei manuell.</value>
+  </data>
+  <data name="LocalInstall.OutsideFolder" xml:space="preserve">
+    <value>Wähle Dateien oder Unterordner innerhalb des Quellordners.</value>
+  </data>
+  <data name="LocalInstall.Platform" xml:space="preserve">
+    <value>Installer-Plattform</value>
+  </data>
+  <data name="LocalInstall.Prefix" xml:space="preserve">
+    <value>Prefix</value>
+  </data>
+  <data name="LocalInstall.PrefixChanged" xml:space="preserve">
+    <value>Der ausgewählte Prefix hat sich vor dem Installerstart geändert.</value>
+  </data>
+  <data name="LocalInstall.Required" xml:space="preserve">
+    <value>Wähle eine Datei und Kategorie und gib einen Titel ein.</value>
+  </data>
+  <data name="LocalInstall.Runner" xml:space="preserve">
+    <value>Windows-Runner</value>
+  </data>
+  <data name="LocalInstall.SelectStartFile" xml:space="preserve">
+    <value>Bestätige die Startdatei oder wähle ein anderes installiertes Programm.</value>
+  </data>
+  <data name="LocalInstall.Source" xml:space="preserve">
+    <value>Quelldatei</value>
+  </data>
+  <data name="LocalInstall.SourceChanged" xml:space="preserve">
+    <value>Die ausgewählte Quelle hat sich geändert.</value>
+  </data>
+  <data name="LocalInstall.StartAfterSave" xml:space="preserve">
+    <value>Spiel nach dem Fertigstellen starten</value>
+  </data>
+  <data name="LocalInstall.SystemWine" xml:space="preserve">
+    <value>System-Wine</value>
+  </data>
+  <data name="LocalInstall.TargetOccupied" xml:space="preserve">
+    <value>Wähle für die neue Installation einen leeren Ordner.</value>
+  </data>
+  <data name="LocalInstall.TestFailed" xml:space="preserve">
+    <value>Die ausgewählte Datei konnte nicht erfolgreich gestartet werden.</value>
+  </data>
+  <data name="LocalInstall.TestStart" xml:space="preserve">
+    <value>Testweise starten</value>
+  </data>
+  <data name="LocalInstall.UmuFailed" xml:space="preserve">
+    <value>Falls die Steam-Laufzeitumgebung nicht starten konnte, prüfe, ob ihre Linux-Container auf diesem System ausgeführt werden können.</value>
+  </data>
+  <data name="LocalInstall.MissingUmuRuntime" xml:space="preserve">
+    <value>Die Steam-Laufzeitumgebung {0} ist in UMU noch nicht einsatzbereit. Bereite sie mit UMU vor und starte die lokale Installation erneut.</value>
+  </data>
+  <data name="LocalInstall.UnknownUmuRuntime" xml:space="preserve">
+    <value>Retromind konnte die für diese Proton-Version erforderliche Steam-Laufzeitumgebung nicht bestimmen.</value>
+  </data>
+  <data name="LocalInstall.UnsafePrefix" xml:space="preserve">
+    <value>Der Aufbau des ausgewählten Prefix ist für die Installation ungeeignet.</value>
+  </data>
+  <data name="LocalInstall.UnsafeTarget" xml:space="preserve">
+    <value>Wähle einen separaten, sicheren Installationsordner.</value>
+  </data>
+  <data name="LocalInstall.UnsupportedInstaller" xml:space="preserve">
+    <value>Wähle einen ausführbaren Installer für die ausgewählte Plattform.</value>
+  </data>
+  <data name="LocalInstall.Use" xml:space="preserve">
+    <value>Verwendung</value>
+  </data>
+  <data name="LocalInstall.WindowsTarget" xml:space="preserve">
+    <value>Windows-Zielpfad</value>
+  </data>
+  <data name="LocalInstall.WorkingDirectory" xml:space="preserve">
+    <value>Arbeitsverzeichnis des Installers</value>
+  </data>
+  <data name="LocalInstall.WorkingDirectoryRequired" xml:space="preserve">
+    <value>Gib einen absoluten Pfad für das Arbeitsverzeichnis des Installers ein.</value>
+  </data>
+  <data name="LocalInstall.GameChanged" xml:space="preserve">
+    <value>Das Spiel oder seine Startkonfiguration wurde geändert. Öffne den Installer erneut.</value>
+  </data>
+  <data name="LocalInstall.CopyContents" xml:space="preserve">
+    <value>Dateien und Ordner anzeigen</value>
+  </data>
 </root>

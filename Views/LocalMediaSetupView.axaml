@@ -1,0 +1,105 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="using:Avalonia.Data.Converters"
+        xmlns:p="clr-namespace:Retromind.Resources"
+        x:Class="Retromind.Views.LocalMediaSetupView" x:CompileBindings="False"
+        Title="{Binding WindowTitle}" Width="650" Height="525" MinWidth="450" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,6,0">
+                <TextBlock Text="{Binding FileLabel}" />
+                <TextBox Text="{Binding SourceFile}" IsReadOnly="True" ToolTip.Tip="{Binding SourceFile}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                    <Button Content="{Binding SelectFilesLabel}" Click="ChooseFiles" />
+                    <Button Content="{Binding SelectFolderLabel}" Click="ChooseFolder" IsVisible="{Binding IsNew}" />
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Static p:Strings.Common_Title}" />
+                        <TextBox Text="{Binding Title}" IsReadOnly="{Binding IsAdditional}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="{Binding CategoryLabel}" />
+                        <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" IsEnabled="{Binding IsNew}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding ShowsUse}">
+                    <TextBlock Text="{Binding UseLabel}" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Uses}" SelectedItem="{Binding Use}" HorizontalAlignment="Stretch" />
+                </Grid>
+                <CheckBox Content="{Binding CopyLabel}" IsChecked="{Binding Copy}" IsVisible="{Binding ShowsCopy}" />
+                <ComboBox ItemsSource="{Binding CopyOptions}" SelectedItem="{Binding CopyOption}"
+                          IsVisible="{Binding ShowsCopyOptions}" HorizontalAlignment="Stretch" />
+                <StackPanel IsVisible="{Binding ShowsSelection}" Spacing="4">
+                    <WrapPanel ItemSpacing="8" LineSpacing="4">
+                        <Button Content="{Binding AddFilesLabel}" Click="ChooseCopyFiles" />
+                        <Button Content="{Binding AddFoldersLabel}" Click="ChooseCopyFolders" />
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding CopySelectionDisplay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <StackPanel IsVisible="{Binding ShowsDestination}" Spacing="4">
+                    <TextBlock Text="{Binding DestinationLabel}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Text="{Binding Destination}" IsReadOnly="{Binding IsAdditional}" ToolTip.Tip="{Binding Destination}" />
+                        <Button Grid.Column="1" Content="{Binding ChooseLabel}" Click="ChooseDestination" IsVisible="{Binding IsNew}" />
+                    </Grid>
+                </StackPanel>
+                <StackPanel IsVisible="{Binding ShowsWindows}" Spacing="4">
+                    <TextBlock Text="{Binding RunnerLabel}" />
+                    <ComboBox ItemsSource="{Binding Runners}" SelectedItem="{Binding Runner}"
+                              IsEnabled="{Binding IsNew}" HorizontalAlignment="Stretch" />
+                    <StackPanel IsVisible="{Binding IsAdditional}" Spacing="4">
+                        <TextBlock Text="{Binding PrefixLabel}" />
+                        <TextBox Text="{Binding PrefixDisplay}" IsReadOnly="True" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock Text="{Binding InstallerHint}" IsVisible="{Binding IsInstalling}" TextWrapping="Wrap" Opacity="0.8" />
+                <Expander Header="{Binding AdvancedLabel}" IsVisible="{Binding IsInstalling}" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsNew}">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding PlatformLabel}" />
+                                <ComboBox ItemsSource="{Binding Platforms}" SelectedItem="{Binding Platform}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding CanChangeEnvironment}">
+                                <TextBlock Text="{Binding PrefixLabel}" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                    <TextBox Text="{Binding Prefix}" />
+                                    <Button Grid.Column="1" Content="{Binding ChooseLabel}" Click="ChoosePrefix" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{Binding ArgumentsLabel}" />
+                        <TextBox Text="{Binding Arguments}" />
+                        <TextBlock Text="{Binding WorkingDirectoryLabel}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding WorkingDirectory}" />
+                            <Button Grid.Column="1" Content="{Binding ChooseLabel}" Click="ChooseWorkingDirectory" />
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Spacing="8">
+            <StackPanel IsVisible="{Binding ShowsWindows}" Spacing="4">
+                <TextBlock Text="{Binding WindowsTargetLabel}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding WindowsTarget}" IsReadOnly="True" ToolTip.Tip="{Binding WindowsTarget}" />
+                    <Button Grid.Column="1" Content="{x:Static p:Strings.Button_Copy}" Click="CopyWindowsTarget" />
+                </Grid>
+            </StackPanel>
+            <ScrollViewer IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" MaxHeight="64">
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="Orange" />
+            </ScrollViewer>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Content="{x:Static p:Strings.Button_Cancel}" IsCancel="True" Click="Cancel" />
+                <Button Content="{Binding ActionLabel}" IsEnabled="{Binding Ready}" IsDefault="True" Click="Confirm" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:Retromind.Resources"
+        x:Class="Retromind.Views.LocalInstallFinishView" x:CompileBindings="False"
+        Title="{Binding Title}" Width="570" Height="295" MinWidth="420" MinHeight="255"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="10">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Instructions}" TextWrapping="Wrap" />
+                <ComboBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" />
+                <TextBox Text="{Binding StartFile}" IsReadOnly="True" ToolTip.Tip="{Binding StartFile}" />
+                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                    <Button Content="{Binding Browse}" Click="Browse" IsEnabled="{Binding !Busy}" />
+                    <Button Content="{Binding Test}" Click="Test" IsEnabled="{Binding CanUse}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="Orange" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Spacing="4">
+            <CheckBox Content="{Binding StartAfterSaveLabel}" IsChecked="{Binding StartAfterSave}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Content="{x:Static p:Strings.Button_Cancel}" IsCancel="True" Click="Cancel" IsEnabled="{Binding !Busy}" />
+                <Button Content="{Binding Finish}" IsEnabled="{Binding CanUse}" IsDefault="True" Click="Finish" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>
