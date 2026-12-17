@@ -56,9 +56,10 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _removalProgress;
         private set { if (SetProperty(ref _removalProgress, value)) OnPropertyChanged(nameof(IsCleanupCancellable)); }
     }
-    public string CleanupNotice => _manualCleanupOutcome ?? (_cleanupPreview?.Originals.FirstOrDefault(state => state.Key == null)?.Reason is { } reason
-        ? GogArchiveStrings.Get(reason, reason)
-        : _lastAutomaticCleanupFailure is { } failure ? DescribeCleanupRun(failure) : string.Empty);
+    public string CleanupNotice => _manualCleanupOutcome ?? (_lastAutomaticCleanupFailure is { } failure
+        ? Format("Cleanup.AutomaticNotice", "Automatic archive cleanup: {0}", DescribeCleanupRun(failure))
+        : _cleanupPreview?.Originals.FirstOrDefault(state => state.Key == null)?.Reason is { } reason
+            ? GogArchiveStrings.Get(reason, reason) : string.Empty);
 
     public IReadOnlyList<OverviewFilter> OverviewCleanupOptions { get; } =
     [

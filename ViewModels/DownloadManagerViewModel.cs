@@ -363,8 +363,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             get
             {
                 var protectedStaging = Job.GogStagingCleanupProtected && GogInstallerArchive.GetKnownStagingDirectory(Job) is { } stage
-                    ? string.Format(CultureInfo.CurrentCulture, T("Gog.Staging.Protected",
-                        "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.\n{0}"), stage)
+                    ? DesktopGogWorkflow.FormatProtectedStaging(stage, Job.GogStagingProtection)
                     : null;
                 var previousAttempt = Job.GogRecoveryAttempt > 0 &&
                     GogInstallerArchive.GetKnownStagingDirectory(Job with { GogRecoveryAttempt = Job.GogRecoveryAttempt - 1 }) is { } previous

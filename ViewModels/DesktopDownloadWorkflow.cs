@@ -69,9 +69,10 @@ internal sealed partial class DesktopDownloadWorkflow(
         var settings = workspace.Settings.Downloads;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
-            archiveHandoff: async (selection, completed, installs, current) =>
+            archiveHandoff: async (selection, completed, installs, current, stagingReceiptReplacing) =>
             {
-                var result = await _cleanupArchive.RunCompletionCleanupAsync(selection, completed, installs, current).ConfigureAwait(false);
+                var result = await _cleanupArchive.RunCompletionCleanupAsync(selection, completed, installs, current,
+                    stagingReceiptReplacing: stagingReceiptReplacing).ConfigureAwait(false);
                 CleanupChanged?.Invoke(result.Status);
                 if (result.Status == GogArchiveCleanupRun.PersistenceFailed)
                     errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,

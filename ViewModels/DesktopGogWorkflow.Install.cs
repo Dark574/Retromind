@@ -625,17 +625,32 @@ internal sealed partial class DesktopGogWorkflow
         return confirmedResult;
     }
 
-    internal static string FormatStagingCleanup(GogStagingCleanup cleanup) => string.Format(CultureInfo.CurrentCulture,
+    internal static string FormatStagingCleanup(GogStagingCleanup cleanup) => cleanup.Status == GogStagingCleanupStatus.Protected
+        ? FormatProtectedStaging(cleanup.Path, cleanup.Protection) : string.Format(CultureInfo.CurrentCulture,
         cleanup.Status switch
         {
             GogStagingCleanupStatus.Removed => T("Gog.Staging.Removed", "Removed installer staging at {0}."),
             GogStagingCleanupStatus.Missing => T("Gog.Staging.Missing", "Installer staging was already absent at {0}."),
             GogStagingCleanupStatus.Retained => T("Gog.Staging.Retained", "Installer files were kept in this directory.\n{0}"),
-            GogStagingCleanupStatus.Protected => T("Gog.Staging.Protected",
-                "Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.\n{0}"),
             GogStagingCleanupStatus.Deferred => T("Gog.Staging.Deferred", "Installer staging at {0} is in use by the download queue. Cleanup was deferred."),
             _ => T("Gog.Staging.Incomplete", "Installer staging cleanup did not finish at {0}. {1}")
         }, cleanup.Path, cleanup.Error);
+
+    internal static string FormatProtectedStaging(string path, GogStagingProtection protection) =>
+        string.Format(CultureInfo.CurrentCulture, T("Gog.Staging.Protected", "Temporary download files were kept. {0}\n{1}"),
+            protection switch
+            {
+                GogStagingProtection.ArchiveReceiptChanged => T("Gog.Staging.ArchiveReceiptChanged",
+                    "The archive package receipt changed after confirmation."),
+                GogStagingProtection.ArchiveFilesUnconfirmed => T("Gog.Staging.ArchiveFilesUnconfirmed",
+                    "The installer files in the archive could not be confirmed."),
+                GogStagingProtection.ArchiveUnavailable => T("Gog.Staging.ArchiveUnavailable",
+                    "The archive medium could not be confirmed."),
+                GogStagingProtection.ArchiveUnconfirmed => T("Gog.Staging.ArchiveUnconfirmed",
+                    "The archived copy could not be confirmed."),
+                GogStagingProtection.Io => T("Gog.Staging.CleanupIo", "A storage error interrupted staging cleanup."),
+                _ => T("Gog.Staging.FilesUnconfirmed", "The files in staging could not be verified for removal.")
+            }, path);
 
     private async Task<(bool Confirmed, PrefixResolution? Prefix)> ConfirmGogPrefixOverrideAsync(
         Window owner, MediaItem item, WinePrefixRuntime? selectedRuntime = null)

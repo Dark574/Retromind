@@ -9,17 +9,19 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    private sealed class CompletionHandoff(IReadOnlyList<GogArchiveLibraryCompletion> pending, bool transferOnly)
+    private sealed class CompletionHandoff(IReadOnlyList<GogArchiveLibraryCompletion> pending, bool transferOnly,
+        Action<GogStagingReceiptWrite>? stagingReceiptReplacing)
     {
         internal IReadOnlyList<GogArchiveLibraryCompletion> PendingInstalls { get; } = pending;
         internal bool TransferOnly { get; } = transferOnly;
+        internal Action<GogStagingReceiptWrite>? StagingReceiptReplacing { get; } = stagingReceiptReplacing;
         internal List<DownloadJob> Jobs { get; } = [];
         internal List<GogArchiveLibraryCompletion> Installations { get; } = [];
     }
 
     private static void ApplyCompletionProofs(Archive archive, DownloadSettings settings, GogArchiveOverview overview,
         GogArchivePackageReceipt[] receipts, IReadOnlyList<DownloadJob> jobs, CompletionHandoff? handoff, Guid consent,
-        Action<GogArchivePackageReceipt> save, Action requireCurrent)
+        Action<GogArchivePackageReceipt> save, Action requireCurrent, Action<string> confirmedFolder)
     {
         var target = GogArchiveTarget.Capture(settings);
         foreach (var proof in handoff?.PendingInstalls ?? [])
@@ -107,6 +109,7 @@ internal sealed partial class GogArchiveManifestStore
             requireCurrent();
             if (!MatchesOverview(archive, overview, CancellationToken.None))
                 throw new CleanupStateException();
+            confirmedFolder(receipt.Assignment.RelativePath);
         }
     }
 

@@ -2257,7 +2257,13 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Installer-Zwischenspeicher unter {0} entfernt.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Unter {0} war bereits kein Installer-Zwischenspeicher mehr vorhanden.</value></data>
   <data name="Gog.Staging.Retained" xml:space="preserve"><value>Die Installerdateien wurden in diesem Ordner aufbewahrt.&#xA;{0}</value></data>
-  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Die automatische Bereinigung wurde übersprungen, weil sich die ursprünglichen Installerdateien nicht eindeutig nachweisen ließen. Die Dateien bleiben hier erhalten.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Temporäre Download-Dateien wurden beibehalten. {0}&#xA;{1}</value></data>
+  <data name="Gog.Staging.ArchiveReceiptChanged" xml:space="preserve"><value>Der Paketbeleg im Archiv hat sich seit der Bestätigung geändert.</value></data>
+  <data name="Gog.Staging.ArchiveFilesUnconfirmed" xml:space="preserve"><value>Die Installerdateien im Archiv konnten nicht bestätigt werden.</value></data>
+  <data name="Gog.Staging.ArchiveUnavailable" xml:space="preserve"><value>Das Archivmedium konnte nicht bestätigt werden.</value></data>
+  <data name="Gog.Staging.ArchiveUnconfirmed" xml:space="preserve"><value>Die archivierte Kopie konnte nicht bestätigt werden.</value></data>
+  <data name="Gog.Staging.CleanupIo" xml:space="preserve"><value>Ein Datenträgerfehler hat die Bereinigung des Downloadordners unterbrochen.</value></data>
+  <data name="Gog.Staging.FilesUnconfirmed" xml:space="preserve"><value>Die Dateien im Downloadordner konnten für die Entfernung nicht bestätigt werden.</value></data>
   <data name="Gog.Staging.Restarted" xml:space="preserve"><value>Der Download wurde neu gestartet, weil sich die unterbrochene Übertragung nicht eindeutig nachweisen ließ. Die bisherigen Dateien bleiben hier erhalten.&#xA;{0}</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Die Download-Warteschlange verwendet den Installer-Zwischenspeicher unter {0}. Die Bereinigung wurde aufgeschoben.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Der Installer-Zwischenspeicher unter {0} konnte nicht vollständig bereinigt werden. {1}</value></data>
@@ -3811,7 +3817,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
     <value>Für diese Ablösung liegt keine aktuelle Zustimmung vor</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
-    <value>Übernommene Originaldateien und ältere Belege brauchen eine gesonderte ausdrückliche Zustimmung</value>
+    <value>Für die Entfernung dieses Installers aus dem Archiv fehlt die gesonderte Zustimmung</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
     <value>Mindestens eine Datei gehört zu mehreren Installer-Sätzen</value>
@@ -3834,6 +3840,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.Block.Source" xml:space="preserve">
     <value>Bereinigung wegen verändertem Vorgängerordner gesperrt</value>
   </data>
+  <data name="GogArchive.Cleanup.AutomaticNotice" xml:space="preserve"><value>Automatische Archivbereinigung: {0}</value></data>
   <data name="GogArchive.Cleanup.Run.Busy" xml:space="preserve">
     <value>Das Archiv wird verwendet. Nach Abschluss des laufenden Vorgangs erneut versuchen.</value>
   </data>

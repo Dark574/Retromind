@@ -2255,7 +2255,13 @@ This action cannot be undone.</value>
   <data name="Gog.Staging.Removed" xml:space="preserve"><value>Removed installer staging at {0}.</value></data>
   <data name="Gog.Staging.Missing" xml:space="preserve"><value>Installer staging was already absent at {0}.</value></data>
   <data name="Gog.Staging.Retained" xml:space="preserve"><value>Installer files were kept in this directory.&#xA;{0}</value></data>
-  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Automatic cleanup was skipped because the original installer files could not be identified with certainty. The files are kept here.&#xA;{0}</value></data>
+  <data name="Gog.Staging.Protected" xml:space="preserve"><value>Temporary download files were kept. {0}&#xA;{1}</value></data>
+  <data name="Gog.Staging.ArchiveReceiptChanged" xml:space="preserve"><value>The archive package receipt changed after confirmation.</value></data>
+  <data name="Gog.Staging.ArchiveFilesUnconfirmed" xml:space="preserve"><value>The installer files in the archive could not be confirmed.</value></data>
+  <data name="Gog.Staging.ArchiveUnavailable" xml:space="preserve"><value>The archive medium could not be confirmed.</value></data>
+  <data name="Gog.Staging.ArchiveUnconfirmed" xml:space="preserve"><value>The archived copy could not be confirmed.</value></data>
+  <data name="Gog.Staging.CleanupIo" xml:space="preserve"><value>A storage error interrupted staging cleanup.</value></data>
+  <data name="Gog.Staging.FilesUnconfirmed" xml:space="preserve"><value>The files in staging could not be verified for removal.</value></data>
   <data name="Gog.Staging.Restarted" xml:space="preserve"><value>A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.&#xA;{0}</value></data>
   <data name="Gog.Staging.Deferred" xml:space="preserve"><value>Installer staging at {0} is in use by the download queue. Cleanup was deferred.</value></data>
   <data name="Gog.Staging.Incomplete" xml:space="preserve"><value>Installer staging cleanup did not finish at {0}. {1}</value></data>
@@ -3809,7 +3815,7 @@ Keep all installer versions turns off automatic cleanup.</value>
     <value>This replacement has no current retention consent</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
-    <value>Original files or earlier receipts require separate explicit consent</value>
+    <value>Removing this installer from the archive requires separate consent</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
     <value>At least one file is referenced by multiple sets</value>
@@ -3832,6 +3838,7 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Block.Source" xml:space="preserve">
     <value>Cleanup blocked by changed source folder</value>
   </data>
+  <data name="GogArchive.Cleanup.AutomaticNotice" xml:space="preserve"><value>Automatic archive cleanup: {0}</value></data>
   <data name="GogArchive.Cleanup.Run.Busy" xml:space="preserve">
     <value>The archive is in use. Try again after the active operation.</value>
   </data>

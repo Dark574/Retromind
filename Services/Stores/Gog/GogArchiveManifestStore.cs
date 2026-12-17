@@ -356,19 +356,28 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
     private void Write(Archive archive, string target, LinuxFileSystemHelper.EntryIdentity? expected,
         byte[] bytes, Action published, Action? verifyAssignment = null,
-        LinuxFileSystemHelper.DirectoryHandle? destination = null) =>
+        LinuxFileSystemHelper.DirectoryHandle? destination = null, Action<LinuxFileSystemHelper.FileStamp>? beforeReplace = null) =>
         WriteMetadata(destination ?? archive.Directory, target, expected, bytes, published, archive.VerifyLease,
-            verifyAssignment, publishNew: destination != null && expected == null);
+            verifyAssignment, publishNew: destination != null && expected == null, beforeReplace);
 
     internal void PublishNewVolumeMarker(LinuxFileSystemHelper.DirectoryHandle directory, byte[] bytes, Action verify) =>
         WriteMetadata(directory, GogArchiveVolume.MarkerName, null, bytes, () => { }, verify, publishNew: true);
 
     private void SynchronizeExistingMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string name,
-        LinuxFileSystemHelper.FileStamp stamp, byte[]? expectedBytes = null, Action? verifyLocation = null)
+        LinuxFileSystemHelper.FileStamp stamp, byte[]? expectedBytes = null, Action? verifyLocation = null,
+        string? expectedSha256 = null)
     {
         using var file = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
         var actualBytes = expectedBytes == null ? null : new byte[expectedBytes.Length];
         Verify();
+        if (expectedSha256 != null)
+        {
+            var receiptBytes = new byte[checked((int)stamp.Size)];
+            file.ReadExactly(receiptBytes);
+            if (file.ReadByte() != -1 || !string.Equals(
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(receiptBytes)), expectedSha256, StringComparison.Ordinal))
+                throw new GogStagingArchiveChanged();
+        }
         if (expectedBytes != null)
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, name);
         GogArchivePublication.FlushFile(file, name, null);
@@ -392,12 +401,22 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         }
     }
 
+    internal void ConfirmStagingReceipt(LinuxFileSystemHelper.DirectoryHandle directory, string name,
+        LinuxFileSystemHelper.FileStamp stamp, GogStagingReceiptReplacement replacement, Action? verifyLocation = null)
+    {
+        if (!replacement.IsValid || !replacement.Matches(stamp))
+            throw new GogStagingArchiveChanged();
+        GogArchivePublication.RequirePersistentFileSystem(directory);
+        SynchronizeExistingMetadata(directory, name, stamp, verifyLocation: verifyLocation, expectedSha256: replacement.Sha256);
+    }
+
     private void WriteMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string target,
         LinuxFileSystemHelper.EntryIdentity? expected, byte[] bytes, Action published, Action verifyLease,
-        Action? verifyAssignment = null, bool publishNew = false)
+        Action? verifyAssignment = null, bool publishNew = false, Action<LinuxFileSystemHelper.FileStamp>? beforeReplace = null)
     {
         var temporary = ".retromind-archive." + Guid.NewGuid().ToString("N") + ".tmp";
         LinuxFileSystemHelper.EntryIdentity? created = null;
+        LinuxFileSystemHelper.FileStamp? prepared = null;
         try
         {
             verifyLease();
@@ -408,10 +427,19 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 stream.Write(bytes);
                 checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeFileSync, target);
                 GogArchivePublication.FlushFile(stream, target, null);
+                if (beforeReplace != null)
+                    prepared = directory.ObserveOpenedFile(stream);
             }
 
             checkpoint?.Invoke(GogArchiveManifestCheckpoint.BeforeRename, target);
             verifyAssignment?.Invoke();
+            if (prepared is { } stamp)
+            {
+                var location = directory.ObserveDirectory();
+                beforeReplace!(stamp);
+                if (directory.ObserveFile(temporary) != stamp || directory.ObserveDirectory() != location)
+                    throw new IOException("The prepared archive receipt changed before publication.");
+            }
             verifyLease();
             if (publishNew)
                 directory.PublishNew(temporary, created.Value, target);

@@ -9,8 +9,13 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 namespace Retromind.Services.Stores.Gog;
 
 internal enum GogStagingCleanupStatus { Removed, Missing, Retained, Deferred, Incomplete, Protected }
+internal enum GogStagingProtection
+{
+    None, DownloadFilesUnconfirmed, ArchiveReceiptChanged, ArchiveUnavailable, ArchiveUnconfirmed, Io, ArchiveFilesUnconfirmed
+}
 
-internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus Status, string? Error = null)
+internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus Status, string? Error = null,
+    GogStagingProtection Protection = GogStagingProtection.None)
 {
     internal static GogStagingCleanup RemoveDirectory(string path, GogInstallerPackage? package = null,
         Guid? evidenceId = null, GogStagingArchiveProof? archive = null, Guid? queueJobId = null,
@@ -58,6 +63,7 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
             try
             {
                 using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(archive?.Volume);
+                archive = archive?.ConfirmReplacement(archiveUse != null);
                 if (!Current())
                     return new(path, GogStagingCleanupStatus.Protected);
                 foreach (var (name, stamp) in remaining)
@@ -108,9 +114,21 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 : package != null && evidence.MatchesPackage(package) &&
                     evidence.Parts.Count == GogInstallerArchive.GetSafeFileNames(package).Length;
         }
+        catch (GogStagingArchiveChanged ex)
+        {
+            return new(path, GogStagingCleanupStatus.Incomplete, ex.Message, ex.Protection);
+        }
+        catch (GogArchiveVolumeException ex)
+        {
+            return new(path, GogStagingCleanupStatus.Incomplete, ex.Message, GogStagingProtection.ArchiveUnavailable);
+        }
+        catch (GogArchivePublicationDeferred ex)
+        {
+            return new(path, GogStagingCleanupStatus.Deferred, ex.Message, GogStagingProtection.ArchiveUnconfirmed);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return new(path, GogStagingCleanupStatus.Incomplete, ex.Message);
+            return new(path, GogStagingCleanupStatus.Incomplete, ex.Message, GogStagingProtection.Io);
         }
     }
 }

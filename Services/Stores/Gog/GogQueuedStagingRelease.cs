@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
@@ -67,22 +68,28 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
             return GogStagingCleanup.RemoveDirectory(Path, evidenceId: EvidenceId,
                 archive: Archive?.Open(settings, Revision, PayloadRevision), queueJobId: JobId, approved: this);
         }
+        catch (GogArchiveVolumeException)
+        {
+            return new(Path, GogStagingCleanupStatus.Protected, Protection: GogStagingProtection.ArchiveUnavailable);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return new(Path, GogStagingCleanupStatus.Protected);
+            return new(Path, GogStagingCleanupStatus.Protected, Protection: GogStagingProtection.ArchiveUnconfirmed);
         }
     }
 }
 
 internal sealed record GogQueuedStagingArchive(GogArchiveTarget Target, string RelativePath, EntryIdentity Directory,
-    IReadOnlyDictionary<string, FileStamp> Files, string? RelativeReceipt, FileStamp? Receipt)
+    IReadOnlyDictionary<string, FileStamp> Files, string? RelativeReceipt, FileStamp? Receipt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogStagingReceiptReplacement? Replacement = null)
 {
     internal bool IsValid => Target is { IsValid: true } && GogArchiveManifestStore.IsRelativeDirectory(RelativePath) &&
         Directory.IsDirectory && Files is { Count: > 0 } && Files.Values.Any(stamp => stamp.Size > 0) &&
         // A flat archive also includes its intentionally empty package marker.
         Files.All(file => IsFileName(file.Key) &&
             file.Value.Identity.IsRegularFile && file.Value.Size >= 0) &&
-        (RelativeReceipt == null ? Receipt == null : Receipt is { Identity.IsRegularFile: true } &&
+        (RelativeReceipt == null ? Receipt == null && Replacement == null : Receipt is { Identity.IsRegularFile: true } &&
+            (Replacement == null || Replacement.IsValid) &&
             IsFileName(Path.GetFileName(RelativeReceipt)) &&
             GogArchiveManifestStore.IsRelativeDirectory(Path.GetDirectoryName(RelativeReceipt) is { Length: > 0 } parent ? parent : "."));
 
@@ -104,6 +111,20 @@ internal sealed record GogQueuedStagingArchive(GogArchiveTarget Target, string R
             throw new IOException("The GOG archive target changed.");
         var volume = GogArchiveVolume.Validate(settings);
         return new(Path.Combine(volume.Root, RelativePath), Directory, revision, payloadRevision, Files, volume,
-            RelativeReceipt == null ? null : Path.Combine(volume.Root, RelativeReceipt), Receipt);
+            RelativeReceipt == null ? null : Path.Combine(volume.Root, RelativeReceipt), Receipt, Replacement);
     }
 }
+
+// Only the already-synchronized temporary inode prepared by our receipt writer may replace the pinned receipt.
+// The rename changes ctime. All other metadata and the exact serialized receipt bytes must match.
+internal sealed record GogStagingReceiptReplacement(FileStamp Prepared, string Sha256)
+{
+    internal bool IsValid => Prepared.Identity.IsRegularFile && Prepared.Size is > 0 and <= GogArchiveManifestStore.MaxReceiptBytes &&
+        GogArchiveInstallCompletion.IsDigest(Sha256);
+
+    internal bool Matches(FileStamp actual) =>
+        actual with { ChangeSeconds = Prepared.ChangeSeconds, ChangeNanoseconds = Prepared.ChangeNanoseconds } == Prepared;
+}
+
+internal sealed record GogStagingReceiptWrite(GogArchiveTarget Target, string RelativePath, DirectoryHandle Directory,
+    FileStamp Previous, FileStamp Prepared, byte[] Bytes);

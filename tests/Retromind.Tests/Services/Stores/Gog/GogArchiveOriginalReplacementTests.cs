@@ -136,9 +136,9 @@ public sealed partial class GogArchiveCleanupTests
             var next = await f.Publish("11", "current", "new", installAuthorization: execution.Job.ArchiveInstallAuthorization);
             return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision,
                 PublishedArchiveGeneration: next.GenerationId);
-        }, archiveHandoff: async (selection, entries, installs, current) =>
+        }, archiveHandoff: async (selection, entries, installs, current, stagingReceiptReplacing) =>
         {
-            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
             if (run.Jobs.Count > 0) done.TrySetResult();
             return run;
         });
@@ -182,9 +182,9 @@ public sealed partial class GogArchiveCleanupTests
             Assert.True(Retromind.Helpers.LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(lease));
             return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision,
                 PublishedArchiveGeneration: next.GenerationId);
-        }, archiveHandoff: async (selection, entries, installs, current) =>
+        }, archiveHandoff: async (selection, entries, installs, current, stagingReceiptReplacing) =>
         {
-            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+            var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
             if (run.Status == GogArchiveCleanupRun.Busy && entries.SingleOrDefault() is { } job)
                 blocked.TrySetResult(job.Id);
             return run;
@@ -213,9 +213,9 @@ public sealed partial class GogArchiveCleanupTests
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         manager.Start(f.Settings, (_, _) => throw new InvalidOperationException("The finished download must not run again."),
-            archiveHandoff: async (selection, entries, installs, current) =>
+            archiveHandoff: async (selection, entries, installs, current, stagingReceiptReplacing) =>
             {
-                var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+                var run = await f.Store.RunCompletionCleanupAsync(selection, entries, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
                 resumed.TrySetResult();
                 return run;
             });
@@ -563,9 +563,9 @@ public sealed partial class GogArchiveCleanupTests
         var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new DownloadManagerService(path, new RecordingErrorService(), new ArchiveProbeClock());
         manager.Start(f.Settings, (_, _) => throw new InvalidOperationException("The finished download must not run again."),
-            archiveHandoff: async (settings, jobs, installs, current) =>
+            archiveHandoff: async (settings, jobs, installs, current, stagingReceiptReplacing) =>
             {
-                var run = await f.Store.RunCompletionCleanupAsync(settings, jobs, installs, current);
+                var run = await f.Store.RunCompletionCleanupAsync(settings, jobs, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
                 if (run.Status == GogArchiveCleanupRun.VolumeUnavailable) unavailable.TrySetResult();
                 if (run.Jobs.Count > 0) acknowledged.TrySetResult();
                 return run;

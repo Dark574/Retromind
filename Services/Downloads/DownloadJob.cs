@@ -53,7 +53,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogArchivePendingAfterInstall = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GogStagingCleanupProtected = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int GogRecoveryAttempt = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None)
 {
     internal bool CanRetryGogArchive => this is
     {

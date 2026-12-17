@@ -12,7 +12,7 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    private const int MaxReceiptBytes = 1024 * 1024;
+    internal const int MaxReceiptBytes = 1024 * 1024;
 
     internal Task<GogArchiveReceiptIndex> ReadPackagesAsync(DownloadSettings selection, GogArchiveManifestSnapshot expected,
         CancellationToken ct = default) => Task.Run(() =>

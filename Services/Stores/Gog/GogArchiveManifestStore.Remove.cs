@@ -21,9 +21,9 @@ internal sealed partial class GogArchiveManifestStore
 {
     internal async Task<GogArchiveCompletionRun> RunCompletionCleanupAsync(DownloadSettings selection,
         IReadOnlyList<DownloadJob> jobs, IReadOnlyList<GogArchiveLibraryCompletion> installations, Func<bool> current,
-        bool transferOnly = false)
+        bool transferOnly = false, Action<GogStagingReceiptWrite>? stagingReceiptReplacing = null)
     {
-        var completions = new CompletionHandoff(installations, transferOnly);
+        var completions = new CompletionHandoff(installations, transferOnly, stagingReceiptReplacing);
         var status = await Task.Run(() => RunCleanupCoreAsync(selection, jobs, current, null, null, null,
             CancellationToken.None, completions)).ConfigureAwait(false);
         return new(status, completions.Jobs, completions.Installations);
@@ -77,26 +77,38 @@ internal sealed partial class GogArchiveManifestStore
             var receipts = overview.Receipts.ToArray();
             var changedFolders = new HashSet<string>(StringComparer.Ordinal);
             var checkedSets = new Dictionary<string, GogArchiveContentObservation>(StringComparer.Ordinal);
-            if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
-                ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent, SaveReceipt, RequireCurrent);
+            try
+            {
+                if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
+                    ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent,
+                        SaveReceipt, RequireCurrent, path => changedFolders.Add(path));
+                if (handoff?.TransferOnly != true)
+                    RecordInterruptedCleanup(archive, receipts, canRebind, SaveReceipt, ct);
+            }
+            catch
+            {
+                RecordChecks();
+                throw;
+            }
             if (handoff?.TransferOnly == true)
+            {
+                RecordChecks();
                 return GogArchiveCleanupRun.Finished;
-            RecordInterruptedCleanup(archive, receipts, canRebind, SaveReceipt, ct);
+            }
             overview = overview with { Receipts = receipts };
 
             var chosen = approvals?.ToHashSet();
-            var preview = BuildCleanupPreview(selection, overview, clock, ct);
-            var candidates = preview.Rows.Where(row => row.Replacement != null && row.Previous.Cleanup?.OriginalRevision == null &&
-                row.Previous.Cleanup?.ReviewedOriginal != true &&
-                row.Previous.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
-                row.Reason is GogArchiveCleanupReason.None or GogArchiveCleanupReason.AdoptedConsentRequired &&
-                (retry == null || row.Previous.GenerationId == retry))
-                .ToLookup(row => row.Replacement!.GenerationId, StringComparer.Ordinal);
-
             var finishedGroups = new HashSet<string>(StringComparer.Ordinal);
             var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
             try
             {
+                var preview = BuildCleanupPreview(selection, overview, clock, ct);
+                var candidates = preview.Rows.Where(row => row.Replacement != null && row.Previous.Cleanup?.OriginalRevision == null &&
+                    row.Previous.Cleanup?.ReviewedOriginal != true &&
+                    row.Previous.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
+                    row.Reason is GogArchiveCleanupReason.None or GogArchiveCleanupReason.AdoptedConsentRequired &&
+                    (retry == null || row.Previous.GenerationId == retry))
+                    .ToLookup(row => row.Replacement!.GenerationId, StringComparer.Ordinal);
                 if (chosen == null && (reviewed != null || receipts.Any(r => r.OriginalPublications().Any())))
                 {
                     ActiveOriginalCleanup[archive.Id] = interruptOriginals;
@@ -108,7 +120,6 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (!ReviewedRemovalCompleted(archive, receipts, reviewed))
                         return GogArchiveCleanupRun.Protected;
-                    RecordChecks();
                     return GogArchiveCleanupRun.Finished;
                 }
                 foreach (var group in candidates.Where(group => !finishedGroups.Contains(group.Key)))
@@ -270,8 +281,8 @@ internal sealed partial class GogArchiveManifestStore
             {
                 ActiveOriginalCleanup.TryRemove(new KeyValuePair<string, OriginalCleanupInterruption>(archive.Id, interruptOriginals));
                 ArrayPool<byte>.Shared.Return(buffer);
+                RecordChecks();
             }
-            RecordChecks();
             return GogArchiveCleanupRun.Finished;
 
             void RecordReplacement(HeldCleanupReplacement replacement)
@@ -285,7 +296,21 @@ internal sealed partial class GogArchiveManifestStore
             void SaveReceipt(GogArchivePackageReceipt receipt)
             {
                 var index = Array.FindIndex(receipts, r => r.GenerationId == receipt.GenerationId);
-                try { receipts[index] = WriteCleanupReceipt(archive, overview, observations, receipt); }
+                try
+                {
+                    var previous = receipts[index];
+                    var replacing = previous.Origin == GogArchiveReceiptOrigin.Downloaded &&
+                        receipt.Origin == previous.Origin && receipt.Assignment == previous.Assignment &&
+                        receipt.PackageRevision == previous.PackageRevision && receipt.PayloadRevision == previous.PayloadRevision &&
+                        receipt.SourceDirectory == previous.SourceDirectory && receipt.SourceIdentity == previous.SourceIdentity &&
+                        receipt.Files.SequenceEqual(previous.Files) && previous.Pending == null && receipt.Pending == null &&
+                        !previous.HasRemoval && !receipt.HasRemoval &&
+                        receipt.Cleanup is not { Steps.IsEmpty: false }
+                        ? handoff?.StagingReceiptReplacing : null;
+                    receipts[index] = WriteCleanupReceipt(archive, overview, observations, receipt, replacing,
+                        replacing == null ? null : GogArchiveTarget.Capture(selection));
+                    changedFolders.Add(receipt.Assignment.RelativePath);
+                }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
                 {
                     throw new CleanupStateException();
@@ -420,7 +445,8 @@ internal sealed partial class GogArchiveManifestStore
         WriteCleanupReceipt(archive, overview, observations, receipt with { Cleanup = state });
 
     private GogArchivePackageReceipt WriteCleanupReceipt(Archive archive, GogArchiveOverview overview,
-        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated)
+        Dictionary<string, GogArchiveDirectoryObservation> observations, GogArchivePackageReceipt updated,
+        Action<GogStagingReceiptWrite>? replacing = null, GogArchiveTarget? target = null)
     {
         updated = updated with { SchemaVersion = Math.Max(updated.SchemaVersion, GogArchivePackageReceipt.CurrentSchema) };
         GogArchivePublication.RequirePersistentFileSystem(archive.Directory);
@@ -437,7 +463,15 @@ internal sealed partial class GogArchiveManifestStore
             TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath);
             if (!MatchesOverview(archive, overview, CancellationToken.None))
                 throw new CleanupStateException();
-        }, folder);
+        }, folder, replacing == null ? null : prepared =>
+        {
+            if (folder.ObserveFile(updated.FileName) != expected)
+                throw new CleanupStateException();
+            replacing(new(target!, FromDirectory(updated.Assignment.RelativePath, updated.FileName), folder, expected,
+                prepared, bytes));
+            if (folder.ObserveFile(updated.FileName) != expected)
+                throw new CleanupStateException();
+        });
         TrackCleanupDirectory(archive, observations, updated.Assignment.RelativePath, updated.FileName);
         return updated;
     }

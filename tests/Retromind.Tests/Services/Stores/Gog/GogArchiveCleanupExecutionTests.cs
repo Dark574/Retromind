@@ -210,10 +210,10 @@ public sealed partial class GogArchiveCleanupTests
         };
         manager.Start(fixture.Settings, (_, _) => Task.FromResult(new DownloadOutcome(DownloadState.Completed,
             ResolvedRevision: replacement.PackageRevision, PublishedArchiveGeneration: replacement.GenerationId)),
-            archiveHandoff: async (selection, entries, installs, current) =>
+            archiveHandoff: async (selection, entries, installs, current, stagingReceiptReplacing) =>
             {
                 if (entries.Count > 0) Interlocked.Increment(ref cleanupCalls);
-                return await fixture.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+                return await fixture.Store.RunCompletionCleanupAsync(selection, entries, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
             });
         try
         {
@@ -227,9 +227,9 @@ public sealed partial class GogArchiveCleanupTests
         var recovered = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
         var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         recovered.Start(fixture.Settings, (_, _) => throw new InvalidOperationException("The successful job needs no download."),
-            archiveHandoff: async (selection, entries, installs, current) =>
+            archiveHandoff: async (selection, entries, installs, current, stagingReceiptReplacing) =>
             {
-                var run = await fixture.Store.RunCompletionCleanupAsync(selection, entries, installs, current);
+                var run = await fixture.Store.RunCompletionCleanupAsync(selection, entries, installs, current, stagingReceiptReplacing: stagingReceiptReplacing);
                 processed.TrySetResult();
                 return run;
             });
