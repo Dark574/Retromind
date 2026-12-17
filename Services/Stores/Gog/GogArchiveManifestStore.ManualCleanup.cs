@@ -271,6 +271,8 @@ internal sealed partial class GogArchiveManifestStore
                 var directories = new Dictionary<string, GogArchiveDirectoryObservation>(preview.Overview.Directories, StringComparer.Ordinal);
                 var overview = preview.Overview with { Directories = directories };
                 var folder = candidate.Installer.Directory;
+                if (installerDirectoryInUse?.Invoke(archive.Id, folder) == true)
+                    return Result(GogArchiveCleanupRun.Protected);
                 using var source = archive.OpenDirectory(folder);
                 if (source == null || source.ObserveDirectory() != candidate.Source ||
                     selection.CleanupConsentFor(archive.Id) != preview.Consent || !MatchesOverview(archive, overview, ct) ||

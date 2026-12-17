@@ -26,6 +26,10 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
     internal string Path => GogInstallerArchive.GetQueuedStagingDirectory(GameId, Platform, Revision, JobId, Attempt);
 
     internal bool IsStillNeededBy(DownloadJob job) =>
+        job.KeepsPreparedGogSources && job.GogPlan!.Components.Any(component =>
+            component.Staging is { } source && source.Owner == JobId && source.Attempt == Attempt &&
+            source.Evidence == EvidenceId && component.Revision == Revision && component.Product == GameId &&
+            component.Platform == Platform) ||
         job.Id != JobId && job.Store == DownloadStore.Gog && job.PayloadReady &&
         job.State != DownloadState.Cancelled &&
         (job.State != DownloadState.Completed || job.PendingInstallation != null || job.Reason == DownloadReason.SavePending) &&

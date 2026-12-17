@@ -25,14 +25,14 @@ public sealed partial class GogInstallService
 
     internal async Task<GogArchiveDestination> ResolveArchiveDestinationAsync(DownloadSettings settings,
         GogArchiveVolume volume, GogInstallerPackage package, string? baseGameId, CancellationToken ct,
-        string? installPath = null)
+        string? installPath = null, bool allowProviderLookup = true)
     {
         var parent = package.BaseProductId ?? (baseGameId != package.GameId ? baseGameId : null);
         var product = new GogArchiveProduct(package.GameId, package.ProductTitle ?? package.InstallerName, parent);
         var store = new GogArchiveManifestStore();
         var plan = await store.PlanDirectoryAsync(settings, product, ct: ct, implicitDestination: true).ConfigureAwait(false);
         GogArchiveProduct? baseProduct = null;
-        if (plan.Kind == GogArchiveDirectoryPlanKind.BaseProductNeeded && parent != null &&
+        if (allowProviderLookup && plan.Kind == GogArchiveDirectoryPlanKind.BaseProductNeeded && parent != null &&
             await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false) is { Length: > 0 } token &&
             await ReadArchiveProductAsync(parent, token, ct, metadataOnly: true).ConfigureAwait(false) is
                 { Title.Length: > 0, BaseProductId: null } metadata)

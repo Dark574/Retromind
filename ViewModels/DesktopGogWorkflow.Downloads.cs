@@ -91,10 +91,11 @@ internal sealed partial class DesktopGogWorkflow
         }
 
         if (!job.Automatic && job.InstallRequested && (job.PayloadReady || job.RepairRequested))
-            return await RunQueuedInstallationAsync(item, platform.Value, execution);
+            return await RunQueuedInstallationAsync(item, platform.Value, execution, ct);
 
         // Work on the provider's download service, with only a snapshot of the UI metadata.
-        return await service.DownloadAsync(execution, gameId, platform.Value, installPath, revision, ct, item.Title)
+        return await service.DownloadAsync(execution, gameId, platform.Value, installPath, revision, ct, item.Title,
+                hasInstalledDlcs: ReadInstalledDlcs(item).Length != 0)
             .ConfigureAwait(false);
     }
 
@@ -106,16 +107,32 @@ internal sealed partial class DesktopGogWorkflow
         GogInstallerFingerprint.IsProviderSignature(signature) ? GogInstallerArchive.GetRevision(version, signature) : null;
 
     private async Task<DownloadOutcome> RunQueuedInstallationAsync(MediaItem item, GogInstallPlatform platform,
-        DownloadExecution execution)
+        DownloadExecution execution, CancellationToken ct)
     {
         var job = execution.Job;
-        if (job.ArchiveTarget is { } target && target != GogArchiveTarget.Capture(execution.Settings))
+        if (job.GogPlan == null && job.ArchiveTarget is { } target && target != GogArchiveTarget.Capture(execution.Settings))
             return new(DownloadState.Failed, DownloadReason.ArchiveTargetChanged);
         if (!job.RepairRequested && !DownloadManagerService.HasPreparedGogInstaller(job))
             return RequireFreshPayload();
         if (IsLaunchInProgress)
             return new(DownloadState.WaitingForGame, DownloadReason.GameActive, true);
-        if (CurrentWindow == null || !execution.BeginInstallation())
+        if (CurrentWindow == null)
+            return new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
+        var plan = job.GogPlan;
+        var hasInstalledDlcs = ReadInstalledDlcs(item).Length != 0;
+        if (plan != null && (!plan.AppliesToBaseOnly || hasInstalledDlcs))
+            return new(DownloadState.InstallationPending, DownloadReason.GogPreparedScopeChanged, PayloadReady: true);
+        if (plan == null && !hasInstalledDlcs && job.PayloadReady && job.PayloadRevision != null &&
+            GogMediaItemStateHelper.TryGetGameId(item) is { } product)
+        {
+            plan = await Task.Run(() => new GogArchiveManifestStore().ReconstructPreparedInstall(execution.Settings,
+                job with { StoreGameId = product }, platform, ct), ct);
+            if (plan == null)
+                return new(DownloadState.Failed, DownloadReason.GogPreparationRequired, PayloadReady: true);
+        }
+
+        if (!(plan != null && execution.BeginPreparedGogInstallation != null
+                ? execution.BeginPreparedGogInstallation(plan) : execution.BeginInstallation()))
             return new(DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true);
 
         IsLaunchInProgress = true;
@@ -128,13 +145,14 @@ internal sealed partial class DesktopGogWorkflow
                 _ when GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item) => GogInstallOperation.Reinstall,
                 _ => GogInstallOperation.Install
             };
-            var queuedPayload = job.RepairRequested
+            var queuedPayload = job.RepairRequested && plan == null
                 ? null
                 : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, job.PreparedOriginals, job.PreparedDlcs,
                     job.Id, job.GogRecoveryAttempt);
             var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
                 queuedPayload: queuedPayload, queuedSettings: execution.Settings,
-                queuedArchiveAuthorization: job.ArchiveInstallAuthorization);
+                queuedArchiveAuthorization: job.ArchiveInstallAuthorization, installPlan: plan,
+                markPreparedStarted: plan == null ? null : execution.MarkPreparedGogStarted);
             return result.Phase switch
             {
                 GogInstallationPhase.StoppedBeforeExecution when !job.RepairRequested =>
@@ -142,9 +160,11 @@ internal sealed partial class DesktopGogWorkflow
                 GogInstallationPhase.StoppedBeforeExecution or GogInstallationPhase.MayBeIncomplete =>
                     new(DownloadState.RepairRequired, DownloadReason.InstallInterrupted, PayloadReady: true),
                 GogInstallationPhase.PayloadRequiresDownload => RequireFreshPayload(),
+                GogInstallationPhase.PreparedSourceUnavailable =>
+                    new(DownloadState.Failed, DownloadReason.GogPreparedSourceUnavailable, PayloadReady: true),
                 GogInstallationPhase.SavePending =>
                     new(DownloadState.Completed, DownloadReason.SavePending, PayloadReady: true, Installation: result.Installation,
-                        GogArchivePendingAfterInstall: result.ArchivePending),
+                        GogArchivePendingAfterInstall: result.ArchivePending, GogStagingRelease: result.QueuedStagingRelease),
                 GogInstallationPhase.Confirmed =>
                     new(DownloadState.Completed, PayloadReady: true, Installation: result.Installation,
                         GogArchivePendingAfterInstall: result.ArchivePending, GogStagingRelease: result.QueuedStagingRelease),
@@ -162,10 +182,10 @@ internal sealed partial class DesktopGogWorkflow
 
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
         GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null,
-        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false)
+        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false, bool preparedInstall = false)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
-        if (providerVerified || confirmsRepair)
+        if (providerVerified || confirmsRepair || preparedInstall)
             return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Gog,
                 package.GameId, GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,

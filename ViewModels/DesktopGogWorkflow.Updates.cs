@@ -271,7 +271,7 @@ internal sealed partial class DesktopGogWorkflow
         return true;
     }
 
-    private void UpdateInstalledGogFingerprint(MediaItem item, GogInstallerPackage package)
+    private void UpdateInstalledGogFingerprint(MediaItem item, GogInstallerPackage package, bool checkedCurrentOffer = true)
     {
         var version = GogInstallerFingerprint.NormalizeVersion(package.Version);
         var signature = GogInstallerFingerprint.BuildSignature(package);
@@ -279,17 +279,26 @@ internal sealed partial class DesktopGogWorkflow
         var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledVersion, version);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledInstallerSignature, signature);
-        SetField(fields, CustomFieldKeyHelper.StoreUpdateAvailable, "false");
         if (providerVerified)
             SetField(fields, CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage,
                 GogInstallerFingerprint.NormalizeLanguage(package.Language));
         else
             fields.Remove(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage);
-        SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus,
-            providerVerified ? "up_to_date" : "identity_unverified");
-        SetField(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateRetryAfterUtc);
-        fields.Remove(CustomFieldKeyHelper.StoreAvailableRevision);
+        var knownOffer = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreAvailableRevision);
+        if (checkedCurrentOffer || knownOffer == null || knownOffer == GogInstallerArchive.GetRevision(package))
+        {
+            SetField(fields, CustomFieldKeyHelper.StoreUpdateAvailable, "false");
+            fields.Remove(CustomFieldKeyHelper.StoreAvailableRevision);
+        }
+        if (checkedCurrentOffer)
+        {
+            SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus,
+                providerVerified ? "up_to_date" : "identity_unverified");
+            SetField(fields, CustomFieldKeyHelper.StoreUpdateLastCheckedUtc, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            fields.Remove(CustomFieldKeyHelper.StoreUpdateRetryAfterUtc);
+        }
+        else if (!providerVerified)
+            SetField(fields, CustomFieldKeyHelper.StoreUpdateLastStatus, "identity_unverified");
         item.CustomFields = fields;
     }
 }

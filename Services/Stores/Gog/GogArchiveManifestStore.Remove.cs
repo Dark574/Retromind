@@ -142,6 +142,8 @@ internal sealed partial class GogArchiveManifestStore
                     {
                         RequireCurrent();
                         var previous = receipts.First(r => r.GenerationId == row.Previous.GenerationId);
+                        if (installerDirectoryInUse?.Invoke(archive.Id, previous.SourceDirectory) == true)
+                            continue;
                         if (previous.Cleanup is { OriginalRevision: not null } or { ReviewedOriginal: true }) continue;
                         var state = previous.Cleanup;
                         if (state == null)
@@ -434,8 +436,12 @@ internal sealed partial class GogArchiveManifestStore
         Func<GogArchiveCleanupStepState?> guard, Func<GogArchiveCleanupFailure, GogArchiveCleanupStepState> failed, Action track)
     {
         var label = FromDirectory(directory, name);
+        if (installerDirectoryInUse?.Invoke(archive.Id, directory) == true)
+            return GogArchiveCleanupStepState.Pending;
         intent();
         checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupIntentSaved, label);
+        if (installerDirectoryInUse?.Invoke(archive.Id, directory) == true)
+            return GogArchiveCleanupStepState.Pending;
         if (guard() is { } blocked) return blocked;
         archive.VerifyLease();
         try

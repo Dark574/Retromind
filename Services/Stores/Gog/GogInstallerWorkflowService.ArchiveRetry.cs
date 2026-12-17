@@ -31,6 +31,27 @@ public sealed partial class GogInstallerWorkflowService
         if (ownedInstallation is not { } install)
             return HasConfirmedArchiveOrFail();
 
+        if (job.GogPlan?.Base is { Staging: not null } prepared)
+        {
+            if (proof != null)
+                return StatusWithRetainedQueueStaging();
+            using var source = GogPreparedInstallSource.OpenStaging(prepared);
+            install.Verify();
+            GogInstallerArchive.EnsureSeparateFromInstallation(volume.Root, install.Path);
+            if (stillOwned != null && !await stillOwned().ConfigureAwait(false))
+                return GogArchiveRetryStatus.StagingProtected;
+            var destination = await _installService.ResolveArchiveDestinationAsync(settings, volume, source.Package,
+                job.StoreGameId!, ct, install.Path, allowProviderLookup: false).ConfigureAwait(false);
+            await archive.PublishDownloadAsync(destination, source.Package, source.Files, null, CurrentArchiveSelection, ct,
+                confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint).ConfigureAwait(false);
+            source.Lease.Verify();
+            install.Verify();
+            if (proof == null)
+                throw new IOException("The GOG installer archive was not confirmed.");
+            // The queue owns this staging source and may have other consumers.
+            return GogArchiveRetryStatus.StagingProtected;
+        }
+
         string? staged;
         try
         {

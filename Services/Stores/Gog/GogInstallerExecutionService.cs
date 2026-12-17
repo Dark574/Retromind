@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Retromind.Helpers;
+using Retromind.Services.LocalInstall;
 using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
@@ -19,7 +20,8 @@ internal sealed record GogLinuxInstallerExecutionRequest(
     bool RequirePayloadChange,
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
     Func<Task>? VerifyInstallMutation = null,
-    Action? InstallerStarting = null);
+    Action? InstallerStarting = null,
+    LocalInstallerSource? PreservedSource = null);
 
 internal sealed record GogInstallerExecutionResult(
     bool Success, string? ErrorMessage = null, bool? PackageFilesVerified = null);
@@ -64,7 +66,11 @@ public sealed partial class GogInstallerExecutionService
             : default;
         var installerPath = request.DownloadedPackage.EntryFilePath;
         var installerEntry = VerifyInstallerEntry(staging, installerPath);
-        EnsureExecutableBitBestEffort(installerPath);
+        if (request.PreservedSource == null)
+            EnsureExecutableBitBestEffort(installerPath);
+        else if (request.PreservedSource.Interpreter == null &&
+                 (request.PreservedSource.Stamp.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
+            return Fail("The prepared native installer has no usable interpreter or executable permission.");
         appendLog($"Install path: {request.InstallPath}");
         appendLog($"Staging path: {request.DownloadedPackage.StagingDirectory}");
 
@@ -110,7 +116,7 @@ public sealed partial class GogInstallerExecutionService
                 var profile = profiles[index];
                 var startInfo = _processService.CreateStartInfo(request.DownloadedPackage.StagingDirectory);
                 GogInstallerProcessService.ApplyLinuxCompatibilityEnvironment(startInfo, compatibilityEnvironment);
-                startInfo.FileName = installerPath;
+                ConfigureInstaller(startInfo);
                 foreach (var argument in profile.Arguments)
                     startInfo.ArgumentList.Add(argument);
 
@@ -156,7 +162,7 @@ public sealed partial class GogInstallerExecutionService
             {
                 appendLog("[Linux installer] Fallback: extract mode (noexec + startmojo direct)");
                 var fallbackResult = await RunViaExtractedStartMojoAsync(
-                    installerPath,
+                    ConfigureInstaller,
                     request.DownloadedPackage.StagingDirectory,
                     effectiveInstallPath,
                     compatibilityEnvironment,
@@ -240,6 +246,19 @@ public sealed partial class GogInstallerExecutionService
                 throw new IOException($"The Linux GOG installer changed: '{installerPath}'.");
         }
 
+        void ConfigureInstaller(ProcessStartInfo startInfo)
+        {
+            if (request.PreservedSource is { Interpreter: { } interpreter } source && Path.IsPathFullyQualified(interpreter))
+            {
+                startInfo.FileName = interpreter;
+                if (source.InterpreterOption is { } option)
+                    startInfo.ArgumentList.Add(option);
+                startInfo.ArgumentList.Add(installerPath);
+            }
+            else
+                startInfo.FileName = installerPath;
+        }
+
         void LogMetadataRepair(int repairedFiles)
         {
             if (repairedFiles > 0)
@@ -272,7 +291,7 @@ public sealed partial class GogInstallerExecutionService
     }
 
     private async Task<GogInstallerExecutionResult> RunViaExtractedStartMojoAsync(
-        string installerPath,
+        Action<ProcessStartInfo> configureInstaller,
         string installerWorkingDirectory,
         string installPath,
         GogLinuxInstallerCompatibilityEnvironment compatibilityEnvironment,
@@ -289,7 +308,7 @@ public sealed partial class GogInstallerExecutionService
         {
             var extractStartInfo = _processService.CreateStartInfo(installerWorkingDirectory);
             GogInstallerProcessService.ApplyLinuxCompatibilityEnvironment(extractStartInfo, compatibilityEnvironment);
-            extractStartInfo.FileName = installerPath;
+            configureInstaller(extractStartInfo);
             extractStartInfo.ArgumentList.Add("--noexec");
             extractStartInfo.ArgumentList.Add("--target");
             extractStartInfo.ArgumentList.Add(extractionRoot);

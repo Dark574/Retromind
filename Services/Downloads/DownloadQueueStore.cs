@@ -90,6 +90,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         if (_lease == null)
             throw new InvalidOperationException("The download queue is not open.");
 
+        if (jobs.Count > Capacity)
+            throw new InvalidDataException("The download queue exceeds its job limit.");
         VerifyLease();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null));
@@ -125,6 +127,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.Revision is "" || job.Revision is { Length: 64 } && job.Revision.All(Uri.IsHexDigit)) &&
         (job.PayloadRevision == null || job.Store == DownloadStore.Gog &&
             job.PayloadRevision.Length == 64 && job.PayloadRevision.All(Uri.IsHexDigit)) &&
+        (job.GogPlan == null || job.PayloadReady && job.GogPlan.IsValidFor(job)) &&
         (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
         (job.InstalledArchiveGeneration == null || job.Store == DownloadStore.Gog &&
             GogArchiveInstallCompletion.IsDigest(job.InstalledArchiveGeneration)) &&

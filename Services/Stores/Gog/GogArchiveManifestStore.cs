@@ -14,7 +14,7 @@ using Retromind.Services.Downloads;
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null,
-    GogArchiveCheckStore? checks = null)
+    GogArchiveCheckStore? checks = null, Func<string, string, bool>? installerDirectoryInUse = null)
 {
     private const int MaxManifestBytes = 8 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new()

@@ -2094,7 +2094,7 @@ public sealed partial class GogInstallService
                string.Equals(language, "en-US", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string SelectPrimaryInstallerFile(IReadOnlyList<string> files, GogInstallPlatform platform)
+    internal static string SelectPrimaryInstallerFile(IReadOnlyList<string> files, GogInstallPlatform platform)
     {
         if (files.Count == 0)
             throw new InvalidOperationException("No installer files were downloaded.");

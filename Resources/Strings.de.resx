@@ -5143,4 +5143,9 @@ Zielordner
   <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manuell zugeordnetes Paket</value></data>
   <data name="GameArchive.FolderUnavailable" xml:space="preserve"><value>Der Paketordner konnte nicht geöffnet werden.</value></data>
   <data name="GameArchive.AtLeast" xml:space="preserve"><value>Mindestens {0}</value></data>
+  <data name="Downloads.Gog.ReadyOffline" xml:space="preserve"><value>Hauptspiel offline vorbereitet</value></data>
+  <data name="Downloads.Gog.ConfirmPrepareAgain" xml:space="preserve"><value>Diesen GOG-Installer erneut vorbereiten? Retromind kontaktiert GOG und lädt bei Bedarf Installerdateien herunter.</value></data>
+  <data name="Downloads.Reason.GogPreparedSourceUnavailable" xml:space="preserve"><value>Der vorbereitete GOG-Installer fehlt oder wurde verändert. Verbinde das Archiv erneut oder bereite den Download erneut vor.</value></data>
+  <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>Für diesen GOG-Auftrag fehlt eine vollständige lokale Installerbeschreibung. Wähle „Erneut versuchen“, um den Auftrag erneut vorzubereiten.</value></data>
+  <data name="Downloads.Reason.GogPreparedScopeChanged" xml:space="preserve"><value>Der Installationsumfang hat sich geändert. Bereite das Update erneut vor, damit die installierten Zusatzinhalte berücksichtigt werden.</value></data>
 </root>

@@ -78,6 +78,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
         Remove = new AsyncRelayCommand(() => RemoveAsync(confirm),
             () => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Remove) &&
                   !selected.Job.HasUnconfirmedItchInstallation &&
+                  (selected.Job.State != DownloadState.Completed || !selected.Job.KeepsPreparedGogSources) &&
                 selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
         _manager.Changed += OnQueueChanged;
         Refresh();
@@ -155,6 +156,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
 
     private bool CanRetry() => !QueueUnavailable && Selected is { } selected && MayChange(selected.Job, DownloadAction.Retry) &&
         (selected.Job.State is DownloadState.Failed or DownloadState.WaitingForSpace or DownloadState.WaitingForGame ||
+            selected.Job is { State: DownloadState.InstallationPending, Reason: DownloadReason.GogPreparedScopeChanged } ||
             selected.Job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
             DownloadManagerService.CanRetryCancelledInstaller(selected.Job)) &&
         (selected.Job.ArchiveDownload == null ||
@@ -166,6 +168,13 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             return;
 
         var job = selected.Job;
+        if (job.Reason is DownloadReason.GogPreparedSourceUnavailable or DownloadReason.GogPreparedScopeChanged or
+            DownloadReason.GogPreparationRequired &&
+            !await confirm(T("Downloads.Gog.ConfirmPrepareAgain",
+                "Prepare this GOG installer again? Retromind will contact GOG and may download installer files.")))
+            return;
+        if (_disposed || Selected?.Job != job)
+            return;
         var target = _manager.CurrentGogArchiveTarget;
         if (!DownloadManagerService.NeedsArchiveRetryApproval(job, target))
         {
@@ -352,9 +361,16 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             : Job.RepairRequested ? Retromind.Resources.DownloadStrings.Repair
                 : Job.InstallRequested || Job.Kind == DownloadKind.Installation ? Retromind.Resources.DownloadStrings.Install
                 : T("Downloads.Update", "Update");
-        public string Status => Job is { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
-            State: DownloadState.Completed, Reason: DownloadReason.None, GogArchivePendingAfterInstall: false }
-            ? T("Downloads.Gog.Archived", "Archived") : T("Downloads.State." + Job.State, Job.State.ToString());
+        public string Status => Job switch
+        {
+            { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
+                State: DownloadState.Completed, Reason: DownloadReason.None, GogArchivePendingAfterInstall: false } =>
+                T("Downloads.Gog.Archived", "Archived"),
+            { State: DownloadState.InstallationPending, GogPlan.AppliesToBaseOnly: true } when
+                Job.Reason != DownloadReason.GogPreparedScopeChanged =>
+                T("Downloads.Gog.ReadyOffline", "Base game ready offline"),
+            _ => T("Downloads.State." + Job.State, Job.State.ToString())
+        };
         public string? Reason
         {
             get

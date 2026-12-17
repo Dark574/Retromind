@@ -32,7 +32,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
         using var transport = new GogResponses(root.GetPath("starts"), "registered-archive-update");
         using var http = new HttpClient(transport);
-        var (settings, job, revision) = await SeedAsync(root, http, "registered-archive-update", false, false);
+        var (settings, job, _) = await SeedAsync(root, http, "registered-archive-update", false, false);
         var receipt = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings.Downloads)).Receipts);
         var marker = root.GetPath("Offline", receipt.Assignment.RelativePath, receipt.FileName);
         var json = JsonNode.Parse(File.ReadAllBytes(marker))!;
@@ -50,13 +50,14 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.Equal(1, transport.Starts);
         Assert.Equal(before, transport.Downloads);
         Assert.Equal(historical, File.ReadAllText(marker));
-        Assert.False(Directory.Exists(SaveStagingPath(root, revision)));
+        Assert.False(Directory.Exists(GogInstallerArchive.GetKnownStagingDirectory(job)));
     }
 
     [Theory]
     [InlineData("declined", "InstallationPending", "ManualGogInstallation", true)]
-    [InlineData("missing", "Queued", "GogPayloadChanged", false)]
-    [InlineData("changed", "Queued", "GogPayloadChanged", false)]
+    [InlineData("missing", "Failed", "GogPreparedSourceUnavailable", true)]
+    [InlineData("changed", "Failed", "GogPreparedSourceUnavailable", true)]
+    [InlineData("legacy-staging", "Failed", "GogPreparationRequired", true)]
     [InlineData("installer-failed", "RepairRequired", "InstallInterrupted", true)]
     [InlineData("repair-declined", "RepairRequired", "InstallInterrupted", true)]
     [InlineData("repair-other-revision", "Paused", "UpdatePendingAfterRepair", true)]
@@ -74,6 +75,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var repair = scenario.StartsWith("repair-", StringComparison.Ordinal);
         var archive = scenario == "archive-with-local-proof";
         var registered = scenario == "registered-archive-update";
+        var badSource = scenario is "missing" or "changed";
+        var legacyStaging = scenario == "legacy-staging";
         var declined = scenario.EndsWith("declined", StringComparison.Ordinal);
         var (settings, job, revision) = await SeedAsync(temp, http, scenario, repair, archive);
         var downloaded = transport.Downloads;
@@ -87,12 +90,15 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.Equal(job.Id, result.Id);
             Assert.Null(result.PendingInstallation);
             Assert.False(result.RepairRequested);
-            Assert.Equal(scenario == "installer-failed", result.InstallRequested);
+            Assert.Equal(scenario == "installer-failed" || badSource || legacyStaging, result.InstallRequested);
             Assert.Equal(job.Revision, result.Revision);
             Assert.Equal(payloadReady ? job.PayloadRevision : null, result.PayloadRevision);
-            Assert.Equal([DownloadState.Installing], desktop.StatesAtDialog);
-            Assert.Equal([(archive || registered, !registered)], desktop.ArchivingAtDialog);
-            Assert.Empty(desktop.UnexpectedWindows);
+            Assert.Equal(legacyStaging ? [] : [DownloadState.Installing], desktop.StatesAtDialog);
+            Assert.Equal(legacyStaging ? [] : [(archive || registered, !registered)], desktop.ArchivingAtDialog);
+            if (badSource)
+                Assert.Contains("is unavailable or has changed", Assert.Single(desktop.UnexpectedWindows), StringComparison.Ordinal);
+            else
+                Assert.Empty(desktop.UnexpectedWindows);
             Assert.Empty(desktop.Errors.WarningsAndErrors);
 
             var success = scenario is "repair-other-revision" or "post-save-fault" or "archive-with-local-proof" or
@@ -104,11 +110,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 Assert.Equal(revision, saved?.Revision);
                 Assert.Equal(GameId, saved?.StoreGameId);
                 Assert.Equal("linux", saved?.Platform);
-                Assert.Equal(archive ? ["published"] : ["applied", "published", "confirmed"], desktop.PersistenceEvents);
+                Assert.Equal(["applied", "published", "confirmed"], desktop.PersistenceEvents);
                 Assert.Equal(1, transport.Starts);
                 Assert.Equal(scenario == "post-save-fault", desktop.PostSaveFaultReached);
                 Assert.Equal([false], desktop.CancelAvailability);
-                Assert.False(Directory.Exists(SaveStagingPath(temp, revision)));
+                await WaitForStagingReleaseAsync(job);
             }
             else
             {
@@ -199,7 +205,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var http = new HttpClient(transport, disposeHandler: false);
         var (settings, job, revision) = await SeedAsync(temp, http, "save-pending", repair: false, archive: false);
         var saveBlocker = temp.CreateDirectory("retromind_tree.tmp");
-        var staging = SaveStagingPath(temp, revision);
+        var staging = GogInstallerArchive.GetKnownStagingDirectory(job);
         InstalledGameVersion? proof;
         await using (var desktop = await DesktopSession.StartAsync(temp, settings, http, accept: true))
         {
@@ -209,7 +215,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.Equal(revision, proof.Revision);
             Assert.Equal((DownloadState.Completed, DownloadReason.SavePending), (result.State, result.Reason));
             Assert.Equal(proof.Receipt, result.PendingInstallation);
-            Assert.Equal(result, ReadStoredJob(temp));
+            Assert.Equal(JsonSerializer.Serialize(result), JsonSerializer.Serialize(ReadStoredJob(temp)));
             Assert.Null(StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items)));
             Assert.Equal(0, desktop.Publications);
             Assert.Equal("Persistence.SaveFailed", Assert.Single(desktop.Errors.WarningsAndErrors).Code);
@@ -223,10 +229,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.Equal(1, desktop.Publications);
             Assert.Equal(["applied", "save failed", "save pending", "published"], desktop.PersistenceEvents);
             Assert.Equal(proof, StoreInstallationReceipt.Read(Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items)));
-            Assert.False(Directory.Exists(staging));
+            await WaitForStagingReleaseAsync(job);
             Assert.Equal(DownloadReason.None, desktop.CurrentJob.Reason);
             Assert.Null(desktop.CurrentJob.PendingInstallation);
-            Assert.Equal(desktop.CurrentJob, ReadStoredJob(temp));
+            Assert.Equal(JsonSerializer.Serialize(desktop.CurrentJob), JsonSerializer.Serialize(ReadStoredJob(temp)));
             Assert.Equal(1, transport.Starts);
         }
 
@@ -247,8 +253,15 @@ public sealed partial class DesktopGogQueuedInstallationTests
     private static DownloadJob ReadStoredJob(TemporaryDirectory temp) =>
         Assert.Single(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(temp)))!.Jobs);
 
-    private static string SaveStagingPath(TemporaryDirectory temp, string revision) =>
-        temp.GetPath("Library", "Games", "GOG", GameTitle, ".retromind-gog-installers", GameId, "linux", revision);
+    private static async Task WaitForStagingReleaseAsync(DownloadJob job)
+    {
+        var path = GogInstallerArchive.GetKnownStagingDirectory(job);
+        if (path == null)
+            return;
+        using var timeout = new CancellationTokenSource(Timeout);
+        while (Directory.Exists(path))
+            await Task.Delay(20, timeout.Token);
+    }
 
     private static async Task<(AppSettings Settings, DownloadJob Job, string InstalledRevision)> SeedAsync(
         TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive,
@@ -260,7 +273,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Downloads = new DownloadSettings { LimitToTimeWindow = true, KeepGogInstallers = archive }
         };
         var registered = scenario is "registered-archive-update" or "staged-archive-update";
-        if (registered)
+        if (registered || archive)
             settings.Downloads = GogArchiveVolume.Confirm(settings.Downloads with { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
         if (allowCleanupAtEnqueue)
             settings.Downloads = GogArchiveVolume.Validate(settings.Downloads).AllowFutureCleanup(settings.Downloads);
@@ -293,13 +306,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.NotNull(package);
         Assert.Equal(!archive, GogInstallerFingerprint.HasProviderIdentity(package));
         var revision = GogInstallerArchive.GetRevision(package);
-        var target = scenario is "changed" or "repair-other-revision" ? new string('A', 64) : revision;
+        var target = scenario == "repair-other-revision" ? new string('A', 64) : revision;
         var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog,
             archive ? DownloadKind.OfflineInstaller : DownloadKind.Update, target, false, false, false,
             repair ? DownloadState.RepairRequired : archive ? DownloadState.Completed : DownloadState.InstallationPending,
             repair ? DownloadReason.InstallInterrupted : archive ? DownloadReason.None : DownloadReason.ManualGogInstallation,
             PayloadReady: !repair, Platform: "linux", StoreGameId: gameId,
-            ArchiveTarget: registered ? GogArchiveTarget.Capture(settings.Downloads) : null,
+            ArchiveTarget: registered || archive ? GogArchiveTarget.Capture(settings.Downloads) : null,
             ArchiveInstallConsent: settings.Downloads.ConfirmedGogCleanupConsent);
         if (!repair && (archive || registered && scenario != "staged-archive-update"))
         {
@@ -318,8 +331,23 @@ public sealed partial class DesktopGogQueuedInstallationTests
         else if (!repair)
         {
             job = job with { PayloadRevision = target };
-            if (scenario is not ("changed" or "missing"))
+            if (dlcs != null || scenario == "legacy-staging")
                 await installer.DownloadInstallerPackageAsync(package, GogInstallerArchive.GetStagingDirectory(package));
+            else
+            {
+                var outcome = await provider.GetRequiredService<GogQueuedDownloadService>().DownloadAsync(
+                    new(job with { ArchiveTarget = null, ArchiveInstallConsent = null }, new DownloadSettings(),
+                        false, _ => { }, () => false, QueueManagesGogStaging: true), gameId, GogInstallPlatform.Linux,
+                    null, null, CancellationToken.None, gameTitle);
+                Assert.Equal(DownloadState.InstallationPending, outcome.State);
+                Assert.NotNull(outcome.GogPlan?.Base.Staging);
+                job = job with { GogPlan = outcome.GogPlan };
+                var source = Path.Combine(GogInstallerArchive.GetStagingDirectory(package), "setup.sh");
+                if (scenario == "missing")
+                    File.Delete(source);
+                else if (scenario == "changed")
+                    File.AppendAllText(source, "\n# changed by the fixture\n");
+            }
         }
 
         using var queue = new DownloadQueueStore(QueuePath(temp));
@@ -479,7 +507,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var current = CurrentJob;
                 if (current.State == DownloadState.Installing)
                     reserved = true;
-                else if (reserved)
+                else if (reserved || current is { State: DownloadState.Failed, Reason: DownloadReason.GogPreparationRequired })
                     settled.TrySetResult(current);
             }
 

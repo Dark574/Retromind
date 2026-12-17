@@ -31,7 +31,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private readonly SemaphoreSlim _checkWake = new(0, 1);
     private bool _running;
     private AutomaticUpdateMode _automaticUpdateMode;
-    private readonly GogArchiveManifestStore _cleanupArchive = new(checks: gogArchive?.CheckStore);
+    private readonly GogArchiveManifestStore _cleanupArchive = new(checks: gogArchive?.CheckStore,
+        installerDirectoryInUse: (archive, directory) => manager?.IsGogArchiveSourceInUse(archive, directory) == true);
     private readonly LibraryHealthService _archiveHealth = libraryHealth ??
         new(AppPaths.DataRoot, AppPaths.LibraryRoot, gogArchive?.CheckStore);
     private event Action<GogArchiveCleanupRun>? CleanupChanged;

@@ -77,6 +77,8 @@ internal sealed partial class GogArchiveManifestStore
                 var operationConsent = publication.PreparedConsent ?? consent;
                 if (retry != null && retry != original.Generation && retry != original.Revision.ToString("N")) continue;
                 var key = new GogOriginalKey(receipt.Assignment.ProductId, original.Installer);
+                if (installerDirectoryInUse?.Invoke(archive.Id, key.Installer.Directory) == true)
+                    continue;
                 var decision = decisions.GetValueOrDefault(key);
                 if (original.Reviewed is { } evidence
                         ? !ReviewedEvidenceCurrent(evidence, decision, overview, canRebind)

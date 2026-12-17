@@ -31,7 +31,8 @@ internal enum DownloadReason
     ItchExternalUnsafeAddress, ItchExternalBrowserRequired, ItchExternalUnsupportedArchive,
     ItchReplacementConflict, ItchTreeUnsupported, ItchTreeChanged, ItchLaunchChanged, ItchCommitPending, ItchSharedDirectory,
     ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict,
-    GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError
+    GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError,
+    GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired
 }
 
 internal sealed record DownloadJob(
@@ -55,8 +56,12 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int GogRecoveryAttempt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null)
 {
+    internal bool KeepsPreparedGogSources => GogPlan != null && State != DownloadState.Cancelled &&
+        (State != DownloadState.Completed || Reason == DownloadReason.SavePending || PendingInstallation != null);
+
     internal bool CanRetryGogArchive => this is
     {
         Store: DownloadStore.Gog, State: DownloadState.Completed, Reason: DownloadReason.None,
@@ -98,7 +103,8 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
     DateTimeOffset? RetryAt = null, string? PublishedArchiveGeneration = null, bool? GogArchivePendingAfterInstall = null,
-    bool? GogStagingCleanupProtected = null, int? GogRecoveryAttempt = null, GogQueuedStagingRelease? GogStagingRelease = null);
+    bool? GogStagingCleanupProtected = null, int? GogRecoveryAttempt = null, GogQueuedStagingRelease? GogStagingRelease = null,
+    GogPreparedInstallPlan? GogPlan = null, string? GogProduct = null, string? GogPlatform = null);
 
 // A confirmed base-game installation, including manual update/reinstall/repair flows.
 // PreviousPlatform identifies the platform of queue entries that inherit it from the item.
@@ -110,6 +116,7 @@ internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Lat
 
 internal sealed record DownloadExecution(
     DownloadJob Job, DownloadSettings Settings, bool MayInstall,
-    Action<DownloadProgress> Progress, Func<bool> BeginInstallation, bool QueueManagesGogStaging = false);
+    Action<DownloadProgress> Progress, Func<bool> BeginInstallation, bool QueueManagesGogStaging = false,
+    Func<GogPreparedInstallPlan, bool>? BeginPreparedGogInstallation = null, Func<bool>? MarkPreparedGogStarted = null);
 
 internal delegate Task<DownloadOutcome> ExecuteDownloadAsync(DownloadExecution execution, CancellationToken token);

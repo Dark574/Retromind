@@ -37,6 +37,7 @@ internal sealed partial class DesktopGogWorkflow
     {
         StoppedBeforeExecution,
         PayloadRequiresDownload,
+        PreparedSourceUnavailable,
         MayBeIncomplete,
         SavePending,
         Confirmed
@@ -96,7 +97,8 @@ internal sealed partial class DesktopGogWorkflow
         bool fromQueue = false,
         QueuedGogPayload? queuedPayload = null,
         DownloadSettings? queuedSettings = null,
-        GogArchiveInstallAuthorization? queuedArchiveAuthorization = null)
+        GogArchiveInstallAuthorization? queuedArchiveAuthorization = null,
+        GogPreparedInstallPlan? installPlan = null, Func<bool>? markPreparedStarted = null)
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
@@ -110,55 +112,11 @@ internal sealed partial class DesktopGogWorkflow
         if (string.IsNullOrWhiteSpace(storeGameId))
             return stopped;
 
-        var signedIn = await EnsureGogSignInForInstallAsync(owner);
-        if (!signedIn)
+        IReadOnlyList<GogInstallPlatform>? availablePlatforms = installPlan != null
+            ? [installPlan.Base.Platform == "linux" ? GogInstallPlatform.Linux : GogInstallPlatform.Windows]
+            : await LoadOnlineGogPlatformsAsync(owner, storeGameId);
+        if (availablePlatforms == null)
             return stopped;
-
-        IReadOnlyList<GogInstallPlatform> availablePlatforms;
-        try
-        {
-            using (BeginBusyCursor(owner))
-            {
-                await Task.Yield();
-                availablePlatforms = await _gogInstallService.GetAvailableInstallerPlatformsAsync(storeGameId);
-            }
-        }
-        catch (Exception ex) when (GogInstallService.IsLikelyAuthenticationIssue(ex))
-        {
-            Debug.WriteLine($"[GOG] Installer platform query auth issue: {ex.Message}");
-            var reloginSucceeded = await EnsureGogSignInForInstallAsync(owner, forceInteractiveSignIn: true);
-            if (!reloginSucceeded)
-                return stopped;
-
-            try
-            {
-                using (BeginBusyCursor(owner))
-                {
-                    await Task.Yield();
-                    availablePlatforms = await _gogInstallService.GetAvailableInstallerPlatformsAsync(storeGameId);
-                }
-            }
-            catch (Exception retryEx)
-            {
-                Debug.WriteLine($"[GOG] Failed to query installer platforms after re-login: {retryEx.Message}");
-                await ShowInfoDialog(
-                    owner,
-                    string.Format(
-                        T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
-                        BuildShortErrorDetail(retryEx)));
-                return stopped;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] Failed to query installer platforms: {ex.Message}");
-            await ShowInfoDialog(
-                owner,
-                string.Format(
-                    T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
-                    BuildShortErrorDetail(ex)));
-            return stopped;
-        }
 
         if (queuedPayload != null)
             availablePlatforms = availablePlatforms.Where(platform => platform == queuedPayload.Platform).ToArray();
@@ -179,7 +137,7 @@ internal sealed partial class DesktopGogWorkflow
             inheritedEmulator);
         var preferredWindowsInstallerPreference = GetPreferredInstalledWindowsInstallerPreference(item);
         var downloadSettings = queuedSettings ?? Workspace.Settings.Downloads;
-        var hasArchivedInstaller = queuedPayload is { } prepared &&
+        var hasArchivedInstaller = installPlan?.Base.Archive != null || installPlan == null && queuedPayload is { } prepared &&
             await new GogArchiveManifestStore().HasQueuedInstallerAsync(downloadSettings,
                 storeGameId, item.Title, prepared.Platform, prepared.Revision, prepared.PayloadRevision);
         var dialogVm = new GogInstallDialogViewModel(
@@ -194,7 +152,7 @@ internal sealed partial class DesktopGogWorkflow
             installedDlcsToReinstall: installedDlcsToReapply,
             keepOfflineInstallers: downloadSettings.KeepGogInstallers,
             hasArchivedInstaller: hasArchivedInstaller);
-        if (queuedPayload != null)
+        if (queuedPayload != null || installPlan != null)
             dialogVm.CleanInstall = false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
 
@@ -237,54 +195,17 @@ internal sealed partial class DesktopGogWorkflow
             windowsPrefix = prefix;
         }
 
-        GogInstallerPackage? installerPackage;
-        try
+        using var preparedSource = installPlan == null ? null :
+            await OpenPreparedGogSourceAsync(owner, downloadSettings, installPlan.Base);
+        if (installPlan != null && preparedSource == null)
+            return new(GogInstallationPhase.PreparedSourceUnavailable);
+        var installerPackage = preparedSource?.Package;
+        if (preparedSource == null)
         {
-            using (BeginBusyCursor(owner))
-            {
-                await Task.Yield();
-                installerPackage = await _gogInstallService.ResolveInstallerPackageAsync(
-                    storeGameId,
-                    installRequest.Platform);
-            }
-        }
-        catch (Exception ex) when (GogInstallService.IsLikelyAuthenticationIssue(ex))
-        {
-            Debug.WriteLine($"[GOG] Installer resolve auth issue: {ex.Message}");
-            var reloginSucceeded = await EnsureGogSignInForInstallAsync(owner, forceInteractiveSignIn: true);
-            if (!reloginSucceeded)
+            var resolved = await LoadOnlineGogInstallerAsync(owner, storeGameId, installRequest.Platform);
+            if (!resolved.Success)
                 return stopped;
-
-            try
-            {
-                using (BeginBusyCursor(owner))
-                {
-                    await Task.Yield();
-                    installerPackage = await _gogInstallService.ResolveInstallerPackageAsync(
-                        storeGameId,
-                        installRequest.Platform);
-                }
-            }
-            catch (Exception retryEx)
-            {
-                Debug.WriteLine($"[GOG] Failed to resolve installer package after re-login: {retryEx.Message}");
-                await ShowInfoDialog(
-                    owner,
-                    string.Format(
-                        T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
-                        BuildShortErrorDetail(retryEx)));
-                return stopped;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] Failed to resolve installer package: {ex.Message}");
-            await ShowInfoDialog(
-                owner,
-                string.Format(
-                    T("Gog.Install.ResolveFailedFormat", "GOG installer metadata could not be loaded: {0}"),
-                    BuildShortErrorDetail(ex)));
-            return stopped;
+            installerPackage = resolved.Package;
         }
 
         if (installerPackage == null)
@@ -322,7 +243,7 @@ internal sealed partial class DesktopGogWorkflow
         if (!await ConfirmGogInstallSpaceAsync(
                 owner,
                 selectedInstallerPackage,
-                stagingRoot,
+                preparedSource?.Files.StagingDirectory ?? stagingRoot,
                 installRequest.InstallPath,
                 useTemporaryLinuxDestination: installRequest.Platform == GogInstallPlatform.Linux))
         {
@@ -378,10 +299,20 @@ internal sealed partial class DesktopGogWorkflow
                         QueuedJob: queuedPayload?.Job, QueuedRecoveryAttempt: queuedPayload?.RecoveryAttempt ?? 0),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
-                    () => failurePhase = GogInstallationPhase.MayBeIncomplete);
+                    () =>
+                    {
+                        if (markPreparedStarted != null && !markPreparedStarted())
+                            throw new IOException(OperationSavePendingMessage());
+                        failurePhase = GogInstallationPhase.MayBeIncomplete;
+                    }, preparedSource);
                 if (!workflowResult.Success)
                 {
                     NotifyPlayAvailabilityChanged();
+                    if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.PayloadUnavailable && preparedSource != null)
+                    {
+                        AppendProcessLog(progressLogVm, PreparedGogSourceUnavailableMessage);
+                        return new(GogInstallationPhase.PreparedSourceUnavailable);
+                    }
                     if (workflowResult.FailureStage == GogInstallerWorkflowFailureStage.PayloadUnavailable && queuedPayload != null)
                     {
                         AppendProcessLog(progressLogVm,
@@ -434,7 +365,7 @@ internal sealed partial class DesktopGogWorkflow
                     item,
                     installRequest.InstallPath,
                     storeGameId,
-                    installRequest.Platform);
+                    installRequest.Platform, allowProviderLookup: preparedSource == null);
 
                 if (launchInfo == null)
                 {
@@ -527,7 +458,7 @@ internal sealed partial class DesktopGogWorkflow
                             BuildShortErrorDetail(ex)));
                 }
 
-                UpdateInstalledGogFingerprint(item, selectedInstallerPackage);
+                UpdateInstalledGogFingerprint(item, selectedInstallerPackage, checkedCurrentOffer: installPlan == null);
                 if (installRequest.CleanInstall)
                 {
                     item.GogDlcInstallations = installedDlcsToReapply.Length == 0 ? null : installedDlcsToReapply
@@ -559,14 +490,16 @@ internal sealed partial class DesktopGogWorkflow
                     preparedOperation = null;
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
                     confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation,
-                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue);
+                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue, preparedInstall: installPlan != null);
                 var installation = StoreInstallationReceipt.Read(item);
                 if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation,
-                    ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null };
+                    ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null,
+                    CanMatchUpdateRevision = GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage) };
                 if (!saved)
                 {
                     AppendProcessLog(progressLogVm, OperationSavePendingMessage());
-                    return new(GogInstallationPhase.SavePending, installation, workflowResult.ArchivePending);
+                    return new(GogInstallationPhase.SavePending, installation, workflowResult.ArchivePending,
+                        installPlan == null ? null : workflowResult.QueuedStagingRelease);
                 }
 
                 confirmedResult = new(GogInstallationPhase.Confirmed, installation, workflowResult.ArchivePending,
@@ -1146,7 +1079,7 @@ internal sealed partial class DesktopGogWorkflow
         MediaItem item,
         string selectedInstallPath,
         string storeGameId,
-        GogInstallPlatform platform)
+        GogInstallPlatform platform, bool allowProviderLookup = true)
     {
         var local = _gogLaunchDetectionService.DetectFromLocalMetadata(
             selectedInstallPath,
@@ -1155,23 +1088,26 @@ internal sealed partial class DesktopGogWorkflow
         if (local.Product is { } product)
             return PreferInstallerScript(product);
 
-        try
+        if (allowProviderLookup)
         {
-            var playTasks = await _gogInstallService.GetGameDetailsPlayTasksAsync(storeGameId).ConfigureAwait(false);
-            var fromPlayTasks = GogLaunchDetectionService.DetectFromPlayTasks(
-                selectedInstallPath,
-                platform,
-                playTasks,
-                allowPathFallback: !local.HasConflictingMetadata,
-                out var ambiguous);
-            if (fromPlayTasks != null)
-                return PreferInstallerScript(fromPlayTasks);
-            if (ambiguous)
-                return null;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] playTasks fallback detection failed: {ex.Message}");
+            try
+            {
+                var playTasks = await _gogInstallService.GetGameDetailsPlayTasksAsync(storeGameId).ConfigureAwait(false);
+                var fromPlayTasks = GogLaunchDetectionService.DetectFromPlayTasks(
+                    selectedInstallPath,
+                    platform,
+                    playTasks,
+                    allowPathFallback: !local.HasConflictingMetadata,
+                    out var ambiguous);
+                if (fromPlayTasks != null)
+                    return PreferInstallerScript(fromPlayTasks);
+                if (ambiguous)
+                    return null;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[GOG] playTasks fallback detection failed: {ex.Message}");
+            }
         }
 
         if (local.HasConflictingMetadata)

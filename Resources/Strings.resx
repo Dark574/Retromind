@@ -5141,4 +5141,9 @@ Destination
   <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manually associated package</value></data>
   <data name="GameArchive.FolderUnavailable" xml:space="preserve"><value>The package folder could not be opened.</value></data>
   <data name="GameArchive.AtLeast" xml:space="preserve"><value>At least {0}</value></data>
+  <data name="Downloads.Gog.ReadyOffline" xml:space="preserve"><value>Base game ready offline</value></data>
+  <data name="Downloads.Gog.ConfirmPrepareAgain" xml:space="preserve"><value>Prepare this GOG installer again? Retromind will contact GOG and may download installer files.</value></data>
+  <data name="Downloads.Reason.GogPreparedSourceUnavailable" xml:space="preserve"><value>The prepared GOG installer is unavailable or has changed. Reconnect its archive or explicitly prepare the download again.</value></data>
+  <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>This GOG job has no complete local installer description. Choose Retry to prepare it again.</value></data>
+  <data name="Downloads.Reason.GogPreparedScopeChanged" xml:space="preserve"><value>The installation scope changed. Prepare the update again to account for the installed add-ons.</value></data>
 </root>

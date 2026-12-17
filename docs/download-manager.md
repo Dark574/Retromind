@@ -38,14 +38,14 @@ archived version.
 remembers the pause after a restart. **Resume download queue** restores normal scheduling and
 keeps individually paused jobs paused. An installation
 already in progress, including a combined Epic download and update, runs to completion.
-You can also explicitly start a fully downloaded GOG installer with **Install** while downloads stay
-paused. It waits for an interrupted transfer to finish unwinding and leaves other downloads held.
-The installer files are verified again; a changed or missing package returns to the queue without
-downloading until you resume it and approve the new package. New automatic installations do not bypass
-the pause. Epic updates, repairs and GOG packages without a prepared payload require resuming the
-queue first because they can download data. The explicitly started GOG installation can download
-and reinstall its DLCs as part of the same operation. Other queued downloads stay paused during
-and after this operation. Metadata and checksum requests can still occur.
+You can explicitly start a downloaded GOG installer with **Install** while downloads stay paused.
+Other queued transfers remain held. **Base game ready offline** identifies a job bound to a verified
+local archive or staging package. Retromind can use those files after restarting, even if GOG is
+unreachable. Select **Install** again after reconnecting an unavailable archive, or confirm **Retry**
+to prepare the package online. The selected installer and its own runtime may still need external
+services. Jobs for games with installed add-ons still use the existing GOG preparation and DLC
+installation steps, including requests to GOG. Starting a new download or an Epic update requires
+resuming the queue.
 
 Excluding a game from automatic updates pauses its queued or active automatic download.
 Removing the exclusion resumes jobs paused for this reason and queues any known update that

@@ -12,6 +12,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services.Downloads;
+using Retromind.Services.LocalInstall;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -103,26 +104,55 @@ public sealed partial class GogInstallerWorkflowService
         _logRoot = logRoot;
     }
 
+    internal GogPreparedInstallSource OpenPreparedSource(DownloadSettings selection, GogPreparedInstallComponent component,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!component.IsValid)
+            throw new GogInstallerPayloadUnavailableException();
+        if (component.Archive == null)
+            return GogPreparedInstallSource.OpenStaging(component);
+        return new GogArchiveManifestStore(checks: _installService.ArchiveChecks).OpenPreparedArchive(selection, component, ct);
+    }
+
     internal async Task<GogInstallerWorkflowResult> RunAsync(
         GogInstallerWorkflowRequest request,
         Action<string> appendLog,
         CancellationToken cancellationToken = default,
-        Action? installationStarted = null)
+        Action? installationStarted = null,
+        GogPreparedInstallSource? preparedSource = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(appendLog);
 
         await Task.Yield();
         StoreDirectoryDeletionHelper.DirectoryIdentity? install = null;
-        GogInstallerStagingUse stagingUse;
+        GogInstallerStagingUse? stagingUse = null;
+        LocalInstallerSource? nativeSource = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            request = request with { StagingDirectory = GetInstallStaging(request, out var interrupted) };
-            if (interrupted != null)
-                appendLog(string.Format(CultureInfo.CurrentCulture, Strings.ResourceManager.GetString("Gog.Staging.Restarted", Strings.Culture) ??
-                    "A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.\n{0}", interrupted));
-            stagingUse = GogInstallerStagingUse.Begin(request.StagingDirectory);
+            if (preparedSource == null)
+            {
+                request = request with { StagingDirectory = GetInstallStaging(request, out var interrupted) };
+                if (interrupted != null)
+                    appendLog(string.Format(CultureInfo.CurrentCulture, Strings.ResourceManager.GetString("Gog.Staging.Restarted", Strings.Culture) ??
+                        "A fresh download was started because the interrupted transfer could not be verified. The earlier files are kept here.\n{0}", interrupted));
+                stagingUse = GogInstallerStagingUse.Begin(request.StagingDirectory);
+            }
+            else
+            {
+                request = request with { StagingDirectory = preparedSource.Files.StagingDirectory, InstallerPackage = preparedSource.Package };
+                GogInstallerArchive.EnsureSeparateFromInstallation(preparedSource.Lease.Root, request.InstallPath);
+                VerifyPreparedSource();
+                if (request.Platform == GogInstallPlatform.Linux)
+                {
+                    nativeSource = LocalInstallerSource.Inspect(preparedSource.Files.EntryFilePath);
+                    if (nativeSource is not { Platform: LocalInstallPlatform.Linux })
+                        throw new GogInstallerPayloadUnavailableException();
+                    VerifyPreparedSource();
+                }
+            }
             if (request.IsDlc && (request.TrackBaseGameInstallation || request.CleanInstall || request.UseTemporaryLinuxDestination))
                 throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
             if (request.CleanInstall)
@@ -178,11 +208,16 @@ public sealed partial class GogInstallerWorkflowService
             if (install == null && Directory.Exists(request.InstallPath))
                 install = StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
             StoreDirectoryDeletionHelper.RequireNoMountedEntries(request.InstallPath, includeRoot: false);
-            VerifyStaging(request.StagingDirectory, cancellationToken);
+            if (preparedSource == null)
+                VerifyStaging(request.StagingDirectory, cancellationToken);
         }
         catch (OperationCanceledException)
         {
             return new(false, GogInstallerWorkflowFailureStage.Cancelled, "Installation cancelled by user.");
+        }
+        catch (GogInstallerPayloadUnavailableException ex)
+        {
+            return new(false, GogInstallerWorkflowFailureStage.PayloadUnavailable, ex.Message);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -196,47 +231,50 @@ public sealed partial class GogInstallerWorkflowService
         string? legacyArchive = null;
         string? legacyGameArchive = null;
         string? archiveProblem = null;
-        try
+        if (preparedSource?.Receipt == null)
         {
-            archiveVolume = GogArchiveVolume.Validate(settings);
-            var previous = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
-            var legacy = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
-            archiveVolume.VerifyPath(previous);
-            archiveVolume.VerifyPath(legacy);
-            GogInstallerArchive.EnsureSeparateFromInstallation(previous, request.InstallPath);
-            GogInstallerArchive.EnsureSeparateFromInstallation(legacy, request.InstallPath);
-            legacyArchive = legacy;
-            if (archiveVolume.ArchiveId != null)
+            try
             {
-                legacyGameArchive = previous;
-                registeredArchive = await _installService.ResolveArchiveDestinationAsync(settings, archiveVolume, package,
-                    request.StoreGameId, cancellationToken, request.InstallPath).ConfigureAwait(false);
+                archiveVolume = GogArchiveVolume.Validate(settings);
+                var previous = GogInstallerArchive.GetPackageDirectory(settings, package, request.StoreGameId, request.Item.Title);
+                var legacy = GogInstallerArchive.GetLegacyPackageDirectory(settings, package);
+                archiveVolume.VerifyPath(previous);
+                archiveVolume.VerifyPath(legacy);
+                GogInstallerArchive.EnsureSeparateFromInstallation(previous, request.InstallPath);
+                GogInstallerArchive.EnsureSeparateFromInstallation(legacy, request.InstallPath);
+                legacyArchive = legacy;
+                if (archiveVolume.ArchiveId != null)
+                {
+                    legacyGameArchive = previous;
+                    registeredArchive = await _installService.ResolveArchiveDestinationAsync(settings, archiveVolume, package,
+                        request.StoreGameId, cancellationToken, request.InstallPath,
+                        allowProviderLookup: preparedSource == null).ConfigureAwait(false);
+                }
+                archive = registeredArchive?.FullPath ?? previous;
+                archiveVolume.VerifyPath(archive);
+                GogInstallerArchive.EnsureSeparateFromInstallation(archive, request.InstallPath);
             }
-            archive = registeredArchive?.FullPath ?? previous;
-            archiveVolume.VerifyPath(archive);
-            GogInstallerArchive.EnsureSeparateFromInstallation(archive, request.InstallPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            archive = null;
-            registeredArchive = null;
-            if (ex is not GogArchivePublicationDeferred { Reason: DownloadReason.ArchiveAssignmentRequired })
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                legacyGameArchive = null;
-                legacyArchive = null;
-                archiveVolume = null;
+                archive = null;
+                registeredArchive = null;
+                if (ex is not GogArchivePublicationDeferred { Reason: DownloadReason.ArchiveAssignmentRequired })
+                {
+                    legacyGameArchive = null;
+                    legacyArchive = null;
+                    archiveVolume = null;
+                }
+                archiveProblem = ex is GogArchiveVolumeException or GogArchivePublicationDeferred ? ex.Message
+                    : GogArchiveVolume.Message(GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified);
+                if (settings.KeepGogInstallers)
+                    appendLog($"[Storage] {archiveProblem}");
             }
-            archiveProblem = ex is GogArchiveVolumeException or GogArchivePublicationDeferred ? ex.Message
-                : GogArchiveVolume.Message(GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified);
-            if (settings.KeepGogInstallers)
-                appendLog($"[Storage] {archiveProblem}");
         }
 
-        var spaceAssessment = GogInstallSpaceService.Assess(
-            request.InstallerPackage,
-            request.StagingDirectory,
-            request.InstallPath);
-        if (spaceAssessment.Status == GogInstallSpaceStatus.InsufficientForDownload)
+        var spaceAssessment = preparedSource == null
+            ? GogInstallSpaceService.Assess(request.InstallerPackage, request.StagingDirectory, request.InstallPath)
+            : null;
+        if (spaceAssessment?.Status == GogInstallSpaceStatus.InsufficientForDownload)
         {
             var message = BuildInsufficientSpaceMessage(spaceAssessment);
             appendLog($"[Storage] {message}");
@@ -249,9 +287,8 @@ public sealed partial class GogInstallerWorkflowService
         appendLog(request.RequireCachedPayload
             ? "[Download] Preparing the verified local installer..."
             : "[Download] Starting installer download...");
-        var reusableStagingFiles = CountExistingStagedInstallerFiles(
-            request.InstallerPackage,
-            request.StagingDirectory);
+        var reusableStagingFiles = preparedSource == null
+            ? CountExistingStagedInstallerFiles(request.InstallerPackage, request.StagingDirectory) : 0;
         if (reusableStagingFiles > 0)
         {
             appendLog(
@@ -265,44 +302,55 @@ public sealed partial class GogInstallerWorkflowService
         Guid queuedEvidenceId = Guid.Empty;
         try
         {
-            var queuedStaging = GogInstallerArchive.GetStagingDirectory(package, request.QueuedJob, request.QueuedRecoveryAttempt);
-            queuedEvidenceId = GogStagingEvidence.ReadId(queuedStaging, package, request.PreparedPayloadRevision, request.QueuedJob) ?? Guid.Empty;
-            var priorStagingRoot = Path.Combine(request.InstallPath, ".retromind-gog-installers",
-                package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
-            var legacyStaging = FileSystemPathIdentity.Equals(Path.GetDirectoryName(request.StagingDirectory), priorStagingRoot)
-                ? priorStagingRoot : null;
-            var limiter = settings.BytesPerSecond > 0
-                ? new DownloadRateLimiter(settings.BytesPerSecond, TimeProvider.System)
-                : null;
-            var prepared = request.RequireCachedPayload ? request.PreparedPayloadRevision : null;
-            try
+            if (preparedSource != null)
             {
-                downloadedPackage = await PrepareAsync(archive ?? legacyGameArchive, legacyArchive, archiveVolume).ConfigureAwait(false);
+                VerifyPreparedSource();
+                downloadedPackage = preparedSource.Files;
+                queuedEvidenceId = downloadedPackage.StagingEvidenceId ?? Guid.Empty;
+                if (preparedSource.Receipt is { } receipt)
+                    archiveCompletion = GogArchiveInstallCompletion.From(receipt, request.ArchiveInstallAuthorization);
             }
-            catch (IOException ex) when (ex is GogArchiveVolumeException or GogArchivePublicationDeferred)
+            else
             {
-                archive = null;
-                legacyArchive = null;
-                archiveVolume = null;
-                registeredArchive = null;
-                archiveProblem = ex.Message;
-                downloadedPackage = await PrepareAsync(null, null, null).ConfigureAwait(false);
-            }
+                var queuedStaging = GogInstallerArchive.GetStagingDirectory(package, request.QueuedJob, request.QueuedRecoveryAttempt);
+                queuedEvidenceId = GogStagingEvidence.ReadId(queuedStaging, package, request.PreparedPayloadRevision, request.QueuedJob) ?? Guid.Empty;
+                var priorStagingRoot = Path.Combine(request.InstallPath, ".retromind-gog-installers",
+                    package.GameId, GogInstallerArchive.GetPlatformName(package.Platform));
+                var legacyStaging = FileSystemPathIdentity.Equals(Path.GetDirectoryName(request.StagingDirectory), priorStagingRoot)
+                    ? priorStagingRoot : null;
+                var limiter = settings.BytesPerSecond > 0
+                    ? new DownloadRateLimiter(settings.BytesPerSecond, TimeProvider.System)
+                    : null;
+                var prepared = request.RequireCachedPayload ? request.PreparedPayloadRevision : null;
+                try
+                {
+                    downloadedPackage = await PrepareAsync(archive ?? legacyGameArchive, legacyArchive, archiveVolume).ConfigureAwait(false);
+                }
+                catch (IOException ex) when (ex is GogArchiveVolumeException or GogArchivePublicationDeferred)
+                {
+                    archive = null;
+                    legacyArchive = null;
+                    archiveVolume = null;
+                    registeredArchive = null;
+                    archiveProblem = ex.Message;
+                    downloadedPackage = await PrepareAsync(null, null, null).ConfigureAwait(false);
+                }
 
-            Task<GogDownloadedInstallerPackage> PrepareAsync(string? currentArchive, string? oldArchive, GogArchiveVolume? volume) =>
-                _installService.DownloadInstallerPackageAsync(
-                    package, request.StagingDirectory, CreateDownloadProgress(appendLog), limiter, queuedStaging,
-                    cancellationToken, archiveDirectory: currentArchive, requireCachedPayload: request.RequireCachedPayload,
-                    legacyArchiveDirectory: oldArchive, preparedPayloadRevision: prepared,
-                    legacyStagingDirectory: legacyStaging, archiveVolume: volume,
-                    registeredArchive: currentArchive == null ? null : registeredArchive,
-                    legacyGameDirectory: currentArchive == null ? null : legacyGameArchive,
-                    protectArchiveStaging: settings.KeepGogInstallers, prepareForInstallation: true);
+                Task<GogDownloadedInstallerPackage> PrepareAsync(string? currentArchive, string? oldArchive, GogArchiveVolume? volume) =>
+                    _installService.DownloadInstallerPackageAsync(
+                        package, request.StagingDirectory, CreateDownloadProgress(appendLog), limiter, queuedStaging,
+                        cancellationToken, archiveDirectory: currentArchive, requireCachedPayload: request.RequireCachedPayload,
+                        legacyArchiveDirectory: oldArchive, preparedPayloadRevision: prepared,
+                        legacyStagingDirectory: legacyStaging, archiveVolume: volume,
+                        registeredArchive: currentArchive == null ? null : registeredArchive,
+                        legacyGameDirectory: currentArchive == null ? null : legacyGameArchive,
+                        protectArchiveStaging: settings.KeepGogInstallers, prepareForInstallation: true);
+            }
 
             appendLog("[Download] " + (downloadedPackage.LocalPayload == null
                 ? GogArchiveStrings.Get("Publication.ProviderVerified", "Installer download complete. GOG checksums match.")
                 : GogArchiveStrings.Get("Publication.LocallyVerified", "Installer download complete. Local SHA-256 evidence recorded.")));
-            if (settings.KeepGogInstallers)
+            if (settings.KeepGogInstallers && preparedSource?.Receipt == null)
             {
                 try
                 {
@@ -372,15 +420,27 @@ public sealed partial class GogInstallerWorkflowService
                 ex.Message);
         }
 
-        stagingUse.Capture(downloadedPackage, package, confirmedArchive);
-        installationStarted?.Invoke();
+        stagingUse?.Capture(downloadedPackage, package, confirmedArchive);
+        try
+        {
+            VerifyPreparedSource();
+            installationStarted?.Invoke();
+        }
+        catch (GogInstallerPayloadUnavailableException ex)
+        {
+            return new(false, GogInstallerWorkflowFailureStage.PayloadUnavailable, ex.Message);
+        }
+        catch (IOException ex)
+        {
+            return new(false, GogInstallerWorkflowFailureStage.Storage, ex.Message);
+        }
         appendLog("[Install] Starting installer execution...");
         var executionResult = await RunDownloadedInstallerAsync(
                 request,
                 downloadedPackage,
                 appendLog,
                 install,
-                cancellationToken)
+                cancellationToken, preparedSource == null ? null : VerifyPreparedSource, nativeSource)
             .ConfigureAwait(false);
         var queuedRelease = executionResult.Success && !archivePending && queuedEvidenceId != Guid.Empty &&
             request.QueuedJob is { } job && request.PreparedPayloadRevision is { } payload
@@ -389,6 +449,15 @@ public sealed partial class GogInstallerWorkflowService
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
             ArchiveCompletion = executionResult.Success && !archivePending ? archiveCompletion : null,
             QueuedStagingEvidenceId = queuedEvidenceId, QueuedStagingRelease = queuedRelease };
+
+        void VerifyPreparedSource()
+        {
+            try { preparedSource?.Lease.Verify(); nativeSource?.Verify(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new GogInstallerPayloadUnavailableException(ex);
+            }
+        }
     }
 
     // A fresh install can reuse provider-verified files, but cannot replace a different retained snapshot.
@@ -573,7 +642,7 @@ public sealed partial class GogInstallerWorkflowService
         GogDownloadedInstallerPackage downloadedPackage,
         Action<string> appendLog,
         StoreDirectoryDeletionHelper.DirectoryIdentity? install,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action? verifySource, LocalInstallerSource? nativeSource)
     {
         string? installerLogPath = null;
         var installerMayHaveChangedPayload = false;
@@ -610,7 +679,10 @@ public sealed partial class GogInstallerWorkflowService
             await VerifyInstallMutationAsync().ConfigureAwait(false);
             Directory.CreateDirectory(request.InstallPath);
             install ??= StoreMutationSafety.CaptureInstallDirectory(request.InstallPath, removeRoot: false);
-            VerifyStaging(downloadedPackage.StagingDirectory, cancellationToken);
+            if (verifySource == null)
+                VerifyStaging(downloadedPackage.StagingDirectory, cancellationToken);
+            else
+                verifySource();
             var staging = StoreDirectoryDeletionHelper.CaptureDirectory(downloadedPackage.StagingDirectory);
 
             void PrepareCleanTarget()
@@ -643,7 +715,8 @@ public sealed partial class GogInstallerWorkflowService
                             request.RequireLinuxPayloadChange,
                             install,
                             VerifyInstallMutationAsync,
-                            () => installerMayHaveChangedPayload = true),
+                            () => installerMayHaveChangedPayload = true,
+                            nativeSource),
                         AppendInstallerLog,
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -716,6 +789,7 @@ public sealed partial class GogInstallerWorkflowService
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            verifySource?.Invoke();
             install.Value.Verify();
             return result.Success
                 ? new GogInstallerWorkflowResult(true, GogInstallerWorkflowFailureStage.None,
@@ -750,6 +824,7 @@ public sealed partial class GogInstallerWorkflowService
 
         async Task VerifyInstallMutationAsync()
         {
+            verifySource?.Invoke();
             if (request.IsInstallDirectoryReferenced != null &&
                 await request.IsInstallDirectoryReferenced(request.InstallPath).ConfigureAwait(false))
                 throw new IOException(SharedDirectoryMessage(request.InstallPath));
