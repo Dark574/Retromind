@@ -549,8 +549,9 @@ public sealed partial class GogArchiveCleanupTests
         {
             var preview = await store.PreviewReviewedCleanupAsync(selection, default);
             var row = Assert.Single(preview.Rows, row => row.CanCheck);
-            var check = await store.CheckCleanupAsync(selection, preview, row);
-            return (await store.RemoveCheckedGenerationAsync(selection, preview, Assert.IsType<GogArchiveManualCleanupProof>(check.ManualProof),
+            var prepared = await store.PrepareCleanupAsync(selection, preview, row, default);
+            using var proof = Assert.IsType<GogArchiveManualCleanupProof>(prepared.ManualProof);
+            return (await store.RemoveCheckedGenerationAsync(selection, preview, proof,
                 () => true, default)).Status == GogArchiveCleanupRun.Finished ? 0 : 1;
         }
         if (reviewed)

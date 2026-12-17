@@ -721,20 +721,23 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             return legacyLayout ? GogHistoricalArchiveFixture.UseVersionsDirectory(Archive, result) : result;
         }
 
-        internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null, string version = "old")
+        internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null, string version = "old",
+            string productId = "11", string title = "Game 11", string folder = "My custom game",
+            string installer = "setup.sh", bool explicitBinding = false)
         {
-            var source = subdirectory == null ? "My custom game" : "My custom game/" + subdirectory;
-            var local = Root.CreateFile("Archive/" + source + "/setup.sh", "original");
-            var assignment = new GogArchiveAssignment("11", "Game 11", "My custom game");
+            var source = subdirectory == null ? folder : folder + "/" + subdirectory;
+            var local = Root.CreateFile("Archive/" + source + "/" + installer, "original");
+            var assignment = new GogArchiveAssignment(productId, title, folder,
+                InstallerSets: explicitBinding ? [new(source, installer)] : default);
             var saved = await Store.SaveAsync(Settings, await Store.LoadAsync(Settings), assignment);
             Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
             var directory = Path.GetDirectoryName(local)!;
             using var dir = new LinuxFileSystemHelper.DirectoryHandle(directory, LinuxFileSystemHelper.ReadEntryIdentity(directory)!.Value);
             var bytes = File.ReadAllBytes(local);
-            var metadata = new GogArchiveFileMetadata(null, "setup.sh", bytes.Length, Convert.ToHexString(MD5.HashData(bytes)));
+            var metadata = new GogArchiveFileMetadata(null, installer, bytes.Length, Convert.ToHexString(MD5.HashData(bytes)));
             var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "fixture-group", version, [metadata]);
-            var package = new GogArchivePackageResult(new("11", "Game 11", null), variant, GogArchiveEvidence.Current,
-                [new("setup.sh", GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile("setup.sh"))],
+            var package = new GogArchivePackageResult(new(productId, title, null), variant, GogArchiveEvidence.Current,
+                [new(installer, GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile(installer))],
                 CheckedAt: DateTimeOffset.UtcNow);
             var adopted = Store.PublishPackage(Settings, saved.Snapshot!, assignment, source, dir.Identity, package,
                 () => true, default);

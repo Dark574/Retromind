@@ -753,6 +753,12 @@ explicitly lists it as its direct predecessor. Previous permission observations 
 approval. Exclusions, deferrals and revocations continue to protect the original. Removal preserves
 the original folder structure and leaves files outside the confirmed installer set alone.
 
+An installation can leave a cleanup journal before an imported installer has been reviewed for manual
+removal. If an earlier manual attempt stopped before removing any files, **Retry cleanup** opens a fresh
+confirmation for the same pair. Retromind verifies both installer sets again before recording a new
+removal intent. The archive overview shows the earlier manual confirmation, a blocked attempt, and
+the recorded removal result separately.
+
 **Check predecessor and replacement** remains available as a separate diagnostic. It grants no
 automatic removal approval. After an interruption, a fresh confirmation and verification may
 resume an identifiable pending step or remove the remaining files. An uncertain outcome protects

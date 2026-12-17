@@ -392,7 +392,7 @@ internal sealed partial class GogArchiveManifestStore
                 }
             }
             catch (GogArchiveVolumeException) { return Result(GogArchiveCleanupStatus.VolumeUnavailable); }
-            catch (Exception ex) when (IsFileError(ex))
+            catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
             {
                 return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
             }
@@ -403,17 +403,32 @@ internal sealed partial class GogArchiveManifestStore
         previous.Origin == GogArchiveReceiptOrigin.Downloaded && replacement.Origin == GogArchiveReceiptOrigin.Downloaded &&
         IsPublishedGenerationPath(previous) && IsPublishedGenerationPath(replacement);
 
-    private static bool IsReviewedOriginalPair(GogArchivePackageReceipt previous, GogArchivePackageReceipt replacement) =>
+    internal static bool IsReviewedOriginalPair(GogArchivePackageReceipt previous, GogArchivePackageReceipt replacement) =>
         previous.Origin == GogArchiveReceiptOrigin.Adopted && (previous.Cleanup?.ReviewedOriginal == true ||
             previous.Files.Concat(replacement.Files).Any(part => !part.RecordedFileIdentity.HasMode));
 
     private static bool IsReviewedPairJournalProtected(GogArchivePackageReceipt previous, GogArchivePackageReceipt replacement,
-        bool reviewedOriginal) =>
-        replacement.HasRemoval || previous.Cleanup is { } journal &&
-        (reviewedOriginal && (!journal.ReviewedOriginal || journal.Block != GogArchiveCleanupBlock.None) ||
+        bool reviewedOriginal)
+    {
+        if (replacement.HasRemoval)
+            return true;
+        if (previous.Cleanup is not { } journal)
+            return false;
+        if (reviewedOriginal && !journal.ReviewedOriginal)
+        {
+            // A completed installation may have created an empty journal. The old approval
+            // path may also have recorded a failed attempt before any removal. Both require
+            // fresh manual confirmation and verification. Other grants and intents stay bound.
+            return journal.Replacement != replacement.GenerationId || journal.OriginalRevision != null ||
+                journal.ImportedConsent != null || !journal.Steps.IsEmpty && !journal.OriginalApproved ||
+                journal.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Missing or
+                    GogArchiveCleanupStepState.Changed or GogArchiveCleanupStepState.Failed));
+        }
+        return reviewedOriginal && journal.Block != GogArchiveCleanupBlock.None ||
             (reviewedOriginal || journal.HasRemoval) && (journal.JobId != journal.Consent ||
                 journal.Replacement != replacement.GenerationId ||
-                journal.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))));
+                journal.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending)));
+    }
 
     private static bool IsReviewableAdoptedReceipt(GogArchivePackageReceipt receipt) =>
         receipt.Origin == GogArchiveReceiptOrigin.Adopted && receipt.Evidence == GogArchiveReceiptEvidence.Provider &&

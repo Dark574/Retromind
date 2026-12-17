@@ -33,9 +33,10 @@ public sealed partial class GogArchiveInventoryViewModel
         SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
     public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true }
         ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
-    public bool CanRemoveReviewedInstaller => SelectedOverviewGeneration is { } row &&
+    public bool CanRemoveReviewedInstaller => SelectedOverviewGeneration is { } row && !CanRetryReviewedRemoval(row.Cleanup) &&
         (row.Cleanup?.RemovalReplacement != null || row.Manual != null || _runCleanup != null && CanApproveRemoval(row.Cleanup));
-    public bool CanRetryCleanup => _runCleanup != null && RetryTarget != null;
+    public bool CanRetryCleanup => CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup) ||
+        _runCleanup != null && RetryTarget != null;
     private string? RetryTarget
     {
         get
@@ -107,6 +108,8 @@ public sealed partial class GogArchiveInventoryViewModel
         var retry = RetryTarget;
         var recorded = row.Cleanup;
         if (remove ? !CanRemoveReviewedInstaller : !CanRetryCleanup) return;
+        var retryReviewed = !remove && CanRetryReviewedRemoval(recorded);
+        remove |= retryReviewed;
 
         var refresh = false;
         IsPackageBusy = true;
@@ -119,7 +122,11 @@ public sealed partial class GogArchiveInventoryViewModel
             if (prepared != null && review == null)
             {
                 if (Current() && SelectedOverviewGeneration?.Key == row.Key)
-                    SetCleanupFeedback(row.Key, DescribeCheck(recorded!, prepared));
+                {
+                    var message = DescribeCheck(recorded!, prepared);
+                    SetCleanupFeedback(row.Key, message);
+                    if (retryReviewed) SetManualCleanupOutcome(ManualSafetyCheckFailed + " · " + message);
+                }
                 refresh = true;
                 return;
             }
@@ -166,13 +173,13 @@ public sealed partial class GogArchiveInventoryViewModel
                     if (result.Status != GogArchiveCleanupRun.Finished)
                     {
                         outcome += " · " + (result.Cancelled ? GogArchiveStrings.Get("Cleanup.Cancelled", "Installer operation cancelled.") :
-                            DescribeCleanupRun(result.Status));
+                            result.Status == GogArchiveCleanupRun.Protected ? ManualSafetyCheckFailed : DescribeCleanupRun(result.Status));
                         if (review != null && !result.Cancelled)
                             outcome += " " + GogArchiveStrings.Get("Cleanup.ConfirmAgain", "Review the current installer details and confirm removal again.");
                     }
+                    SetManualCleanupOutcome(outcome);
                     if (review != null)
                     {
-                        SetManualCleanupOutcome(outcome);
                         SetCleanupFeedback(row.Key, Format("Cleanup.Checked", "{0} read for verification",
                             GogInstallSpaceService.FormatByteSize(result.CheckedBytes)));
                     }
@@ -185,7 +192,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 var approval = recorded?.Previous.Cleanup;
                 var result = await _runCleanup(settings, remove ? null : retry, remove && approval != null
                     ? [new(recorded!.Previous.GenerationId, approval.Replacement, approval.JobId)] : null, ct);
-                if (Current()) SetCleanupFeedback(row.Key, DescribeCleanupRun(result));
+                if (Current())
+                {
+                    var outcome = result == GogArchiveCleanupRun.Protected ? ManualSafetyCheckFailed : DescribeCleanupRun(result);
+                    SetCleanupFeedback(row.Key, outcome);
+                    if (result != GogArchiveCleanupRun.Finished) SetManualCleanupOutcome(outcome);
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -295,14 +307,23 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     private static bool CanApproveRemoval(GogArchiveCleanupRow? row) =>
-        row is { Reason: GogArchiveCleanupReason.AdoptedConsentRequired, Previous.Origin: GogArchiveReceiptOrigin.Adopted,
+        row is { Reason: GogArchiveCleanupReason.AdoptedConsentRequired, Replacement: { } replacement,
+            Previous.Origin: GogArchiveReceiptOrigin.Adopted,
             Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null, ReviewedOriginal: false, ImportedConsent: null } progress } &&
-        progress.Replacement == row.Replacement?.GenerationId;
+        progress.Replacement == replacement.GenerationId && !GogArchiveManifestStore.IsReviewedOriginalPair(row.Previous, replacement);
+
+    private static bool CanRetryReviewedRemoval(GogArchiveCleanupRow? row) =>
+        row is { RemovalReplacement: not null, Previous.Cleanup: { OriginalApproved: true } journal } &&
+        (!journal.Steps.IsEmpty || journal.Block != GogArchiveCleanupBlock.None);
 
     private static bool CanRetryRecorded(GogArchiveCleanupRow? row) =>
-        row is { Reason: GogArchiveCleanupReason.None, Previous.IsFullyRemoved: false } &&
+        row is { Reason: GogArchiveCleanupReason.None, Replacement: { } replacement, Previous.IsFullyRemoved: false } &&
         row.Previous.Cleanup is not ({ OriginalRevision: not null } or { ReviewedOriginal: true }) &&
+        (!GogArchiveManifestStore.IsReviewedOriginalPair(row.Previous, replacement) || row.ImportedConsent != null) &&
         (row.Previous.Cleanup == null || row.Previous.Cleanup.Steps.All(s => s.State != GogArchiveCleanupStepState.Uncertain));
+
+    private static string ManualSafetyCheckFailed =>
+        GogArchiveStrings.Get("Cleanup.ManualSafetyCheckFailed", "Removal was stopped by a safety check.");
 
     private static string DescribeCleanupRun(GogArchiveCleanupRun result) =>
         GogArchiveStrings.Get("Cleanup.Run." + result, result == GogArchiveCleanupRun.Finished ? "Cleanup finished." : result.ToString());

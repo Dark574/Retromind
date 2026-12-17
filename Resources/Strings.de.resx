@@ -4072,6 +4072,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
+  <data name="GogArchive.Cleanup.ManualApproval" xml:space="preserve"><value>Die manuelle Entfernung wurde bestätigt.</value></data>
+  <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Eine Sicherheitsprüfung hat die Entfernung gestoppt.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Auch importierte, gegen GOG verifizierte Installer einbeziehen</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Importierte Original-Installer automatisch entfernen?</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind darf künftig auch ursprünglich von dir hinzugefügte und gegen GOG verifizierte Installer dauerhaft entfernen, sobald eine neuere Version erfolgreich archiviert und geprüft wurde.&#xA;&#xA;Die Einstellung gilt für zukünftige Aktualisierungen dieses Archivs und kann jederzeit deaktiviert werden.</value></data>

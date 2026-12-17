@@ -4070,6 +4070,8 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Cleanup candidates</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Cleanup needs attention</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Cleanup run finished. See the status for this installer set.</value></data>
+  <data name="GogArchive.Cleanup.ManualApproval" xml:space="preserve"><value>Manual removal was confirmed.</value></data>
+  <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Removal was stopped by a safety check.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Also include imported installers verified against GOG</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Automatically remove imported original installers?</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind may permanently remove installers you originally added and verified against GOG once a newer version has been archived and verified.&#xA;&#xA;This setting applies to future updates for this archive and can be turned off at any time.</value></data>

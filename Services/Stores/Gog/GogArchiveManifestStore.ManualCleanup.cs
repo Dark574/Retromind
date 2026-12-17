@@ -326,7 +326,8 @@ internal sealed partial class GogArchiveManifestStore
                 var operation = Guid.NewGuid();
                 var state = new GogArchiveCleanupProgress(operation,
                     candidate.Replacement.GenerationId, operation, !reviewedOriginal && previous.Origin == GogArchiveReceiptOrigin.Adopted,
-                    previous.Cleanup?.Steps ?? [], ReviewedOriginal: reviewedOriginal);
+                    reviewedOriginal && previous.Cleanup?.ReviewedOriginal != true ? [] : previous.Cleanup?.Steps ?? [],
+                    ReviewedOriginal: reviewedOriginal);
                 var pending = reviewedPair ? state.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending) : null;
                 foreach (var file in files.OrderBy(item => pending == null || item.Part.Name != previous.Files[pending.Index].RelativePath)
                     .ThenBy(item => item.Part.Name == candidate.Installer.FileName))
@@ -400,7 +401,8 @@ internal sealed partial class GogArchiveManifestStore
             }
             catch (OperationCanceledException) { return Result(GogArchiveCleanupRun.Protected); }
             catch (GogArchiveVolumeException) { return Result(GogArchiveCleanupRun.VolumeUnavailable); }
-            catch (Exception ex) when (IsFileError(ex)) { return Result(GogArchiveCleanupRun.PersistenceFailed); }
+            catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
+            { return Result(GogArchiveCleanupRun.PersistenceFailed); }
             finally
             {
                 if (interrupt != null && interruptedArchive != null)

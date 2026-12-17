@@ -126,7 +126,7 @@ internal sealed partial class GogArchiveManifestStore
                 var part = checkedReceipt.Files[index];
                 var recorded = part.RecordedFileIdentity;
                 if (source.ObserveFile(part.RelativePath) is not { } actual ||
-                    !SameCleanupStamp(recorded.Stamp with { Mode = recorded.HasMode ? recorded.Stamp.Mode : actual.Mode }, actual, canRebind: false))
+                    !recorded.MatchesArchiveObservation(actual, allowMountChange: false))
                     return GogArchiveModeObservationIssue.MetadataChanged;
                 observations[index] = actual;
                 if (!recorded.HasMode)

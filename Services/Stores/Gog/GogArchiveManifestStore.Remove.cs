@@ -162,6 +162,8 @@ internal sealed partial class GogArchiveManifestStore
                         var expanded = state.ImportedConsent != null;
                         if (expanded && (state.ImportedConsent != row.ImportedConsent || importedDecisions?.IsCurrent(archive) != true))
                             continue;
+                        if (!expanded && IsReviewedOriginalPair(previous, row.Replacement!))
+                            continue;
                         if (chosen != null)
                         {
                             if (expanded || previous.Origin != GogArchiveReceiptOrigin.Adopted || state.OriginalApproved ||
@@ -330,6 +332,11 @@ internal sealed partial class GogArchiveManifestStore
                 ArrayPool<byte>.Shared.Return(buffer);
                 RecordChecks();
             }
+            if (chosen?.Any(approval => !receipts.Any(receipt => receipt.GenerationId == approval.Previous &&
+                    receipt.IsFullyRemoved && receipt.Cleanup is { } journal &&
+                    journal.Replacement == approval.Replacement && journal.JobId == approval.JobId)) == true ||
+                retry != null && receipts.Any(receipt => receipt.GenerationId == retry && !receipt.IsFullyRemoved))
+                return GogArchiveCleanupRun.Protected;
             return GogArchiveCleanupRun.Finished;
 
             void RecordReplacement(HeldCleanupReplacement replacement)
@@ -563,6 +570,8 @@ internal sealed partial class GogArchiveManifestStore
     private static bool SameCleanupEntry(LinuxFileSystemHelper.EntryIdentity expected, LinuxFileSystemHelper.EntryIdentity current,
         bool canRebind) => expected == current || canRebind && expected.Inode == current.Inode && expected.FileType == current.FileType;
 
+    // Both stamps contain a mode. Historical receipt fields use MatchesArchiveObservation
+    // before verification captures the complete current stamp for the removal intent.
     internal static bool SameCleanupStamp(LinuxFileSystemHelper.FileStamp expected, LinuxFileSystemHelper.FileStamp current,
         bool canRebind) => SameCleanupEntry(expected.Identity, current.Identity, canRebind) &&
         expected with { Identity = current.Identity } == current;
