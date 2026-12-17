@@ -57,6 +57,8 @@ internal static class CometProbeProgram
                     return await GogInstallServiceDownloadIntegrityTests.RunPreparedInstallProbeAsync(args[1], args[2]);
                 case "--gog-prepared-family-probe":
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunPreparedFamilyProbeAsync(args[1], args[2]);
+                case "--gog-local-archive-family-probe":
+                    return await ViewModels.DesktopGogQueuedInstallationTests.RunLocalArchiveFamilyProbeAsync(args[1], args[2]);
                 case "--gog-staging-release-probe":
                     return await GogInstallServiceDownloadIntegrityTests.RunStagingReleaseProbeAsync(args[1], args[2]);
                 case "--gog-active-transfer-probe":
@@ -181,7 +183,7 @@ internal static class CometProbeProgram
 
     private static string ShellQuote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
+    internal static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
         ProcessStartInfo startInfo, TimeSpan timeout)
     {
         startInfo.RedirectStandardOutput = true;

@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Install a selected GOG game version with local add-ons from **Game archive**, even while signed out. Resume the local installation from the Download Manager and review any add-ons left unfinished.
 - Opt in to automatic removal of imported GOG installers verified against GOG after a future update has completed and the newer installer has been verified. The Downloads settings separate this permission from ordinary automatic cleanup.
 - Install local Linux and Windows games from **Add media**, choose and test the installed start file, and run local add-ons in an existing game's setup. Direct file use can also copy an explicitly selected set of files and folders into the library.
 - Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.
@@ -50,6 +51,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+- Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
 - Prepare and install GOG games and their installed add-ons together from the Download Manager. Resume partial updates from their confirmed components after a restart, retry individual installers offline and review skipped or cancelled add-ons in the download history.
 - Open **Game archive** in the Download Manager to browse, filter and install GOG and itch.io packages from one list. Download, import and maintenance actions stay available for each provider, and opening the list works offline.
 - Check the local GOG installer archive when you manually search for updates. The local and GOG offer results are shown separately in the Download Manager and saved for the archive overview.

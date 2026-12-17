@@ -50,6 +50,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("recover-source-missing")]
     [InlineData("recover-two-failures")]
     [InlineData("recover-decision")]
+    [InlineData("recover-unknown")]
     public async Task PreparedGogFamilyReusesLocalPackagesAndRunsInANewOfflineProcess(string scenario)
     {
         using var root = new TemporaryDirectory();
@@ -153,7 +154,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var plan = prepared.GogPlan!;
                 var last = plan.Dlcs!.Single(part => part.Product == "503");
                 queue.Save([Assert.Single(existing.Jobs) with { GogPlan = plan.WithComponent(last with
-                { Requires = scenario == "recover-dependent" ? ["502"] : [] }) }]);
+                { Requires = scenario == "recover-dependent" ? ["502"] : scenario == "recover-unknown" ? null : [] }) }]);
             }
             root.CreateFile("fail-" + (scenario == "recover-base" ? FamilyGame : "502"), "");
             if (scenario is "recover-uncertain" or "recover-stop-active")
@@ -187,6 +188,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
             {
                 await RunFamilyChildAsync(root, "recover-saved-decision-crash");
                 scenario = "recover-after-decision";
+            }
+            if (scenario == "recover-unknown")
+            {
+                await RunFamilyChildAsync(root, "recover-unknown-approval-crash");
+                scenario = "recover-unknown-resume";
             }
             await RunFamilyChildAsync(root, scenario);
             if (scenario is "recover-skip" or "recover-abort" or "recover-dependent")
@@ -225,7 +231,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         finally { if (!childProcess.HasExited) { childProcess.Kill(entireProcessTree: true); await childProcess.WaitForExitAsync(); } }
         if (scenario == "recover-initial-save-crash")
             Assert.Equal(72, childProcess.ExitCode);
-        else if (scenario == "recover-saved-decision-crash")
+        else if (scenario is "recover-saved-decision-crash" or "recover-unknown-approval-crash")
             Assert.Equal(73, childProcess.ExitCode);
         else
             Assert.True(childProcess.ExitCode == 0, (await stdout) + (await stderr));
@@ -316,6 +322,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal string? Unavailable { get; set; }
         internal string? Changed { get; set; }
         internal string? LocalProof { get; set; }
+        internal bool LocalArchiveFixture { get; init; }
         internal int Requests;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -335,7 +342,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     id, title, base_product = id != FamilyGame ? new { id = FamilyGame } : null,
                     downloads = new { installers = new[] { new
                     {
-                        id = "linux-english", os = "linux", language = "en", version = "2.0",
+                        id = "linux-english", os = "linux", language = "en",
+                        version = LocalArchiveFixture && Changed != id ? "1.0" : "2.0",
                         files = new[] { new { size = payload.Length, downlink = "https://api.gog.com/link/" + id } }
                     } } }
                 }));
@@ -374,6 +382,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         fi
                     fi
                     if [ -f "${RETROMIND_TEST_GOG_FAILURES:-/dev/null}/fail-{{id}}" ]; then exit 17; fi
+                    {{(LocalArchiveFixture && id == "501" ? """if [ -f "$RETROMIND_TEST_GOG_FAILURES/fail-save-501" ]; then mkdir "$RETROMIND_TEST_GOG_FAILURES/retromind_tree.tmp"; fi""" : "")}}
+                    {{(LocalArchiveFixture ? $"printf '%s\\n' '{id}:{(Changed == id ? "new" : "old")}' >> \"$RETROMIND_TEST_GOG_FAILURES/installer-generations\"" : "")}}
                     {{(id == FamilyGame ? """printf '#!/bin/sh\nexit 0\n' > "$2/start.sh"; chmod +x "$2/start.sh" """ : "")}}
                     exit {{(failInstaller && id == "503" ? "17" : "0")}}
                 fi

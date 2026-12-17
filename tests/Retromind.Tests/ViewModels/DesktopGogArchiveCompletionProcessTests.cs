@@ -185,6 +185,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await desktop.RequestAsync(desktop.CurrentJob, repair: false, viaDownloadManager: true);
         if (boundary is "before-receipt-publish" or "after-receipt-sync")
         {
+            // Staging release can still take an archive lease while the download queue is paused.
+            await desktop.StopQueueAsync();
             var queue = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
             var store = new GogArchiveManifestStore((phase, name) =>
             {
@@ -193,8 +195,9 @@ public sealed partial class DesktopGogQueuedInstallationTests
                      boundary == "after-receipt-sync" && phase == GogArchiveManifestCheckpoint.Synced))
                     Checkpoint();
             });
-            await store.RunCompletionCleanupAsync(settings.Downloads, queue.PendingArchiveJobs!, queue.PendingArchiveInstalls!,
+            var transfer = await store.RunCompletionCleanupAsync(settings.Downloads, queue.PendingArchiveJobs!, queue.PendingArchiveInstalls!,
                 () => true, transferOnly: true);
+            Console.Error.WriteLine($"Completion transfer returned {transfer.Status} before reaching {boundary}.");
         }
         return 2;
 

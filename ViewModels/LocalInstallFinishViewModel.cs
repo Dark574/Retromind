@@ -32,6 +32,7 @@ internal sealed partial class LocalInstallFinishViewModel : ViewModelBase
     public string Browse => Get("ChooseStartFile", "Choose start file…");
     public string Test => Get("TestStart", "Test launch");
     public string StartAfterSaveLabel => Get("StartAfterSave", "Start the game after finishing");
+    public bool CanStartAfterSave { get; init; } = true;
     public string Finish => Get("Finish", "Finish");
     internal Func<LocalStartFile, Task<string?>> TestLaunch { get; }
 

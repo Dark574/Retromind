@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
+using Retromind.Models;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
@@ -35,11 +36,13 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         return WindowsTarget(prefix, Path.GetFullPath(destination), preview: true);
     }
 
-    internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct)
+    internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct,
+        LocalInstallerLease? preparedSource = null, Action<StoreDirectoryDeletionHelper.DirectoryIdentity>? beforeLaunch = null)
     {
         ct.ThrowIfCancellationRequested();
-        using var sourceLease = request.Source.AcquireLease?.Invoke(ct);
-        RequireOutsideSourceArchive(request.Destination);
+        using var acquired = preparedSource == null ? request.Source.AcquireLease?.Invoke(ct) : null;
+        var sourceLease = preparedSource ?? acquired;
+        RequireOutsideSourceArchive(sourceLease?.Root, request.Destination);
         request.Source.Verify();
         if (request.Platform != request.Source.Platform)
             throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
@@ -68,8 +71,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                         startInfo.Environment[key] = value;
 
                 prefix = ResolvePrefix(runner, request.Prefix!, request.Environment);
-                RequireOutsideSourceArchive(prefix.CompatRoot);
-                RequireOutsideSourceArchive(prefix.ResolvedWindowsPrefix!);
+                RequireOutsideSourceArchive(sourceLease?.Root, prefix.CompatRoot);
+                RequireOutsideSourceArchive(sourceLease?.Root, prefix.ResolvedWindowsPrefix!);
                 if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot))
                     throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
                 target = PrepareTarget(request);
@@ -100,7 +103,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             else
             {
                 target = PrepareTarget(request);
-                (startInfo.FileName, temporary) = await NativeExecutableAsync(source, startInfo, ct).ConfigureAwait(false);
+                (startInfo.FileName, temporary) = await NativeExecutableAsync(source, startInfo, sourceLease != null, ct).ConfigureAwait(false);
             }
 
             foreach (var argument in LaunchCommandLineHelper.SplitArguments(request.Arguments))
@@ -114,6 +117,9 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             if (prefix != null && !WinePrefixService.StillSelectsSameTree(prefix))
                 throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
 
+            beforeLaunch?.Invoke(target);
+            target.Verify();
+            sourceLease?.Verify();
             var result = await _process.ExecuteAsync(startInfo, log, ct, windowsCancellation).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (!result.Started || result.ExitCode != 0 || result.HasRuntimeCrashError)
@@ -132,12 +138,32 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                 temporary.Dispose();
         }
 
-        void RequireOutsideSourceArchive(string path)
+    }
+
+    internal void ValidateArchiveDestination(LocalInstallRequest request, string archiveRoot)
+    {
+        RequireOutsideSourceArchive(archiveRoot, request.Destination);
+        if (StoreInstallPathSafety.IsDangerousInstallPath(request.Destination) ||
+            GogInstallDirectorySafety.ContainsSymbolicLinkInPath(request.Destination))
+            throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
+        if (request.Runner is { } runner)
         {
-            if (sourceLease != null && (StoreMutationSafety.Contains(sourceLease.Root, path) ||
-                StoreMutationSafety.Contains(path, sourceLease.Root)))
-                throw new IOException(Get("ArchiveUnsafeTarget", "Choose an installation directory and prefix outside the source archive."));
+            if (ResolveTool(runner.Executable) == null || runner.Runtime == WinePrefixRuntime.Umu &&
+                RunnerVersionPathHelper.ResolveExecutablePath(RunnerVersionKind.Proton, runner.ProtonPath) == null)
+                throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));
+            var prefix = ResolvePrefix(runner, request.Prefix, request.Environment);
+            RequireOutsideSourceArchive(archiveRoot, prefix.CompatRoot);
+            RequireOutsideSourceArchive(archiveRoot, prefix.ResolvedWindowsPrefix!);
+            if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot) ||
+                WindowsTarget(prefix, request.Destination, preview: true) != request.ExpectedWindowsTarget)
+                throw new IOException(Get("MappingChanged", "The drive mapping changed. Reopen the setup to confirm the new Windows path."));
         }
+    }
+
+    private static void RequireOutsideSourceArchive(string? root, string path)
+    {
+        if (root != null && (StoreMutationSafety.Contains(root, path) || StoreMutationSafety.Contains(path, root)))
+            throw new IOException(Get("ArchiveUnsafeTarget", "Choose an installation directory and prefix outside the source archive."));
     }
 
     internal static IReadOnlyList<ItchLaunchTarget> FindLaunchTargets(string destination, LocalInstallPlatform platform,
@@ -253,11 +279,17 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0 ? path : null;
     }
 
+    internal static bool CanRunArchiveEntry(LocalInstallerSource source) =>
+        source.Platform == LocalInstallPlatform.Windows ||
+        (source.Interpreter == null ? HasExecuteBit(source) : ResolveTool(source.Interpreter) != null);
+
+    private static bool HasExecuteBit(LocalInstallerSource source) =>
+        (source.Stamp.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+
     private static async Task<(string Executable, TemporaryInstaller? Temporary)> NativeExecutableAsync(LocalInstallerSource source,
-        ProcessStartInfo startInfo, CancellationToken ct)
+        ProcessStartInfo startInfo, bool archived, CancellationToken ct)
     {
-        if (!source.NeedsShell && (source.AcquireLease == null || source.Interpreter == null) &&
-            (source.Stamp.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+        if (!source.NeedsShell && (!archived || source.Interpreter == null) && HasExecuteBit(source))
             return (source.Path, null);
         if (source.Interpreter is { } interpreter && Path.IsPathFullyQualified(interpreter))
         {
@@ -266,7 +298,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             startInfo.ArgumentList.Add(source.Path);
             return (interpreter, null);
         }
-        if (source.AcquireLease != null)
+        if (archived)
             throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
 
         var temp = StoreDirectoryDeletionHelper.CaptureDirectory(Directory.CreateTempSubdirectory("retromind-local-installer-").FullName);

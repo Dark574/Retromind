@@ -18,6 +18,31 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
     private static bool IsHash(string? value) =>
         value is { Length: 64 } && System.Linq.Enumerable.All(value, Uri.IsHexDigit);
 
+    internal static InstalledGameVersion? ReadLocalArchive(MediaItem item)
+    {
+        var fields = item.CustomFields;
+        if (fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct) is not { } identity ||
+            !identity.StartsWith("gog:", StringComparison.Ordinal) || !GogInstallService.IsArchiveProductId(identity[4..]) ||
+            fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveInstallReceipt)?.Split(':') is not [var token, var revision, var platform] ||
+            platform is not ("linux" or "windows") ||
+            (fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ??
+                fields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory)) is not { } path)
+            return null;
+        var receipt = new StoreInstallationReceipt(token, revision, Hash(path));
+        return receipt.IsValid ? new(item.Id, DownloadStore.Gog, identity[4..], revision, platform,
+            CanMatchUpdateRevision: false, Receipt: receipt) : null;
+    }
+
+    internal static InstalledGameVersion? ReadLocalArchiveDlc(MediaItem item, GogDlcInstallationState dlc)
+    {
+        if (ReadLocalArchive(item) is not { Receipt: { } main } installed || dlc.Incomplete || dlc.Platform != installed.Platform ||
+            dlc.InstallationReceipt == null || dlc.InstalledLocalRevision == null)
+            return null;
+        var receipt = new StoreInstallationReceipt(dlc.InstallationReceipt, dlc.InstalledLocalRevision, main.PathHash);
+        return receipt.IsValid ? new(item.Id, DownloadStore.Gog, dlc.ProductId, dlc.InstalledLocalRevision, dlc.Platform,
+            CanMatchUpdateRevision: false, Receipt: receipt) : null;
+    }
+
     internal static InstalledGameVersion? ReadDlc(MediaItem item, GogDlcInstallationState dlc)
     {
         var path = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);

@@ -12,6 +12,9 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopGogWorkflow
 {
+    internal Task<bool> IsArchiveInstallTargetSharedAsync(string path, MediaItem item) =>
+        IsInstallDirectoryUsedByAnotherItemAsync(path, item);
+
     internal bool CanReinstallGogMedia(MediaItem? item)
     {
         if (IsLaunchInProgress || item == null)

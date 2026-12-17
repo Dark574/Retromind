@@ -8,6 +8,8 @@ public static class CustomFieldKeyHelper
     private const string InternalStorePrefix = "Store.";
     internal const string LocalInstallDirectory = "Local.InstallDirectory";
     internal const string LocalArchiveProduct = "Local.ArchiveProduct";
+    internal const string LocalArchiveInstallReceipt = "Local.ArchiveInstallReceipt";
+    internal const string LocalArchiveVersion = "Local.ArchiveVersion";
 
     public const string StoreProviderId = InternalStorePrefix + "ProviderId";
     public const string StoreGameId = InternalStorePrefix + "GameId";
@@ -42,6 +44,8 @@ public static class CustomFieldKeyHelper
         return !string.IsNullOrWhiteSpace(key) &&
                (key.Trim().StartsWith(InternalStorePrefix, StringComparison.OrdinalIgnoreCase) ||
                 key.Trim().Equals(LocalInstallDirectory, StringComparison.OrdinalIgnoreCase) ||
-                key.Trim().Equals(LocalArchiveProduct, StringComparison.OrdinalIgnoreCase));
+                key.Trim().Equals(LocalArchiveProduct, StringComparison.OrdinalIgnoreCase) ||
+                key.Trim().Equals(LocalArchiveInstallReceipt, StringComparison.OrdinalIgnoreCase) ||
+                key.Trim().Equals(LocalArchiveVersion, StringComparison.OrdinalIgnoreCase));
     }
 }

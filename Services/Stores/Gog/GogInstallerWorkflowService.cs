@@ -949,7 +949,7 @@ public sealed partial class GogInstallerWorkflowService
         Strings.ResourceManager.GetString("Gog.Uninstall.SharedInstallDirectoryFormat", Strings.Culture)
             ?? "The game folder is also used by another library item and will not be modified:\n{0}", path);
 
-    private static bool TryPrepareCleanInstallDirectory(
+    internal static bool TryPrepareCleanInstallDirectory(
         MediaItem item,
         StoreDirectoryDeletionHelper.DirectoryIdentity root,
         StoreDirectoryDeletionHelper.DirectoryIdentity staging,

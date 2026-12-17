@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,7 +14,16 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed record GogArchiveLocalInstaller(LocalInstallerSource Source, string ProductId, string? BaseProductId,
-    string Title, string Version, string? Language, bool ContentConfirmed, bool ProviderMatched);
+    string Title, string Version, string? Language, bool ContentConfirmed, bool ProviderMatched)
+{
+    internal GogArchiveInstallSelection? Family { get; init; }
+}
+
+internal sealed record GogArchiveInstallSelection(DownloadSettings Settings, GogArchivePackageReceipt Main,
+    IReadOnlyList<GogArchiveLocalDlc> Dlcs);
+
+internal sealed record GogArchiveLocalDlc(string Product, string Title, IReadOnlyList<GogArchiveLocalVariant> Variants);
+internal sealed record GogArchiveLocalVariant(GogArchivePackageReceipt Receipt, string Version, bool Available);
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -48,7 +58,8 @@ internal sealed partial class GogArchiveManifestStore
     }, ct);
 
     private ArchiveInstallerLease ReadSource(DownloadSettings selection, GogArchivePackageReceipt selected, CancellationToken ct,
-        GogArchiveCheckBinding? expectedBinding = null, IReadOnlyDictionary<string, FileStamp>? expectedParts = null)
+        GogArchiveCheckBinding? expectedBinding = null, IReadOnlyDictionary<string, FileStamp>? expectedParts = null,
+        GogArchiveManifestSnapshot? pinnedManifest = null, FileStamp? pinnedManifestStamp = null)
     {
         ct.ThrowIfCancellationRequested();
         var archive = Open(selection);
@@ -59,12 +70,14 @@ internal sealed partial class GogArchiveManifestStore
             lease = archive.TryExistingLease(exclusive: false, out _) ??
                 throw new IOException(GogArchiveStrings.Get("LocalInstall.Busy", "The archive is busy or unavailable. Try again when archive operations have finished."));
             var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
-            var manifest = Read(archive, verifyDirectories: false);
+            var manifest = pinnedManifest ?? Read(archive, verifyDirectories: false);
             using var receiptDirectory = archive.OpenDirectory(selected.Assignment.RelativePath);
             var receiptStamp = receiptDirectory?.ObserveFile(selected.FileName);
             var receipt = FindReceipt(archive, selected.Assignment.RelativePath, selected.FileName);
-            if (manifestStamp == null || receiptStamp == null || receipt == null || receipt.HasRemoval ||
+            if (manifestStamp == null || pinnedManifest != null && manifestStamp != pinnedManifestStamp ||
+                receiptStamp == null || receipt == null || receipt.HasRemoval ||
                 CheckReceiptKey(receipt) != CheckReceiptKey(selected) ||
+                pinnedManifest != null && LocalInstallBinding(receipt) != LocalInstallBinding(selected) ||
                 manifest.Assignments.FirstOrDefault(item => SameBinding(item, receipt.Assignment)) is not { } assignment ||
                 !IncludesInstaller(manifest.Assignments, assignment, receipt.SourceDirectory,
                     receipt.Files.Select(part => part.RelativePath)))
@@ -118,6 +131,101 @@ internal sealed partial class GogArchiveManifestStore
         }
     }
 
+    internal static GogPreparedInstallComponent CaptureLocalArchiveComponent(GogArchivePackageReceipt receipt, string title,
+        string version) => new(receipt.Assignment.ProductId, GogInstallerArchive.GetPlatformName(receipt.Platform),
+        receipt.PackageRevision, receipt.PayloadRevision,
+        Archive: new(receipt.ArchiveId, receipt.GenerationId, LocalInstallBinding(receipt), receipt.SourceDirectory),
+        Parent: receipt.Assignment.BaseProductId, Title: new string(title.Where(ch => !char.IsControl(ch)).Take(160).ToArray()),
+        ArchiveVersion: new string(version.Where(ch => !char.IsControl(ch)).Take(256).ToArray()),
+        ArchiveBytes: receipt.Files.Sum(part => part.Size));
+
+    private static string LocalInstallBinding(GogArchivePackageReceipt receipt) => CheckKey(new
+    {
+        Source = CheckReceiptKey(receipt), receipt.Assignment.RelativePath, receipt.Platform, receipt.Language, receipt.GroupId,
+        receipt.PackageRevision, receipt.PayloadRevision, receipt.Evidence, receipt.VersionLabel
+    });
+
+    internal static GogInstallerPackage LocalArchivePackage(GogArchivePackageReceipt receipt) => PackageFromPreparedReceipt(receipt);
+
+    internal async Task<LocalArchiveInstallSources> OpenLocalArchiveFamilyAsync(DownloadSettings selection,
+        GogPreparedInstallPlan plan, IReadOnlyList<GogPreparedInstallComponent> parts, CancellationToken ct)
+    {
+        using var archive = Open(selection);
+        using var gate = archive.TryExistingLease(exclusive: false, out _) ?? throw SourceChanged();
+        var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+        var manifest = Read(archive, verifyDirectories: false);
+        var assignments = manifest.Assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+        var result = new LocalArchiveInstallSources();
+        var verified = new Dictionary<(string Path, FileStamp Stamp), string>();
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            var main = Resolve(plan.Base);
+            foreach (var part in parts)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var receipt = part.Product == plan.Base.Product ? main : Resolve(part);
+                    if (part != plan.Base && GogArchiveDlcChoice.Classify(main, receipt, available: true, preparedTogether: false)
+                        != GogArchiveDlcStatus.Unknown)
+                        throw SourceChanged();
+                    var entry = LocalInstallEntry(receipt) ?? throw SourceChanged();
+                    var lease = ReadSource(selection, receipt, ct, pinnedManifest: manifest, pinnedManifestStamp: stamp);
+                    try
+                    {
+                        if (!lease.ContentConfirmed)
+                            foreach (var file in receipt.Files)
+                            {
+                                var key = (Path.Combine(lease.Root, receipt.SourceDirectory, file.RelativePath), lease.Parts[file.RelativePath]);
+                                if (!verified.TryGetValue(key, out var sha256))
+                                {
+                                    sha256 = await lease.ReadDigestAsync(file.RelativePath, buffer, ct).ConfigureAwait(false);
+                                    verified.Add(key, sha256);
+                                }
+                                if (sha256 != file.Sha256.ToUpperInvariant())
+                                    throw SourceChanged();
+                            }
+                        var installer = LocalInstallerSource.Inspect(Path.Combine(lease.Root, receipt.SourceDirectory, entry));
+                        if (installer == null || !LocalGameInstaller.CanRunArchiveEntry(installer) || installer.Stamp != lease.Parts[entry] ||
+                            (installer.Platform == LocalInstallPlatform.Windows) != (receipt.Platform == GogInstallPlatform.Windows))
+                            throw SourceChanged();
+                        lease.Verify();
+                        result.Add(part.Product, receipt, installer, lease);
+                    }
+                    catch
+                    {
+                        lease.Dispose();
+                        throw;
+                    }
+                }
+                catch (Exception ex) when (IsFileError(ex))
+                {
+                    throw new GogLocalArchiveSourceException(part.Product, ex);
+                }
+            }
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+
+        GogArchivePackageReceipt Resolve(GogPreparedInstallComponent part)
+        {
+            if (part.Archive is not { } expected || expected.Archive != archive.Id ||
+                !assignments.TryGetValue(part.Product, out var assignment) ||
+                FindReceipt(archive, assignment.RelativePath, GogArchivePackageReceipt.Prefix + expected.Generation + ".json") is not { } receipt ||
+                receipt.SourceDirectory != expected.Directory || LocalInstallBinding(receipt) != expected.Binding ||
+                receipt.Assignment.BaseProductId != part.Parent || receipt.PayloadRevision != part.Payload ||
+                receipt.PackageRevision != part.Revision || GogInstallerArchive.GetPlatformName(receipt.Platform) != part.Platform)
+                throw new GogLocalArchiveSourceException(part.Product, SourceChanged());
+            return receipt;
+        }
+    }
+
     private static IOException SourceChanged() => new(GogArchiveStrings.Get("LocalInstall.Changed",
         "The selected installer is incomplete or has changed. Check it in the archive and select it again."));
 
@@ -130,6 +238,16 @@ internal sealed partial class GogArchiveManifestStore
         internal GogArchiveCheckBinding Binding => binding;
         internal IReadOnlyDictionary<string, FileStamp> Parts => parts;
         internal bool ContentConfirmed => confirmed;
+
+        internal async Task<string> ReadDigestAsync(string name, byte[] buffer, CancellationToken ct)
+        {
+            var expected = parts[name];
+            using var stream = source.OpenRegularFile(name, FileMode.Open, FileAccess.Read, expected.Identity, out _);
+            if (source.ObserveOpenedFile(stream) != expected)
+                throw SourceChanged();
+            var digest = await ReadFileDigestsAsync(stream, expected.Size, buffer, _ => { }, ct, includeMd5: false).ConfigureAwait(false);
+            return digest != null && source.ObserveOpenedFile(stream) == expected ? digest.Value.Sha256 : throw SourceChanged();
+        }
 
         internal override void Verify()
         {
@@ -148,5 +266,33 @@ internal sealed partial class GogArchiveManifestStore
             lease.Dispose();
             archive.Dispose();
         }
+    }
+}
+
+internal sealed class GogLocalArchiveSourceException(string product, Exception inner) : IOException(inner.Message, inner)
+{
+    internal string Product { get; } = product;
+}
+
+internal sealed class LocalArchiveInstallSources : IDisposable
+{
+    private readonly Dictionary<string, (GogArchivePackageReceipt Receipt, LocalInstallerSource Source, LocalInstallerLease Lease)> _sources = new();
+
+    internal void Add(string id, GogArchivePackageReceipt receipt, LocalInstallerSource source, LocalInstallerLease lease) =>
+        _sources.Add(id, (receipt, source, lease));
+
+    internal (GogArchivePackageReceipt Receipt, LocalInstallerSource Source, LocalInstallerLease Lease) this[string id] => _sources[id];
+
+    internal void Verify()
+    {
+        foreach (var (id, value) in _sources)
+            try { value.Lease.Verify(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new GogLocalArchiveSourceException(id, ex); }
+    }
+
+    public void Dispose()
+    {
+        foreach (var value in _sources.Values)
+            value.Lease.Dispose();
     }
 }

@@ -6,7 +6,7 @@
         Title="{Binding WindowTitle}" Width="650" Height="525" MinWidth="450" MinHeight="360"
         WindowStartupLocation="CenterOwner">
     <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="12">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="8" Margin="0,0,6,0">
                 <TextBlock Text="{Binding FileLabel}" />
                 <TextBox Text="{Binding SourceFile}" IsReadOnly="True" ToolTip.Tip="{Binding SourceFile}" />
@@ -60,6 +60,30 @@
                     </StackPanel>
                 </StackPanel>
                 <TextBlock Text="{Binding InstallerHint}" IsVisible="{Binding IsInstalling}" TextWrapping="Wrap" Opacity="0.8" />
+                <Panel IsVisible="{Binding ArchiveDlcs, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+                    <StackPanel DataContext="{Binding ArchiveDlcs}" Spacing="6">
+                        <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="4">
+                            <Button Content="{Binding SelectLabel}" Command="{Binding SelectCompatible}" />
+                            <Button Content="{Binding ClearLabel}" Command="{Binding Clear}" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="3" Margin="0,3,0,6">
+                                        <CheckBox Content="{Binding Title}" IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}" />
+                                        <ComboBox ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding Title}"
+                                                  HorizontalAlignment="Stretch" />
+                                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Opacity="0.8" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                        <CheckBox Content="{Binding CleanLabel}" IsChecked="{Binding Clean}" IsVisible="{Binding CanClean}" />
+                    </StackPanel>
+                </Panel>
                 <Expander Header="{Binding AdvancedLabel}" IsVisible="{Binding IsInstalling}" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsNew}">

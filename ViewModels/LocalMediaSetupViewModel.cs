@@ -150,6 +150,8 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
         }
     }
 
+    public ArchiveDlcSelectionViewModel? ArchiveDlcs { get; internal set; }
+
     private static bool IsInstalledRunner(LocalInstallRunner? runner) =>
         runner != null && LocalGameInstaller.ResolveTool(runner.Executable) != null &&
         (runner.Runtime != WinePrefixRuntime.Umu ||
@@ -179,6 +181,12 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
         if (windows && string.IsNullOrWhiteSpace(WindowsTarget))
             throw new IOException(Get("MappingUnavailable", "No usable Windows drive mapping reaches the selected directory."));
 
+        return new(InstallerSource, Platform.Platform, Destination.Trim(), Arguments, WorkingDirectory.Trim(),
+            windows ? Runner : null, windows ? Prefix : null, windows ? WindowsTarget : null, GetInstallEnvironment(windows), IsAdditional);
+    }
+
+    internal IReadOnlyDictionary<string, string> GetInstallEnvironment(bool windows)
+    {
         var environment = _existingEnvironment?.ToDictionary(StringComparer.Ordinal) ?? new Dictionary<string, string>();
         if (windows && !IsAdditional && Runner!.ProfileId != null && Category is { } category &&
             EnvironmentForRunner?.Invoke(Runner, category.Node) is { } overrides)
@@ -187,8 +195,7 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
                 if (key is not ("WINEPREFIX" or "STEAM_COMPAT_DATA_PATH"))
                     environment[key] = value;
 
-        return new(InstallerSource, Platform.Platform, Destination.Trim(), Arguments, WorkingDirectory.Trim(),
-            windows ? Runner : null, windows ? Prefix : null, windows ? WindowsTarget : null, environment, IsAdditional);
+        return environment;
     }
 
     internal Func<LocalInstallRunner, MediaNode, IReadOnlyDictionary<string, string>>? EnvironmentForRunner { get; set; }

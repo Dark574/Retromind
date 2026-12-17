@@ -122,6 +122,16 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await Decide(GogInstallDecision.Skip);
             throw new InvalidOperationException("The child should end during the durable queue checkpoint.");
         }
+        if (scenario == "recover-unknown-approval-crash")
+        {
+            var skipped = await Decide(GogInstallDecision.Skip);
+            Assert.Equal(DownloadReason.GogDependencyBlocked, skipped.Reason);
+            Assert.False(desktop.CanDecideRecovery(GogInstallDecision.Continue));
+            Assert.True(desktop.CanDecideRecovery(GogInstallDecision.AcceptUnknown));
+            savingDecision = true;
+            await Decide(GogInstallDecision.AcceptUnknown);
+            throw new InvalidOperationException("The child should end after persisting the grouped decision.");
+        }
         if (online)
         {
             var result = await Decide(GogInstallDecision.Redownload);
@@ -219,6 +229,15 @@ public sealed partial class DesktopGogQueuedInstallationTests
             {
                 Assert.Equal(GogInstallComponentState.Skipped, before.GogPlan.Dlcs!.Single(part => part.Product == "502").State);
                 Assert.Equal(["123", "501", "502"], File.ReadAllLines(calls));
+                Assert.Equal(DownloadReason.GogInstallationLimited, (await Decide(GogInstallDecision.Continue)).Reason);
+                Assert.Equal(["123", "501", "502", "503"], File.ReadAllLines(calls));
+                break;
+            }
+            case "recover-unknown-resume":
+            {
+                Assert.NotNull(before.GogPlan.DependencyApproval);
+                Assert.False(desktop.CanDecideRecovery(GogInstallDecision.AcceptUnknown));
+                Assert.Contains(before.GogPlan.ExecutionOrder(), part => part.Product == "503");
                 Assert.Equal(DownloadReason.GogInstallationLimited, (await Decide(GogInstallDecision.Continue)).Reason);
                 Assert.Equal(["123", "501", "502", "503"], File.ReadAllLines(calls));
                 break;

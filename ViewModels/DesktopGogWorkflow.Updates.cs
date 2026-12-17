@@ -271,12 +271,14 @@ internal sealed partial class DesktopGogWorkflow
         return true;
     }
 
-    private void UpdateInstalledGogFingerprint(MediaItem item, GogInstallerPackage package, bool checkedCurrentOffer = true)
+    internal void UpdateInstalledGogFingerprint(MediaItem item, GogInstallerPackage package, bool checkedCurrentOffer = true)
     {
         var version = GogInstallerFingerprint.NormalizeVersion(package.Version);
         var signature = GogInstallerFingerprint.BuildSignature(package);
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
+        fields.Remove(CustomFieldKeyHelper.LocalArchiveInstallReceipt);
+        fields.Remove(CustomFieldKeyHelper.LocalArchiveVersion);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledVersion, version);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledInstallerSignature, signature);
         if (providerVerified)

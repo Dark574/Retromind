@@ -112,6 +112,7 @@
             </Expander>
             <WrapPanel ItemSpacing="8" LineSpacing="6">
                 <Button Content="{Binding GogContinueLabel}" Command="{Binding GogContinue}" IsVisible="{Binding ShowGogContinue}" />
+                <Button Content="{Binding GogAcceptUnknownLabel}" Command="{Binding GogAcceptUnknown}" IsVisible="{Binding ShowGogAcceptUnknown}" />
                 <Button Content="{Binding GogLocalRetryLabel}" Command="{Binding GogLocalRetry}" IsVisible="{Binding ShowGogLocalRetry}" />
                 <Button Content="{Binding GogRedownloadLabel}" Command="{Binding GogRedownload}" IsVisible="{Binding ShowGogRedownload}" />
                 <Button Content="{Binding GogSkipLabel}" Command="{Binding GogSkip}" IsVisible="{Binding ShowGogSkip}" />

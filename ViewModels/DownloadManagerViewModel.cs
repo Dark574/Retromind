@@ -158,7 +158,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
     public IAsyncRelayCommand Remove { get; }
 
     private bool CanRetry() => !QueueUnavailable && Selected is { } selected &&
-        selected.Job.GogPlan is not { Version: 2, HasStarted: true } && MayChange(selected.Job, DownloadAction.Retry) &&
+        selected.Job.GogPlan?.Local == null && selected.Job.GogPlan is not { Version: 2, HasStarted: true } && MayChange(selected.Job, DownloadAction.Retry) &&
         (selected.Job.State is DownloadState.Failed or DownloadState.WaitingForSpace or DownloadState.WaitingForGame ||
             selected.Job is { State: DownloadState.InstallationPending, Reason: DownloadReason.GogPreparedScopeChanged } ||
             selected.Job is { Store: DownloadStore.Itch, State: DownloadState.Cancelled } ||
@@ -226,7 +226,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                   allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
-        (action != DownloadAction.Repair || job.GogPlan is not { Version: 2, HasStarted: true }) &&
+        (action != DownloadAction.Repair || job.GogPlan is not { Version: 2, HasStarted: true } && job.GogPlan?.Local == null) &&
         (!job.ItchCommitStarted || action is not (DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)) &&
         (_manager.GetFinishingInterruption(job.Id) is not { } interruption ||
          interruption == DownloadState.Paused && action == DownloadAction.Cancel);
@@ -333,6 +333,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             Job = job;
             Title = job.ArchiveDownload is { } archive ? $"{archive.Product.Title} · {archive.Language}" :
+                job.GogPlan is { Local: not null, Base.Title: { } localTitle } ? localTitle :
                 job.Itch?.Archive?.Only == true ? job.Itch.Archive.Title : title;
             _progress = progress;
         }
@@ -359,7 +360,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
-        public string Kind => Job.Itch?.Archive is { } archive
+        public string Kind => Job.GogPlan?.Local != null ? T("Downloads.Gog.ArchiveInstall", "Local archive installation")
+            : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
                 : archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
                 (Job.Platform == "windows" ? " · Windows" : " · Linux")
@@ -373,6 +375,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 : T("Downloads.Update", "Update");
         public string Status => Job switch
         {
+            { State: DownloadState.Downloading, GogPlan.Local: not null } =>
+                T("Downloads.Gog.ArchiveChecking", "Checking local installers"),
             { State: DownloadState.Completed, Reason: DownloadReason.GogInstallationLimited } =>
                 T("Downloads.Gog.Limited", "Completed with exceptions"),
             { Reason: DownloadReason.GogInstallationUncertain } =>
@@ -427,8 +431,10 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
+                if (Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable })
+                    return T("Downloads.Gog.ArchiveSource", "The selected archive source is missing or has changed.");
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
-                if (Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
+                if (Job.GogPlan?.Local == null && Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
                     or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed
                     or DownloadReason.GogArchiveReadOnly or DownloadReason.GogArchiveIoError)
@@ -472,10 +478,14 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             }
         }
 
-        public string? CurrentComponent => Job.State == DownloadState.Downloading && _progress.GogComponent is { } title
-            ? string.Format(CultureInfo.CurrentCulture, _progress.Total.HasValue || _progress.Bytes > 0
+        public string? CurrentComponent => _progress.GogComponent is not { } title ? null : Job.State switch
+        {
+            DownloadState.Installing when Job.GogPlan?.Local != null => string.Format(CultureInfo.CurrentCulture,
+                T("Downloads.Gog.ArchiveComponentInstalling", "Installing {0}"), title),
+            DownloadState.Downloading => string.Format(CultureInfo.CurrentCulture, _progress.Total.HasValue || _progress.Bytes > 0
                 ? T("Downloads.Gog.ComponentDownload", "Downloading {0}")
-                : T("Downloads.Gog.ComponentChecking", "Checking the installer for {0}"), title)
-            : null;
+                : T("Downloads.Gog.ComponentChecking", "Checking the installer for {0}"), title),
+            _ => null
+        };
     }
 }

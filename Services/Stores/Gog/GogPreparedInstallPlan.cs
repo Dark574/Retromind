@@ -11,7 +11,7 @@ internal enum GogInstallComponentState { Ready, Started, Applied, Failed, Skippe
 
 internal enum GogInstallProblem { None, Installer, Source, Storage, Prerequisite, UnverifiedDependency, UserSkipped, NoLongerRequired }
 
-internal enum GogInstallDecision { None, Continue, Retry, Redownload, Skip, Save, Abandon, ReleaseBlocked }
+internal enum GogInstallDecision { None, Continue, Retry, Redownload, Skip, Save, Abandon, ReleaseBlocked, AcceptUnknown }
 
 internal sealed record GogPreparedInstallPlan(
     [property: JsonPropertyName("v")] int Version,
@@ -24,20 +24,27 @@ internal sealed record GogPreparedInstallPlan(
     [property: JsonPropertyName("keep"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? KeepArchive = null,
     [property: JsonPropertyName("action"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     GogInstallDecision Decision = GogInstallDecision.None,
-    [property: JsonPropertyName("stop"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool StopAfterCurrent = false)
+    [property: JsonPropertyName("stop"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool StopAfterCurrent = false,
+    [property: JsonPropertyName("dependencyApproval"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? DependencyApproval = null,
+    [property: JsonPropertyName("local"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchiveInstallTarget? Local = null)
 {
     internal bool IsValidFor(DownloadJob job) =>
         Version is 1 or 2 && job is { Store: DownloadStore.Gog, ArchiveDownload: null } &&
         Base?.IsValid == true && Base.Product == job.StoreGameId && Base.Platform == job.Platform &&
         Base.State is not (GogInstallComponentState.Skipped or GogInstallComponentState.Pending or GogInstallComponentState.Retained) &&
         Base.Revision == job.Revision && Base.Payload == job.PayloadRevision &&
-        Enum.IsDefined(Decision) && Decision is not (GogInstallDecision.Skip or GogInstallDecision.Abandon or GogInstallDecision.ReleaseBlocked) &&
+        Enum.IsDefined(Decision) && Decision is not (GogInstallDecision.Skip or GogInstallDecision.Abandon or
+            GogInstallDecision.ReleaseBlocked or GogInstallDecision.AcceptUnknown) &&
+        (DependencyApproval == null || Version == 2 && GogArchiveInstallCompletion.IsDigest(DependencyApproval)) &&
         (Version == 1 ? Scope == null && Target == null && Clean == null :
-            Dlcs is { Length: > 0 } && GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target)) &&
+            Dlcs != null && (Dlcs.Length > 0 || Local != null) && GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target)) &&
         (Dlcs == null || Dlcs.Length <= 256 && Dlcs.All(part => part?.IsValid == true &&
             part.Product != Base.Product && part.Platform == Base.Platform && (Version == 1 || part.Parent == Base.Product) &&
             (part.Requires == null || part.Requires.All(id => Dlcs.Any(requirement => requirement?.Product == id)))) &&
-            Dlcs.Select(part => part.Product).Distinct(StringComparer.Ordinal).Count() == Dlcs.Length);
+            Dlcs.Select(part => part.Product).Distinct(StringComparer.Ordinal).Count() == Dlcs.Length) &&
+        (Local == null || Version == 2 && Local.IsValidFor(job, this));
 
     internal bool AppliesToBaseOnly => Dlcs is null or { Length: 0 };
     internal IEnumerable<GogPreparedInstallComponent> Components => (Dlcs ?? []).Prepend(Base);
@@ -56,13 +63,36 @@ internal sealed record GogPreparedInstallPlan(
         GogInstallComponentState.Started or GogInstallComponentState.Applied or GogInstallComponentState.Failed or
         GogInstallComponentState.AppliedPendingSave or GogInstallComponentState.Uncertain or GogInstallComponentState.Skipped);
 
-    internal GogInstallProblem DependencyProblem(GogPreparedInstallComponent part)
+    internal GogInstallProblem DependencyProblem(GogPreparedInstallComponent part) =>
+        DependencyProblem(part, UnknownDependenciesBlock());
+
+    private GogInstallProblem DependencyProblem(GogPreparedInstallComponent part, bool unknownDependenciesBlock)
     {
         if (part.Requires?.Any(id => Dlcs?.SingleOrDefault(requirement => requirement.Product == id)?.IsSatisfied != true) == true)
             return GogInstallProblem.Prerequisite;
-        if (part.Requires == null && Dlcs?.Any(other => other.State == GogInstallComponentState.Skipped) == true)
+        if (part.Requires == null && unknownDependenciesBlock)
             return GogInstallProblem.UnverifiedDependency;
         return GogInstallProblem.None;
+    }
+
+    internal IEnumerable<GogPreparedInstallComponent> MissingDependencies =>
+        (Dlcs ?? []).Where(part => part.State == GogInstallComponentState.Skipped);
+
+    internal IEnumerable<GogPreparedInstallComponent> UnverifiedDependents =>
+        UnknownDependenciesBlock() ? (Dlcs ?? []).Where(part => part.State is GogInstallComponentState.Ready or
+            GogInstallComponentState.Blocked && part.Requires == null) : [];
+
+    private bool UnknownDependenciesBlock() => MissingDependencies.Any() &&
+        (DependencyApproval == null || DependencyApproval != DependencyBinding());
+
+    internal string? DependencyBinding()
+    {
+        var missing = MissingDependencies.Select(part => part.Product).Order(StringComparer.Ordinal).ToArray();
+        return missing.Length == 0 ? null : GogArchiveManifestStore.CheckKey(new
+        {
+            Local, Scope, Target, Clean, Missing = missing,
+            Parts = Components.Select(part => new { part.Product, part.Revision, part.Payload, part.Archive, part.Staging, part.Requires }).ToArray()
+        });
     }
 
     internal IReadOnlyList<GogPreparedInstallComponent> ExecutionOrder()
@@ -70,7 +100,8 @@ internal sealed record GogPreparedInstallPlan(
         var candidates = Dlcs?.Where(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Blocked).ToList() ?? [];
         var order = new List<GogPreparedInstallComponent>();
         var simulated = this;
-        while (candidates.Find(part => simulated.DependencyProblem(part) == GogInstallProblem.None) is { } next)
+        var unknownDependenciesBlock = UnknownDependenciesBlock();
+        while (candidates.Find(part => simulated.DependencyProblem(part, unknownDependenciesBlock) == GogInstallProblem.None) is { } next)
         {
             candidates.Remove(next);
             order.Add(next);
@@ -82,10 +113,12 @@ internal sealed record GogPreparedInstallPlan(
     internal GogPreparedInstallPlan SettleBlocked()
     {
         var executable = ExecutionOrder().Select(part => part.Product).ToHashSet(StringComparer.Ordinal);
+        var unknownDependenciesBlock = UnknownDependenciesBlock();
         return this with { Dlcs = Dlcs?.Select(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Blocked
             ? executable.Contains(part.Product)
-                ? part with { State = GogInstallComponentState.Ready, Problem = GogInstallProblem.None }
-                : part with { State = GogInstallComponentState.Blocked, Problem = DependencyProblem(part) }
+                ? part with { State = GogInstallComponentState.Ready, Problem = part.State == GogInstallComponentState.Blocked
+                    ? GogInstallProblem.None : part.Problem }
+                : part with { State = GogInstallComponentState.Blocked, Problem = DependencyProblem(part, unknownDependenciesBlock) }
             : part).ToArray() };
     }
 
@@ -113,13 +146,18 @@ internal sealed record GogPreparedInstallComponent(
     GogInstallProblem Problem = GogInstallProblem.None,
     [property: JsonPropertyName("before"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Previous = null,
     [property: JsonPropertyName("op"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Operation = null,
-    [property: JsonPropertyName("dir"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Destination = null)
+    [property: JsonPropertyName("dir"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Destination = null,
+    [property: JsonPropertyName("version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArchiveVersion = null,
+    [property: JsonPropertyName("bytes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long ArchiveBytes = 0,
+    [property: JsonPropertyName("compat"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArchiveCompatibilityApproval = null)
 {
     internal bool IsSatisfied => State is GogInstallComponentState.Applied or GogInstallComponentState.Retained;
 
     internal bool IsValid => GogInstallService.IsArchiveProductId(Product) && Platform is "linux" or "windows" &&
         (Parent == null || GogInstallService.IsArchiveProductId(Parent) && Parent != Product) &&
         (Title == null || Title.Length <= 160 && !Title.Any(char.IsControl)) &&
+        (ArchiveVersion == null || ArchiveVersion.Length <= 256 && !ArchiveVersion.Any(char.IsControl)) &&
+        ArchiveBytes >= 0 && (ArchiveCompatibilityApproval == null || GogArchiveInstallCompletion.IsDigest(ArchiveCompatibilityApproval)) &&
         (GogArchiveInstallCompletion.IsDigest(Revision) && GogArchiveInstallCompletion.IsDigest(Payload) ||
             State == GogInstallComponentState.Pending && Revision == "" && Payload == "" && Archive == null && Staging == null) &&
         (Archive != null || Staging != null || State is GogInstallComponentState.Pending or GogInstallComponentState.Skipped or GogInstallComponentState.Retained) &&

@@ -5118,7 +5118,7 @@ Zielordner
   <data name="GameArchive.ReviewGogCleanup" xml:space="preserve"><value>GOG-Bereinigungsstatus erneut prüfen</value></data>
   <data name="GameArchive.ConfigureItch" xml:space="preserve"><value>itch.io-Archiv wählen oder verbinden</value></data>
   <data name="GameArchive.Packages" xml:space="preserve"><value>Archivierte Pakete</value></data>
-  <data name="GameArchive.InstallItch" xml:space="preserve"><value>Offline installieren …</value></data>
+  <data name="GameArchive.InstallItch" xml:space="preserve"><value>Installieren …</value></data>
   <data name="GameArchive.Empty" xml:space="preserve"><value>Keine passenden Archivprodukte.</value></data>
   <data name="GameArchive.Local" xml:space="preserve"><value>Lokal</value></data>
   <data name="GameArchive.Historical" xml:space="preserve"><value>Historisch</value></data>
@@ -5203,4 +5203,30 @@ Zielordner
   <data name="Downloads.Reason.GogDependencyBlocked" xml:space="preserve"><value>Prüfe die Voraussetzungen der verbleibenden DLCs.</value></data>
   <data name="Downloads.Reason.GogRecoveryConflict" xml:space="preserve"><value>Die gespeicherte Installation oder ihr Ziel hat sich geändert. Prüfe das Spiel in der Bibliothek.</value></data>
   <data name="Downloads.Reason.GogRecoveredSourceReady" xml:space="preserve"><value>Der erneut geladene Installer wurde geprüft. Du kannst lokal fortfahren.</value></data>
+  <data name="LocalInstall.ArchiveDlcHeading" xml:space="preserve"><value>Zusätzliche Inhalte</value></data>
+  <data name="LocalInstall.ArchiveDlcSelectCompatible" xml:space="preserve"><value>Alle bestätigt kompatiblen auswählen</value></data>
+  <data name="LocalInstall.ArchiveDlcClear" xml:space="preserve"><value>Auswahl aufheben</value></data>
+  <data name="LocalInstall.ArchiveDlcClean" xml:space="preserve"><value>Saubere Neuinstallation (leert den Spieleordner)</value></data>
+  <data name="LocalInstall.ArchiveDlcSummary" xml:space="preserve"><value>{0} Bestandteile ausgewählt · Installergröße {1}</value></data>
+  <data name="LocalInstall.ArchiveDlcInstalled" xml:space="preserve"><value>Installiert</value></data>
+  <data name="LocalInstall.ArchiveDlcConfirmed" xml:space="preserve"><value>Genau diese Kombination wurde bereits gemeinsam installiert.</value></data>
+  <data name="LocalInstall.ArchiveDlcUnknown" xml:space="preserve"><value>Versionskompatibilität nicht bestätigt.</value></data>
+  <data name="LocalInstall.ArchiveDlcPlatform" xml:space="preserve"><value>Dieser Installer ist für eine andere Plattform bestimmt.</value></data>
+  <data name="LocalInstall.ArchiveDlcLanguage" xml:space="preserve"><value>Eine passende Sprache oder eine belegte sprachneutrale Variante ist erforderlich.</value></data>
+  <data name="LocalInstall.ArchiveDlcProduct" xml:space="preserve"><value>Dieser Installer gehört nicht zum gewählten Hauptspiel.</value></data>
+  <data name="LocalInstall.ArchiveDlcUnavailable" xml:space="preserve"><value>Der Installer fehlt, ist unvollständig oder beschädigt.</value></data>
+  <data name="LocalInstall.ArchiveDlcPrerequisites" xml:space="preserve"><value>Benötigt {0}.</value></data>
+  <data name="LocalInstall.ArchiveDlcMissingPrerequisites" xml:space="preserve"><value>Wähle vor der Installation die erforderlichen DLCs aus.</value></data>
+  <data name="LocalInstall.ArchiveDlcCompatibilityConfirm" xml:space="preserve"><value>Retromind konnte nicht prüfen, ob diese DLCs mit der gewählten Hauptspielversion funktionieren. Genau diese Varianten trotzdem installieren?</value></data>
+  <data name="LocalInstall.ArchiveDlcCleanConfirm" xml:space="preserve"><value>Die saubere Neuinstallation entfernt Dateien in diesem Spieleordner dauerhaft, einschließlich Mods. Die unten aufgeführten installierten DLCs werden nicht wiederhergestellt. Fortfahren?</value></data>
+  <data name="LocalInstall.ArchiveDlcQueueFailed" xml:space="preserve"><value>Die lokale Installation konnte nicht im Download-Manager gespeichert werden. Prüfe den Platz in der Warteschlange und laufende Aufträge für dieses Ziel.</value></data>
+  <data name="LocalInstall.ArchiveDlcTargetChanged" xml:space="preserve"><value>Das Installationsziel oder der Bibliothekseintrag hat sich geändert. Bestätige das Ziel erneut im Archiv.</value></data>
+  <data name="Downloads.Gog.ArchiveInstall" xml:space="preserve"><value>Lokale Installation aus dem Archiv</value></data>
+  <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Lokale Installer werden geprüft</value></data>
+  <data name="Downloads.Gog.ArchiveComponentInstalling" xml:space="preserve"><value>{0} wird installiert</value></data>
+  <data name="Downloads.Gog.ArchiveSource" xml:space="preserve"><value>Die gewählte Archivquelle fehlt oder wurde verändert.</value></data>
+  <data name="Downloads.Gog.ArchiveUncertain" xml:space="preserve"><value>Der Installer wurde gestartet. Sein Ergebnis konnte nicht bestätigt werden. Prüfe den Spieleordner, bevor du den Auftrag beendest oder neu installierst.</value></data>
+  <data name="Downloads.Gog.ArchiveRecheck" xml:space="preserve"><value>Lokale Quellen erneut prüfen</value></data>
+  <data name="Downloads.Gog.AcceptUnknown" xml:space="preserve"><value>Trotz unbekannter Abhängigkeiten fortfahren</value></data>
+  <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Weitere DLCs installieren? Retromind konnte nicht prüfen, ob die folgenden DLCs {0} benötigen. Die Installation kann fehlschlagen oder es können Probleme im Spiel auftreten.</value></data>
 </root>

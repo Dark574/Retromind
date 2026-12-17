@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -20,6 +21,16 @@ internal sealed partial class DesktopDownloadWorkflow
     private Window? _downloadWindow;
     private Window? _gameArchiveWindow;
     internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
+    internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteLocalArchiveInstall { get; set; }
+
+    internal GogPreparedInstallPlan[] CompletedManagedGogPlans() => manager.Snapshot().Select(row => row.Job)
+        .Where(job => job is { State: DownloadState.Completed, GogPlan.Local: null })
+        .Select(job => job.GogPlan).OfType<GogPreparedInstallPlan>().ToArray();
+
+    internal bool EnqueueLocalArchiveInstallation(Guid job, string item, GogPreparedInstallPlan plan, GogArchiveTarget archive) =>
+        manager.EnqueueLocalArchiveInstallation(job, item, plan, archive);
+
+    internal GogArchiveManifestStore LocalArchiveSources => _cleanupArchive;
 
     internal void ShowDownloads(MediaItem? selected)
     {

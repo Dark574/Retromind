@@ -41,7 +41,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 var source = await _manifestStore.PrepareLocalInstallerAsync(settings, receipt, product.Title, row.Version, ct);
                 if (!_disposed && !ct.IsCancellationRequested && ReferenceEquals(row, SelectedOverviewGeneration) &&
                     settings == ConfirmedSelectionFor(Root))
-                    await install!(source);
+                    await install!(source with { Family = receipt.Assignment.BaseProductId == null ? Family(settings, receipt) : null });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -53,6 +53,16 @@ public sealed partial class GogArchiveInventoryViewModel
         }, () => !_disposed && IsArchiveHome && !IsTargetLocked && ShowsArchiveInstallation &&
             ArchiveInstallProblem.Length == 0 && ConfirmedSelectionFor(Root) != null);
     }
+
+    private GogArchiveInstallSelection Family(Retromind.Models.DownloadSettings settings, GogArchivePackageReceipt main) =>
+        new(settings, main, _archiveFamilies[main.Assignment.ProductId].Where(row => row.Id != main.Assignment.ProductId)
+            .Select(row => new GogArchiveLocalDlc(row.Id, row.Title, row.InstallerSets
+                .Where(set => set.Receipt?.Assignment.BaseProductId == main.Assignment.ProductId)
+                .Select(set => new GogArchiveLocalVariant(set.Receipt!, set.Version,
+                    set.Presence?.State == GogArchivePresenceState.Complete &&
+                    !(_storedChecks.Content.TryGetValue((row.Id, set.Key), out var saved) && !saved.Stale &&
+                        saved.Observation.Parts.Any(part => part.Finding == GogArchiveIntegrityFinding.Damaged))))
+                .ToArray())).ToArray());
 
     private void RefreshArchiveInstallation()
     {

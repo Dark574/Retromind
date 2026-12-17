@@ -1574,6 +1574,13 @@ using their own current handles, package receipts and approval documents.
   content observation for that generation and uses the existing explicit check for a new digest pass.
   A shared archive lease covers installer execution and excludes Retromind writers. The local
   installer accepts a source lease without using GOG product IDs or a store session.
+  A GOG base game and its selected archived add-ons can use a single prepared queue plan.
+  An explicit local target descriptor identifies archive origin. Its components pin exact local
+  receipt generations and share the queue's checkpoints and dependency decisions. Execution
+  checks the selected sources and target before modifying the game. It uses the local installer
+  and start-file setup. Separate library receipts restore local progress without reconciling
+  managed updates or granting archive cleanup. A decision to proceed after a skipped add-on
+  binds the exact plan scope, sources and missing prerequisites and survives a restart.
   The download queue retains successful GOG archive completions in its existing atomic state file until
   their package receipts acknowledge them. Removing or evicting visible history leaves pending
   completions intact. Direct installations and individually reapplied DLCs stage the operation,

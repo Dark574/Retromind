@@ -11,6 +11,7 @@ using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.LocalInstall;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
 using Retromind.Views;
 using static Retromind.Services.LocalInstall.LocalInstallText;
@@ -196,7 +197,7 @@ public partial class MainWindowViewModel
         CurrentWindow is { } owner ? InstallAdditionalSoftwareAsync(owner, item) : Task.CompletedTask;
 
     private async Task InstallAdditionalSoftwareAsync(Window owner, MediaItem? item, LocalInstallerSource? source = null,
-        string? sourceInfo = null)
+        string? sourceInfo = null, GogArchiveLocalInstaller? archive = null)
     {
         if (!IsAdditionalSoftwareTarget(item) || !CanStartLocalInstallation() ||
             item == null || FindParentNode(RootItems, item) is not { } node ||
@@ -218,34 +219,17 @@ public partial class MainWindowViewModel
             return;
         }
 
-        var emulator = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, node, RootItems);
-        var env = ResolveEffectiveEnvironmentOverrides(item, emulator, node);
         var windows = ExistingLocalInstallPlatform(item, launch) == LocalInstallPlatform.Windows;
-        var executable = item.LauncherPath ?? emulator?.Path;
-        LocalInstallRunner? runner = null;
-        if (windows)
+        var setup = CreateAdditionalSoftwareSetup(item, node, destination, windows);
+        if (setup == null)
         {
-            var runtime = WinePrefixService.RuntimeForExecutable(executable);
-            if (runtime == null || (string.IsNullOrWhiteSpace(item.PrefixPath) &&
-                (env == null || !WinePrefixService.TryReadPrefixOverride(env,
-                    runtime == WinePrefixRuntime.Proton ? "STEAM_COMPAT_DATA_PATH" : "WINEPREFIX", out _))))
-            {
-                await ShowInfoDialog(owner, Get("ExistingPrefixRequired", "Configure the existing Windows runner and prefix in the media editor first."));
-                return;
-            }
-            runner = new(emulator?.Name ?? Path.GetFileName(executable) ?? "", runtime.Value, executable, emulator?.Id,
-                item.RunnerVersionId ?? emulator?.DefaultRunnerVersionId, env?.GetValueOrDefault("PROTONPATH"));
-            if (runtime == WinePrefixRuntime.Umu)
-            {
-                env ??= new Dictionary<string, string>(StringComparer.Ordinal);
-                ApplyLocalUmuDataHome(env, item, emulator);
-            }
+            await ShowInfoDialog(owner, Get("ExistingPrefixRequired", "Configure the existing Windows runner and prefix in the media editor first."));
+            return;
         }
-
-        var setup = CreateLocalMediaSetup(node, item, destination,
-            windows ? LocalInstallPlatform.Windows : LocalInstallPlatform.Linux, runner, env);
         if (source != null)
             setup.SetArchiveSource(source, item.Title, sourceInfo!);
+        if (archive != null)
+            ConfigureArchiveFamily(setup, archive, item);
         var binding = Binding();
         var view = new LocalMediaSetupView { DataContext = setup };
         if (!await view.OpenAsync(owner, StorageProvider, selectFileImmediately: source == null))
@@ -256,6 +240,8 @@ public partial class MainWindowViewModel
             await ShowInfoDialog(owner, Get("GameChanged", "The game or its launch configuration changed. Open the installer again."));
             return;
         }
+        if (archive != null && await QueueArchiveFamilyAsync(owner, setup, archive, item, confirmedDirectory))
+            return;
         using var access = CanStartLocalInstallation() ? _downloads.TryBeginLocalInstallation(item.Id) : null;
         if (access == null)
         {
@@ -285,6 +271,31 @@ public partial class MainWindowViewModel
             (item.GetPrimaryLaunchPath(), item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory),
                 item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), item.LauncherPath,
                 item.EmulatorId, item.RunnerVersionId, item.PrefixPath);
+    }
+
+    private LocalMediaSetupViewModel? CreateAdditionalSoftwareSetup(MediaItem item, MediaNode node, string destination, bool windows)
+    {
+        var emulator = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, node, RootItems);
+        var env = ResolveEffectiveEnvironmentOverrides(item, emulator, node);
+        var executable = item.LauncherPath ?? emulator?.Path;
+        LocalInstallRunner? runner = null;
+        if (windows)
+        {
+            var runtime = WinePrefixService.RuntimeForExecutable(executable);
+            if (runtime == null || (string.IsNullOrWhiteSpace(item.PrefixPath) &&
+                (env == null || !WinePrefixService.TryReadPrefixOverride(env,
+                    runtime == WinePrefixRuntime.Proton ? "STEAM_COMPAT_DATA_PATH" : "WINEPREFIX", out _))))
+                return null;
+            runner = new(emulator?.Name ?? Path.GetFileName(executable) ?? "", runtime.Value, executable, emulator?.Id,
+                item.RunnerVersionId ?? emulator?.DefaultRunnerVersionId, env?.GetValueOrDefault("PROTONPATH"));
+            if (runtime == WinePrefixRuntime.Umu)
+            {
+                env ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                ApplyLocalUmuDataHome(env, item, emulator);
+            }
+        }
+        return CreateLocalMediaSetup(node, item, destination,
+            windows ? LocalInstallPlatform.Windows : LocalInstallPlatform.Linux, runner, env);
     }
 
     private static string? ExistingLocalInstallDirectory(MediaItem item, string? launch)
@@ -334,13 +345,19 @@ public partial class MainWindowViewModel
     {
         if (!IsImportTargetCurrent(target))
             return Get("CategoryChanged", "The library category has changed.");
-        var node = target.Chain[^1];
         var item = PrepareLocalStart(setup, request, choice);
+        return await TestPreparedLocalStartAsync(target, item, request.Runner, choice);
+    }
+
+    private async Task<string?> TestPreparedLocalStartAsync(ImportTarget target, MediaItem item, LocalInstallRunner? selectedRunner,
+        LocalStartFile choice)
+    {
+        var node = target.Chain[^1];
         ApplyEffectiveParentalProtection(node, [item]);
         var profile = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, node, RootItems);
         var wrappers = LaunchInheritanceResolver.ResolveNativeWrappers(profile, node, RootItems, item.NativeWrappersOverride, matchNodesById: true);
         var environment = ResolveEffectiveEnvironmentOverrides(item, profile, node);
-        if (request.Runner is { Runtime: WinePrefixRuntime.Umu } runner)
+        if (selectedRunner is { Runtime: WinePrefixRuntime.Umu } runner)
         {
             var startInfo = new ProcessStartInfo { WorkingDirectory = choice.Directory };
             new LaunchEnvironmentService().PrepareNativeOrEmulator(startInfo, item, profile, environment);
@@ -361,28 +378,31 @@ public partial class MainWindowViewModel
         overrides["XDG_DATA_HOME"] = startInfo.Environment.TryGetValue("XDG_DATA_HOME", out var data) ? data ?? "" : "";
     }
 
-    private MediaItem PrepareLocalStart(LocalMediaSetupViewModel setup, LocalInstallRequest request, LocalStartFile choice)
+    private MediaItem PrepareLocalStart(LocalMediaSetupViewModel setup, LocalInstallRequest request, LocalStartFile choice) =>
+        PrepareLocalStart(setup.Draft, setup.Title, request.Destination, request.Runner, request.Prefix, choice, request.Source.Stamp.Identity);
+
+    private MediaItem PrepareLocalStart(MediaItem item, string title, string destination, LocalInstallRunner? selectedRunner,
+        string? prefix, LocalStartFile choice, LinuxFileSystemHelper.EntryIdentity? installer = null)
     {
         var path = Path.GetFullPath(choice.Path);
         var file = StoreDirectoryDeletionHelper.ReadRegularChild(
             StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(path)!), path);
-        if (file == null || file == request.Source.Stamp.Identity)
+        if (file == null || file == installer)
             throw new IOException(Get("MissingStartFile", "Choose an installed start file instead of the installer."));
 
-        var item = setup.Draft;
-        item.Title = setup.Title.Trim();
+        item.Title = title.Trim();
         SetLocalMediaFile(item, path);
         var usePortable = _currentSettings.PreferPortableLaunchPaths;
         item.WorkingDirectory = StoreInstallPathHelper.ToStoredPath(choice.Directory, usePortable);
-        var installedFolder = StoreMutationSafety.Contains(request.Destination, path) ? request.Destination : Path.GetDirectoryName(path)!;
+        var installedFolder = StoreMutationSafety.Contains(destination, path) ? destination : Path.GetDirectoryName(path)!;
         item.CustomFields[CustomFieldKeyHelper.LocalInstallDirectory] = StoreInstallPathHelper.ToStoredPath(installedFolder, usePortable);
-        item.MediaType = request.Runner == null ? MediaType.Native : MediaType.Emulator;
-        item.EmulatorId = request.Runner?.ProfileId;
-        if (request.Runner is { } runner)
+        item.MediaType = selectedRunner == null ? MediaType.Native : MediaType.Emulator;
+        item.EmulatorId = selectedRunner?.ProfileId;
+        if (selectedRunner is { } runner)
         {
             item.PrefixPath = usePortable
-                ? PrefixPathHelper.ConvertPathToLibraryRelativeIfInsideLibraryRoot(request.Prefix!, AppPaths.LibraryRoot)
-                : PrefixPathHelper.ResolveAbsolutePrefixPath(request.Prefix!, AppPaths.LibraryRoot);
+                ? PrefixPathHelper.ConvertPathToLibraryRelativeIfInsideLibraryRoot(prefix!, AppPaths.LibraryRoot)
+                : PrefixPathHelper.ResolveAbsolutePrefixPath(prefix!, AppPaths.LibraryRoot);
             item.RunnerVersionId = runner.RunnerId;
             item.LauncherPath = runner.Executable;
             if (runner.Runtime == WinePrefixRuntime.Umu)
@@ -394,7 +414,7 @@ public partial class MainWindowViewModel
                 item.EnvironmentOverrides["STORE"] = "";
             }
         }
-        var fileArgument = request.Runner == null ? [] : request.Runner.Runtime == WinePrefixRuntime.Proton
+        var fileArgument = selectedRunner == null ? [] : selectedRunner.Runtime == WinePrefixRuntime.Proton
             ? new[] { "run", "{file}" } : new[] { "{file}" };
         item.LauncherArgs = string.Join(' ', fileArgument.Concat(choice.Arguments).Select(LaunchCommandLineHelper.QuoteIfNeeded));
         return item;

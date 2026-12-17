@@ -45,9 +45,11 @@ internal sealed partial class DesktopDownloadWorkflow(
         var installations = uniqueItems.Select(StoreInstallationReceipt.Read)
             .OfType<InstalledGameVersion>().ToDictionary(item => item.ItemId, StringComparer.Ordinal);
         var dlcs = uniqueItems.SelectMany(item => (item.GogDlcInstallations ?? []).GroupBy(dlc => dlc.ProductId, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1).Select(group => StoreInstallationReceipt.ReadDlc(item, group.Single())))
-            .OfType<InstalledGameVersion>();
-        manager.SetPublishedInstallations(installations.Values, dlcs);
+            .Where(group => group.Count() == 1).Select(group => (item, dlc: group.Single()))).ToArray();
+        manager.SetPublishedInstallations(installations.Values,
+            dlcs.Select(pair => StoreInstallationReceipt.ReadDlc(pair.item, pair.dlc)).OfType<InstalledGameVersion>(),
+            uniqueItems.Select(StoreInstallationReceipt.ReadLocalArchive).OfType<InstalledGameVersion>(),
+            dlcs.Select(pair => StoreInstallationReceipt.ReadLocalArchiveDlc(pair.item, pair.dlc)).OfType<InstalledGameVersion>());
         workspace.StorePersistence.Confirm(version, items, workspace.FindParentNode, installations);
     }
 
@@ -272,6 +274,10 @@ internal sealed partial class DesktopDownloadWorkflow(
         UiThreadHelper.InvokeAsync(async () =>
         {
             var job = execution.Job;
+            if (job.GogPlan?.Local != null)
+                return ExecuteLocalArchiveInstall is { } install
+                    ? await install(execution, ct)
+                    : new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.GameUnavailable, PayloadReady: true);
             if (job.ArchiveDownload is { } archive)
                 return await gogDownloads.DownloadAsync(execution, archive.Product.Id, archive.Platform, null, null, ct,
                     archive.Product.Title);

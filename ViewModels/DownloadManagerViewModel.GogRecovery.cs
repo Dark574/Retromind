@@ -12,19 +12,24 @@ public sealed partial class DownloadManagerViewModel
 {
     public sealed record ComponentStatus(string Title, string State, string? Detail);
 
-    public bool ShowGogRecovery => Selected?.Job.GogPlan is { Version: 2, HasStarted: true };
+    public bool ShowGogRecovery => Selected?.Job.GogPlan is { Version: 2 } plan && (plan.HasStarted || plan.Local != null);
     public ComponentStatus[] GogRecoveryComponents => Selected?.Job.GogPlan?.Components.Select(part =>
-        new ComponentStatus(ComponentTitle(part), ComponentState(part), ComponentDetail(part))).ToArray() ?? [];
+        new ComponentStatus(ComponentTitle(part), ComponentState(part), ComponentDetail(part, Selected!.Job.GogPlan!))).ToArray() ?? [];
     public string? GogRecoveryHint => Selected?.Job.GogPlan switch
     {
         { StopAfterCurrent: true } => T("Downloads.Gog.StopAfterCurrent", "The current installer will finish. No further installers will start."),
         { HasPendingSave: true } => T("Downloads.Gog.PendingSaveHint", "Save the installation result before continuing. This does not run an installer."),
+        { Local: not null, Next.State: GogInstallComponentState.Uncertain } => T("Downloads.Gog.ArchiveUncertain",
+            "The installer started, but its result could not be confirmed. Review the game folder before ending the job or making a new installation."),
         { Next.State: GogInstallComponentState.Uncertain } => T("Downloads.Gog.UncertainHint",
             "The installer started, but its result could not be confirmed. Review the installation. You can end this update and use the game's repair actions if needed."),
         _ => null
     };
 
-    public string GogContinueLabel => T("Downloads.Gog.Continue", "Continue installation");
+    public string GogContinueLabel => Selected?.Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable or
+        DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent or DownloadReason.ArchiveVolumeUnverified }
+        ? T("Downloads.Gog.ArchiveRecheck", "Check local sources again") : T("Downloads.Gog.Continue", "Continue installation");
+    public string GogAcceptUnknownLabel => T("Downloads.Gog.AcceptUnknown", "Continue despite unknown dependencies");
     public string GogLocalRetryLabel => T("Downloads.Gog.RetryLocal", "Retry with local installer");
     public string GogRedownloadLabel => T("Downloads.Gog.Redownload", "Download installer again");
     public string GogSkipLabel => T("Downloads.Gog.Skip", "Skip add-on");
@@ -32,7 +37,7 @@ public sealed partial class DownloadManagerViewModel
     public string GogSaveLabel => T("Downloads.Gog.Save", "Save installation result");
     public string GogReleaseBlockedLabel => T("Downloads.Gog.ReleaseBlocked", "Omit blocked add-ons");
     public string GogComponentsLabel => T("Downloads.Gog.ComponentDetails", "Installation components");
-    public string? GogRevision => Selected?.Job.GogPlan is { } plan ? plan.Base.Installer?.Version is { Length: > 0 } version
+    public string? GogRevision => Selected?.Job.GogPlan is { } plan ? (plan.Base.ArchiveVersion ?? plan.Base.Installer?.Version) is { Length: > 0 } version
         ? string.Format(CultureInfo.CurrentCulture, T("Downloads.Gog.Version", "Main game version {0}"), version)
         : string.Format(CultureInfo.CurrentCulture, T("Downloads.Gog.Revision", "Main game revision {0}"), plan.Base.Revision[..12]) : null;
 
@@ -43,6 +48,7 @@ public sealed partial class DownloadManagerViewModel
     public IAsyncRelayCommand GogEnd { get; private set; } = null!;
     public IAsyncRelayCommand GogSave { get; private set; } = null!;
     public IAsyncRelayCommand GogReleaseBlocked { get; private set; } = null!;
+    public IAsyncRelayCommand GogAcceptUnknown { get; private set; } = null!;
 
     public bool ShowGogContinue => CanShow(GogInstallDecision.Continue);
     public bool ShowGogLocalRetry => CanShow(GogInstallDecision.Retry);
@@ -51,6 +57,7 @@ public sealed partial class DownloadManagerViewModel
     public bool ShowGogEnd => CanShow(GogInstallDecision.Abandon);
     public bool ShowGogSave => CanShow(GogInstallDecision.Save);
     public bool ShowGogReleaseBlocked => CanShow(GogInstallDecision.ReleaseBlocked);
+    public bool ShowGogAcceptUnknown => CanShow(GogInstallDecision.AcceptUnknown);
 
     private bool CanShow(GogInstallDecision decision) => Selected is { } selected &&
         DownloadManagerService.CanDecideGogRecovery(selected.Job, decision);
@@ -64,6 +71,7 @@ public sealed partial class DownloadManagerViewModel
         GogEnd = Create(GogInstallDecision.Abandon);
         GogSave = Create(GogInstallDecision.Save);
         GogReleaseBlocked = Create(GogInstallDecision.ReleaseBlocked);
+        GogAcceptUnknown = Create(GogInstallDecision.AcceptUnknown);
 
         IAsyncRelayCommand Create(GogInstallDecision decision) => new AsyncRelayCommand(async () =>
         {
@@ -81,6 +89,11 @@ public sealed partial class DownloadManagerViewModel
                     "End the remaining installation? Confirmed installations and any changes the installer already made will stay on disk. A running installer will finish before the update stops."),
                 GogInstallDecision.ReleaseBlocked => T("Downloads.Gog.ConfirmReleaseBlocked",
                     "Omit the blocked add-ons listed below? They may be unavailable, and saves that depend on them may be affected."),
+                GogInstallDecision.AcceptUnknown => string.Format(CultureInfo.CurrentCulture,
+                    T("Downloads.Gog.ConfirmUnknown",
+                        "Continue installing add-ons? Retromind could not verify whether the add-ons below require {0}. Installation or gameplay may fail."),
+                    string.Join(", ", plan.MissingDependencies.Select(ComponentTitle))) + "\n\n" +
+                    string.Join("\n", plan.UnverifiedDependents.Select(ComponentTitle)),
                 _ => null
             };
             if (prompt != null)
@@ -102,14 +115,15 @@ public sealed partial class DownloadManagerViewModel
     {
         foreach (var name in new[] { nameof(ShowGogRecovery), nameof(GogRecoveryComponents), nameof(GogRecoveryHint), nameof(GogRevision),
                      nameof(ShowGogContinue), nameof(ShowGogLocalRetry), nameof(ShowGogRedownload), nameof(ShowGogSkip),
-                     nameof(ShowGogEnd), nameof(ShowGogSave), nameof(ShowGogReleaseBlocked) })
+                     nameof(ShowGogEnd), nameof(ShowGogSave), nameof(ShowGogReleaseBlocked), nameof(ShowGogAcceptUnknown), nameof(GogContinueLabel) })
             OnPropertyChanged(name);
-        foreach (var command in new[] { GogContinue, GogLocalRetry, GogRedownload, GogSkip, GogEnd, GogSave, GogReleaseBlocked })
+        foreach (var command in new[] { GogContinue, GogLocalRetry, GogRedownload, GogSkip, GogEnd, GogSave, GogReleaseBlocked, GogAcceptUnknown })
             command.NotifyCanExecuteChanged();
     }
 
     private static string ComponentTitle(GogPreparedInstallComponent part) =>
-        part.Title ?? (part.Parent == null ? T("Downloads.Gog.MainGame", "Main game") : part.Product);
+        (part.Title ?? (part.Parent == null ? T("Downloads.Gog.MainGame", "Main game") : part.Product)) +
+        (part.ArchiveVersion is { Length: > 0 } version ? " · " + version : "");
 
     private static string ComponentState(GogPreparedInstallComponent part) => part.State switch
     {
@@ -126,12 +140,15 @@ public sealed partial class DownloadManagerViewModel
         _ => T("Downloads.Gog.Status.Pending", "Not prepared")
     };
 
-    private static string? ComponentDetail(GogPreparedInstallComponent part) => part.Problem switch
+    private static string? ComponentDetail(GogPreparedInstallComponent part, GogPreparedInstallPlan plan) => part.Problem switch
     {
+        GogInstallProblem.Source when plan.Local != null => T("Downloads.Gog.ArchiveSource", "The selected archive source is missing or has changed."),
         GogInstallProblem.Source => T("Downloads.Reason.GogPreparedSourceUnavailable", "The prepared source is unavailable."),
         GogInstallProblem.Storage => T("Downloads.Reason.InstallationSpace", "Not enough space for installation."),
         GogInstallProblem.Installer => T("Downloads.Gog.ComponentInstallerFailed", "The installer could not finish. See the installation log for details."),
-        GogInstallProblem.Prerequisite => T("Downloads.Gog.ComponentPrerequisite", "A required add-on has not completed."),
+        GogInstallProblem.Prerequisite => T("Downloads.Gog.ComponentPrerequisite", "A required add-on has not completed.") +
+            " " + string.Join(", ", plan.Components.Where(required => part.Requires?.Contains(required.Product) == true &&
+                !required.IsSatisfied).Select(ComponentTitle)),
         GogInstallProblem.UnverifiedDependency => T("Downloads.Gog.ComponentUnverifiedDependency", "Retromind could not verify that this add-on works without the skipped add-on."),
         GogInstallProblem.UserSkipped => T("Downloads.Gog.ComponentUserSkipped", "Omitted at your request after an installation error or interruption."),
         GogInstallProblem.NoLongerRequired => T("Downloads.Gog.ComponentReleased", "Omitted at your request because a prerequisite was unavailable."),

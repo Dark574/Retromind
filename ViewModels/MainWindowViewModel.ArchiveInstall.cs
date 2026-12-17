@@ -64,7 +64,7 @@ public partial class MainWindowViewModel
             existing = choice.Value;
         }
 
-        var version = string.Join(" · ", new[] { installer.Title, installer.Version, installer.Language }
+        var version = string.Join(" · ", new[] { installer.Title, installer.Version, installer.Source.Platform.ToString(), installer.Language }
             .Where(value => !string.IsNullOrEmpty(value)));
         var info = version + Environment.NewLine + (installer.ContentConfirmed
             ? Get("ArchiveVerified", "The saved content check still applies to this installer.")
@@ -73,7 +73,8 @@ public partial class MainWindowViewModel
         {
             await InstallAdditionalSoftwareAsync(owner, existing, installer.Source,
                 info + Environment.NewLine + Get("ArchiveExistingHint",
-                    "This installer can change files in the selected game folder. Retromind keeps the existing launch and store settings."));
+                    "This installer can change files in the selected game folder. Retromind keeps the existing launch and store settings."),
+                installer);
             return;
         }
 
@@ -86,11 +87,15 @@ public partial class MainWindowViewModel
         }
         var setup = CreateLocalMediaSetup(node);
         setup.SetArchiveSource(installer.Source, installer.Title, info);
+        ConfigureArchiveFamily(setup, installer, null);
         if (installer.ProviderMatched)
             setup.Draft.CustomFields[CustomFieldKeyHelper.LocalArchiveProduct] = lookupKey;
         var view = new LocalMediaSetupView { DataContext = setup };
         if (await view.OpenAsync(owner, StorageProvider, selectFileImmediately: false))
-            await AddSelectedLocalMediaAsync(owner, setup);
+        {
+            if (!await QueueArchiveFamilyAsync(owner, setup, installer, null, null))
+                await AddSelectedLocalMediaAsync(owner, setup);
+        }
     }
 
     internal static bool IsArchiveInstallMatch(MediaItem item, string productId) =>

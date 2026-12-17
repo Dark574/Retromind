@@ -6,6 +6,8 @@ namespace Retromind.Services.Downloads;
 
 public sealed partial class DownloadManagerService
 {
+    private ILookup<string, InstalledGameVersion>? _publishedLocalArchive;
+    private ILookup<string, InstalledGameVersion>? _publishedLocalArchiveDlcs;
     internal static bool CanDecideGogRecovery(DownloadJob job, GogInstallDecision decision)
     {
         if (job.GogPlan is not { Version: 2 } plan || plan.StopAfterCurrent)
@@ -25,13 +27,16 @@ public sealed partial class DownloadManagerService
         return decision switch
         {
             GogInstallDecision.Continue => job.Reason == DownloadReason.GogRecoveredSourceReady && plan.Base.State == GogInstallComponentState.Ready ||
+                plan.Local != null && !plan.HasStarted && plan.Base.State == GogInstallComponentState.Ready ||
                 plan.Base.State == GogInstallComponentState.Applied && plan.ExecutionOrder().Count > 0 &&
                 next?.State is not (GogInstallComponentState.Failed or GogInstallComponentState.Uncertain),
             GogInstallDecision.Retry => next is { State: GogInstallComponentState.Failed },
-            GogInstallDecision.Redownload => next is { State: GogInstallComponentState.Failed } && job.ArchiveDownload == null,
+            GogInstallDecision.Redownload => next is { State: GogInstallComponentState.Failed } && job.ArchiveDownload == null && plan.Local == null,
             GogInstallDecision.Skip => next != null && next != plan.Base &&
                 next.State is GogInstallComponentState.Failed or GogInstallComponentState.Uncertain,
             GogInstallDecision.ReleaseBlocked => plan.Dlcs!.Any(part => part.State == GogInstallComponentState.Blocked),
+            GogInstallDecision.AcceptUnknown => plan.Base.IsSatisfied && plan.UnverifiedDependents.Any() &&
+                next?.State is not (GogInstallComponentState.Failed or GogInstallComponentState.Uncertain),
             _ => false
         };
     }
@@ -62,7 +67,9 @@ public sealed partial class DownloadManagerService
                 plan = plan with { Dlcs = plan.Dlcs!.Select(part => part.State == GogInstallComponentState.Blocked
                     ? part with { State = GogInstallComponentState.Skipped, Problem = GogInstallProblem.NoLongerRequired }
                     : part).ToArray() };
-            if (decision is GogInstallDecision.Skip or GogInstallDecision.ReleaseBlocked)
+            if (decision == GogInstallDecision.AcceptUnknown)
+                plan = (plan with { DependencyApproval = plan.DependencyBinding() }).SettleBlocked();
+            if (decision is GogInstallDecision.Skip or GogInstallDecision.ReleaseBlocked or GogInstallDecision.AcceptUnknown)
                 decision = GogInstallDecision.Continue;
 
             if (!Update(job with { GogPlan = plan with { Decision = decision }, State = DownloadState.Queued,
@@ -79,7 +86,7 @@ public sealed partial class DownloadManagerService
         var recovered = MarkUnknownGogComponents(plan) with { Decision = GogInstallDecision.None };
         if (recovered.StopAfterCurrent)
             return AbortGogFamily(job, recovered);
-        if (!recovered.HasStarted && plan.Decision == GogInstallDecision.None)
+        if (plan.Local == null && !recovered.HasStarted && plan.Decision == GogInstallDecision.None)
             return RestorePendingInstallation(job with { GogPlan = recovered });
         return RestoreRepair(job with { GogPlan = recovered, Reason = FamilyReason(recovered) });
     }
@@ -88,6 +95,10 @@ public sealed partial class DownloadManagerService
         DownloadOutcome outcome, bool deferred, bool interrupted)
     {
         if (deferred)
+            return job;
+        if (current.Local != null && !current.HasStarted && interrupted)
+            return job.State == DownloadState.Cancelled ? AbortGogFamily(job, current) : job;
+        if (current.Local != null && outcome.State == DownloadState.WaitingForGame && !interrupted)
             return job;
         var plan = MarkUnknownGogComponents(current) with { Decision = GogInstallDecision.None };
         if (plan.Base.IsSatisfied)
@@ -120,7 +131,8 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob AbortGogFamily(DownloadJob job, GogPreparedInstallPlan plan)
     {
-        foreach (var part in plan.Components.Where(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Pending))
+        foreach (var part in plan.Components.Where(part => part.State is GogInstallComponentState.Ready or
+                     GogInstallComponentState.Pending or GogInstallComponentState.Blocked))
             plan = plan.WithComponent(part with { State = GogInstallComponentState.Cancelled });
         return job with { GogPlan = plan with { Decision = GogInstallDecision.None, StopAfterCurrent = false },
             State = DownloadState.Cancelled, Reason = DownloadReason.None, InstallRequested = false, RepairRequested = false,

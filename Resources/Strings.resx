@@ -5116,7 +5116,7 @@ Destination
   <data name="GameArchive.ReviewGogCleanup" xml:space="preserve"><value>Recheck GOG cleanup status</value></data>
   <data name="GameArchive.ConfigureItch" xml:space="preserve"><value>Choose or reconnect itch.io archive</value></data>
   <data name="GameArchive.Packages" xml:space="preserve"><value>Archived packages</value></data>
-  <data name="GameArchive.InstallItch" xml:space="preserve"><value>Install offline…</value></data>
+  <data name="GameArchive.InstallItch" xml:space="preserve"><value>Install…</value></data>
   <data name="GameArchive.Empty" xml:space="preserve"><value>No archived products match.</value></data>
   <data name="GameArchive.Local" xml:space="preserve"><value>Local</value></data>
   <data name="GameArchive.Historical" xml:space="preserve"><value>Historical</value></data>
@@ -5201,4 +5201,30 @@ Destination
   <data name="Downloads.Reason.GogDependencyBlocked" xml:space="preserve"><value>Review the requirements of the remaining add-ons.</value></data>
   <data name="Downloads.Reason.GogRecoveryConflict" xml:space="preserve"><value>The saved installation or its target has changed. Check the game in the library before continuing.</value></data>
   <data name="Downloads.Reason.GogRecoveredSourceReady" xml:space="preserve"><value>The replacement installer was verified. You can continue locally.</value></data>
+  <data name="LocalInstall.ArchiveDlcHeading" xml:space="preserve"><value>Additional content</value></data>
+  <data name="LocalInstall.ArchiveDlcSelectCompatible" xml:space="preserve"><value>Select all confirmed compatible</value></data>
+  <data name="LocalInstall.ArchiveDlcClear" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="LocalInstall.ArchiveDlcClean" xml:space="preserve"><value>Clean reinstall (empties the game folder)</value></data>
+  <data name="LocalInstall.ArchiveDlcSummary" xml:space="preserve"><value>{0} components selected · Installer size {1}</value></data>
+  <data name="LocalInstall.ArchiveDlcInstalled" xml:space="preserve"><value>Installed</value></data>
+  <data name="LocalInstall.ArchiveDlcConfirmed" xml:space="preserve"><value>This exact combination was previously installed together.</value></data>
+  <data name="LocalInstall.ArchiveDlcUnknown" xml:space="preserve"><value>Version compatibility is unconfirmed.</value></data>
+  <data name="LocalInstall.ArchiveDlcPlatform" xml:space="preserve"><value>This installer is for a different platform.</value></data>
+  <data name="LocalInstall.ArchiveDlcLanguage" xml:space="preserve"><value>A matching language or known neutral variant is required.</value></data>
+  <data name="LocalInstall.ArchiveDlcProduct" xml:space="preserve"><value>This installer does not belong to the selected game.</value></data>
+  <data name="LocalInstall.ArchiveDlcUnavailable" xml:space="preserve"><value>The installer is missing, incomplete, or damaged.</value></data>
+  <data name="LocalInstall.ArchiveDlcPrerequisites" xml:space="preserve"><value>Requires {0}.</value></data>
+  <data name="LocalInstall.ArchiveDlcMissingPrerequisites" xml:space="preserve"><value>Select the required add-ons before installing.</value></data>
+  <data name="LocalInstall.ArchiveDlcCompatibilityConfirm" xml:space="preserve"><value>Retromind could not verify that these add-ons work with the selected game version. Install these exact variants anyway?</value></data>
+  <data name="LocalInstall.ArchiveDlcCleanConfirm" xml:space="preserve"><value>Clean reinstall permanently removes files from this game folder, including mods. Add-ons listed below are installed now and will not be restored. Continue?</value></data>
+  <data name="LocalInstall.ArchiveDlcQueueFailed" xml:space="preserve"><value>The local installation could not be saved in the download manager. Check queue space and any active job for this target.</value></data>
+  <data name="LocalInstall.ArchiveDlcTargetChanged" xml:space="preserve"><value>The installation target or library entry changed. Confirm the target again in the archive.</value></data>
+  <data name="Downloads.Gog.ArchiveInstall" xml:space="preserve"><value>Local archive installation</value></data>
+  <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Checking local installers</value></data>
+  <data name="Downloads.Gog.ArchiveComponentInstalling" xml:space="preserve"><value>Installing {0}</value></data>
+  <data name="Downloads.Gog.ArchiveSource" xml:space="preserve"><value>The selected archive source is missing or has changed.</value></data>
+  <data name="Downloads.Gog.ArchiveUncertain" xml:space="preserve"><value>The installer started, but its result could not be confirmed. Review the game folder before ending the job or making a new installation.</value></data>
+  <data name="Downloads.Gog.ArchiveRecheck" xml:space="preserve"><value>Check local sources again</value></data>
+  <data name="Downloads.Gog.AcceptUnknown" xml:space="preserve"><value>Continue despite unknown dependencies</value></data>
+  <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Continue installing add-ons? Retromind could not verify whether the add-ons below require {0}. Installation or gameplay may fail.</value></data>
 </root>

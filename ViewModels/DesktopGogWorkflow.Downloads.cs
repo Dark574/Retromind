@@ -223,7 +223,7 @@ internal sealed partial class DesktopGogWorkflow
         return new(identity, target, dlcs);
     }
 
-    private static string CaptureDlcBinding(GogDlcInstallationState state) => GogArchiveManifestStore.CheckKey(new
+    internal static string CaptureDlcBinding(GogDlcInstallationState state) => GogArchiveManifestStore.CheckKey(new
     {
         state.ProductId, state.Platform, state.Incomplete, state.InstalledVersion,
         state.InstalledInstallerSignature, state.InstalledProviderSignature, state.InstalledLocalRevision, state.InstallationReceipt

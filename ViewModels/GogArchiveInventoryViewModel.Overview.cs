@@ -29,6 +29,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private string _titleSearch = string.Empty;
     private OverviewFilter? _statusFilter, _localStatusFilter, _platformFilter, _languageFilter;
     private IReadOnlyList<OverviewProductRow> _overviewProducts = [], _visibleProducts = [];
+    private ILookup<string, OverviewProductRow> _archiveFamilies = Enumerable.Empty<OverviewProductRow>().ToLookup(row => row.FamilyId);
     private IReadOnlyList<OverviewFilter> _languageOptions = [];
     private OverviewProductRow? _selectedOverviewProduct;
     private OverviewVariantRow? _selectedOverviewVariant;
@@ -481,6 +482,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _overviewProducts = rows.OrderBy(row => row.Family, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
             .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _archiveFamilies = rows.ToLookup(row => row.FamilyId, StringComparer.Ordinal);
         var language = LanguageFilter?.Key;
         RebuildLocalFindings();
         OverviewLanguageOptions = new[] { AllFilter("AnyLanguage", "All languages") }.Concat(rows
@@ -1012,7 +1014,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static readonly string[] InstallerSizeUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
 
-    private static string FormatInstallerSize(decimal bytes, bool includeExactBytes = true)
+    internal static string FormatInstallerSize(decimal bytes, bool includeExactBytes = true)
     {
         var size = bytes;
         var unit = 0;

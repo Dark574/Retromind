@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
@@ -39,6 +40,11 @@ internal sealed class ManagedTestWindows : IDisposable
     }
 
     internal Window Owner { get; }
+
+    internal void AttachDesktopLifetime() => Register(new Application
+    {
+        ApplicationLifetime = new ClassicDesktopStyleApplicationLifetime { MainWindow = Owner }
+    });
 
     private static void Register<T>(T value)
     {

@@ -365,6 +365,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await secrets.SetAsync(new SecretKey("retromind:gog", "default"), "fixture");
         var services = new ServiceCollection();
         services.AddSingleton(settings);
+        services.AddSingleton(new SettingsService());
         App.ConfigureServices(services);
         services.AddSingleton(http);
         services.AddSingleton<ISecretStore>(secrets);
@@ -397,6 +398,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal List<string> UnexpectedWindows { get; } = [];
         internal ProcessLogViewModel? LastProcessLog { get; private set; }
         internal void ResumeQueue() => _manager.ToggleQueuePause();
+        internal Task StopQueueAsync() => UiThreadHelper.InvokeAsync(_downloads.StopAsync);
         internal bool RemoveFromHistory(Guid id) => _manager.Change(id, DownloadAction.Remove);
         internal bool DiscardRemaining(Guid id) => _manager.Change(id, DownloadAction.DiscardRepair);
         internal bool RetryJob(Guid id) => _manager.Change(id, DownloadAction.Retry);
