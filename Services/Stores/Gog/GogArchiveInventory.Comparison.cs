@@ -70,7 +70,11 @@ public sealed partial class GogArchiveInventory
                 {
                     var observations = new GogArchiveOfferBasis(overview).Create(
                         result.ObservedVariants ?? result.Variants, DateTimeOffset.UtcNow);
-                    CheckStore.RecordOffers(GogArchiveTarget.Capture(settings), binding, accountId, observations);
+                    // The picker can fetch additional variants from the same product.
+                    // An unchanged recent offer keeps the date of the saved comparison.
+                    CheckStore.RecordOffers(GogArchiveTarget.Capture(settings), binding, accountId, observations,
+                        includeCurrentDownload ? TimeSpan.FromHours((int)DownloadSettings.NormalizeGogUpdateInterval(
+                            settings.GogUpdateCheckInterval)) : null);
                 }
                 return ReferenceEquals(result.AccountGeneration, auth.CatalogAccountGeneration)
                     ? result : comparison.Finish(GogArchiveComparisonStatus.AccountChanged);

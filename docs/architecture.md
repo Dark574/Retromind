@@ -1555,6 +1555,12 @@ using their own current handles, package receipts and approval documents.
   does not require library items. One action queues the
   selected updates through the existing queue. Archive orders have no installation request. For the
   same verifiable package, GOG jobs reuse the existing download staging or the verified archive copy.
+  The installer picker and update search can document the same verified predecessor. Picker downloads
+  retain the existing cleanup rules for individually approved originals. They do not authorize
+  automatic removal of a predecessor just because the download recorded its relationship.
+  For an older unlinked download, a saved GOG comparison can nominate a pair for manual review.
+  Retromind checks the complete contents of both packages and records the relationship before
+  the existing removal journal starts. A saved comparison alone cannot authorize removal.
   The archive manager opens with manifest and receipt metadata. Its installer picker loads the owned
   catalog on request and resolves offers and owned DLCs for the selected product family. Archive
   management screens reuse the import, verification, cleanup preview and recovery commands.

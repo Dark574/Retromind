@@ -3792,6 +3792,9 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archivmedium nicht verfügbar</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.RecordedOfferMatch" xml:space="preserve">
+    <value>Ein gespeicherter GOG-Abgleich weist auf diesen Ersatz hin. Beide Sätze werden vor der Entfernung geprüft.</value>
+  </data>
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>Keine dokumentierte Ablösung</value>
   </data>

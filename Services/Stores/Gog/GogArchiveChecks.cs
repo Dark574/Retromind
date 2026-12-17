@@ -110,6 +110,19 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             }
         }, ct);
 
+    internal GogArchiveOfferObservation[] ReadOffers(GogArchiveTarget target, IReadOnlySet<string> products)
+    {
+        if (!target.IsConfirmed || products.Count == 0)
+            return [];
+        lock (_gate)
+        {
+            var directory = DirectoryFor(target);
+            return products.Select(Bucket).Distinct().Select(index => ReadShard(directory, $"products-{index:X}"))
+                .OfType<GogArchiveCheckShard>().SelectMany(shard => shard.Offers.Where(row => products.Contains(row.ProductId))
+                    .Select(row => row with { Binding = row.Binding ?? shard.OfferBinding })).ToArray();
+        }
+    }
+
     internal void RecordLocal(GogArchiveLocalCheck result)
     {
         if (!result.Target.IsConfirmed || result.Status == GogArchiveLocalStatus.Running)
@@ -197,7 +210,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
     }
 
     internal void RecordOffers(GogArchiveTarget target, GogArchiveCheckBinding binding, string account,
-        IEnumerable<GogArchiveOfferObservation> observations)
+        IEnumerable<GogArchiveOfferObservation> observations, TimeSpan? preserveEquivalentFor = null)
     {
         UpdateBuckets(target, observations, row => row.ProductId, (prior, rows) =>
         {
@@ -209,6 +222,11 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                 var key = OfferKey(row);
                 var old = byVariant.GetValueOrDefault(key);
                 if (old?.AttemptedAt > row.AttemptedAt)
+                    continue;
+                if (preserveEquivalentFor is { } maxAge && old != null && old.SucceededAt == old.AttemptedAt &&
+                    row.SucceededAt == row.AttemptedAt && row.AttemptedAt - old.AttemptedAt < maxAge &&
+                    row.Status == old.Status && row.Revision != null && row.Revision == old.Revision &&
+                    row.Basis == old.Basis && binding.Continues(old.Binding ?? prior.OfferBinding))
                     continue;
                 byVariant[key] = row.CarryPreviousSuccess(old);
             }

@@ -431,7 +431,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 var cached = storedProduct is { } product && (matching == null || product.Observation.AttemptedAt > matching.Observation.AttemptedAt)
                     ? product with { Observation = product.Observation.CarryPreviousSuccess(matching?.Observation) }
                     : matching;
-                return new OverviewVariantRow(key.Item1, key.Item2, listed.GetValueOrDefault(key) ?? productComparison, prior[key], cached);
+                var comparison = listed.GetValueOrDefault(key) ?? productComparison;
+                if (comparison is { Status: GogArchiveUpdateStatus.UpdateAvailable or GogArchiveUpdateStatus.OfferWithoutReceipt } &&
+                    comparison.ObservedOffer is { } offered && cached is { Stale: false, Observation.Status: GogArchiveUpdateStatus.Current } &&
+                    cached.Observation.Revision == GogArchiveOfferBasis.Revision(id, offered))
+                    comparison = null;
+                return new OverviewVariantRow(key.Item1, key.Item2, comparison, prior[key], cached);
             }).ToList();
             var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id])
                 .Where(installer => installer.Receipt is { } receipt
@@ -442,11 +447,19 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (installer.Receipt is { } receipt)
                     installer.ContentCheck = StoredIntegrityText(receipt);
             var keys = variants.Select(variant => (variant.Platform, variant.Language)).ToHashSet();
+            var archivedKeys = prior.Where(group => group.Any(receipt => !receipt.IsFullyRemoved))
+                .Select(group => group.Key).ToHashSet();
             foreach (var set in installers.Where(set => !set.HasCompletedRemoval))
-                if (Enum.TryParse<GogInstallPlatform>(set.Platform, out var platform) && keys.Add((platform, set.Language)))
-                    variants.Add(new(platform, set.Language, productComparison, []));
+                if (Enum.TryParse<GogInstallPlatform>(set.Platform, out var platform))
+                {
+                    archivedKeys.Add((platform, set.Language));
+                    if (keys.Add((platform, set.Language)))
+                        variants.Add(new(platform, set.Language, productComparison, []));
+                }
+            if (assignment != null)
+                variants.RemoveAll(variant => variant.Platform != null && !archivedKeys.Contains((variant.Platform, variant.Language)));
             if (variants.Count == 0)
-                variants.Add(new(null, null, null, []));
+                variants.Add(new(null, null, productComparison, [], storedProduct));
             else if (variants.Any(variant => variant.Platform != null) && (productComparison != null || storedProduct != null))
                 variants.RemoveAll(variant => variant.Platform == null && variant.Language == null);
             var presence = InstallerPresence[id].ToArray();
@@ -603,6 +616,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public bool Registered { get; }
         public IReadOnlyList<OverviewVariantRow> Variants { get; }
         public bool HasMultipleOffers => Variants.Count > 1;
+        public bool HasMultipleArchiveVariants => Registered && HasMultipleOffers;
         internal IReadOnlyList<OverviewGenerationRow> InstallerSets { get; }
         internal IReadOnlyList<GogArchiveInstallerPresence> Presence { get; }
     }

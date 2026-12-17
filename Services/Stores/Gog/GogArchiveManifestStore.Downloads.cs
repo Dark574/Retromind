@@ -137,7 +137,7 @@ internal sealed partial class GogArchiveManifestStore
 
     internal void ValidateOrder(GogArchiveDestination destination, GogArchiveDownload order, CancellationToken ct)
     {
-        if (order.Reason != GogArchiveDownloadReason.UpdateVariant)
+        if (!order.PinsPredecessors)
             return;
         destination.Volume.VerifyPath(destination.Volume.Root);
         using var archive = Open(destination.Settings);
@@ -156,7 +156,7 @@ internal sealed partial class GogArchiveManifestStore
     private static void RequireUpdateBaseline(GogArchiveDownload? order, GogArchiveManifestSnapshot snapshot,
         GogArchiveAssignment assignment, List<GogArchivePackageReceipt> receipts)
     {
-        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } && !order.Generations.All(id =>
+        if (order is { PinsPredecessors: true } && !order.Generations.All(id =>
                 receipts.Any(receipt => receipt.GenerationId == id && SameBinding(receipt.Assignment, assignment) &&
                     receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == order.Platform &&
                     receipt.Language == order.Language && IncludesInstaller(snapshot.Assignments, assignment,
@@ -365,11 +365,13 @@ internal sealed partial class GogArchiveManifestStore
                 expected: pendingStamp);
             RemoveEmptyStaging();
         }
-        if (order is { Reason: GogArchiveDownloadReason.UpdateVariant } &&
+        if (order is { PinsPredecessors: true } &&
             directory.ObserveFile(receipt.FileName) is { } expected &&
             FindReceipt(archive, assignment.RelativePath, receipt.FileName) is
                 { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } stored &&
-            (prior == null || stored.OriginalPublication == null) && stored.SourceIdentity == final.Identity && stored.GroupId == receipt.GroupId &&
+            (prior == null || stored.OriginalPublication == null ||
+                order.Reason == GogArchiveDownloadReason.ManualVariantUpdate && stored.OriginalPublication.OriginalsOnly) &&
+            stored.SourceIdentity == final.Identity && stored.GroupId == receipt.GroupId &&
             stored.Files.SequenceEqual(receipt.Files) && stored.PackageRevision == receipt.PackageRevision)
         {
             // Explicit updates keep the existing two-phase publication. Reused
@@ -659,14 +661,14 @@ internal sealed partial class GogArchiveManifestStore
         {
             // The verified files are already durable. Record the links and the
             // authorization together with the new receipt, including on restart.
-            if (order is not { Reason: GogArchiveDownloadReason.UpdateVariant } &&
+            if (order is not { PinsPredecessors: true } &&
                 installedRevision == null && installAuthorization == null)
                 return published;
             // Older edges already document earlier generations of the explicitly selected variant.
             var replaced = receipts.Where(candidate => published.IsReplacementFor(candidate))
                 .SelectMany(candidate => candidate.Replaces).Select(link => link.GenerationId).ToHashSet(StringComparer.Ordinal);
             var predecessors = receipts.Where(candidate => !replaced.Contains(candidate.GenerationId) &&
-                    published.IsReplacementFor(candidate) && (order is { Reason: GogArchiveDownloadReason.UpdateVariant } update
+                    published.IsReplacementFor(candidate) && (order is { PinsPredecessors: true } update
                         ? update.Generations.Contains(candidate.GenerationId)
                         : order == null && (installedRevision == null || candidate.PackageRevision == installedRevision) &&
                             !ByteEvidence(published).SequenceEqual(ByteEvidence(candidate)) &&
@@ -678,6 +680,13 @@ internal sealed partial class GogArchiveManifestStore
             if (predecessors.Length == 0 || order == null && (predecessors.Length != 1 ||
                 installedRevision == null && !HasNewerVersion(published, predecessors[0])))
                 return published;
+
+            if (order is { Reason: GogArchiveDownloadReason.ManualVariantUpdate })
+                return predecessors is [var predecessor] && !predecessor.HasRemoval &&
+                    predecessor.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted &&
+                    !ByteEvidence(published).SequenceEqual(ByteEvidence(predecessor))
+                    ? published with { Predecessors = [GogArchivePredecessor.From(predecessor)] }
+                    : published;
 
             var originalScope = order != null ? order.OriginalScope : installAuthorization?.OriginalScope;
             var currentConsent = allowConsent && originalScope?.OriginalsOnly != true ? destination.Settings.CleanupConsentFor(archive.Id) : null;

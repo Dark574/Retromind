@@ -357,8 +357,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             return;
         try
         {
-            // The picker requests a specific current package. Supersession belongs to the central update action.
-            var count = await _queue(offers, plan with { Kind = GogArchivePlanKind.ArchiveCurrentOffer }, ct);
+            var count = await _queue(offers, plan, ct);
             ct.ThrowIfCancellationRequested();
             Status = count == 0 ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination or installer offer needs review.")
                 : string.Format(GogArchiveStrings.Get("Queue.Added", "{0} installer sets queued · {1} skipped"), count, 0);

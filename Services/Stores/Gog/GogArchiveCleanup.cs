@@ -16,7 +16,7 @@ internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
     AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles, AwaitingInstallation,
-    UncertainOutcome, ReplacementInUse, OriginalDecisionProtected
+    UncertainOutcome, ReplacementInUse, OriginalDecisionProtected, RecordedOfferMatch
 }
 
 internal enum GogArchiveCleanupCheckIssue
@@ -33,6 +33,7 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
     internal GogArchiveCleanupCheckIssue CheckIssue { get; init; }
     internal string? CheckPath { get; init; }
     internal GogArchivePackageReceipt? RemovalReplacement { get; init; }
+    internal bool ProposedReplacementLink { get; init; }
     internal GogArchiveManualCleanupProof? ManualProof { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
         Status is GogArchiveCleanupStatus.Pending or GogArchiveCleanupStatus.Passed &&
@@ -47,7 +48,7 @@ internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Pre
     GogOriginalDecision? OriginalDecision = null, LinuxFileSystemHelper.DirectoryHandle? LegacyMountPin = null,
     LinuxFileSystemHelper.MountChangeWatch? MountWatch = null,
     LinuxFileSystemHelper.FileStamp? DecisionsStamp = null, LinuxFileSystemHelper.FileStamp? AuthorityStamp = null,
-    bool LegacyConfirmation = false) : IDisposable
+    bool LegacyConfirmation = false, bool RecordReplacementLink = false) : IDisposable
 {
     internal bool MatchesMount(LinuxFileSystemHelper.DirectoryHandle directory) =>
         (UniqueMount is { } mount ? directory.ReadUniqueMountId() == mount : MountWatch != null

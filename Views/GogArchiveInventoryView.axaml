@@ -436,7 +436,7 @@
                                                 IsVisible="{Binding CanRetryCleanup}" />
                                     </StackPanel>
                                     <ComboBox ItemsSource="{Binding SelectedOverviewProduct.Variants}" SelectedItem="{Binding SelectedOverviewVariant}"
-                                              HorizontalAlignment="Stretch" IsVisible="{Binding SelectedOverviewProduct.HasMultipleOffers, FallbackValue=False}"
+                                              HorizontalAlignment="Stretch" IsVisible="{Binding SelectedOverviewProduct.HasMultipleArchiveVariants, FallbackValue=False}"
                                               AutomationProperties.Name="{x:Static p:GogArchiveStrings.OfferStatus}">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewVariantRow">

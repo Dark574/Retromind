@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
@@ -15,7 +16,7 @@ using Api = Retromind.Tests.Services.Stores.Gog.GogArchiveInventoryTests.Fixture
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
-public sealed class GogArchiveDownloadTests
+public sealed partial class GogArchiveDownloadTests
 {
     [Theory]
     [InlineData(true, false, false)]

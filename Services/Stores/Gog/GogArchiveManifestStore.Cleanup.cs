@@ -159,7 +159,8 @@ internal sealed partial class GogArchiveManifestStore
                 is not { } replacement)
                 return row;
             var missingModes = previous.Files.Concat(replacement.Files).Any(part => !part.RecordedFileIdentity.HasMode);
-            var reviewedOriginal = !oldRoute && IsReviewedOriginalPair(previous, replacement);
+            var reviewedOriginal = !oldRoute && (IsReviewedOriginalPair(previous, replacement) ||
+                row.ProposedReplacementLink && previous.Origin == GogArchiveReceiptOrigin.Adopted);
             var reviewedPair = !oldRoute && (IsReviewedManagedPair(previous, replacement) || reviewedOriginal);
             LinuxFileSystemHelper.MountChangeWatch? mountWatch = null;
 
@@ -188,6 +189,8 @@ internal sealed partial class GogArchiveManifestStore
                 if (selection.CleanupConsentFor(archive.Id) != preview.Consent ||
                     archive.Directory.ObserveFile(GogArchiveManifest.FileName) != preview.Overview.ManifestStamp)
                     return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
+                if (row.ProposedReplacementLink && !CanDocumentReviewedReplacement(preview.Overview, previous, replacement))
+                    return Result(GogArchiveCleanupStatus.Protected, GogArchiveCleanupReason.InvalidRelationship);
 
                 if (reviewedPair && IsReviewedPairJournalProtected(previous, replacement, reviewedOriginal))
                     return Result(GogArchiveCleanupStatus.Protected, GogArchiveCleanupReason.UncertainOutcome);
@@ -273,7 +276,7 @@ internal sealed partial class GogArchiveManifestStore
                 // preview closes every archive handle and uses a namespace watch if needed.
                 var review = new GogArchiveManualCleanupProof(preview, candidate, targetStamp, newFiles, uniqueMount, fileSystem,
                     missingModes, originalDecision, !prepareRemoval && uniqueMount == null ? archive.Directory.Duplicate() : null,
-                    mountWatch, decisions, authority, LegacyConfirmation: oldRoute);
+                    mountWatch, decisions, authority, LegacyConfirmation: oldRoute, RecordReplacementLink: row.ProposedReplacementLink);
                 mountWatch = null;
                 return result with { ManualProof = review };
 

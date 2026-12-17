@@ -42,8 +42,10 @@ public sealed partial class GogArchiveInventoryViewModel
                 {
                     var stored = row.Binding ?? shard.OfferBinding;
                     var historical = account == null || account != shard.Account || current?.Continues(stored) != true;
-                    return new StoredOffer(row, historical || now - row.AttemptedAt >= maxAge || row.AttemptedAt > now ||
-                        !basis.IsCurrent(row, presence, stored), historical);
+                    var expired = historical || now - row.AttemptedAt >= maxAge || row.AttemptedAt > now;
+                    var display = expired ? row : basis.RecognizePublishedOffer(row, presence);
+                    return new StoredOffer(display, expired ||
+                        (display == row ? !basis.IsCurrent(row, presence, stored) : !basis.IsCurrent(display, presence)), historical);
                 }))
                 .DistinctBy(row => (row.Observation.ProductId, row.Observation.Platform, row.Observation.Language))
                 .ToLookup(row => row.Observation.ProductId, StringComparer.Ordinal);

@@ -37,6 +37,36 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
             set.Receipt?.GenerationId == receipt.GenerationId && set.State == GogArchivePresenceState.Complete));
     }
 
+    internal GogArchiveOfferObservation RecognizePublishedOffer(GogArchiveOfferObservation row, GogArchivePresence presence)
+    {
+        if (row.Status is not (GogArchiveUpdateStatus.UpdateAvailable or GogArchiveUpdateStatus.OfferWithoutReceipt) ||
+            PublishedOffer(row) is not { } receipt || receipt.VerifiedUtc < row.AttemptedAt ||
+            !presence[row.ProductId].Any(set => set.Receipt?.GenerationId == receipt.GenerationId &&
+                set.State == GogArchivePresenceState.Complete))
+            return row;
+
+        return row with
+        {
+            Status = GogArchiveUpdateStatus.Current,
+            MatchingGeneration = receipt.GenerationId,
+            Generations = [receipt.GenerationId],
+            Basis = Key(row.ProductId, [receipt])
+        };
+    }
+
+    internal GogArchivePackageReceipt? PublishedOffer(GogArchiveOfferObservation row)
+    {
+        if (row.SucceededAt != row.AttemptedAt || row.Platform == null || string.IsNullOrEmpty(row.Language) ||
+            string.IsNullOrEmpty(row.GroupId) || string.IsNullOrEmpty(row.Revision) ||
+            overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == row.ProductId))
+            return null;
+        var matches = _receipts[row.ProductId].Where(receipt => !receipt.HasRemoval &&
+            receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.Evidence == GogArchiveReceiptEvidence.Provider &&
+            receipt.Management == GogArchiveManagement.Confirmed && receipt.Platform == row.Platform && receipt.Language == row.Language &&
+            receipt.GroupId == row.GroupId && receipt.PackageRevision == row.Revision).Take(2).ToArray();
+        return matches is [var exact] ? exact : null;
+    }
+
     private IEnumerable<GogArchivePackageReceipt> Relevant(string product, GogInstallPlatform? platform, string? language,
         string? anchor) => _receipts[product].Where(receipt => !receipt.IsFullyRemoved && (anchor != null
         ? receipt.GenerationId == anchor
@@ -64,7 +94,7 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         return previous != null && overview.CheckBinding is { } current ? current.InPreviousMount(identity, previous) : identity;
     }
 
-    private static string Revision(string product, GogArchiveOffer offer) => GogArchivePackageReceipt.CurrentRevision(product,
+    internal static string Revision(string product, GogArchiveOffer offer) => GogArchivePackageReceipt.CurrentRevision(product,
         new(offer.Platform, offer.Language, offer.GroupId, offer.VersionLabel,
             offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)).ToArray()));
 }

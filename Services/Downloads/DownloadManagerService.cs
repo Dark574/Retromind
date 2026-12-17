@@ -890,7 +890,10 @@ public sealed class DownloadManagerService
         var variant = scope.For(product, new(plan.Platform, plan.Language, plan.GroupId));
         if (variant == null) return job;
         return job with { ArchiveDownload = plan with { CleanupConsent = auth.Consent,
-            OriginalScope = variant with { OriginalsOnly = plan.CleanupConsent != auth.Consent } } };
+            OriginalScope = variant with
+            {
+                OriginalsOnly = plan.Reason == GogArchiveDownloadReason.ManualVariantUpdate || plan.CleanupConsent != auth.Consent
+            } } };
     }
 
     private async Task RunAsync()

@@ -17,7 +17,7 @@ internal sealed record GogArchiveTarget(string? Directory, string? Identity)
         (Identity == null || IsConfirmed);
 }
 
-internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant }
+internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant, ManualVariantUpdate }
 
 internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
@@ -34,11 +34,15 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         GroupId is { Length: > 0 and <= 128 } && !GroupId.Any(char.IsControl) &&
         IsDigest(ProviderRevision) && Enum.IsDefined(Reason) && !Generations.IsDefault &&
         Generations.Length <= 128 && Generations.All(IsDigest) &&
-        CleanupConsent != Guid.Empty && (Reason != GogArchiveDownloadReason.UpdateVariant || Generations.Length != 0) &&
+        CleanupConsent != Guid.Empty && (!PinsPredecessors || Generations.Length != 0) &&
         (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant || OriginalScope != null) &&
+        (Reason != GogArchiveDownloadReason.ManualVariantUpdate ||
+            CleanupInstallation == null && (OriginalScope == null || OriginalScope.OriginalsOnly)) &&
         (OriginalScope == null || OriginalScope.IsValid && CleanupConsent != null && OriginalScope.Claims.All(c =>
             c.ProductId == Product.Id && c.Variant.Allows(new(Platform, Language, GroupId)))) &&
         (CleanupInstallation == null || CleanupInstallation != Guid.Empty && CleanupConsent != null);
+
+    internal bool PinsPredecessors => Reason is GogArchiveDownloadReason.UpdateVariant or GogArchiveDownloadReason.ManualVariantUpdate;
 
     internal bool SameVariant(GogArchiveDownload other) => Target == other.Target && Account == other.Account &&
         Product.Id == other.Product.Id && Platform == other.Platform && Language == other.Language && GroupId == other.GroupId;

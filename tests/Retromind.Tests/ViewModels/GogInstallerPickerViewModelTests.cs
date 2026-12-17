@@ -117,7 +117,7 @@ public sealed class GogInstallerPickerViewModelTests
         await picker.Queue.ExecuteAsync(null);
         var plan = Assert.Single(fixture.Queued);
         Assert.Equal("33", plan.ProductId);
-        Assert.Equal(GogArchivePlanKind.ArchiveCurrentOffer, plan.Kind);
+        Assert.Equal(GogArchivePlanKind.ReplaceDifferentPackage, plan.Kind);
     }
 
     [Fact]

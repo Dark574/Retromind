@@ -3790,6 +3790,9 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archive volume unavailable</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.RecordedOfferMatch" xml:space="preserve">
+    <value>A saved GOG comparison identified this replacement. Both sets will be verified before removal.</value>
+  </data>
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>No documented replacement</value>
   </data>
