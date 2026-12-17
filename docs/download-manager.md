@@ -39,13 +39,14 @@ remembers the pause after a restart. **Resume download queue** restores normal s
 keeps individually paused jobs paused. An installation
 already in progress, including a combined Epic download and update, runs to completion.
 You can explicitly start a downloaded GOG installer with **Install** while downloads stay paused.
-Other queued transfers remain held. **Base game ready offline** identifies a job bound to a verified
-local archive or staging package. Retromind can use those files after restarting, even if GOG is
-unreachable. Select **Install** again after reconnecting an unavailable archive, or confirm **Retry**
-to prepare the package online. The selected installer and its own runtime may still need external
-services. Jobs for games with installed add-ons still use the existing GOG preparation and DLC
-installation steps, including requests to GOG. Starting a new download or an Epic update requires
-resuming the queue.
+Other queued transfers remain held. **Game and add-ons ready offline** means Retromind has verified
+the installers for the game and its installed add-ons. The same row shows how many components
+are ready and, during download, the transfer for the current component. Retromind can use the
+verified archive or staging after a restart. Reconnect an unavailable archive and select **Install** again,
+or confirm **Retry** to prepare the package online. The selected installer and its runtime may still
+need external services. If an add-on fails to install, the row shows the partial result and retains the
+confirmed installations. Discarding the remaining work leaves those installations in place. Starting a
+new download or an Epic update requires resuming the queue.
 
 Excluding a game from automatic updates pauses its queued or active automatic download.
 Removing the exclusion resumes jobs paused for this reason and queues any known update that

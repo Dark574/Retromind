@@ -84,7 +84,9 @@ internal sealed partial class DesktopGogWorkflow
         bool reapplyInstalled = false,
         Func<string, Task<bool>>? isInstallDirectoryReferenced = null,
         IReadOnlyList<GogDlcInstallationState>? previousInstallations = null,
-        GogArchiveInstallAuthorization? reapplyAuthorization = null, GogPreparedDlcApprovals? preparedDlcs = null)
+        GogArchiveInstallAuthorization? reapplyAuthorization = null, GogPreparedDlcApprovals? preparedDlcs = null,
+        GogPreparedInstallPlan? localPlan = null, Guid? queueJob = null,
+        Func<string, GogInstallComponentState, StoreInstallationReceipt?, GogQueuedStagingRelease?, bool>? checkpointComponent = null)
     {
         if (entries.Count == 0)
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
@@ -118,7 +120,7 @@ internal sealed partial class DesktopGogWorkflow
             windowsPrefix = prefix;
         }
 
-        if (!await EnsureGogSignInForInstallAsync(owner))
+        if (localPlan == null && !await EnsureGogSignInForInstallAsync(owner))
         {
             return CreateGogDlcInstallError(
                 T("Gog.Dlc.SignInRequired", "DLC installation or update requires a GOG sign-in."));
@@ -181,10 +183,14 @@ internal sealed partial class DesktopGogWorkflow
                     AppendProcessLog(progressLogVm, message);
                     continue;
                 }
+                var component = localPlan?.Dlcs?.Single(part => part.Product == entry.ProductId);
+                using var preparedSource = component == null ? null : await OpenPreparedGogSourceAsync(owner, downloadSettings, component);
+                if (component != null && preparedSource == null)
+                    return BuildResult(PreparedGogSourceUnavailableMessage, incompleteProductIds);
                 GogInstallerPackage? installerPackage;
                 try
                 {
-                    installerPackage = await _gogInstallService.ResolveInstallerPackageAsync(
+                    installerPackage = preparedSource?.Package ?? await _gogInstallService.ResolveInstallerPackageAsync(
                         entry.ProductId,
                         platform.Value,
                         ct);
@@ -253,7 +259,7 @@ internal sealed partial class DesktopGogWorkflow
                     return BuildResult(archiveMessage, incompleteProductIds);
                 }
 
-                if (!await ConfirmGogInstallSpaceAsync(
+                if (preparedSource == null && !await ConfirmGogInstallSpaceAsync(
                         owner,
                         installerPackage,
                         stagingRoot,
@@ -290,9 +296,14 @@ internal sealed partial class DesktopGogWorkflow
                         IsInstallDirectoryReferenced: isInstallDirectoryReferenced,
                         ConfirmedDirectory: target,
                         InstalledArchiveRevision: previousArchiveRevision,
-                        ArchiveInstallAuthorization: dlcAuthorization),
+                        ArchiveInstallAuthorization: dlcAuthorization, QueuedJob: queueJob,
+                        PreparedPayloadRevision: component?.Payload, QueuedRecoveryAttempt: component?.Staging?.Attempt ?? 0),
                     line => AppendProcessLog(progressLogVm, line),
-                    ct);
+                    ct, component == null ? null : () =>
+                    {
+                        if (checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.Started, null, null) != true)
+                            throw new IOException(OperationSavePendingMessage());
+                    }, preparedSource);
                 if (!workflowResult.Success && workflowResult.PayloadMayBeIncomplete)
                 {
                     incompleteProductIds.Add(entry.ProductId);
@@ -325,6 +336,11 @@ internal sealed partial class DesktopGogWorkflow
                     };
                     failureMessages.Add(failureMessage);
                     AppendProcessLog(progressLogVm, failureMessage);
+                    if (component != null)
+                    {
+                        checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.Failed, null, null);
+                        return BuildResult(failureMessage, incompleteProductIds);
+                    }
                     continue;
                 }
 
@@ -339,12 +355,26 @@ internal sealed partial class DesktopGogWorkflow
                 Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
                     ? () => AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()))
                     : null;
-                if (workflowResult.ArchiveCompletion is { } archiveCompletion)
-                {
+                if (component != null || workflowResult.ArchiveCompletion != null)
                     applied.InstallationReceipt = Guid.NewGuid().ToString("N");
-                    StageArchiveInstallation(archiveCompletion, StoreInstallationReceipt.ReadDlc(item, applied), isDlc: true);
+                if (component != null && applied.InstalledProviderSignature == null)
+                    applied.InstalledLocalRevision = component.Revision;
+                var completion = StoreInstallationReceipt.ReadDlc(item, applied);
+                if (component != null && (completion?.Receipt == null ||
+                    checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.AppliedPendingSave, completion.Receipt, null) != true))
+                    return BuildSavePendingResult();
+                if (workflowResult.ArchiveCompletion is { } archiveCompletion && completion?.CanMatchUpdateRevision == true)
+                {
+                    StageArchiveInstallation(archiveCompletion, completion, isDlc: true);
                 }
                 if (!await SaveDlcStateAsync(item, applied, target, release))
+                {
+                    if (component != null)
+                        return BuildResult(OperationSavePendingMessage(), incompleteProductIds);
+                    return BuildSavePendingResult();
+                }
+                if (component != null && checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.Applied,
+                        completion!.Receipt, workflowResult.QueuedStagingRelease) != true)
                     return BuildSavePendingResult();
 
                 if (workflowResult.ArchivePending)

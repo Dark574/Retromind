@@ -196,6 +196,83 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     [Fact]
+    public async Task PreparedGogFamilyQueueReservesCompletionSpaceForMixedMultipartJobs()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (_, prototype, _) = await PrepareOfflineFixture(root, windows: true, archive: false);
+        var basis = prototype.GogPlan!.Base;
+        GogPreparedArchiveSource archiveSource;
+        using (var medium = new TemporaryDirectory())
+        using (new EnvironmentVariableScope(("APPIMAGE", medium.GetPath("Retromind.AppImage"))))
+        {
+            var (_, archived, _) = await PrepareOfflineFixture(medium, windows: true, archive: true);
+            archiveSource = Assert.IsType<GogPreparedArchiveSource>(archived.GogPlan!.Base.Archive);
+        }
+        var digest = new string('A', 64);
+        var path = root.GetPath("Queue", "downloads.json");
+        using var queue = new DownloadQueueStore(path);
+        queue.Load();
+
+        DownloadJob Family(int index, int count, bool applied = false, bool partial = false)
+        {
+            var id = Guid.NewGuid();
+            var parts = Enumerable.Range(1, count).Select(number =>
+            {
+                var part = basis with { Product = (5000 + number).ToString(), Parent = basis.Product,
+                    Title = $"Wartales additional content {number}", Staging = basis.Staging! with { Owner = id } };
+                var revision = GogInstallerArchive.GetRevision(part.CreatePackage(part.Installer!));
+                part = number % 2 == 0 ? part with { Archive = archiveSource, Staging = null, Installer = null } : part;
+                return partial && number == count
+                    ? part with { Revision = "", Payload = "", Archive = null, Staging = null, Installer = null,
+                        State = GogInstallComponentState.Pending }
+                    : Complete(part with { Revision = revision, Payload = revision });
+            }).ToArray();
+            var entry = Complete(basis with { Staging = basis.Staging! with { Owner = id } });
+            var plan = new GogPreparedInstallPlan(2, entry, parts, digest, digest, Clean: applied ? false : null);
+            return prototype with { Id = id, ItemId = "family" + index, GogPlan = plan,
+                State = applied ? DownloadState.RepairRequired : partial ? DownloadState.Failed : DownloadState.InstallationPending,
+                Reason = applied ? DownloadReason.SavePending : DownloadReason.None,
+                PendingInstallation = applied ? plan.Base.Completion : null };
+
+            GogPreparedInstallComponent Complete(GogPreparedInstallComponent component) => !applied ? component :
+                component with { State = GogInstallComponentState.AppliedPendingSave,
+                    Completion = new(Guid.NewGuid().ToString("N"), component.Revision, digest) };
+        }
+
+        var sample = new[] { prototype, Family(1, 3), Family(2, 32, partial: true), Family(3, 32, applied: true) };
+        Assert.All(sample, job => Assert.True(DownloadQueueStore.IsValid(job)));
+        foreach (var job in sample)
+        {
+            queue.Save([job]);
+            Console.WriteLine($"E7b.3 queue parts={job.GogPlan!.Components.Count()} state={job.State} " +
+                $"bytes={new FileInfo(path).Length} reserve={(job.GogPlan.Version == 2 ? DownloadQueueStore.ReservedFamilyBytes(job.GogPlan) : 0)}");
+        }
+        var mixed = Enumerable.Range(0, 1000).Select(index => index switch
+        {
+            < 4 => Family(index, 32, partial: index % 2 == 0),
+            < 39 => Family(index, 3, applied: index % 11 == 0),
+            < 420 => prototype with { Id = Guid.NewGuid(), ItemId = "simple" + index },
+            _ => prototype with { Id = Guid.NewGuid(), ItemId = "previous" + index, GogPlan = null }
+        }).ToArray();
+        var sampleRelease = Assert.IsType<GogQueuedStagingRelease>(GogQueuedStagingRelease.Capture(
+            basis.CreatePackage(basis.Installer!), prototype.Id, basis.Staging!.Attempt, basis.Staging.Evidence, basis.Payload));
+        var releases = Enumerable.Range(1, 32).Select(attempt => sampleRelease with
+            { JobId = Guid.NewGuid(), Attempt = attempt }).ToArray();
+        queue.Save(mixed, pendingGogStaging: releases);
+        var saved = File.ReadAllBytes(path);
+        Console.WriteLine($"E7b.3 queue jobs={mixed.Length} releases={releases.Length} bytes={saved.Length} reserve=" +
+            mixed.Where(job => job.GogPlan is { Version: 2 }).Sum(job => DownloadQueueStore.ReservedFamilyBytes(job.GogPlan!)));
+        Assert.Throws<GogQueueCapacityException>(() => queue.Save(Enumerable.Range(0, 1000).Select(index => Family(index, 32)).ToArray()));
+        Assert.Equal(saved, File.ReadAllBytes(path));
+        queue.Dispose();
+        using var restored = new DownloadQueueStore(path);
+        var loaded = restored.Load();
+        Assert.Equal(1000, loaded.Jobs.Count);
+        Assert.Equal(32, loaded.PendingGogStaging!.Count);
+    }
+
+    [Fact]
     public async Task PreparedGogInstallDoesNotStartWhenTheQueueCannotCommitTheStart()
     {
         using var root = new TemporaryDirectory();

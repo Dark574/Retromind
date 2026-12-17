@@ -171,6 +171,7 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool MatchesPreparedReceipt(GogArchivePackageReceipt receipt, GogPreparedInstallComponent component) =>
         receipt.Pending == null && !receipt.HasRemoval && receipt.Assignment.ProductId == component.Product &&
+        (component.Parent == null || receipt.Assignment.BaseProductId == component.Parent) &&
         receipt.PackageRevision == component.Revision && GogInstallerArchive.GetPlatformName(receipt.Platform) == component.Platform &&
         MatchesPreparedPayload(receipt, component.Payload);
 

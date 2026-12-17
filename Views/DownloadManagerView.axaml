@@ -65,6 +65,10 @@
                                 <TextBlock Text="{Binding Kind}" Opacity="0.7" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Spacing="4">
+                                <TextBlock Text="{Binding Components}" IsVisible="{Binding Components, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding CurrentComponent}" IsVisible="{Binding CurrentComponent, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                           TextWrapping="Wrap" />
                                 <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
                                              IsIndeterminate="{Binding Indeterminate}" IsVisible="{Binding IsActive}" />
                                 <StackPanel Orientation="Horizontal" Spacing="12">

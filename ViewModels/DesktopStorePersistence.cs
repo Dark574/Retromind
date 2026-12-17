@@ -85,14 +85,16 @@ internal sealed class DesktopStorePersistence
         StoreDirectoryDeletionHelper.DirectoryIdentity Target, Action? Release);
 
     private sealed record DlcProof(string? BaseProduct, string? BasePlatform, string? BasePath,
-        string? BaseReceipt, string Platform, bool Incomplete, string? Version, string? Signature, string? ProviderSignature)
+        string? BaseReceipt, string Platform, bool Incomplete, string? Version, string? Signature, string? ProviderSignature,
+        string? InstallationReceipt, string? LocalRevision)
     {
         internal static DlcProof Capture(MediaItem item, GogDlcInstallationState dlc) => new(
             GogMediaItemStateHelper.TryGetGameId(item),
             item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform),
             item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath),
             item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt),
-            dlc.Platform, dlc.Incomplete, dlc.InstalledVersion, dlc.InstalledInstallerSignature, dlc.InstalledProviderSignature);
+            dlc.Platform, dlc.Incomplete, dlc.InstalledVersion, dlc.InstalledInstallerSignature, dlc.InstalledProviderSignature,
+            dlc.InstallationReceipt, dlc.InstalledLocalRevision);
 
         internal bool Matches(MediaItem item, string product)
         {

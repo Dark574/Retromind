@@ -358,10 +358,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
     private static async Task<ServiceProvider> CreateServicesAsync(
         TemporaryDirectory temp, AppSettings settings, HttpClient http, RecordingErrorService errors,
-        TimeProvider? clock = null, Action<DownloadQueueCheckpoint>? queueCheckpoint = null)
+        TimeProvider? clock = null, Action<DownloadQueueCheckpoint>? queueCheckpoint = null, bool authenticated = true)
     {
         var secrets = new InMemorySecretStore();
-        await secrets.SetAsync(new SecretKey("retromind:gog", "default"), "fixture");
+        if (authenticated)
+            await secrets.SetAsync(new SecretKey("retromind:gog", "default"), "fixture");
         var services = new ServiceCollection();
         services.AddSingleton(settings);
         App.ConfigureServices(services);
@@ -397,26 +398,28 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal ProcessLogViewModel? LastProcessLog { get; private set; }
         internal void ResumeQueue() => _manager.ToggleQueuePause();
         internal bool RemoveFromHistory(Guid id) => _manager.Change(id, DownloadAction.Remove);
+        internal bool DiscardRemaining(Guid id) => _manager.Change(id, DownloadAction.DiscardRepair);
+        internal bool RetryJob(Guid id) => _manager.Change(id, DownloadAction.Retry);
         internal DownloadJob CurrentJob => Assert.Single(_manager.Snapshot()).Job;
 
         internal static async Task<DesktopSession> StartAsync(TemporaryDirectory temp, AppSettings settings, HttpClient http,
             bool accept, bool failAfterSave = false, Action<int>? beforeLibrarySave = null,
             Action<int>? libraryPublished = null, Action<DownloadQueueCheckpoint>? queueCheckpoint = null,
-            TimeProvider? clock = null)
+            TimeProvider? clock = null, bool authenticated = true, bool clean = false)
         {
             var errors = new RecordingErrorService();
-            var provider = await CreateServicesAsync(temp, settings, http, errors, clock, queueCheckpoint);
+            var provider = await CreateServicesAsync(temp, settings, http, errors, clock, queueCheckpoint, authenticated);
             var library = provider.GetRequiredService<MediaDataService>();
             var roots = await library.LoadAsync();
             var root = Assert.Single(roots);
             var tracker = new LibraryChangeTracker(library, (_, _) => { });
             var desktop = new DesktopSession(temp, provider, tracker, Assert.Single(root.Items), errors);
-            await UiThreadHelper.InvokeAsync(() => desktop.Start(settings, roots, accept, failAfterSave, beforeLibrarySave, libraryPublished));
+            await UiThreadHelper.InvokeAsync(() => desktop.Start(settings, roots, accept, failAfterSave, beforeLibrarySave, libraryPublished, clean));
             return desktop;
         }
 
         private void Start(AppSettings settings, ObservableCollection<MediaNode> roots, bool accept, bool failAfterSave,
-            Action<int>? beforeLibrarySave, Action<int>? libraryPublished)
+            Action<int>? beforeLibrarySave, Action<int>? libraryPublished, bool clean)
         {
             _windows = new ManagedTestWindows(window =>
             {
@@ -435,7 +438,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                             window.Close(false);
                             break;
                         }
-                        install.CleanInstall = false;
+                        install.CleanInstall = clean;
                         install.ConfirmCommand.Execute(window);
                         break;
                     case ProcessLogViewModel progress:
@@ -455,6 +458,14 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     default:
                         if (!ReferenceEquals(window, _windows.Owner))
                         {
+                            if (clean && window is Retromind.Views.ConfirmView && window.DataContext is string prompt &&
+                                Retromind.Resources.Strings.ResourceManager.GetString("Gog.Install.CleanInstallConfirmFormat",
+                                    Retromind.Resources.Strings.Culture)?.Split("{0}", StringSplitOptions.None)[0] is { Length: > 0 } cleanPrompt &&
+                                prompt.StartsWith(cleanPrompt, StringComparison.Ordinal))
+                            {
+                                window.Close(true);
+                                break;
+                            }
                             UnexpectedWindows.Add(window.GetType().Name + " " + string.Join(" ",
                                 window.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text)));
                             window.Close();
@@ -507,7 +518,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var current = CurrentJob;
                 if (current.State == DownloadState.Installing)
                     reserved = true;
-                else if (reserved || current is { State: DownloadState.Failed, Reason: DownloadReason.GogPreparationRequired })
+                else if (reserved || current is { State: DownloadState.Failed, Reason: DownloadReason.GogPreparationRequired } or
+                         { State: DownloadState.InstallationPending, Reason: DownloadReason.GogPreparedScopeChanged })
                     settled.TrySetResult(current);
             }
 

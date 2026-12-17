@@ -198,7 +198,11 @@ public sealed partial class GogInstallService
     public async Task<GogInstallerPackage?> ResolveInstallerPackageAsync(
         string gameId,
         GogInstallPlatform platform,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await ResolveInstallerPackageAsync(gameId, platform, null, ct).ConfigureAwait(false);
+
+    internal async Task<GogInstallerPackage?> ResolveInstallerPackageAsync(
+        string gameId, GogInstallPlatform platform, string? language, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             throw new ArgumentException("Game ID is required.", nameof(gameId));
@@ -216,7 +220,7 @@ public sealed partial class GogInstallService
             throw new HttpRequestException("GOG product request failed.", null, productResponse.StatusCode);
 
         using var productJson = JsonDocument.Parse(productBody);
-        if (!TrySelectInstaller(productJson.RootElement, platform, out var selectedInstaller))
+        if (!TrySelectInstaller(productJson.RootElement, platform, out var selectedInstaller, language))
             return null;
 
         var installerName = GetString(selectedInstaller, "name");
@@ -1912,7 +1916,8 @@ public sealed partial class GogInstallService
         return request;
     }
 
-    private static bool TrySelectInstaller(JsonElement productRoot, GogInstallPlatform platform, out JsonElement installer)
+    private static bool TrySelectInstaller(JsonElement productRoot, GogInstallPlatform platform, out JsonElement installer,
+        string? language = null)
     {
         installer = default;
 
@@ -1929,6 +1934,10 @@ public sealed partial class GogInstallService
             if (!string.Equals(GetString(candidate, "os"), osName, StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            if (language != null && !string.Equals(GetString(candidate, "language"), language, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(GetString(candidate, "language"), "neutral", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             if (!HasInstallerFiles(candidate))
                 continue;
 
@@ -1939,7 +1948,8 @@ public sealed partial class GogInstallService
             return false;
 
         installer = candidates
-            .OrderByDescending(static c => IsPreferredLanguage(GetString(c, "language")))
+            .OrderByDescending(c => language == null ? IsPreferredLanguage(GetString(c, "language")) :
+                string.Equals(GetString(c, "language"), language, StringComparison.OrdinalIgnoreCase))
             .First();
         return true;
     }

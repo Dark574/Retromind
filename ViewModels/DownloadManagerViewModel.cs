@@ -220,6 +220,7 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
                   allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
+        (action != DownloadAction.Repair || job.GogPlan is not { Version: 2, HasStarted: true }) &&
         (!job.ItchCommitStarted || action is not (DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)) &&
         (_manager.GetFinishingInterruption(job.Id) is not { } interruption ||
          interruption == DownloadState.Paused && action == DownloadAction.Cancel);
@@ -344,6 +345,8 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(Percent));
             OnPropertyChanged(nameof(Data));
             OnPropertyChanged(nameof(Speed));
+            OnPropertyChanged(nameof(Components));
+            OnPropertyChanged(nameof(CurrentComponent));
         }
 
         internal DownloadJob Job { get; private set; }
@@ -366,9 +369,18 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
                 State: DownloadState.Completed, Reason: DownloadReason.None, GogArchivePendingAfterInstall: false } =>
                 T("Downloads.Gog.Archived", "Archived"),
+            { State: DownloadState.InstallationPending, GogPlan: { Version: 2, IsReady: true } } when
+                Job.Reason != DownloadReason.GogPreparedScopeChanged =>
+                T("Downloads.Gog.FamilyReadyOffline", "Game and add-ons ready offline"),
             { State: DownloadState.InstallationPending, GogPlan.AppliesToBaseOnly: true } when
                 Job.Reason != DownloadReason.GogPreparedScopeChanged =>
                 T("Downloads.Gog.ReadyOffline", "Base game ready offline"),
+            { Store: DownloadStore.Gog, State: DownloadState.InstallationPending, GogPlan: null } =>
+                T("Downloads.Gog.CheckPreparation", "Check installation sources"),
+            { Reason: DownloadReason.GogPreparedScopeChanged } =>
+                T("Downloads.Gog.CheckPreparation", "Check installation sources"),
+            { Reason: DownloadReason.GogInstallationPartial } =>
+                T("Downloads.Gog.FamilyPartial", "Installation partially completed"),
             _ => T("Downloads.State." + Job.State, Job.State.ToString())
         };
         public string? Reason
@@ -427,6 +439,28 @@ public sealed class DownloadManagerViewModel : ViewModelBase, IDisposable
             : _progress.Bytes > 0 ? StoreDiskSpaceHelper.FormatByteSize(_progress.Bytes) : string.Empty;
         public string? Speed => IsActive && _progress.BytesPerSecond is { } speed
             ? string.Format(CultureInfo.CurrentCulture, "{0:0.0} MB/s", speed / 1_000_000)
+            : null;
+        public string? Components
+        {
+            get
+            {
+                if (Job.GogPlan is not { Version: 2, Dlcs: { } dlcs } plan)
+                    return null;
+                var applying = Job.State is DownloadState.Installing or DownloadState.Completed ||
+                    Job.Reason == DownloadReason.GogInstallationPartial;
+                var count = applying ? plan.Components.Count(part => part.State is GogInstallComponentState.Applied
+                    or GogInstallComponentState.Retained) : plan.Components.Count(part => part.State != GogInstallComponentState.Pending);
+                var format = applying
+                    ? T("Downloads.Gog.ComponentsInstalled", "{0} of {1} components installed")
+                    : T("Downloads.Gog.ComponentsPrepared", "{0} of {1} components prepared");
+                return string.Format(CultureInfo.CurrentCulture, format, count, dlcs.Length + 1);
+            }
+        }
+
+        public string? CurrentComponent => Job.State == DownloadState.Downloading && _progress.GogComponent is { } title
+            ? string.Format(CultureInfo.CurrentCulture, _progress.Total.HasValue || _progress.Bytes > 0
+                ? T("Downloads.Gog.ComponentDownload", "Downloading {0}")
+                : T("Downloads.Gog.ComponentChecking", "Checking the installer for {0}"), title)
             : null;
     }
 }

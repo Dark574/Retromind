@@ -6,25 +6,40 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogInstallComponentState { Ready, Started, Applied, Failed, Skipped, Pending }
+internal enum GogInstallComponentState { Ready, Started, Applied, Failed, Skipped, Pending, Retained, AppliedPendingSave }
 
 internal sealed record GogPreparedInstallPlan(
     [property: JsonPropertyName("v")] int Version,
     [property: JsonPropertyName("base")] GogPreparedInstallComponent Base,
     [property: JsonPropertyName("dlc"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogPreparedInstallComponent[]? Dlcs = null)
+    GogPreparedInstallComponent[]? Dlcs = null,
+    [property: JsonPropertyName("scope"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scope = null,
+    [property: JsonPropertyName("target"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Target = null,
+    [property: JsonPropertyName("clean"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Clean = null)
 {
     internal bool IsValidFor(DownloadJob job) =>
-        Version == 1 && job is { Store: DownloadStore.Gog, ArchiveDownload: null } &&
+        Version is 1 or 2 && job is { Store: DownloadStore.Gog, ArchiveDownload: null } &&
         Base?.IsValid == true && Base.Product == job.StoreGameId && Base.Platform == job.Platform &&
-        Base.State is not (GogInstallComponentState.Skipped or GogInstallComponentState.Pending) &&
+        Base.State is not (GogInstallComponentState.Skipped or GogInstallComponentState.Pending or GogInstallComponentState.Retained) &&
         Base.Revision == job.Revision && Base.Payload == job.PayloadRevision &&
+        (Version == 1 ? Scope == null && Target == null && Clean == null :
+            Dlcs is { Length: > 0 } && GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target)) &&
         (Dlcs == null || Dlcs.Length <= 256 && Dlcs.All(part => part?.IsValid == true &&
-            part.Product != Base.Product && part.Platform == Base.Platform) &&
+            part.Product != Base.Product && part.Platform == Base.Platform && (Version == 1 || part.Parent == Base.Product)) &&
             Dlcs.Select(part => part.Product).Distinct(StringComparer.Ordinal).Count() == Dlcs.Length);
 
     internal bool AppliesToBaseOnly => Dlcs is null or { Length: 0 };
     internal IEnumerable<GogPreparedInstallComponent> Components => (Dlcs ?? []).Prepend(Base);
+    internal bool IsReady => Base.State is GogInstallComponentState.Ready or GogInstallComponentState.Failed &&
+        (Dlcs == null || Dlcs.All(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Retained));
+    internal bool IsApplied => Components.All(part => part.State is GogInstallComponentState.Applied or GogInstallComponentState.Retained);
+    internal bool HasStarted => Components.Any(part => part.State is
+        GogInstallComponentState.Started or GogInstallComponentState.Applied or GogInstallComponentState.Failed or
+        GogInstallComponentState.AppliedPendingSave);
+
+    internal GogPreparedInstallPlan WithComponent(GogPreparedInstallComponent component) =>
+        component.Product == Base.Product ? this with { Base = component } :
+        this with { Dlcs = Dlcs?.Select(part => part.Product == component.Product ? component : part).ToArray() };
 }
 
 internal sealed record GogPreparedInstallComponent(
@@ -38,27 +53,31 @@ internal sealed record GogPreparedInstallComponent(
     [property: JsonPropertyName("state"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     GogInstallComponentState State = GogInstallComponentState.Ready,
     [property: JsonPropertyName("done"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    StoreInstallationReceipt? Completion = null)
+    StoreInstallationReceipt? Completion = null,
+    [property: JsonPropertyName("parent"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Parent = null,
+    [property: JsonPropertyName("title"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null)
 {
     internal bool IsValid => GogInstallService.IsArchiveProductId(Product) && Platform is "linux" or "windows" &&
+        (Parent == null || GogInstallService.IsArchiveProductId(Parent) && Parent != Product) &&
+        (Title == null || Title.Length <= 160 && !Title.Any(char.IsControl)) &&
         (GogArchiveInstallCompletion.IsDigest(Revision) && GogArchiveInstallCompletion.IsDigest(Payload) ||
             State == GogInstallComponentState.Pending && Revision == "" && Payload == "" && Archive == null && Staging == null) &&
-        (Archive != null || Staging != null || State is GogInstallComponentState.Pending or GogInstallComponentState.Skipped) &&
+        (Archive != null || Staging != null || State is GogInstallComponentState.Pending or GogInstallComponentState.Skipped or GogInstallComponentState.Retained) &&
         (Archive == null || Archive.IsValid) &&
         (Staging == null || Staging.IsValid && Installer != null) &&
         (Installer == null || Installer.IsValid && GogInstallerArchive.GetRevision(CreatePackage(Installer)) == Revision) &&
         Enum.IsDefined(State) && (Completion == null || Completion.IsValid && Completion.Revision == Revision &&
-            State == GogInstallComponentState.Applied);
+            State is GogInstallComponentState.Applied or GogInstallComponentState.AppliedPendingSave);
 
     internal GogInstallerPackage CreatePackage(GogPreparedInstaller installer) =>
         new(Product, Platform == "linux" ? GogInstallPlatform.Linux : GogInstallPlatform.Windows,
-            Product, installer.Version, installer.Parts.Select(part =>
+            Title ?? Product, installer.Version, installer.Parts.Select(part =>
                 new GogInstallerDownloadFile("", part.Name, part.Size)
                 {
                     Checksum = part.Md5 == null ? null : new(part.Size, part.Md5)
                 }).ToArray())
         {
-            Language = installer.Language, GroupId = installer.Group
+            Language = installer.Language, GroupId = installer.Group, BaseProductId = Parent, ProductTitle = Title
         };
 }
 

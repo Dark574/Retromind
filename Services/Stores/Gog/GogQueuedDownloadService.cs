@@ -8,7 +8,7 @@ using Retromind.Services.Stores.Gog.Auth;
 
 namespace Retromind.Services.Stores.Gog;
 
-public sealed class GogQueuedDownloadService(GogInstallService installer)
+public sealed partial class GogQueuedDownloadService(GogInstallService installer)
 {
     internal Task WithInstallerTransferAsync(Action action) => installer.WithInstallerTransferAsync(action);
 
@@ -20,7 +20,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
 
     internal async Task<DownloadOutcome> DownloadAsync(DownloadExecution request, string gameId,
         GogInstallPlatform platform, string? installPath, string? installedRevision, CancellationToken ct,
-        string? gameTitle = null, bool hasInstalledDlcs = false)
+        string? gameTitle = null, bool hasInstalledDlcs = false, GogInstallerPackage? resolvedPackage = null)
     {
         string? revision = null;
         try
@@ -43,7 +43,7 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 (package, archiveSession) = await installer.ResolveArchiveDownloadAsync(plan, ct).ConfigureAwait(false);
             }
             else
-                package = await installer.ResolveInstallerPackageAsync(gameId, platform, ct).ConfigureAwait(false);
+                package = resolvedPackage ?? await installer.ResolveInstallerPackageAsync(gameId, platform, ct).ConfigureAwait(false);
             if (package == null)
                 return new(DownloadState.Failed, DownloadReason.InstallerUnavailable, PayloadUnavailable: true);
 
@@ -95,6 +95,11 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
         catch (Exception ex) when (ex is not OperationCanceledException && GogInstallService.IsLikelyAuthenticationIssue(ex))
         {
             return Unavailable(DownloadReason.SignIn);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is System.Net.Http.HttpRequestException or
+            System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            return Unavailable(DownloadReason.NetworkFailure);
         }
 
         DownloadOutcome Unavailable(DownloadReason reason) =>
@@ -163,6 +168,12 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                     registeredArchive = null;
                 }
             }
+
+            if (needsPlan && pendingPayload != null && FindPreparedStaging(pendingPayload) is { } retained)
+                return WithPreparedPlan(Ready(false, revision, pendingPayload, null, deferredArchive), retained);
+            if (needsPlan && GogInstallerFingerprint.HasProviderIdentity(package) && pendingPayload != revision &&
+                FindPreparedStaging(revision) is { } existingStage)
+                return WithPreparedPlan(Ready(false, revision, revision, null, deferredArchive), existingStage);
 
             if (GogInterruptedStaging.RequiresFreshAttempt(package, staging, request.Job.Id))
             {
@@ -358,6 +369,24 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
                 ? new(1, staged) : null;
         }
 
+        GogPreparedInstallPlan? FindPreparedStaging(string payload)
+        {
+            if (!Directory.Exists(staging))
+                return null;
+            try
+            {
+                var files = GogInstallerArchive.GetSafeFileNames(package).Select(name => Path.Combine(staging, name)).ToArray();
+                var downloadedPackage = new GogDownloadedInstallerPackage(staging,
+                    GogInstallService.SelectPrimaryInstallerFile(files, package.Platform), files);
+                return GogPreparedInstallSource.CaptureStaging(package, downloadedPackage, payload, attempt) is { IsValid: true } part
+                    ? new(1, part) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
         DownloadOutcome WithPreparedPlan(DownloadOutcome outcome, GogPreparedInstallPlan? plan)
         {
             if (plan != null)
@@ -384,6 +413,8 @@ public sealed class GogQueuedDownloadService(GogInstallService installer)
             try
             {
                 using var source = store.OpenPreparedArchive(request.Settings, plan.Base, ct);
+                if (package.GroupId != source.Package.GroupId || package.BaseProductId != source.Package.BaseProductId)
+                    return null;
                 return WithPreparedPlan(Ready(false, revision, payload, null), plan);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

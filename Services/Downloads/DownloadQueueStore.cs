@@ -12,6 +12,8 @@ namespace Retromind.Services.Downloads;
 
 internal enum DownloadQueueCheckpoint { BeforeDirectorySync, Synced }
 
+internal sealed class GogQueueCapacityException() : IOException("The download queue cannot reserve space for installation results.");
+
 internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckpoint>? checkpoint = null) : IDisposable
 {
     internal const int Capacity = 1000;
@@ -93,8 +95,13 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         if (jobs.Count > Capacity)
             throw new InvalidDataException("The download queue exceeds its job limit.");
         VerifyLease();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
-            pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null));
+        var state = new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
+            pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
+        var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { Version: 2 })
+            .Sum(job => ReservedFamilyBytes(job.GogPlan!));
+        if (reserved > 0 && bytes.Length + reserved > MaxQueueBytes)
+            throw new GogQueueCapacityException();
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
         using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
@@ -112,6 +119,12 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         VerifyLease();
         checkpoint?.Invoke(DownloadQueueCheckpoint.Synced);
     }
+
+    // Reserve room for the durable library receipt, the queued release and archive completion.
+    // Multipart archive release proofs also contain an observation for each published file.
+    internal static long ReservedFamilyBytes(GogPreparedInstallPlan plan) =>
+        2048L + plan.Components.Where(part => part.State != GogInstallComponentState.Applied).Sum(part =>
+            1800L + (part.Staging == null ? 0 : 520L * part.Installer!.Parts.Length));
 
     private void VerifyLease()
     {

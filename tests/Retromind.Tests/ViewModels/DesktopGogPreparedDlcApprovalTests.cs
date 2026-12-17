@@ -43,25 +43,29 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var store = new GogArchiveManifestStore();
         var volume = GogArchiveVolume.Validate(settings.Downloads);
 
-        transport.BeforeDlcCatalog = async () =>
+        void ChangeApproval()
         {
             var pending = ReadStoredJob(root);
             Assert.Equal(DownloadState.Installing, pending.State);
             Assert.All(files.Values, path => Assert.True(File.Exists(path)));
-            var live = (await store.ReadOriginalsAsync(settings.Downloads)).Single(set => set.Key.ProductId == GermanVoicePack);
+            var live = store.ReadOriginalsAsync(settings.Downloads).GetAwaiter().GetResult().Single(set => set.Key.ProductId == GermanVoicePack);
             if (scenario == "late approval")
-                await store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Approved, RealRtcwVariant)]);
+                store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Approved, RealRtcwVariant)]).GetAwaiter().GetResult();
             else if (scenario == "revoked")
-                await store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Revoked)]);
-        };
+                store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Revoked)]).GetAwaiter().GetResult();
+        }
 
-        if (scenario == "DLC save pending")
-            transport.BeforeSecondDlcPayload = () => root.CreateDirectory("retromind_tree.tmp");
-
-        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true);
+        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true, beforeLibrarySave: number =>
+        {
+            if (number == 1 && scenario is ("late approval" or "revoked"))
+                ChangeApproval();
+            if (number == 3 && scenario == "DLC save pending")
+                root.CreateDirectory("retromind_tree.tmp");
+        });
         var completed = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
-        Assert.Equal(DownloadState.Completed, completed.State);
-        Assert.Equal(DownloadReason.None, completed.Reason);
+        var partial = scenario is "failed DLC" or "DLC save pending";
+        Assert.Equal(partial ? DownloadState.RepairRequired : DownloadState.Completed, completed.State);
+        Assert.Equal(partial ? DownloadReason.GogInstallationPartial : DownloadReason.None, completed.Reason);
         Assert.NotNull(desktop.JobAtDialog);
         var savedRequest = desktop.JobAtDialog!;
         Assert.True(DownloadQueueStore.IsValid(savedRequest));
@@ -91,6 +95,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         if (scenario == "DLC save pending")
             Assert.Equal("1.0", states.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
 
+        if (partial)
+            Assert.True(desktop.DiscardRemaining(job.Id));
         desktop.ResumeQueue();
         using var timeout = new CancellationTokenSource(Timeout);
         var removeOtherDlc = scenario is "success" or "only DLCs approved" or "unproven variants";
@@ -146,6 +152,25 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 scenario == "different variant" && set.Key.ProductId == GermanVoicePack
                     ? variant with { Group = "another-group" } : variant)).ToArray());
 
+        if (!direct)
+        {
+            settings.Downloads = settings.Downloads with { LimitToTimeWindow = false };
+            using (var queue = new DownloadQueueStore(QueuePath(root)))
+            {
+                queue.Load();
+                queue.Save([job with { State = DownloadState.Queued, Reason = DownloadReason.None }]);
+            }
+            await using (var desktop = await DesktopSession.StartAsync(root, settings, http, accept: false))
+                job = await WaitForFamilyAsync(desktop);
+            Assert.Equal(DownloadState.InstallationPending, job.State);
+            Assert.True(job.GogPlan?.IsReady);
+            using (var queue = new DownloadQueueStore(QueuePath(root)))
+            {
+                var existing = queue.Load();
+                queue.Save(existing.Jobs, isPaused: true, existing.PendingArchiveJobs, existing.PendingArchiveInstalls,
+                    existing.PendingItchCleanup, existing.PendingGogStaging);
+            }
+        }
         return (settings, job, files);
     }
 

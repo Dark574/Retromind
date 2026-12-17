@@ -32,7 +32,8 @@ internal enum DownloadReason
     ItchReplacementConflict, ItchTreeUnsupported, ItchTreeChanged, ItchLaunchChanged, ItchCommitPending, ItchSharedDirectory,
     ItchArchiveMissing, ItchArchiveChanged, ItchArchiveSpace, ItchArchiveBusy, ItchArchiveAssociationConflict,
     GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError,
-    GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired
+    GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired,
+    GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial
 }
 
 internal sealed record DownloadJob(
@@ -98,7 +99,8 @@ internal sealed record DownloadJob(
     };
 }
 
-internal readonly record struct DownloadProgress(long Bytes, long? Total, double? BytesPerSecond = null, double? Fraction = null);
+internal readonly record struct DownloadProgress(long Bytes, long? Total, double? BytesPerSecond = null, double? Fraction = null,
+    string? GogComponent = null);
 internal readonly record struct DownloadOutcome(DownloadState State, DownloadReason Reason = DownloadReason.None,
     bool PayloadReady = false, string? PayloadRevision = null, bool RedownloadRequired = false,
     string? ResolvedRevision = null, bool PayloadUnavailable = false, InstalledGameVersion? Installation = null,
@@ -117,6 +119,9 @@ internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Lat
 internal sealed record DownloadExecution(
     DownloadJob Job, DownloadSettings Settings, bool MayInstall,
     Action<DownloadProgress> Progress, Func<bool> BeginInstallation, bool QueueManagesGogStaging = false,
-    Func<GogPreparedInstallPlan, bool>? BeginPreparedGogInstallation = null, Func<bool>? MarkPreparedGogStarted = null);
+    Func<GogPreparedInstallPlan, bool>? BeginPreparedGogInstallation = null, Func<bool>? MarkPreparedGogStarted = null,
+    Func<GogPreparedInstallPlan, bool>? CheckpointGogPlan = null,
+    Func<string, GogInstallComponentState, StoreInstallationReceipt?, GogQueuedStagingRelease?, bool>? CheckpointGogComponent = null,
+    Func<bool, bool>? ConfirmGogInstallMode = null);
 
 internal delegate Task<DownloadOutcome> ExecuteDownloadAsync(DownloadExecution execution, CancellationToken token);

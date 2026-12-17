@@ -21,14 +21,16 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
     internal static InstalledGameVersion? ReadDlc(MediaItem item, GogDlcInstallationState dlc)
     {
         var path = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);
+        var providerVerified = GogInstallerFingerprint.IsProviderSignature(dlc.InstalledProviderSignature);
         if (dlc.Incomplete || !Guid.TryParseExact(dlc.InstallationReceipt, "N", out _) ||
-            !GogInstallerFingerprint.IsProviderSignature(dlc.InstalledProviderSignature) || string.IsNullOrWhiteSpace(path) ||
+            !providerVerified && !IsHash(dlc.InstalledLocalRevision) || string.IsNullOrWhiteSpace(path) ||
             GogMediaItemStateHelper.TryGetGameId(item) == null || dlc.Platform is not ("linux" or "windows") ||
             item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) != dlc.Platform)
             return null;
-        var revision = GogInstallerArchive.GetRevision(dlc.InstalledVersion, dlc.InstalledProviderSignature);
+        var revision = providerVerified ? GogInstallerArchive.GetRevision(dlc.InstalledVersion, dlc.InstalledProviderSignature) :
+            dlc.InstalledLocalRevision!;
         return new(item.Id, DownloadStore.Gog, dlc.ProductId, revision, dlc.Platform,
-            Receipt: new(dlc.InstallationReceipt!, revision, Hash(path)));
+            CanMatchUpdateRevision: providerVerified, Receipt: new(dlc.InstallationReceipt!, revision, Hash(path)));
     }
 
     internal static InstalledGameVersion? Read(MediaItem item)

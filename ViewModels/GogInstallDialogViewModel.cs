@@ -67,6 +67,7 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
     private bool _cleanInstall = true;
 
     private bool _keepOfflineInstallers;
+    private readonly bool _fixedDlcScope;
 
     [ObservableProperty]
     private string _validationMessage = string.Empty;
@@ -90,9 +91,9 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
     public bool IsWindowsPlatformSelected => SelectedPlatform?.Platform == GogInstallPlatform.Windows;
     public bool HasRunnerOptions => RunnerOptions.Count > 0;
     public bool ShowMissingRunnerHint => IsWindowsPlatformSelected && !HasRunnerOptions;
-    public bool ShowCleanInstallOption => !IsUpdate;
+    public bool ShowCleanInstallOption { get; }
     public bool IsUpdate { get; }
-    public bool ShowDlcReinstallSelection => !IsUpdate && CleanInstall && InstalledDlcReinstallCount > 0;
+    public bool ShowDlcReinstallSelection => !IsUpdate && !_fixedDlcScope && CleanInstall && InstalledDlcReinstallCount > 0;
     public bool ShowInstalledDlcReinstallNotice =>
         InstalledDlcReinstallCount > 0 && !ShowDlcReinstallSelection;
     public int InstalledDlcReinstallCount => InstalledDlcOptions.Count;
@@ -165,9 +166,12 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         bool isUpdate = false,
         IEnumerable<GogDlcInstallationState>? installedDlcsToReinstall = null,
         bool keepOfflineInstallers = false,
-        bool hasArchivedInstaller = false)
+        bool hasArchivedInstaller = false,
+        bool allowCleanUpdate = false)
     {
         IsUpdate = isUpdate;
+        _fixedDlcScope = allowCleanUpdate;
+        ShowCleanInstallOption = !isUpdate || allowCleanUpdate;
         CleanInstall = !isUpdate;
         ShowOneTimeArchiving = !keepOfflineInstallers;
         HasArchivedInstaller = hasArchivedInstaller;
@@ -362,7 +366,7 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         }
 
         var installerPreference = SelectedWindowsInstallerPreference?.Value ?? GogWindowsInstallerPreference.AutoPrefer64;
-        var selectedDlcProductIds = IsUpdate || !CleanInstall
+        var selectedDlcProductIds = IsUpdate || _fixedDlcScope || !CleanInstall
             ? InstalledDlcOptions.Select(static option => option.ProductId).ToArray()
             : InstalledDlcOptions
                 .Where(static option => option.IsSelected)
@@ -375,7 +379,7 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
             installerPreference,
             CreateDesktopShortcut,
             CreateStartMenuShortcuts,
-            !IsUpdate && CleanInstall,
+            ShowCleanInstallOption && CleanInstall,
             KeepOfflineInstallers,
             selectedDlcProductIds);
         window?.Close(true);

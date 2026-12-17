@@ -5147,5 +5147,17 @@ Zielordner
   <data name="Downloads.Gog.ConfirmPrepareAgain" xml:space="preserve"><value>Diesen GOG-Installer erneut vorbereiten? Retromind kontaktiert GOG und lädt bei Bedarf Installerdateien herunter.</value></data>
   <data name="Downloads.Reason.GogPreparedSourceUnavailable" xml:space="preserve"><value>Der vorbereitete GOG-Installer fehlt oder wurde verändert. Verbinde das Archiv erneut oder bereite den Download erneut vor.</value></data>
   <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>Für diesen GOG-Auftrag fehlt eine vollständige lokale Installerbeschreibung. Wähle „Erneut versuchen“, um den Auftrag erneut vorzubereiten.</value></data>
+  <data name="Downloads.Reason.GogDlcInstallerUnavailable" xml:space="preserve"><value>Für einen installierten Zusatzinhalt fehlt ein überprüfbarer Installer für dieses Spiel, diese Plattform und diese Sprache. Die Installation wurde nicht begonnen.</value></data>
+  <data name="Downloads.Reason.GogPreparationCapacity" xml:space="preserve"><value>Die Warteschlange hat keinen Platz für alle Installerverweise und Installationsnachweise. Entferne abgeschlossene Aufträge und wähle „Erneut versuchen“.</value></data>
+  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Einige Bestandteile wurden nicht abgeschlossen. Bestätigte Installationen bleiben erhalten. Prüfe das Installationsprotokoll, bevor du den verbleibenden Auftrag verwirfst.</value></data>
+  <data name="Downloads.Gog.FamilyReadyOffline" xml:space="preserve"><value>Spiel und Zusatzinhalte offline vorbereitet</value></data>
+  <data name="Downloads.Gog.FamilyPartial" xml:space="preserve"><value>Installation teilweise abgeschlossen</value></data>
+  <data name="Downloads.Gog.CheckPreparation" xml:space="preserve"><value>Installationsquellen prüfen</value></data>
+  <data name="Downloads.Gog.ComponentsInstalled" xml:space="preserve"><value>{0} von {1} Bestandteilen installiert</value></data>
+  <data name="Downloads.Gog.ComponentsPrepared" xml:space="preserve"><value>{0} von {1} Bestandteilen vorbereitet</value></data>
+  <data name="Downloads.Gog.ComponentDownload" xml:space="preserve"><value>{0} wird heruntergeladen</value></data>
+  <data name="Downloads.Gog.ComponentChecking" xml:space="preserve"><value>Installer für {0} wird geprüft</value></data>
+  <data name="Gog.Install.BaseCompleted" xml:space="preserve"><value>Hauptspiel installiert. Vorbereitete Zusatzinhalte werden installiert …</value></data>
+  <data name="Gog.Install.FamilySpaceWarning" xml:space="preserve"><value>Das Spiel und alle Zusatzinhalte benötigen möglicherweise mindestens {0}. Im Installationsordner sind {1} verfügbar. Fortfahren?</value></data>
   <data name="Downloads.Reason.GogPreparedScopeChanged" xml:space="preserve"><value>Der Installationsumfang hat sich geändert. Bereite das Update erneut vor, damit die installierten Zusatzinhalte berücksichtigt werden.</value></data>
 </root>

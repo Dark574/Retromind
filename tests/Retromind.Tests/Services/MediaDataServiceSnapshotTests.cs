@@ -150,6 +150,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(GogDlcInstallationState.InstalledVersion),
             nameof(GogDlcInstallationState.InstalledInstallerSignature),
             nameof(GogDlcInstallationState.InstalledProviderSignature),
+            nameof(GogDlcInstallationState.InstalledLocalRevision),
             nameof(GogDlcInstallationState.InstallationReceipt));
 
         var service = new MediaDataService();
@@ -231,6 +232,7 @@ public sealed class MediaDataServiceSnapshotTests
                     InstalledVersion = "1.2.3",
                     InstalledInstallerSignature = "signature",
                     InstalledProviderSignature = "gog-v2:verified",
+                    InstalledLocalRevision = new string('A', 64),
                     InstallationReceipt = "11111111222233334444555555555555"
                 }
             ],
