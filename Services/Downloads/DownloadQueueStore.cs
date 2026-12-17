@@ -98,7 +98,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         var state = new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
-        var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { Version: 2 })
+        var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { IsCheckpointed: true })
             .Sum(job => ReservedFamilyBytes(job.GogPlan!));
         if (reserved > 0 && bytes.Length + reserved > MaxQueueBytes)
             throw new GogQueueCapacityException();

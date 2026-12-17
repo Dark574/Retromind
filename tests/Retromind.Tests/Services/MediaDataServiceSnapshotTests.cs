@@ -151,6 +151,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(GogDlcInstallationState.InstalledInstallerSignature),
             nameof(GogDlcInstallationState.InstalledProviderSignature),
             nameof(GogDlcInstallationState.InstalledLocalRevision),
+            nameof(GogDlcInstallationState.LocalInstallPathHash),
             nameof(GogDlcInstallationState.InstallationReceipt));
 
         var service = new MediaDataService();
@@ -233,6 +234,7 @@ public sealed class MediaDataServiceSnapshotTests
                     InstalledInstallerSignature = "signature",
                     InstalledProviderSignature = "gog-v2:verified",
                     InstalledLocalRevision = new string('A', 64),
+                    LocalInstallPathHash = new string('B', 64),
                     InstallationReceipt = "11111111222233334444555555555555"
                 }
             ],
@@ -372,6 +374,7 @@ public sealed class MediaDataServiceSnapshotTests
         item.CustomFields["custom"] = "changed";
         item.GogDlcInstallations![0].Title = "Changed DLC";
         item.GogDlcInstallations[0].Incomplete = false;
+        item.GogDlcInstallations[0].LocalInstallPathHash = new string('C', 64);
         item.Assets[0].RelativePath = "changed/item-asset.png";
     }
 

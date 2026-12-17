@@ -5206,9 +5206,8 @@ Destination
   <data name="LocalInstall.ArchiveDlcSelectAvailable" xml:space="preserve"><value>Select all available add-ons</value></data>
   <data name="LocalInstall.ArchiveDlcSelectionMenu" xml:space="preserve"><value>Select add-ons</value></data>
   <data name="LocalInstall.ArchiveDlcChooseVariant" xml:space="preserve"><value>Multiple suitable versions are available. Choose an installer for this add-on.</value></data>
-  <data name="LocalInstall.ArchiveDlcSingleSaveFailed" xml:space="preserve"><value>The add-on installer finished, but its result could not be saved to the library.</value></data>
   <data name="LocalInstall.ArchiveDlcInstalledLanguage" xml:space="preserve"><value>Retromind needs a matching installed game language or a confirmed language-neutral add-on.</value></data>
-  <data name="LocalInstall.ArchiveDlcSingleSpace" xml:space="preserve"><value>There is not enough free space to install this add-on.</value></data>
+  <data name="LocalInstall.ArchiveDlcSinglePrerequisites" xml:space="preserve"><value>Install the required add-ons for the selected game first.</value></data>
   <data name="LocalInstall.ArchiveDlcClear" xml:space="preserve"><value>Clear selection</value></data>
   <data name="LocalInstall.ArchiveDlcClean" xml:space="preserve"><value>Clean reinstall (empties the game folder)</value></data>
   <data name="LocalInstall.ArchiveDlcSummary" xml:space="preserve"><value>{0} components selected · Installer size {1}</value></data>
@@ -5226,6 +5225,13 @@ Destination
   <data name="LocalInstall.ArchiveDlcQueueFailed" xml:space="preserve"><value>The local installation could not be saved in the download manager. Check queue space and any active job for this target.</value></data>
   <data name="LocalInstall.ArchiveDlcTargetChanged" xml:space="preserve"><value>The installation target or library entry changed. Confirm the target again in the archive.</value></data>
   <data name="Downloads.Gog.ArchiveInstall" xml:space="preserve"><value>Local archive installation</value></data>
+  <data name="Downloads.Gog.ArchiveDlcInstall" xml:space="preserve"><value>Local add-on installation</value></data>
+  <data name="Downloads.Gog.DlcRecheck" xml:space="preserve"><value>Check local source and install</value></data>
+  <data name="Downloads.Gog.EndDlc" xml:space="preserve"><value>End add-on installation</value></data>
+  <data name="Downloads.Gog.DlcVersion" xml:space="preserve"><value>Add-on version {0}</value></data>
+  <data name="Downloads.Gog.DlcRevision" xml:space="preserve"><value>Add-on revision {0}</value></data>
+  <data name="Downloads.Gog.PendingDlcSaveHint" xml:space="preserve"><value>Save the add-on installation result. The installer will not run again.</value></data>
+  <data name="Downloads.Gog.ConfirmEndDlc" xml:space="preserve"><value>End this add-on installation? Changes the installer already made will stay on disk. A successful result can still be saved.</value></data>
   <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Checking local installers</value></data>
   <data name="Downloads.Gog.ArchiveComponentInstalling" xml:space="preserve"><value>Installing {0}</value></data>
   <data name="Downloads.Gog.ArchiveSource" xml:space="preserve"><value>The selected archive source is missing or has changed.</value></data>

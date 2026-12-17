@@ -40,4 +40,7 @@ internal static class GogArchiveDlcChoice
 
     internal static string CompatibilityBinding(GogPreparedInstallComponent main, GogPreparedInstallComponent addon) =>
         GogArchiveManifestStore.CheckKey(new { Main = main.Archive, Addon = addon.Archive, main.Product, AddonId = addon.Product });
+
+    internal static string StandaloneBinding(GogPreparedInstallComponent addon, string scope) =>
+        GogArchiveManifestStore.CheckKey(new { scope, addon.Archive, addon.Parent, addon.Product, addon.Revision, addon.Requires });
 }

@@ -31,22 +31,42 @@ internal sealed record GogPreparedInstallPlan(
     GogArchiveInstallTarget? Local = null)
 {
     internal bool IsValidFor(DownloadJob job) =>
-        Version is 1 or 2 && job is { Store: DownloadStore.Gog, ArchiveDownload: null } &&
+        Version is 1 or 2 or 3 && job is { Store: DownloadStore.Gog, ArchiveDownload: null } &&
         Base?.IsValid == true && Base.Product == job.StoreGameId && Base.Platform == job.Platform &&
         Base.State is not (GogInstallComponentState.Skipped or GogInstallComponentState.Pending or GogInstallComponentState.Retained) &&
         Base.Revision == job.Revision && Base.Payload == job.PayloadRevision &&
         Enum.IsDefined(Decision) && Decision is not (GogInstallDecision.Skip or GogInstallDecision.Abandon or
             GogInstallDecision.ReleaseBlocked or GogInstallDecision.AcceptUnknown) &&
         (DependencyApproval == null || Version == 2 && GogArchiveInstallCompletion.IsDigest(DependencyApproval)) &&
-        (Version == 1 ? Scope == null && Target == null && Clean == null :
-            Dlcs != null && (Dlcs.Length > 0 || Local != null) && GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target)) &&
+        (Version switch
+        {
+            1 => Scope == null && Target == null && Clean == null && Local == null,
+            2 => Dlcs != null && (Dlcs.Length > 0 || Local != null) &&
+                GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target),
+            3 => Local is { Existing: true } && Dlcs == null && Clean == null && Base.Parent != null &&
+                GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target) &&
+                Decision is GogInstallDecision.None or GogInstallDecision.Continue or GogInstallDecision.Retry or GogInstallDecision.Save &&
+                Base.State != GogInstallComponentState.Blocked &&
+                (Base.State is GogInstallComponentState.Ready or GogInstallComponentState.Cancelled or GogInstallComponentState.Applied ||
+                    Base.Operation != null && Base.Destination != null) &&
+                (!(Base.State is GogInstallComponentState.Applied or GogInstallComponentState.AppliedPendingSave) ||
+                    Base.Completion?.PathHash == Target),
+            _ => false
+        }) &&
         (Dlcs == null || Dlcs.Length <= 256 && Dlcs.All(part => part?.IsValid == true &&
             part.Product != Base.Product && part.Platform == Base.Platform && (Version == 1 || part.Parent == Base.Product) &&
             (part.Requires == null || part.Requires.All(id => Dlcs.Any(requirement => requirement?.Product == id)))) &&
             Dlcs.Select(part => part.Product).Distinct(StringComparer.Ordinal).Count() == Dlcs.Length) &&
-        (Local == null || Version == 2 && Local.IsValidFor(job, this));
+        (Local == null || IsCheckpointed && Local.IsValidFor(job, this));
 
-    internal bool AppliesToBaseOnly => Dlcs is null or { Length: 0 };
+    // The existing "base" slot stores the primary executable component. In v3
+    // that component is the DLC itself. Its installed parent is only a prerequisite.
+    internal bool IsStandaloneDlc => Version == 3;
+    internal bool IsCheckpointed => Version is 2 or 3;
+    internal string TargetProduct => IsStandaloneDlc ? Base.Parent! : Base.Product;
+    internal bool InstallsBase(GogPreparedInstallComponent part) => !IsStandaloneDlc && part.Product == Base.Product;
+
+    internal bool AppliesToBaseOnly => !IsStandaloneDlc && Dlcs is null or { Length: 0 };
     internal IEnumerable<GogPreparedInstallComponent> Components => (Dlcs ?? []).Prepend(Base);
     internal bool IsReady => Base.State is GogInstallComponentState.Ready or GogInstallComponentState.Failed &&
         (Dlcs == null || Dlcs.All(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Retained));

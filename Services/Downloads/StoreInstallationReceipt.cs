@@ -35,10 +35,15 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
 
     internal static InstalledGameVersion? ReadLocalArchiveDlc(MediaItem item, GogDlcInstallationState dlc)
     {
-        if (ReadLocalArchive(item) is not { Receipt: { } main } installed || dlc.Incomplete || dlc.Platform != installed.Platform ||
+        if (dlc.Incomplete || dlc.Platform is not ("linux" or "windows") ||
             dlc.InstallationReceipt == null || dlc.InstalledLocalRevision == null)
             return null;
-        var receipt = new StoreInstallationReceipt(dlc.InstallationReceipt, dlc.InstalledLocalRevision, main.PathHash);
+        var path = dlc.LocalInstallPathHash;
+        if (path == null && ReadLocalArchive(item) is { Receipt: { } main } installed && dlc.Platform == installed.Platform)
+            path = main.PathHash;
+        if (path == null)
+            return null;
+        var receipt = new StoreInstallationReceipt(dlc.InstallationReceipt, dlc.InstalledLocalRevision, path);
         return receipt.IsValid ? new(item.Id, DownloadStore.Gog, dlc.ProductId, dlc.InstalledLocalRevision, dlc.Platform,
             CanMatchUpdateRevision: false, Receipt: receipt) : null;
     }

@@ -285,7 +285,7 @@ public sealed partial class DownloadManagerService
 
     private DownloadJob ConfirmPendingInstallation(DownloadJob job)
     {
-        if (job is { GogPlan: { Version: 2 } family, State: DownloadState.RepairRequired or DownloadState.Cancelled })
+        if (job is { GogPlan: { IsCheckpointed: true } family, State: DownloadState.RepairRequired or DownloadState.Cancelled })
         {
             var confirmed = family;
             var savedBase = family.Local == null
@@ -295,7 +295,7 @@ public sealed partial class DownloadManagerService
             foreach (var component in family.Components.Where(part => part.State == GogInstallComponentState.AppliedPendingSave ||
                          part.State == GogInstallComponentState.Uncertain && part.Operation != null))
             {
-                var matching = component.Product == family.Base.Product
+                var matching = family.InstallsBase(component)
                     ? savedBase
                     : savedDlcs?.Where(dlc => dlc.StoreGameId == component.Product).Take(2).ToArray()
                         is [var dlc] ? dlc : null;
@@ -306,12 +306,12 @@ public sealed partial class DownloadManagerService
                          ? family.Target : family.Base.Completion?.PathHash)))
                     confirmed = confirmed.WithComponent(component with { State = GogInstallComponentState.Applied, Completion = proof });
             }
-            if (job.State != DownloadState.Cancelled && confirmed.IsSettled && savedBase != null &&
+            if (job.State != DownloadState.Cancelled && confirmed.IsSettled && (family.IsStandaloneDlc || savedBase != null &&
                 savedBase.Store == job.Store && savedBase.StoreGameId == job.StoreGameId && savedBase.Platform == job.Platform &&
                 savedBase.Receipt == confirmed.Base.Completion &&
                 confirmed.Dlcs!.All(part => part.State is GogInstallComponentState.Retained or GogInstallComponentState.Skipped ||
                     savedDlcs?.Where(dlc => dlc.StoreGameId == part.Product).Take(2).ToArray() is [var savedDlc] &&
-                    savedDlc.Platform == part.Platform && savedDlc.Receipt == part.Completion))
+                    savedDlc.Platform == part.Platform && savedDlc.Receipt == part.Completion)))
                 return FinishGogFamily(job with { GogPlan = confirmed with { StopAfterCurrent = false } });
             var reconciled = job with { GogPlan = confirmed,
                 Reason = job.State == DownloadState.RepairRequired && confirmed != family && job.Reason == DownloadReason.SavePending
@@ -377,11 +377,12 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob RecoverAppliedInstallation(DownloadJob job)
     {
-        if (job.GogPlan is { Version: 2 } family && (job.State == DownloadState.Installing ||
+        if (job.GogPlan is { IsCheckpointed: true } family && (job.State == DownloadState.Installing ||
+            family.IsStandaloneDlc && job.State == DownloadState.Downloading ||
             family.Decision != GogInstallDecision.None || family.StopAfterCurrent ||
             family.Components.Any(part => part.State == GogInstallComponentState.Started)))
             return RecoverGogFamily(job, family);
-        if (job is { State: DownloadState.Cancelled, GogPlan: { Version: 2, HasPendingSave: true } pending })
+        if (job is { State: DownloadState.Cancelled, GogPlan: { IsCheckpointed: true, HasPendingSave: true } pending })
             return AbortGogFamily(job, pending);
         if (job is { State: DownloadState.Installing, Reason: DownloadReason.SavePending,
                 PendingInstallation: { } receipt, StoreGameId: { } product, Platform: { } platform } &&
@@ -842,7 +843,7 @@ public sealed partial class DownloadManagerService
         if (action == DownloadAction.Install)
             return RequestInstallation(id);
         if (action == DownloadAction.DiscardRepair && Snapshot().Any(row =>
-                row.Job.Id == id && row.Job.GogPlan is { Version: 2, HasStarted: true }))
+                row.Job.Id == id && row.Job.GogPlan is { IsCheckpointed: true, HasStarted: true } or { IsStandaloneDlc: true }))
             return DecideGogRecovery(id, GogInstallDecision.Abandon);
         lock (_gate)
         {
@@ -1414,7 +1415,7 @@ public sealed partial class DownloadManagerService
             var installationDeferred = active.InstallationDeferredForGameplay && outcome.State == DownloadState.InstallationPending;
             var current = _jobs.First(entry => entry.Id == job.Id);
             var finished = active.InterruptedJob ?? ((job.Store == DownloadStore.Gog &&
-                (active.Installing || current.GogPlan is { Version: 2 }) ? current : job) with
+                (active.Installing || current.GogPlan is { IsCheckpointed: true }) ? current : job) with
             {
                 State = installationDeferred ? DownloadState.Queued : outcome.State,
                 Reason = installationDeferred ? DownloadReason.None : outcome.Reason
@@ -1428,7 +1429,7 @@ public sealed partial class DownloadManagerService
             if (job.Store == DownloadStore.Gog && outcome.GogRecoveryAttempt is { } recoveryAttempt)
                 finished = finished with { GogRecoveryAttempt = recoveryAttempt };
 
-            if (finished.GogPlan is { Version: 2 } family && (family.Local != null || family.HasStarted || family.StopAfterCurrent ||
+            if (finished.GogPlan is { IsCheckpointed: true } family && (family.Local != null || family.HasStarted || family.StopAfterCurrent ||
                 family.Decision != GogInstallDecision.None))
                 finished = SettleGogFamilyExecution(finished, family, outcome, installationDeferred, active.InterruptedJob != null);
             else if (outcome is { State: DownloadState.Completed, Installation: { } applied } && active.Installing &&
@@ -1648,7 +1649,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
         {
             if (_active != active || _persistenceFailed ||
-                _jobs.Find(job => job.Id == active.Id) is not { State: DownloadState.Installing, GogPlan: { Version: 2 } plan } job ||
+                _jobs.Find(job => job.Id == active.Id) is not { State: DownloadState.Installing, GogPlan: { IsCheckpointed: true } plan } job ||
                 plan.Components.FirstOrDefault(part => part.Product == product) is not { } component)
                 return false;
             if (state == GogInstallComponentState.Failed && plan.StopAfterCurrent && component.State != GogInstallComponentState.Started ||
@@ -1766,7 +1767,7 @@ public sealed partial class DownloadManagerService
     internal static DownloadJob CompactGogHistory(DownloadJob job)
     {
         if (job is not { State: DownloadState.Completed, KeepsPreparedGogSources: false,
-                HasUnconfirmedGogInstallation: false, GogPlan: { Version: 2, IsSettled: true } plan })
+                HasUnconfirmedGogInstallation: false, GogPlan: { IsCheckpointed: true, IsSettled: true } plan })
             return job;
         var compact = plan;
         foreach (var part in plan.Components.Where(part => part is { State: GogInstallComponentState.Applied, Completion: not null }))
@@ -1926,6 +1927,8 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob CancelJob(DownloadJob job)
     {
+        if (job.GogPlan is { IsStandaloneDlc: true } standalone)
+            return AbortGogFamily(job, standalone);
         if (job.GogPlan is { Version: 2, Decision: GogInstallDecision.Redownload } plan)
             return RestoreRepair(job with { GogPlan = plan with { Decision = GogInstallDecision.None },
                 Reason = FamilyReason(plan) });

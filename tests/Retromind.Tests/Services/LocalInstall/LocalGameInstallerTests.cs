@@ -90,10 +90,17 @@ public sealed class LocalGameInstallerTests
         var patch = request with { AdditionalSoftware = true, Arguments = "patch", Prefix = "",
             Environment = new Dictionary<string, string> { ["WINEPREFIX"] = prefix },
             ConfirmedDirectory = StoreDirectoryDeletionHelper.CaptureDirectory(target) };
+        patch = patch with { ExistingPrefixIdentity = service.CaptureExistingPrefix(runner, patch.Prefix, patch.Environment) };
         await service.RunAsync(patch, _ => { }, default);
 
+        Directory.Move(devices, devices + "-old");
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => service.RunAsync(patch, _ => { }, default));
+        Assert.False(Directory.Exists(devices));
+        Directory.CreateDirectory(devices);
+        await Assert.ThrowsAsync<IOException>(() => service.RunAsync(patch, _ => { }, default));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(devices));
         Assert.Equal("one argumentpatch", File.ReadAllText(Path.Combine(prefix, "invoked.txt")));
-        Assert.Equal(root.GetPath("Reserved"), new DirectoryInfo(Path.Combine(devices, "r:")).LinkTarget);
+        Assert.Equal(root.GetPath("Reserved"), new DirectoryInfo(Path.Combine(devices + "-old", "r:")).LinkTarget);
         Assert.Equal("data", File.ReadAllText(bin));
     }
 

@@ -19,12 +19,59 @@ namespace Retromind.ViewModels;
 
 public partial class MainWindowViewModel
 {
-    private static void RecordLocalArchiveDlc(MediaItem item, GogPreparedInstallComponent part, string token) =>
-        item.GogDlcInstallations = [.. ArchiveInstalledDlcs(item).Where(state => state.ProductId != part.Product), new()
+    private static void RecordLocalArchiveDlc(MediaItem item, GogPreparedInstallComponent part, StoreInstallationReceipt completion,
+        bool standalone) =>
+        item.GogDlcInstallations = [.. (item.GogDlcInstallations ?? []).Where(state => state.ProductId != part.Product), new()
         {
             ProductId = part.Product, Title = part.Title ?? part.Product, Platform = part.Platform,
-            InstalledVersion = part.ArchiveVersion, InstalledLocalRevision = part.Revision, InstallationReceipt = token
+            InstalledVersion = part.ArchiveVersion, InstalledLocalRevision = part.Revision, InstallationReceipt = completion.Token,
+            LocalInstallPathHash = standalone ? completion.PathHash : null
         }];
+
+    private sealed record ArchiveDlcPreparation(GogPreparedInstallComponent Component, string Scope, string Language);
+
+    private async Task<ArchiveDlcPreparation?> ConfigureStandaloneArchiveDlcAsync(Window owner, LocalMediaSetupViewModel setup,
+        GogArchiveLocalInstaller addon, MediaItem item)
+    {
+        var installedRevision = (StoreInstallationReceipt.ReadLocalArchive(item) ?? StoreInstallationReceipt.Read(item))?.Revision;
+        var language = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage);
+        if (string.IsNullOrEmpty(language) && installedRevision != null &&
+            addon.ParentGenerations.Where(parent => parent.Platform == addon.Receipt.Platform && parent.PackageRevision == installedRevision)
+                .Select(parent => GogInstallerFingerprint.NormalizeLanguage(parent.Language)).Distinct(StringComparer.Ordinal).ToArray()
+            is [var archivedLanguage])
+            language = archivedLanguage;
+        if (!GogArchiveDlcChoice.MatchesLanguage(language, addon.Receipt))
+        {
+            await ShowInfoDialog(owner, Get("ArchiveDlcInstalledLanguage",
+                "Retromind needs a matching installed game language or a confirmed language-neutral add-on."));
+            return null;
+        }
+
+        var matches = _downloads.CompletedManagedGogPlans().Where(plan => plan.IsApplied &&
+                plan.Base.Product == addon.BaseProductId && plan.Base.Revision == installedRevision)
+            .SelectMany(plan => plan.Dlcs ?? []).Where(part => GogArchiveDlcChoice.Matches(part, addon.Receipt)).ToArray();
+        var requires = matches.SelectMany(part => part.Requires ?? []).Distinct(StringComparer.Ordinal).ToArray();
+        var scope = StandaloneDlcScope(item);
+        var component = GogArchiveManifestStore.CaptureLocalArchiveComponent(addon.Receipt, addon.Title, addon.Version);
+        var previous = (item.GogDlcInstallations ?? []).Where(state => state.ProductId == component.Product).Take(2).ToArray();
+        if (previous.Length > 1)
+        {
+            await ShowInfoDialog(owner, ArchiveInstallConflict().Message);
+            return null;
+        }
+        component = component with { Requires = requires.Length == 0 ? null : requires, Previous = DlcBinding(previous.SingleOrDefault()) };
+        if (!StandaloneRequiresMet(item, component))
+        {
+            await ShowInfoDialog(owner, Get("ArchiveDlcSinglePrerequisites",
+                "Install the required add-ons for the selected game first."));
+            return null;
+        }
+        if (matches.Length == 0)
+            setup.ConfirmArchiveInstall = dialog => LocalMediaSetupView.ConfirmArchiveCompatibilityAsync(dialog,
+                [string.Join(" · ", new[] { addon.Title, addon.Version, addon.Language }.Where(value => !string.IsNullOrEmpty(value)))]);
+        return new(component with { ArchiveCompatibilityApproval = GogArchiveDlcChoice.StandaloneBinding(component, scope) },
+            scope, GogInstallerFingerprint.NormalizeLanguage(language));
+    }
 
     private void ConfigureArchiveFamily(LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer, MediaItem? existing)
     {
@@ -63,10 +110,12 @@ public partial class MainWindowViewModel
         };
     }
 
-    private async Task<bool> QueueArchiveFamilyAsync(Window owner, LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer,
-        MediaItem? existing, StoreDirectoryDeletionHelper.DirectoryIdentity? existingDirectory)
+    private async Task<bool> QueueLocalArchiveInstallationAsync(Window owner, LocalMediaSetupViewModel setup, GogArchiveLocalInstaller installer,
+        MediaItem? existing, StoreDirectoryDeletionHelper.DirectoryIdentity? existingDirectory, ArchiveDlcPreparation? addon = null)
     {
-        if (installer.Family is not { } family || existing != null && !IsArchiveInstallMatch(existing, installer.ProductId))
+        var family = installer.Family;
+        var targetProduct = addon?.Component.Parent ?? installer.ProductId;
+        if (addon == null && (family == null || existing != null && !IsArchiveInstallMatch(existing, targetProduct)))
             return false;
         var selected = setup.ArchiveDlcs?.Rows.Where(row => row.Selected).ToArray() ?? [];
         var clean = setup.ArchiveDlcs?.Clean == true;
@@ -76,12 +125,12 @@ public partial class MainWindowViewModel
             var installed = ArchiveInstalledDlcs(existing);
 
             var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Destination));
-            var archive = GogArchiveTarget.Capture(family.Settings);
+            var archive = GogArchiveTarget.Capture(family?.Settings ?? _currentSettings.Downloads ?? new());
             if (setup.Category?.Node is not { } category || CaptureImportTarget(category) is not { } target ||
                 !IsImportTargetCurrent(target) || !archive.IsConfirmed ||
                 GogArchiveTarget.Capture(_currentSettings.Downloads ?? new()).Identity != archive.Identity ||
                 existing != null && (FindParentNode(RootItems, existing) != category ||
-                    !IsArchiveInstallMatch(existing, family.Main.Assignment.ProductId)))
+                    !IsArchiveInstallMatch(existing, targetProduct)))
                 throw ArchiveInstallConflict();
             var exists = Directory.Exists(path);
             var anchor = StoreDirectoryDeletionHelper.CaptureDirectory(StoreDiskSpaceHelper.GetNearestExistingPath(path));
@@ -89,17 +138,26 @@ public partial class MainWindowViewModel
                 existing == null && exists && Directory.EnumerateFileSystemEntries(path).Any() ||
                 await _gogWorkflow.IsArchiveInstallTargetSharedAsync(path, setup.Draft))
                 throw ArchiveInstallConflict();
+            if (addon != null && (existing == null || StandaloneDlcScope(existing) != addon.Scope ||
+                !StandaloneRequiresMet(existing, addon.Component) || !StandalonePreviousMatches(existing, addon.Component) ||
+                GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(existing) &&
+                !GogInstallDirectorySafety.HasOwnershipMarker(path, existing)))
+                throw ArchiveInstallConflict();
             anchor.Verify();
             var pathKey = existing?.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ??
                 existing?.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory) ?? StorePath(path);
             if (!StoreInstallPathHelper.TryResolveStoredPath(pathKey, out var savedPath) ||
                 !FileSystemPathIdentity.Equals(Path.TrimEndingDirectorySeparator(savedPath), path))
                 throw ArchiveInstallConflict();
+            var prefixIdentity = addon != null && request.Runner != null
+                ? new LocalGameInstaller(AppPaths.LibraryRoot).CaptureExistingPrefix(request.Runner, request.Prefix, request.Environment)
+                : null;
             var local = new GogArchiveInstallTarget(category.Id, pathKey, existing != null, StorePath(anchor.Path), ArchiveTargetIdentity(anchor),
                 exists, ArchiveEnvironmentBinding(request.Environment), request.Runner, request.Prefix, request.ExpectedWindowsTarget,
                 string.IsNullOrWhiteSpace(request.Arguments) ? null : request.Arguments,
-                string.IsNullOrWhiteSpace(request.WorkingDirectory) ? null : StorePath(request.WorkingDirectory));
-            var main = GogArchiveManifestStore.CaptureLocalArchiveComponent(family.Main, setup.Title.Trim(), installer.Version);
+                string.IsNullOrWhiteSpace(request.WorkingDirectory) ? null : StorePath(request.WorkingDirectory), addon?.Language,
+                prefixIdentity);
+            var main = addon?.Component ?? GogArchiveManifestStore.CaptureLocalArchiveComponent(family!.Main, setup.Title.Trim(), installer.Version);
             var dlcs = selected.Select(row =>
             {
                 var variant = row.SelectedVariant!.Archive;
@@ -108,8 +166,10 @@ public partial class MainWindowViewModel
                     Requires = row.SelectedVariant.Requires,
                     Previous = clean ? null : DlcBinding(installed.SingleOrDefault(state => state.ProductId == part.Product)) };
             }).ToArray();
-            var plan = new GogPreparedInstallPlan(2, main, dlcs, ArchiveScope(existing), StoreInstallationReceipt.Hash(local.Path),
-                Clean: clean, Local: local);
+            var plan = addon != null
+                ? new GogPreparedInstallPlan(3, main, Scope: addon.Scope, Target: StoreInstallationReceipt.Hash(local.Path), Local: local)
+                : new GogPreparedInstallPlan(2, main, dlcs, ArchiveScope(existing), StoreInstallationReceipt.Hash(local.Path),
+                    Clean: clean, Local: local);
             if (!CanStartLocalInstallation() || !_downloads.EnqueueLocalArchiveInstallation(Guid.NewGuid(), setup.Draft.Id, plan, archive))
                 await ShowInfoDialog(owner, Get("ArchiveDlcQueueFailed",
                     "The local installation could not be saved in the download manager. Check queue space and any active job for this target."));
@@ -139,7 +199,7 @@ public partial class MainWindowViewModel
             return Repair(DownloadReason.GogRecoveryConflict);
         var published = matches.SingleOrDefault();
         var item = published ?? new MediaItem { Id = job.ItemId, Title = plan.Base.Title ?? plan.Base.Product };
-        if (published != null && (!IsArchiveInstallMatch(item, plan.Base.Product) ||
+        if (published != null && (!IsArchiveInstallMatch(item, plan.TargetProduct) ||
                 FindParentNode(RootItems, item) != node || ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item)) ||
             local.Existing && published == null || !local.Existing && published != null &&
                 plan.Base.State is GogInstallComponentState.Ready or GogInstallComponentState.Failed)
@@ -151,11 +211,13 @@ public partial class MainWindowViewModel
         {
             var windows = plan.Base.Platform == "windows";
             var setup = local.Existing ? CreateAdditionalSoftwareSetup(item, node, target, windows) : CreateLocalMediaSetup(node);
-            if (setup == null || local.Existing && windows && setup.Runner != local.Runner)
+            if (setup == null || local.Existing && windows && (setup.Runner != local.Runner ||
+                plan.IsStandaloneDlc && setup.Prefix != local.Prefix))
                 return Repair(DownloadReason.GogRecoveryConflict);
             if (!local.Existing)
                 setup.Runner = local.Runner;
             var environment = setup.GetInstallEnvironment(windows);
+            var engine = new LocalGameInstaller(AppPaths.LibraryRoot);
             if (local.EnvironmentBinding != ArchiveEnvironmentBinding(environment) ||
                 !await TargetStillBoundAsync() || !ProofsMatch())
                 return Repair(DownloadReason.GogRecoveryConflict);
@@ -182,7 +244,7 @@ public partial class MainWindowViewModel
                 return plan.IsSettled && execution.BeginInstallation() && await MarkSkippedDlcsAsync()
                     ? new(DownloadState.Completed, PayloadReady: true)
                     : Repair(plan.IsSettled ? DownloadReason.SavePending : DownloadReason.GogDependencyBlocked);
-            if (!plan.Base.IsSatisfied && order.Count != plan.Dlcs!.Length)
+            if (!plan.IsStandaloneDlc && !plan.Base.IsSatisfied && order.Count != plan.Dlcs!.Length)
                 return Repair(DownloadReason.GogDependencyBlocked);
             var settings = execution.Settings;
             if (GogArchiveTarget.Capture(settings).Identity != job.ArchiveTarget?.Identity)
@@ -195,7 +257,6 @@ public partial class MainWindowViewModel
                     var token = linked.Token;
                     using var sources = await _downloads.LocalArchiveSources
                         .OpenLocalArchiveFamilyAsync(settings, plan, needed, token);
-                    var engine = new LocalGameInstaller(AppPaths.LibraryRoot);
                     var request = RequestFor(needed[0], sources);
                     engine.ValidateArchiveDestination(request, sources[needed[0].Product].Lease.Root);
                     if (local.Existing && request.ConfirmedDirectory is { } directory)
@@ -218,12 +279,13 @@ public partial class MainWindowViewModel
                         token.ThrowIfCancellationRequested();
                         sources.Verify();
                         if (!await UiThreadHelper.InvokeAsync(async () => await TargetStillBoundAsync() && ProofsMatch() &&
-                                (part.Product == plan.Base.Product || DlcPreviousMatches(part))).Unwrap())
+                                (plan.InstallsBase(part) || DlcPreviousMatches(part))).Unwrap())
                             return Repair(DownloadReason.GogRecoveryConflict);
                         var current = RequestFor(part, sources);
-                        var clean = part == plan.Base && plan.Clean == true && part.Operation == null;
+                        var clean = plan.InstallsBase(part) && plan.Clean == true && part.Operation == null;
                         var operation = Guid.NewGuid().ToString("N");
                         string? destination = null;
+                        var started = false;
                         try
                         {
                             execution.Progress(new(0, null, GogComponent: part.Title ?? part.Product));
@@ -234,6 +296,7 @@ public partial class MainWindowViewModel
                                 if (!checkpoint(part.Product, GogInstallComponentState.Started,
                                         attempt: new(operation, destination, part.Previous)))
                                     throw ArchiveInstallConflict();
+                                started = true;
                                 if (clean && !GogInstallerWorkflowService.TryPrepareCleanInstallDirectory(item, directory,
                                         StoreDirectoryDeletionHelper.CaptureDirectory(sources[part.Product].Lease.Root), log, token,
                                         () => { }, out var error))
@@ -243,7 +306,8 @@ public partial class MainWindowViewModel
                         catch (Exception ex) when (IsLocalInstallError(ex) && ex is not GogLocalArchiveSourceException)
                         {
                             log(ex.Message);
-                            checkpoint(part.Product, GogInstallComponentState.Failed, problem: GogInstallProblem.Installer);
+                            if (!plan.IsStandaloneDlc || started)
+                                checkpoint(part.Product, GogInstallComponentState.Failed, problem: GogInstallProblem.Installer);
                             await UiThreadHelper.InvokeAsync(() => ShowInfoDialog(owner, (part.Title ?? part.Product) + Environment.NewLine + ex.Message));
                             return Repair(DownloadReason.GogInstallationPartial);
                         }
@@ -285,14 +349,14 @@ public partial class MainWindowViewModel
                         working = specified;
                 }
                 return new(source, source.Platform, target, arguments, working, local.Runner, local.Prefix,
-                    local.WindowsTarget, environment, additional, directory);
+                    local.WindowsTarget, environment, additional, directory, local.PrefixIdentity);
             }
 
             async Task<bool> SaveComponentAsync(GogPreparedInstallComponent part, GogArchivePackageReceipt? receipt = null)
             {
                 if (part.Completion == null || !await TargetStillBoundAsync())
                     return false;
-                var isBase = part.Product == plan.Base.Product;
+                var isBase = plan.InstallsBase(part);
                 if (isBase && StoreInstallationReceipt.ReadLocalArchive(item)?.Receipt != part.Completion)
                 {
                     if (!await RegisterBaseAsync(part, receipt))
@@ -300,11 +364,9 @@ public partial class MainWindowViewModel
                 }
                 else if (!isBase && ReadDlcProof(part) != part.Completion)
                 {
-                    var states = ArchiveInstalledDlcs(item);
-                    var previous = states.SingleOrDefault(state => state.ProductId == part.Product);
-                    if (DlcBinding(previous) != part.Previous && !(plan.Clean == true && previous?.Incomplete == true))
+                    if (!DlcPreviousMatches(part))
                         return false;
-                    RecordLocalArchiveDlc(item, part, part.Completion.Token);
+                    RecordLocalArchiveDlc(item, part, part.Completion, plan.IsStandaloneDlc);
                 }
 
                 bool saved;
@@ -378,7 +440,9 @@ public partial class MainWindowViewModel
                 return true;
             }
 
-            bool ProofsMatch() => plan.Base.State == GogInstallComponentState.Applied
+            bool ProofsMatch() => plan.IsStandaloneDlc
+                ? plan.Scope == StandaloneDlcScope(item) && StandaloneRequiresMet(item, plan.Base)
+                : plan.Base.State == GogInstallComponentState.Applied
                 ? StoreInstallationReceipt.ReadLocalArchive(item)?.Receipt == plan.Base.Completion &&
                     plan.Dlcs!.Where(part => part.State == GogInstallComponentState.Applied)
                         .All(part => ReadDlcProof(part) == part.Completion)
@@ -392,13 +456,15 @@ public partial class MainWindowViewModel
 
             bool DlcPreviousMatches(GogPreparedInstallComponent part)
             {
+                if (plan.IsStandaloneDlc)
+                    return StandalonePreviousMatches(item, part);
                 var previous = ArchiveInstalledDlcs(item).SingleOrDefault(state => state.ProductId == part.Product);
                 return DlcBinding(previous) == part.Previous || plan.Clean == true && previous?.Incomplete == true;
             }
 
             async Task<bool> MarkSkippedDlcsAsync()
             {
-                var ids = plan.Dlcs!.Where(part => part is { State: GogInstallComponentState.Skipped,
+                var ids = (plan.Dlcs ?? []).Where(part => part is { State: GogInstallComponentState.Skipped,
                     Problem: GogInstallProblem.UserSkipped, Operation: not null }).Select(part => part.Product).ToHashSet(StringComparer.Ordinal);
                 var old = ArchiveInstalledDlcs(item);
                 if (!old.Any(part => ids.Contains(part.ProductId) && !part.Incomplete))
@@ -414,6 +480,14 @@ public partial class MainWindowViewModel
                 if (!IsImportTargetCurrent(import) || published != null && FindParentNode(RootItems, published) != node ||
                     await _gogWorkflow.IsArchiveInstallTargetSharedAsync(target, item) ||
                     ArchiveTargetIdentity(StoreDirectoryDeletionHelper.CaptureDirectory(anchor)) != local.AnchorIdentity)
+                    return false;
+                if (plan.IsStandaloneDlc && (!IsArchiveInstallMatch(item, plan.TargetProduct) ||
+                    item.GetPrimaryLaunchPath() is not { } launch || !File.Exists(launch) ||
+                    ExistingLocalInstallPlatform(item, launch) != (windows ? LocalInstallPlatform.Windows : LocalInstallPlatform.Linux) ||
+                    !FileSystemPathIdentity.Equals(ExistingLocalInstallDirectory(item, launch), target) ||
+                    local.Runner != null && engine.CaptureExistingPrefix(local.Runner, local.Prefix, environment) != local.PrefixIdentity ||
+                    GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item) &&
+                    !GogInstallDirectorySafety.HasOwnershipMarker(target, item)))
                     return false;
                 if (plan.Base.Destination is { } expected)
                     return ArchiveTargetIdentity(StoreDirectoryDeletionHelper.CaptureDirectory(target)) == expected;
@@ -455,6 +529,35 @@ public partial class MainWindowViewModel
             .Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
 
     private static string? DlcBinding(GogDlcInstallationState? part) => part == null ? null : DesktopGogWorkflow.CaptureDlcBinding(part);
+
+    private static bool StandalonePreviousMatches(MediaItem item, GogPreparedInstallComponent part)
+    {
+        var matches = (item.GogDlcInstallations ?? []).Where(state => state.ProductId == part.Product).Take(2).ToArray();
+        return matches.Length <= 1 && DlcBinding(matches.SingleOrDefault()) == part.Previous;
+    }
+
+    private static bool StandaloneRequiresMet(MediaItem item, GogPreparedInstallComponent part)
+    {
+        if (part.Requires is not { Length: > 0 } requirements)
+            return true;
+        var installed = ArchiveInstalledDlcs(item);
+        return requirements.All(id => installed.Any(state =>
+            state.ProductId == id && state.Platform == part.Platform && !state.Incomplete));
+    }
+
+    private static string StandaloneDlcScope(MediaItem item) => GogArchiveManifestStore.CheckKey(new
+    {
+        item.Id, Launch = item.GetPrimaryLaunchPath() is { } path ? StorePath(path) : null,
+        item.EmulatorId, item.LauncherPath, item.PrefixPath, item.RunnerVersionId,
+        Product = GogMediaItemStateHelper.TryGetGameId(item),
+        ArchiveProduct = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct),
+        ManagedVersion = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion),
+        ManagedSignature = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledInstallerSignature),
+        ArchiveVersion = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveVersion),
+        Language = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage),
+        Managed = StoreInstallationReceipt.Read(item)?.Receipt,
+        Local = StoreInstallationReceipt.ReadLocalArchive(item)?.Receipt
+    });
 
     private static string ArchiveScope(MediaItem? item) => GogArchiveManifestStore.CheckKey(new
     {

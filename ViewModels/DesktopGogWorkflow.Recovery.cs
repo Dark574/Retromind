@@ -85,6 +85,7 @@ internal sealed partial class DesktopGogWorkflow
                 previous.InstalledInstallerSignature = null;
                 previous.InstalledProviderSignature = null;
                 previous.InstalledLocalRevision = null;
+                previous.LocalInstallPathHash = null;
                 previous.InstallationReceipt = null;
                 if (!await SaveDlcStateAsync(item, previous, directory, null))
                     return Open(DownloadReason.SavePending);

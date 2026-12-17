@@ -176,15 +176,16 @@ internal sealed partial class GogArchiveManifestStore
         var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
-            var main = Resolve(plan.Base);
+            var main = plan.IsStandaloneDlc ? null : Resolve(plan.Base);
             foreach (var part in parts)
             {
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var receipt = part.Product == plan.Base.Product ? main : Resolve(part);
-                    if (part != plan.Base && GogArchiveDlcChoice.Classify(main, receipt, available: true, preparedTogether: false)
-                        != GogArchiveDlcStatus.Unknown)
+                    var receipt = part.Product == plan.Base.Product && main != null ? main : Resolve(part);
+                    if (plan.IsStandaloneDlc ? !GogArchiveDlcChoice.MatchesLanguage(plan.Local!.ParentLanguage, receipt) :
+                        part != plan.Base && GogArchiveDlcChoice.Classify(main!, receipt, available: true, preparedTogether: false)
+                            != GogArchiveDlcStatus.Unknown)
                         throw SourceChanged();
                     var entry = LocalInstallEntry(receipt) ?? throw SourceChanged();
                     var lease = ReadSource(selection, receipt, ct, pinnedManifest: manifest, pinnedManifestStamp: stamp);

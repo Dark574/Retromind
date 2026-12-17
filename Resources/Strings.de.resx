@@ -5208,9 +5208,8 @@ Zielordner
   <data name="LocalInstall.ArchiveDlcSelectAvailable" xml:space="preserve"><value>Alle verfügbaren DLCs auswählen</value></data>
   <data name="LocalInstall.ArchiveDlcSelectionMenu" xml:space="preserve"><value>DLCs auswählen</value></data>
   <data name="LocalInstall.ArchiveDlcChooseVariant" xml:space="preserve"><value>Mehrere geeignete Versionen verfügbar. Wähle einen Installer für diesen DLC aus.</value></data>
-  <data name="LocalInstall.ArchiveDlcSingleSaveFailed" xml:space="preserve"><value>Der DLC-Installer ist fertig. Sein Installationsergebnis konnte nicht in der Bibliothek gespeichert werden.</value></data>
   <data name="LocalInstall.ArchiveDlcInstalledLanguage" xml:space="preserve"><value>Retromind benötigt eine passende Sprache des installierten Hauptspiels oder einen nachweislich sprachneutralen DLC.</value></data>
-  <data name="LocalInstall.ArchiveDlcSingleSpace" xml:space="preserve"><value>Für diesen DLC ist nicht genügend freier Speicherplatz vorhanden.</value></data>
+  <data name="LocalInstall.ArchiveDlcSinglePrerequisites" xml:space="preserve"><value>Installiere zuerst die benötigten DLCs für das ausgewählte Hauptspiel.</value></data>
   <data name="LocalInstall.ArchiveDlcClear" xml:space="preserve"><value>Auswahl aufheben</value></data>
   <data name="LocalInstall.ArchiveDlcClean" xml:space="preserve"><value>Saubere Neuinstallation (leert den Spieleordner)</value></data>
   <data name="LocalInstall.ArchiveDlcSummary" xml:space="preserve"><value>{0} Bestandteile ausgewählt · Installergröße {1}</value></data>
@@ -5228,6 +5227,13 @@ Zielordner
   <data name="LocalInstall.ArchiveDlcQueueFailed" xml:space="preserve"><value>Die lokale Installation konnte nicht im Download-Manager gespeichert werden. Prüfe den Platz in der Warteschlange und laufende Aufträge für dieses Ziel.</value></data>
   <data name="LocalInstall.ArchiveDlcTargetChanged" xml:space="preserve"><value>Das Installationsziel oder der Bibliothekseintrag hat sich geändert. Bestätige das Ziel erneut im Archiv.</value></data>
   <data name="Downloads.Gog.ArchiveInstall" xml:space="preserve"><value>Lokale Installation aus dem Archiv</value></data>
+  <data name="Downloads.Gog.ArchiveDlcInstall" xml:space="preserve"><value>Lokale DLC-Installation</value></data>
+  <data name="Downloads.Gog.DlcRecheck" xml:space="preserve"><value>Lokale Quelle prüfen und installieren</value></data>
+  <data name="Downloads.Gog.EndDlc" xml:space="preserve"><value>DLC-Installation abbrechen</value></data>
+  <data name="Downloads.Gog.DlcVersion" xml:space="preserve"><value>DLC-Version {0}</value></data>
+  <data name="Downloads.Gog.DlcRevision" xml:space="preserve"><value>DLC-Revision {0}</value></data>
+  <data name="Downloads.Gog.PendingDlcSaveHint" xml:space="preserve"><value>Speichere das Installationsergebnis des DLCs. Der Installer wird nicht erneut ausgeführt.</value></data>
+  <data name="Downloads.Gog.ConfirmEndDlc" xml:space="preserve"><value>DLC-Installation abbrechen? Bereits vorgenommene Änderungen bleiben erhalten. Ein erfolgreiches Ergebnis kann weiterhin gespeichert werden.</value></data>
   <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Lokale Installer werden geprüft</value></data>
   <data name="Downloads.Gog.ArchiveComponentInstalling" xml:space="preserve"><value>{0} wird installiert</value></data>
   <data name="Downloads.Gog.ArchiveSource" xml:space="preserve"><value>Die gewählte Archivquelle fehlt oder wurde verändert.</value></data>

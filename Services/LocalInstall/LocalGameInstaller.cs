@@ -23,7 +23,7 @@ internal sealed record LocalInstallRunner(string Name, WinePrefixRuntime Runtime
 internal sealed record LocalInstallRequest(LocalInstallerSource Source, LocalInstallPlatform Platform, string Destination,
     string Arguments, string? WorkingDirectory, LocalInstallRunner? Runner = null, string? Prefix = null,
     string? ExpectedWindowsTarget = null, IReadOnlyDictionary<string, string>? Environment = null, bool AdditionalSoftware = false,
-    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null);
+    StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null, string? ExistingPrefixIdentity = null);
 
 internal sealed class LocalGameInstaller(string libraryRoot)
 {
@@ -35,6 +35,10 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         var prefix = ResolvePrefix(runner, prefixPath, environment);
         return WindowsTarget(prefix, Path.GetFullPath(destination), preview: true);
     }
+
+    internal string CaptureExistingPrefix(LocalInstallRunner runner, string? prefixPath,
+        IReadOnlyDictionary<string, string>? environment) =>
+        CaptureExistingPrefix(ResolvePrefix(runner, prefixPath, environment), out _);
 
     internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct,
         LocalInstallerLease? preparedSource = null, Action<StoreDirectoryDeletionHelper.DirectoryIdentity>? beforeLaunch = null)
@@ -77,7 +81,15 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                 if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot))
                     throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
                 target = PrepareTarget(request);
-                PreparePrefix(prefix);
+                if (request.ExistingPrefixIdentity is { } binding)
+                {
+                    if (CaptureExistingPrefix(prefix, out var devices) != binding)
+                        throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
+                    PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices.Path, libraryRoot);
+                    devices.Verify();
+                }
+                else
+                    PreparePrefix(prefix);
                 if (WindowsTarget(prefix, target.Path, preview: false) is not { } windowsTarget ||
                     !string.Equals(windowsTarget, request.ExpectedWindowsTarget, StringComparison.Ordinal))
                     throw new IOException(Get("MappingChanged", "The drive mapping changed. Reopen the setup to confirm the new Windows path."));
@@ -116,6 +128,9 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             source.Verify();
             sourceLease?.Verify();
             if (prefix != null && !WinePrefixService.StillSelectsSameTree(prefix))
+                throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
+            if (prefix != null && request.ExistingPrefixIdentity is { } existing &&
+                CaptureExistingPrefix(prefix, out _) != existing)
                 throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
 
             beforeLaunch?.Invoke(target);
@@ -224,6 +239,16 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         PrefixPathHelper.EnsureDosDeviceMapping(devices.Path, "z:", "/");
         PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices.Path, libraryRoot);
         devices.Verify();
+    }
+
+    private static string CaptureExistingPrefix(PrefixResolution prefix,
+        out StoreDirectoryDeletionHelper.DirectoryIdentity devices)
+    {
+        var compat = StoreDirectoryDeletionHelper.CaptureDirectory(prefix.CompatRoot);
+        var windows = StoreDirectoryDeletionHelper.CaptureDirectory(prefix.ResolvedWindowsPrefix!);
+        var drive = StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(windows.Path, "drive_c"));
+        devices = StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(windows.Path, "dosdevices"));
+        return GogArchiveManifestStore.CheckKey(new { Compat = compat.Entry, Windows = windows.Entry, Drive = drive.Entry, Devices = devices.Entry });
     }
 
     private string? WindowsTarget(PrefixResolution prefix, string target, bool preview)

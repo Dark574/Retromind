@@ -9,7 +9,6 @@ using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
-using Retromind.Services.Downloads;
 using Retromind.Services.LocalInstall;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
@@ -231,28 +230,10 @@ public partial class MainWindowViewModel
             setup.SetArchiveSource(source, item.Title, sourceInfo!);
         if (archive != null)
             ConfigureArchiveFamily(setup, archive, item);
-        if (archive is { BaseProductId: not null } addon)
-        {
-            var installedRevision = (StoreInstallationReceipt.ReadLocalArchive(item) ?? StoreInstallationReceipt.Read(item))?.Revision;
-            var language = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage);
-            if (string.IsNullOrEmpty(language) && installedRevision != null &&
-                addon.ParentGenerations.Where(parent => parent.Platform == addon.Receipt.Platform && parent.PackageRevision == installedRevision)
-                    .Select(parent => GogInstallerFingerprint.NormalizeLanguage(parent.Language)).Distinct(StringComparer.Ordinal).ToArray()
-                is [var archivedLanguage])
-                language = archivedLanguage;
-            if (!GogArchiveDlcChoice.MatchesLanguage(language, addon.Receipt))
-            {
-                await ShowInfoDialog(owner, Get("ArchiveDlcInstalledLanguage",
-                    "Retromind needs a matching installed game language or a confirmed language-neutral add-on."));
-                return;
-            }
-            var confirmed = _downloads.CompletedManagedGogPlans().Any(plan => plan.IsApplied &&
-                plan.Base.Product == addon.BaseProductId && plan.Base.Revision == installedRevision &&
-                (plan.Dlcs?.Any(part => GogArchiveDlcChoice.Matches(part, addon.Receipt)) ?? false));
-            if (!confirmed)
-                setup.ConfirmArchiveInstall = dialog => LocalMediaSetupView.ConfirmArchiveCompatibilityAsync(dialog,
-                    [string.Join(" · ", new[] { addon.Title, addon.Version, addon.Language }.Where(value => !string.IsNullOrEmpty(value)))]);
-        }
+        var standalone = archive is { BaseProductId: not null };
+        var addon = standalone ? await ConfigureStandaloneArchiveDlcAsync(owner, setup, archive!, item) : null;
+        if (standalone && addon == null)
+            return;
         var binding = Binding();
         var view = new LocalMediaSetupView { DataContext = setup };
         if (!await view.OpenAsync(owner, StorageProvider, selectFileImmediately: source == null))
@@ -263,7 +244,7 @@ public partial class MainWindowViewModel
             await ShowInfoDialog(owner, Get("GameChanged", "The game or its launch configuration changed. Open the installer again."));
             return;
         }
-        if (archive != null && await QueueArchiveFamilyAsync(owner, setup, archive, item, confirmedDirectory))
+        if (archive != null && (await QueueLocalArchiveInstallationAsync(owner, setup, archive, item, confirmedDirectory, addon) || standalone))
             return;
         using var access = CanStartLocalInstallation() ? _downloads.TryBeginLocalInstallation(item.Id) : null;
         if (access == null)
@@ -276,36 +257,7 @@ public partial class MainWindowViewModel
         IsLaunchInProgress = true;
         try
         {
-            if (archive is { BaseProductId: not null } selectedAddon)
-            {
-                if (await _gogWorkflow.IsArchiveInstallTargetSharedAsync(destination, item) ||
-                    GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item) &&
-                    !GogInstallDirectorySafety.HasOwnershipMarker(destination, item))
-                    throw ArchiveInstallConflict();
-                if (StoreDiskSpaceHelper.TryGetAvailableBytes(destination, out var free) &&
-                    free < StoreDiskSpaceHelper.FreeSpaceReserveBytes + selectedAddon.Receipt.Files.Sum(part => (decimal)part.Size))
-                    throw new IOException(Get("ArchiveDlcSingleSpace", "There is not enough free space to install this add-on."));
-                await Task.Run(() => GogLinuxInstallTree.Inspect(confirmedDirectory, default).RequireSingleLinks());
-                if (!ReferenceEquals(FindParentNode(RootItems, item), node) || Binding() != binding)
-                    throw ArchiveInstallConflict();
-            }
             await PerformLocalInstallationAsync(owner, item.Title, setup.GetInstallRequest() with { ConfirmedDirectory = confirmedDirectory });
-            if (archive is { BaseProductId: not null } installedAddon)
-            {
-                confirmedDirectory.Verify();
-                if (!ReferenceEquals(FindParentNode(RootItems, item), node) || Binding() != binding)
-                    throw ArchiveInstallConflict();
-                var part = GogArchiveManifestStore.CaptureLocalArchiveComponent(installedAddon.Receipt,
-                    installedAddon.Title, installedAddon.Version);
-                RecordLocalArchiveDlc(item, part, Guid.NewGuid().ToString("N"));
-                _libraryTracker.MarkDirty();
-                if (!await _persistence.SaveLibraryAsync())
-                {
-                    await ShowInfoDialog(owner, Get("ArchiveDlcSingleSaveFailed",
-                        "The add-on installer finished, but its result could not be saved to the library."));
-                    return;
-                }
-            }
             await ShowInfoDialog(owner, Get("AdditionalComplete", "The installer finished successfully. The library entry and its launch settings were kept."));
         }
         catch (OperationCanceledException) { }

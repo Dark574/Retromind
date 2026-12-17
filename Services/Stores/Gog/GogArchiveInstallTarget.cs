@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Retromind.Services.Downloads;
 using Retromind.Services.LocalInstall;
 
@@ -9,7 +10,9 @@ namespace Retromind.Services.Stores.Gog;
 // The profile supplies the environment again on resume; only its binding is stored here.
 internal sealed record GogArchiveInstallTarget(string Category, string Path, bool Existing, string Anchor,
     string AnchorIdentity, bool TargetExists, string EnvironmentBinding, LocalInstallRunner? Runner = null,
-    string? Prefix = null, string? WindowsTarget = null, string? Arguments = null, string? WorkingDirectory = null)
+    string? Prefix = null, string? WindowsTarget = null, string? Arguments = null, string? WorkingDirectory = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentLanguage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PrefixIdentity = null)
 {
     internal bool IsValidFor(DownloadJob job, GogPreparedInstallPlan plan) =>
         job is { Kind: DownloadKind.Installation, ArchiveTarget.IsConfirmed: true, Automatic: false, RepairRequested: false,
@@ -25,10 +28,14 @@ internal sealed record GogArchiveInstallTarget(string Category, string Path, boo
             Runner is { } runner && Enum.IsDefined(runner.Runtime) && Valid(runner.Executable) &&
             Optional(runner.Name) && Optional(runner.ProfileId) && Optional(runner.RunnerId) && Optional(runner.ProtonPath) &&
             Optional(Prefix) && Valid(WindowsTarget)) &&
-        plan.Base.Parent == null &&
+        (plan.IsStandaloneDlc
+            ? Existing && TargetExists && Optional(ParentLanguage) && ParentLanguage == GogInstallerFingerprint.NormalizeLanguage(ParentLanguage) &&
+                (plan.Base.Platform == "windows" ? GogArchiveInstallCompletion.IsDigest(PrefixIdentity) : PrefixIdentity == null) &&
+                plan.Base.ArchiveCompatibilityApproval == GogArchiveDlcChoice.StandaloneBinding(plan.Base, plan.Scope!)
+            : plan.Base.Parent == null && ParentLanguage == null && PrefixIdentity == null &&
+                plan.Dlcs!.All(part => part.ArchiveCompatibilityApproval == GogArchiveDlcChoice.CompatibilityBinding(plan.Base, part))) &&
         plan.Components.All(part => part is { Archive: not null, Staging: null, Installer: null, ArchiveBytes: > 0 } &&
-            job.ArchiveTarget!.Identity!.Split(':')[1] == part.Archive.Archive) &&
-        plan.Dlcs!.All(part => part.ArchiveCompatibilityApproval == GogArchiveDlcChoice.CompatibilityBinding(plan.Base, part));
+            job.ArchiveTarget!.Identity!.Split(':')[1] == part.Archive.Archive);
 
     private static bool Valid(string? value) => value is { Length: > 0 and <= 4096 } && !value.Any(char.IsControl);
     private static bool Optional(string? value) => string.IsNullOrEmpty(value) || Valid(value);

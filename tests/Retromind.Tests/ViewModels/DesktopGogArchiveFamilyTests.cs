@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -9,6 +10,7 @@ using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
+using Retromind.Tests.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 using Retromind.Views;
@@ -27,6 +29,20 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("existing")]
     [InlineData("standalone-dlc")]
     [InlineData("standalone-shared")]
+    [InlineData("standalone-linked")]
+    [InlineData("standalone-save")]
+    [InlineData("standalone-save-abort")]
+    [InlineData("standalone-published")]
+    [InlineData("standalone-interrupt")]
+    [InlineData("standalone-retry")]
+    [InlineData("standalone-abort")]
+    [InlineData("standalone-game-removed")]
+    [InlineData("standalone-target-replaced")]
+    [InlineData("standalone-game-changed")]
+    [InlineData("standalone-source-removed")]
+    [InlineData("standalone-source-changed")]
+    [InlineData("standalone-start-save-fails")]
+    [InlineData("standalone-remount")]
     [InlineData("clean")]
     [InlineData("save")]
     [InlineData("save-abort")]
@@ -37,7 +53,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
     public async Task ArchiveFamilyRunsTheSelectedVersionsFromTheSharedArchiveInOfflineProcesses(string scenario)
     {
         using var root = new TemporaryDirectory();
-        var standalone = scenario is "standalone-dlc" or "standalone-shared";
+        var standalone = scenario.StartsWith("standalone-", StringComparison.Ordinal);
+        var remount = scenario == "standalone-remount";
+        if (remount && Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
+            return;
+        using var medium = remount ? new StandaloneArchiveMedium(root) : null;
         using var scope = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
         using var transport = new FamilyResponses(false) { LocalArchiveFixture = true };
         using var http = new HttpClient(transport);
@@ -76,6 +96,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     CustomFields = new(item.CustomFields) };
                 separate.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = otherPath;
                 separate.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "later";
+                separate.GogDlcInstallations = [new() { ProductId = "508", Title = "Keep this add-on", Platform = "linux",
+                    InstalledVersion = "1.5" }];
+                if (scenario == "standalone-linked")
+                    separate.CustomFields.Remove(CustomFieldKeyHelper.StoreInstallPath);
                 if (scenario != "standalone-shared")
                     GogInstallDirectorySafety.WriteMarker(otherPath, separate);
                 node.Items.Add(separate);
@@ -119,12 +143,87 @@ public sealed partial class DesktopGogQueuedInstallationTests
         root.CreateFile("local-archive-settings.json", JsonSerializer.Serialize(settings));
         if (scenario is "retry" or "unknown" or "clean" or "dependent" or "independent" or "abort")
             root.CreateFile("fail-502", "");
-        if (scenario is "save" or "save-abort")
+        if (scenario is "save" or "save-abort" or "standalone-save" or "standalone-save-abort")
             root.CreateFile("fail-save-501", "");
+        if (scenario is "standalone-retry" or "standalone-abort")
+            root.CreateFile("fail-501", "");
+        if (scenario == "standalone-interrupt")
+            root.CreateFile("hold-501", "");
         var receipts = (await archive.LoadOverviewAsync(settings.Downloads)).Receipts;
+        if (medium != null)
+        {
+            var oldest = receipts.Single(receipt => receipt.GenerationId == File.ReadAllText(root.GetPath("501-old")));
+            var path = root.GetPath("Offline", oldest.Assignment.RelativePath, oldest.FileName);
+            var json = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+            json["schemaVersion"] = 3;
+            json.Remove("layout");
+            json["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
+            File.WriteAllText(path, json.ToJsonString());
+            Assert.False(Assert.Single((await archive.LoadOverviewAsync(settings.Downloads)).Receipts,
+                receipt => receipt.GenerationId == oldest.GenerationId).Files[0].RecordedFileIdentity.HasMode);
+        }
         if (scenario == "missing")
             root.CreateFile("change-after-selection", receipts.Single(receipt => receipt.Assignment.ProductId == "503").SourceDirectory);
-        await Child(scenario);
+        if (medium != null)
+        {
+            await Child("standalone-prepared");
+            medium.Disconnect();
+            await Child("resume-standalone-no-medium");
+            medium.ConnectForeign();
+            await Child("resume-standalone-foreign-medium");
+            Assert.Empty(Directory.GetFileSystemEntries(medium.Foreign));
+            medium.Disconnect();
+            medium.Reconnect();
+            await Child("resume-standalone-remount");
+        }
+        else if (scenario is "standalone-game-removed" or "standalone-target-replaced" or "standalone-game-changed" or
+            "standalone-source-removed" or "standalone-source-changed")
+        {
+            await Child("standalone-prepared");
+            var job = ReadStoredJob(root);
+            Assert.Equal(DownloadState.Queued, job.State);
+            var target = root.GetPath("Library/Games/Separate Wartales");
+            var source = root.GetPath("Offline", job.GogPlan!.Base.Archive!.Directory, "setup.sh");
+            if (scenario is "standalone-source-removed" or "standalone-source-changed")
+            {
+                var previous = File.ReadAllBytes(source);
+                var time = File.GetLastWriteTimeUtc(source);
+                if (scenario == "standalone-source-removed")
+                    File.Delete(source);
+                else
+                {
+                    var changed = previous.ToArray();
+                    changed[^2] ^= 1;
+                    File.WriteAllBytes(source, changed);
+                    File.SetLastWriteTimeUtc(source, time);
+                }
+                await Child("resume-standalone-rejected");
+                File.WriteAllBytes(source, previous);
+            }
+            else
+            {
+                var saved = await library.LoadAsync();
+                var game = saved.Single().Items.Single(item => item.Id == "separate");
+                switch (scenario)
+                {
+                    case "standalone-game-removed":
+                        saved.Single().Items.Remove(game);
+                        break;
+                    case "standalone-game-changed":
+                        game.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = "changed";
+                        break;
+                    case "standalone-target-replaced":
+                        Directory.Move(target, target + "-old");
+                        root.CreateFile("Library/Games/Separate Wartales/start.sh", "#!/bin/sh\nexit 0\n");
+                        GogInstallDirectorySafety.WriteMarker(target, game);
+                        break;
+                }
+                await library.SaveJsonAsync(library.Serialize(saved));
+                await Child("resume-standalone-rejected");
+            }
+        }
+        else
+            await Child(scenario);
         if (scenario is "retry" or "unknown" or "clean" or "dependent" or "independent" or "abort")
         {
             File.Delete(root.GetPath("fail-502"));
@@ -142,7 +241,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
             await Child("resume-" + scenario);
         }
-        if (scenario is "save" or "save-abort")
+        if (scenario is "save" or "save-abort" or "standalone-save" or "standalone-save-abort")
         {
             Directory.Delete(root.GetPath("retromind_tree.tmp"));
             File.Delete(root.GetPath("fail-save-501"));
@@ -150,7 +249,27 @@ public sealed partial class DesktopGogQueuedInstallationTests
         }
         if (scenario == "crash")
             await Child("resume-crash");
+        if (scenario == "standalone-published")
+            await Child("resume-standalone-published");
+        if (scenario is "standalone-retry" or "standalone-abort")
+        {
+            File.Delete(root.GetPath("fail-501"));
+            await Child("resume-" + scenario);
+        }
+        if (scenario == "standalone-interrupt")
+        {
+            await WaitForInterruptedInstallerAsync();
+            await Child("resume-standalone-interrupt");
+        }
         Assert.All(receipts, receipt => Assert.True(File.Exists(root.GetPath("Offline", receipt.Assignment.RelativePath, receipt.FileName))));
+
+        async Task WaitForInterruptedInstallerAsync()
+        {
+            root.CreateFile("interrupt-501", "");
+            using var timeout = new CancellationTokenSource(Timeout);
+            while (!File.Exists(root.GetPath("interrupted-501")))
+                await Task.Delay(20, timeout.Token);
+        }
 
         async Task Child(string mode)
         {
@@ -159,9 +278,62 @@ public sealed partial class DesktopGogQueuedInstallationTests
             foreach (var value in new[] { GetType().Assembly.Location, "--gog-local-archive-family-probe", root.RootPath, mode })
                 process.ArgumentList.Add(value);
             var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(process, TimeSpan.FromSeconds(45));
-            Assert.True(code == (mode == "crash" ? 76 : mode is "save" or "save-abort" ? 77 : 0), stdout + stderr);
+            var expected = mode switch
+            {
+                "crash" or "standalone-prepared" => 76,
+                "save" or "save-abort" or "standalone-save" or "standalone-save-abort" => 77,
+                "standalone-interrupt" => 78,
+                "standalone-published" => 79,
+                _ => 0
+            };
+            Assert.True(code == expected, stdout + stderr);
             Console.Write(stdout);
         }
+    }
+
+    private sealed class StandaloneArchiveMedium : IDisposable
+    {
+        private readonly string _mount;
+        private readonly string _contents;
+        private readonly string _spare;
+        private readonly ulong _mountId;
+        private bool _connected;
+
+        internal StandaloneArchiveMedium(TemporaryDirectory root)
+        {
+            _mount = root.CreateDirectory("Offline");
+            _contents = root.CreateDirectory("archive-medium");
+            _spare = root.CreateDirectory("archive-spare");
+            Foreign = root.CreateDirectory("foreign-medium");
+            Connect(_contents);
+            _mountId = LinuxFileSystemHelper.ReadEntryIdentity(_mount)!.Value.MountId;
+        }
+
+        internal string Foreign { get; }
+        internal void ConnectForeign() => Connect(Foreign);
+        internal void Reconnect()
+        {
+            GogArchiveManifestTests.MountCommand("mount", "--bind", _spare, _spare);
+            try { Connect(_contents); }
+            finally { GogArchiveManifestTests.MountCommand("umount", _spare); }
+            Assert.NotEqual(_mountId, LinuxFileSystemHelper.ReadEntryIdentity(_mount)!.Value.MountId);
+        }
+
+        private void Connect(string source)
+        {
+            GogArchiveManifestTests.MountCommand("mount", "--bind", source, _mount);
+            _connected = true;
+        }
+
+        internal void Disconnect()
+        {
+            if (!_connected)
+                return;
+            GogArchiveManifestTests.MountCommand("umount", _mount);
+            _connected = false;
+        }
+
+        public void Dispose() => Disconnect();
     }
 
     internal static async Task<int> RunLocalArchiveFamilyProbeAsync(string path, string scenario)
@@ -173,10 +345,16 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var http = new HttpClient(denied);
         var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(root.GetPath("local-archive-settings.json")))!;
         var calls = root.GetPath("installer-calls");
-        var standalone = scenario is "standalone-dlc" or "standalone-shared";
+        var standalone = scenario.Contains("standalone-", StringComparison.Ordinal);
         using var provider = await CreateServicesAsync(root, settings, http, new RecordingErrorService(), authenticated: false,
             queueCheckpoint: stage =>
             {
+                if (scenario == "standalone-prepared" && stage == DownloadQueueCheckpoint.Synced &&
+                    ReadStoredJob(root) is { State: DownloadState.Queued, GogPlan.IsStandaloneDlc: true })
+                    Environment.Exit(76);
+                if (scenario == "standalone-start-save-fails" && stage == DownloadQueueCheckpoint.BeforeDirectorySync &&
+                    File.Exists(QueuePath(root)) && ReadStoredJob(root).GogPlan?.Base.State == GogInstallComponentState.Started)
+                    throw new IOException("Synthetic failure while saving the installer start.");
                 if (scenario == "crash" && stage == DownloadQueueCheckpoint.Synced && File.Exists(calls) &&
                     File.ReadAllLines(calls).SequenceEqual(["123", "501"]) &&
                     ReadStoredJob(root).GogPlan!.Dlcs!.Single(part => part.Product == "501").State == GogInstallComponentState.Applied)
@@ -199,7 +377,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         if (window.GetType() == typeof(Window) && window.Content is StackPanel stack &&
                             stack.Children.OfType<ListBox>().FirstOrDefault() is { } targets)
                         {
-                            targets.SelectedIndex = 0;
+                            targets.SelectedIndex = standalone && scenario != "standalone-shared" ? 1 : 0;
                             ConfirmWindow(window);
                             return;
                         }
@@ -265,6 +443,17 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 vm = provider.GetRequiredService<MainWindowViewModel>();
                 await vm.LoadData();
                 Assert.False(vm.IsLibraryLoading);
+                if (scenario == "standalone-published")
+                {
+                    var tracker = Assert.IsType<LibraryChangeTracker>(typeof(MainWindowViewModel)
+                        .GetField("_libraryTracker", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .GetValue(vm));
+                    tracker.LibraryPublished += (_, _) =>
+                    {
+                        if (ReadStoredJob(root).GogPlan?.Base.State == GogInstallComponentState.AppliedPendingSave)
+                            Environment.Exit(79);
+                    };
+                }
                 if (!scenario.StartsWith("resume-", StringComparison.Ordinal))
                     vm.OpenDownloadsCommand.Execute(null);
             });
@@ -282,32 +471,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     await model.InstallSelectedArchive.ExecuteAsync(null);
                 }).WaitAsync(Timeout);
                 if (standalone)
-                {
-                    if (callbackFailure.Task.IsCompleted)
-                        await callbackFailure.Task;
-                    Assert.Empty(manager.Snapshot());
-                    var items = Assert.Single(await new MediaDataService().LoadAsync()).Items;
-                    Assert.Equal(2, items.Count);
-                    var installed = items.Single(item => item.Id == "installed");
-                    if (scenario == "standalone-shared")
-                    {
-                        Assert.False(File.Exists(calls));
-                        Assert.DoesNotContain(installed.GogDlcInstallations!, part => part.ProductId == "501");
-                    }
-                    else
-                    {
-                        Assert.Equal(["501"], File.ReadAllLines(calls));
-                        var installedAddon = installed.GogDlcInstallations!.Single(part => part.ProductId == "501");
-                        Assert.Equal("1.0", installedAddon.InstalledVersion);
-                        Assert.NotNull(StoreInstallationReceipt.ReadDlc(installed, installedAddon));
-                    }
-                    var other = items.Single(item => item.Id == "separate");
-                    Assert.Empty(other.GogDlcInstallations ?? []);
-                    Assert.Equal("later", other.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
-                    Assert.Equal(1, approvals);
-                    Assert.Equal(0, denied.Count);
-                    return 0;
-                }
+                    return await AssertStandaloneAsync();
                 if (scenario == "base-only")
                 {
                     await WaitUntilAsync(() => manager.Snapshot().SingleOrDefault().Job is { State: DownloadState.Completed });
@@ -323,6 +487,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
             else
             {
+                if (standalone)
+                    return await AssertStandaloneAsync();
                 var job = Assert.Single(manager.Snapshot()).Job;
                 Assert.Equal(DownloadState.RepairRequired, job.State);
                 Assert.True(manager.IsGogArchiveSourceInUse(job.GogPlan!.Base.Archive!.Archive, job.GogPlan.Base.Archive.Directory));
@@ -458,6 +624,141 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
             if (windows != null)
                 await UiThreadHelper.InvokeAsync(windows.Dispose);
+        }
+
+        async Task<int> AssertStandaloneAsync()
+        {
+            if (callbackFailure.Task.IsCompleted)
+                await callbackFailure.Task;
+            if (scenario == "standalone-shared")
+            {
+                Assert.Empty(manager.Snapshot());
+                Assert.False(File.Exists(calls));
+                Assert.Equal(1, approvals);
+                return 0;
+            }
+            if (scenario == "standalone-start-save-fails")
+            {
+                await WaitUntilAsync(() => manager.PersistenceFailed);
+                Assert.False(File.Exists(calls));
+                Assert.Equal(0, denied.Count);
+                Console.WriteLine("Standalone DLC start checkpoint rejected, starts=0, GOG=0.");
+                return 0;
+            }
+            if (scenario == "standalone-interrupt")
+            {
+                await WaitUntilAsync(() => File.Exists(root.GetPath("running-501")));
+                var started = ReadStoredJob(root);
+                Assert.Equal(GogInstallComponentState.Started, started.GogPlan!.Base.State);
+                Assert.True(manager.IsGogArchiveSourceInUse(started.GogPlan.Base.Archive!.Archive, started.GogPlan.Base.Archive.Directory));
+                using var writer = File.OpenRead(root.GetPath("Offline", GogArchiveManifest.LeaseName));
+                Assert.False(LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(writer));
+                Assert.Equal(0, denied.Count);
+                Environment.Exit(78);
+            }
+
+            if (scenario is "resume-standalone-foreign-medium" or "resume-standalone-remount")
+            {
+                await WaitUntilAsync(() => manager.Snapshot().Single().Job.State == DownloadState.RepairRequired);
+                Assert.True(manager.DecideGogRecovery(manager.Snapshot().Single().Job.Id, GogInstallDecision.Continue));
+            }
+            var completed = scenario is "standalone-dlc" or "standalone-linked" or "resume-standalone-published" or
+                "resume-standalone-remount";
+            var cancelled = scenario == "resume-standalone-abort";
+            var initial = completed ? DownloadState.Completed : cancelled ? DownloadState.Cancelled : DownloadState.RepairRequired;
+            await WaitUntilAsync(() => manager.Snapshot().SingleOrDefault().Job is { GogPlan.Decision: GogInstallDecision.None } job &&
+                job.State == initial);
+            var stopped = manager.Snapshot().Single().Job;
+            var plan = stopped.GogPlan!;
+            var part = Assert.Single(plan.Components);
+            Assert.True(plan.IsStandaloneDlc);
+            Assert.Equal("501", part.Product);
+            Assert.Equal(FamilyGame, part.Parent);
+            Assert.Equal("separate", stopped.ItemId);
+            Assert.Null(stopped.ArchiveInstallAuthorization);
+            Assert.False(DownloadManagerService.CanDecideGogRecovery(stopped, GogInstallDecision.Redownload));
+            Assert.False(DownloadManagerService.CanDecideGogRecovery(stopped, GogInstallDecision.Skip));
+            Assert.Equal(initial == DownloadState.RepairRequired,
+                manager.IsGogArchiveSourceInUse(part.Archive!.Archive, part.Archive.Directory));
+            var launches = scenario is "resume-standalone-rejected" or "resume-standalone-no-medium" or
+                "resume-standalone-foreign-medium" ? 0 : 1;
+            if (scenario == "resume-standalone-no-medium")
+                Assert.Equal(DownloadReason.ArchiveVolumeMissing, stopped.Reason);
+            if (scenario == "resume-standalone-foreign-medium")
+                Assert.Equal(DownloadReason.ArchiveVolumeDifferent, stopped.Reason);
+            Assert.Equal(launches, File.Exists(calls) ? File.ReadAllLines(calls).Length : 0);
+
+            if (scenario is "standalone-save" or "standalone-save-abort" or "resume-standalone-save" or "resume-standalone-save-abort")
+            {
+                Assert.Equal(DownloadReason.SavePending, stopped.Reason);
+                Assert.Equal(GogInstallComponentState.AppliedPendingSave, part.State);
+                Assert.NotNull(part.Completion);
+                if (scenario == "standalone-save-abort")
+                {
+                    Assert.True(manager.DecideGogRecovery(stopped.Id, GogInstallDecision.Abandon));
+                    Assert.True(ReadStoredJob(root).GogPlan!.StopAfterCurrent);
+                    Assert.True(manager.IsGogArchiveSourceInUse(part.Archive.Archive, part.Archive.Directory));
+                }
+                if (!scenario.StartsWith("resume-", StringComparison.Ordinal))
+                {
+                    Assert.Equal(0, denied.Count);
+                    Console.WriteLine($"Standalone {scenario}: queue {new FileInfo(QueuePath(root)).Length} B, starts=1, GOG=0.");
+                    Environment.Exit(77);
+                }
+                Assert.Equal(scenario == "resume-standalone-save-abort", plan.StopAfterCurrent);
+                Assert.True(manager.DecideGogRecovery(stopped.Id, GogInstallDecision.Save));
+                completed = true;
+            }
+            if (scenario == "resume-standalone-retry")
+            {
+                Assert.Equal(GogInstallComponentState.Failed, part.State);
+                Assert.True(manager.DecideGogRecovery(stopped.Id, GogInstallDecision.Retry));
+                completed = true;
+                launches = 2;
+            }
+            if (scenario == "standalone-abort")
+            {
+                Assert.True(manager.DecideGogRecovery(stopped.Id, GogInstallDecision.Abandon));
+                cancelled = true;
+            }
+            if (scenario == "resume-standalone-interrupt")
+            {
+                Assert.Equal(GogInstallComponentState.Uncertain, part.State);
+                Assert.Equal(DownloadReason.GogInstallationUncertain, stopped.Reason);
+                Assert.False(DownloadManagerService.CanDecideGogRecovery(stopped, GogInstallDecision.Retry));
+                Assert.False(DownloadManagerService.CanDecideGogRecovery(stopped, GogInstallDecision.Save));
+            }
+
+            if (completed || cancelled)
+                await WaitUntilAsync(() => manager.Snapshot().Single().Job.State ==
+                    (completed ? DownloadState.Completed : DownloadState.Cancelled));
+            Assert.Equal(!completed && !cancelled, manager.IsGogArchiveSourceInUse(part.Archive.Archive, part.Archive.Directory));
+            var items = Assert.Single(await new MediaDataService().LoadAsync()).Items;
+            var other = items.Single(item => item.Id == "installed");
+            Assert.Equal("previous", other.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+            Assert.Equal("509", Assert.Single(other.GogDlcInstallations!).ProductId);
+            if (items.SingleOrDefault(item => item.Id == "separate") is { } target)
+            {
+                Assert.Equal(scenario == "resume-standalone-rejected" &&
+                    target.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] == "changed" ? "changed" : "later",
+                    target.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+                Assert.Equal("1.5", target.GogDlcInstallations!.Single(dlc => dlc.ProductId == "508").InstalledVersion);
+                var installed = target.GogDlcInstallations!.Where(dlc => dlc.ProductId == "501").ToArray();
+                if (completed)
+                {
+                    var addon = Assert.Single(installed);
+                    Assert.Equal("1.0", addon.InstalledVersion);
+                    Assert.Equal(manager.Snapshot().Single().Job.GogPlan!.Base.Completion,
+                        StoreInstallationReceipt.ReadLocalArchiveDlc(target, addon)?.Receipt);
+                }
+                else
+                    Assert.Empty(installed);
+            }
+            Assert.Equal(Enumerable.Repeat("501", launches), File.Exists(calls) ? File.ReadAllLines(calls) : []);
+            Assert.Equal(scenario.StartsWith("resume-", StringComparison.Ordinal) ? 0 : 1, approvals);
+            Assert.Equal(0, denied.Count);
+            Console.WriteLine($"Standalone {scenario}: queue {new FileInfo(QueuePath(root)).Length} B, starts={launches}, GOG={denied.Count}.");
+            return 0;
         }
 
         async Task WaitUntilAsync(Func<bool> predicate)

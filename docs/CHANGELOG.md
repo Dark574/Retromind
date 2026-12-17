@@ -53,6 +53,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Changed
 - Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
 - Prepare and install GOG games and their installed add-ons together from the Download Manager. Resume partial updates from their confirmed components after a restart, retry individual installers offline and review skipped or cancelled add-ons in the download history.
+- Resume a single GOG add-on installation from the game archive in the Download Manager after an interruption. If saving the library fails after the installer succeeds, save the result again without rerunning the installer.
 - Open **Game archive** in the Download Manager to browse, filter and install GOG and itch.io packages from one list. Download, import and maintenance actions stay available for each provider, and opening the list works offline.
 - Check the local GOG installer archive when you manually search for updates. The local and GOG offer results are shown separately in the Download Manager and saved for the archive overview.
 - Keep GOG archive check results across restarts and remounts of the same archive. See when the last GOG comparison, local scan, or content check ran and distinguish historical, outdated, and unchecked results.

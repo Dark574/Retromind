@@ -12,11 +12,12 @@ public sealed partial class DownloadManagerViewModel
 {
     public sealed record ComponentStatus(string Title, string State, string? Detail);
 
-    public bool ShowGogRecovery => Selected?.Job.GogPlan is { Version: 2 } plan && (plan.HasStarted || plan.Local != null);
+    public bool ShowGogRecovery => Selected?.Job.GogPlan is { IsCheckpointed: true } plan && (plan.HasStarted || plan.Local != null);
     public ComponentStatus[] GogRecoveryComponents => Selected?.Job.GogPlan?.Components.Select(part =>
         new ComponentStatus(ComponentTitle(part), ComponentState(part), ComponentDetail(part, Selected!.Job.GogPlan!))).ToArray() ?? [];
     public string? GogRecoveryHint => Selected?.Job.GogPlan switch
     {
+        { IsStandaloneDlc: true, HasPendingSave: true } => T("Downloads.Gog.PendingDlcSaveHint", "Save the add-on installation result. The installer will not run again."),
         { StopAfterCurrent: true } => T("Downloads.Gog.StopAfterCurrent", "The current installer will finish. No further installers will start."),
         { HasPendingSave: true } => T("Downloads.Gog.PendingSaveHint", "Save the installation result before continuing. This does not run an installer."),
         { Local: not null, Next.State: GogInstallComponentState.Uncertain } => T("Downloads.Gog.ArchiveUncertain",
@@ -26,20 +27,25 @@ public sealed partial class DownloadManagerViewModel
         _ => null
     };
 
-    public string GogContinueLabel => Selected?.Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable or
+    public string GogContinueLabel => Selected?.Job is { GogPlan.IsStandaloneDlc: true }
+        ? T("Downloads.Gog.DlcRecheck", "Check local source and install") :
+        Selected?.Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable or
         DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent or DownloadReason.ArchiveVolumeUnverified }
         ? T("Downloads.Gog.ArchiveRecheck", "Check local sources again") : T("Downloads.Gog.Continue", "Continue installation");
     public string GogAcceptUnknownLabel => T("Downloads.Gog.AcceptUnknown", "Continue despite unknown dependencies");
     public string GogLocalRetryLabel => T("Downloads.Gog.RetryLocal", "Retry with local installer");
     public string GogRedownloadLabel => T("Downloads.Gog.Redownload", "Download installer again");
     public string GogSkipLabel => T("Downloads.Gog.Skip", "Skip add-on");
-    public string GogEndLabel => T("Downloads.Gog.End", "End remaining installation");
+    public string GogEndLabel => Selected?.Job.GogPlan?.IsStandaloneDlc == true
+        ? T("Downloads.Gog.EndDlc", "End add-on installation") : T("Downloads.Gog.End", "End remaining installation");
     public string GogSaveLabel => T("Downloads.Gog.Save", "Save installation result");
     public string GogReleaseBlockedLabel => T("Downloads.Gog.ReleaseBlocked", "Omit blocked add-ons");
     public string GogComponentsLabel => T("Downloads.Gog.ComponentDetails", "Installation components");
     public string? GogRevision => Selected?.Job.GogPlan is { } plan ? (plan.Base.ArchiveVersion ?? plan.Base.Installer?.Version) is { Length: > 0 } version
-        ? string.Format(CultureInfo.CurrentCulture, T("Downloads.Gog.Version", "Main game version {0}"), version)
-        : string.Format(CultureInfo.CurrentCulture, T("Downloads.Gog.Revision", "Main game revision {0}"), plan.Base.Revision[..12]) : null;
+        ? string.Format(CultureInfo.CurrentCulture, plan.IsStandaloneDlc ? T("Downloads.Gog.DlcVersion", "Add-on version {0}") :
+            T("Downloads.Gog.Version", "Main game version {0}"), version)
+        : string.Format(CultureInfo.CurrentCulture, plan.IsStandaloneDlc ? T("Downloads.Gog.DlcRevision", "Add-on revision {0}") :
+            T("Downloads.Gog.Revision", "Main game revision {0}"), plan.Base.Revision[..12]) : null;
 
     public IAsyncRelayCommand GogContinue { get; private set; } = null!;
     public IAsyncRelayCommand GogLocalRetry { get; private set; } = null!;
@@ -85,6 +91,8 @@ public sealed partial class DownloadManagerViewModel
                     T("Downloads.Gog.ConfirmRedownload", "Download the original installer for ‘{0}’ again from GOG? A different revision needs its own update plan."), ComponentTitle(plan.Next!)),
                 GogInstallDecision.Retry => string.Format(CultureInfo.CurrentCulture,
                     T("Downloads.Gog.ConfirmRetry", "Run the local installer for ‘{0}’ again? The previous attempt may have changed files."), ComponentTitle(plan.Next!)),
+                GogInstallDecision.Abandon when plan.IsStandaloneDlc => T("Downloads.Gog.ConfirmEndDlc",
+                    "End this add-on installation? Changes the installer already made will stay on disk. A successful result can still be saved."),
                 GogInstallDecision.Abandon => T("Downloads.Gog.ConfirmEnd",
                     "End the remaining installation? Confirmed installations and any changes the installer already made will stay on disk. A running installer will finish before the update stops."),
                 GogInstallDecision.ReleaseBlocked => T("Downloads.Gog.ConfirmReleaseBlocked",
@@ -115,7 +123,8 @@ public sealed partial class DownloadManagerViewModel
     {
         foreach (var name in new[] { nameof(ShowGogRecovery), nameof(GogRecoveryComponents), nameof(GogRecoveryHint), nameof(GogRevision),
                      nameof(ShowGogContinue), nameof(ShowGogLocalRetry), nameof(ShowGogRedownload), nameof(ShowGogSkip),
-                     nameof(ShowGogEnd), nameof(ShowGogSave), nameof(ShowGogReleaseBlocked), nameof(ShowGogAcceptUnknown), nameof(GogContinueLabel) })
+                     nameof(ShowGogEnd), nameof(ShowGogSave), nameof(ShowGogReleaseBlocked), nameof(ShowGogAcceptUnknown), nameof(GogContinueLabel),
+                     nameof(GogEndLabel) })
             OnPropertyChanged(name);
         foreach (var command in new[] { GogContinue, GogLocalRetry, GogRedownload, GogSkip, GogEnd, GogSave, GogReleaseBlocked, GogAcceptUnknown })
             command.NotifyCanExecuteChanged();

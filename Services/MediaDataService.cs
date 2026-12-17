@@ -488,6 +488,7 @@ public class MediaDataService
                 InstalledInstallerSignature = installation.InstalledInstallerSignature,
                 InstalledProviderSignature = installation.InstalledProviderSignature,
                 InstalledLocalRevision = installation.InstalledLocalRevision,
+                LocalInstallPathHash = installation.LocalInstallPathHash,
                 InstallationReceipt = installation.InstallationReceipt
             })
             .ToList();

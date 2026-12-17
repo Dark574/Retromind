@@ -80,7 +80,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                   !selected.Job.HasUnconfirmedItchInstallation && !selected.Job.HasUnconfirmedGogInstallation &&
                   (selected.Job.State != DownloadState.Completed || !selected.Job.KeepsPreparedGogSources) &&
                   (selected.Job.State != DownloadState.Cancelled || !selected.Job.KeepsPreparedGogSources) &&
-                  (selected.Job.State != DownloadState.RepairRequired || selected.Job.GogPlan is not { Version: 2, HasStarted: true }) &&
+                  (selected.Job.State != DownloadState.RepairRequired ||
+                      selected.Job.GogPlan is not ({ IsCheckpointed: true, HasStarted: true } or { IsStandaloneDlc: true })) &&
                   selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
         InitializeGogRecoveryCommands(confirmGogRecovery ?? confirm);
         _manager.Changed += OnQueueChanged;
@@ -221,7 +222,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                    !_manager.IsQueuePaused && !IsPausedForGameplay) &&
                   Selected is { } selected && (action != DownloadAction.Resume || selected.Job.Reason != DownloadReason.Excluded) &&
                   (action != DownloadAction.Cancel || selected.Job.GogPlan?.Decision == GogInstallDecision.Redownload ||
-                   selected.Job.GogPlan is not { Version: 2, HasStarted: true }) &&
+                   selected.Job.GogPlan is not { IsCheckpointed: true, HasStarted: true }) &&
                   MayChange(selected.Job, action) &&
                   allowed.Contains(selected.Job.State));
 
@@ -360,7 +361,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
-        public string Kind => Job.GogPlan?.Local != null ? T("Downloads.Gog.ArchiveInstall", "Local archive installation")
+        public string Kind => Job.GogPlan?.IsStandaloneDlc == true ? T("Downloads.Gog.ArchiveDlcInstall", "Local add-on installation")
+            : Job.GogPlan?.Local != null ? T("Downloads.Gog.ArchiveInstall", "Local archive installation")
             : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
                 : archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
@@ -383,6 +385,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 T("Downloads.Gog.Uncertain", "Installation needs review"),
             { State: DownloadState.RepairRequired, Reason: DownloadReason.SavePending } =>
                 T("Downloads.Gog.SaveRequired", "Installation needs saving"),
+            { State: DownloadState.RepairRequired, GogPlan: { IsStandaloneDlc: true, Next.State: GogInstallComponentState.Failed } } =>
+                T("Downloads.Gog.Status.Failed", "Installation failed"),
             { State: DownloadState.RepairRequired, GogPlan: { HasSavedWork: true } } =>
                 T("Downloads.Gog.FamilyPartial", "Installation partially completed"),
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller,
@@ -433,6 +437,9 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
                 if (Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable })
                     return T("Downloads.Gog.ArchiveSource", "The selected archive source is missing or has changed.");
+                if (Job is { GogPlan.IsStandaloneDlc: true, Reason: DownloadReason.SavePending or DownloadReason.GogInstallationPartial } or
+                    { GogPlan: { IsStandaloneDlc: true, Next.State: GogInstallComponentState.Failed }, Reason: DownloadReason.InstallInterrupted })
+                    return null;
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
                 if (Job.GogPlan?.Local == null && Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace

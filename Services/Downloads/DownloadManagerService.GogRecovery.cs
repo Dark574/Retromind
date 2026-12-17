@@ -10,7 +10,7 @@ public sealed partial class DownloadManagerService
     private ILookup<string, InstalledGameVersion>? _publishedLocalArchiveDlcs;
     internal static bool CanDecideGogRecovery(DownloadJob job, GogInstallDecision decision)
     {
-        if (job.GogPlan is not { Version: 2 } plan)
+        if (job.GogPlan is not { IsCheckpointed: true } plan)
             return false;
         if (plan.StopAfterCurrent)
             return decision == GogInstallDecision.Save && job.State == DownloadState.RepairRequired && plan.HasPendingSave;
@@ -26,6 +26,9 @@ public sealed partial class DownloadManagerService
             return false;
 
         var next = plan.Next;
+        if (plan.IsStandaloneDlc)
+            return (decision, next?.State) is (GogInstallDecision.Continue, GogInstallComponentState.Ready) or
+                (GogInstallDecision.Retry, GogInstallComponentState.Failed);
         return decision switch
         {
             GogInstallDecision.Continue => job.Reason == DownloadReason.GogRecoveredSourceReady && plan.Base.State == GogInstallComponentState.Ready ||
@@ -105,6 +108,8 @@ public sealed partial class DownloadManagerService
         var plan = MarkUnknownGogComponents(current) with { Decision = GogInstallDecision.None };
         if (plan.Base.IsSatisfied)
             plan = plan.SettleBlocked();
+        if (plan.IsStandaloneDlc && plan.IsSettled && outcome.State == DownloadState.Completed && !interrupted)
+            return FinishGogFamily(job with { GogPlan = plan with { StopAfterCurrent = false } });
         if (plan.StopAfterCurrent)
             return AbortGogFamily(job, plan);
         if (plan.IsSettled && outcome.State == DownloadState.Completed && !interrupted)

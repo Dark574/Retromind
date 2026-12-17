@@ -20,5 +20,7 @@ public sealed class GogDlcInstallationState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InstalledLocalRevision { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalInstallPathHash { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InstallationReceipt { get; set; }
 }

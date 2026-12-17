@@ -378,7 +378,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         printf '%s\n' '{{id}}' >> "$RETROMIND_TEST_GOG_FAILURES/installer-calls"
                         if [ -f "$RETROMIND_TEST_GOG_FAILURES/hold-{{id}}" ]; then
                             touch "$RETROMIND_TEST_GOG_FAILURES/running-{{id}}"
-                            while [ -f "$RETROMIND_TEST_GOG_FAILURES/hold-{{id}}" ]; do sleep 0.02; done
+                            while [ -f "$RETROMIND_TEST_GOG_FAILURES/hold-{{id}}" ]; do
+                                if [ -f "$RETROMIND_TEST_GOG_FAILURES/interrupt-{{id}}" ]; then
+                                    touch "$RETROMIND_TEST_GOG_FAILURES/interrupted-{{id}}"
+                                    exit 17
+                                fi
+                                sleep 0.02
+                            done
                         fi
                     fi
                     if [ -f "${RETROMIND_TEST_GOG_FAILURES:-/dev/null}/fail-{{id}}" ]; then exit 17; fi

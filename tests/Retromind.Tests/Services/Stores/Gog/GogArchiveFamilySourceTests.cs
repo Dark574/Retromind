@@ -215,6 +215,31 @@ public sealed partial class GogArchiveDownloadTests
         File.WriteAllBytes(queuePath, compactBytes);
         Assert.Equal(compact.Length, queue.Load().Jobs.Count);
 
+        var singleJobs = Enumerable.Range(1, 200).Select(CreateStandaloneJob).ToArray();
+        Assert.All(singleJobs, job => Assert.True(DownloadQueueStore.IsValid(job)));
+        queue.Save(singleJobs);
+        var singleBytes = File.ReadAllBytes(queuePath);
+        var overBudget = Enumerable.Range(1, 450).Select(CreateStandaloneJob).ToArray();
+        Assert.Throws<GogQueueCapacityException>(() => queue.Save(overBudget));
+        Assert.Equal(singleBytes, File.ReadAllBytes(queuePath));
+        Console.WriteLine($"E7b.6a local add-ons: {singleJobs.Length} jobs, {singleBytes.Length} bytes, " +
+            $"reserve={singleJobs.Sum(job => DownloadQueueStore.ReservedFamilyBytes(job.GogPlan!))}");
+
+        DownloadJob CreateStandaloneJob(int index)
+        {
+            var job = CreateJob(index);
+            var family = job.GogPlan!;
+            var addon = dlcs[0];
+            var plan = new GogPreparedInstallPlan(3, addon with
+            {
+                ArchiveCompatibilityApproval = GogArchiveDlcChoice.StandaloneBinding(addon, family.Scope!)
+            }, Scope: family.Scope, Target: family.Target, Local: family.Local! with
+            {
+                Anchor = family.Local.Path, Existing = true, TargetExists = true, ParentLanguage = "en"
+            });
+            return job with { StoreGameId = addon.Product, Revision = addon.Revision, PayloadRevision = addon.Payload, GogPlan = plan };
+        }
+
         DownloadJob CreateJob(int index)
         {
             var path = $"Library/Games/Wartales {index}";

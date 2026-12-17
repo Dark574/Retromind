@@ -93,7 +93,7 @@ public partial class MainWindowViewModel
         var view = new LocalMediaSetupView { DataContext = setup };
         if (await view.OpenAsync(owner, StorageProvider, selectFileImmediately: false))
         {
-            if (!await QueueArchiveFamilyAsync(owner, setup, installer, null, null))
+            if (!await QueueLocalArchiveInstallationAsync(owner, setup, installer, null, null))
                 await AddSelectedLocalMediaAsync(owner, setup);
         }
     }
