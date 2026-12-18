@@ -266,7 +266,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 windows.AttachDesktopLifetime();
                 vm = provider.GetRequiredService<MainWindowViewModel>();
                 await vm.LoadData();
-                if (!resume) vm.OpenDownloadsCommand.Execute(null);
+                if (!resume)
+                {
+                    if (scenario == "mixed") vm.OpenGameArchiveCommand.Execute(null);
+                    else vm.OpenDownloadsCommand.Execute(null);
+                }
             });
 
             if (!resume)

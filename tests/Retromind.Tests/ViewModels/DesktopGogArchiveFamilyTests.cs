@@ -455,7 +455,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     };
                 }
                 if (!scenario.StartsWith("resume-", StringComparison.Ordinal))
-                    vm.OpenDownloadsCommand.Execute(null);
+                {
+                    if (scenario == "all") vm.OpenGameArchiveCommand.Execute(null);
+                    else vm.OpenDownloadsCommand.Execute(null);
+                }
             });
             if (!scenario.StartsWith("resume-", StringComparison.Ordinal))
             {

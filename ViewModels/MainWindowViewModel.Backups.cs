@@ -16,6 +16,7 @@ public partial class MainWindowViewModel
         if (HasStoreActivity)
             throw new InvalidOperationException(Resources.DownloadStrings.ExitBusy);
         _closingDownloads = true;
+        OpenGameArchiveCommand.NotifyCanExecuteChanged();
         await _downloads.StopAsync();
         try
         {

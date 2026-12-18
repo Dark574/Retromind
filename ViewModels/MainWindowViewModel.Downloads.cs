@@ -3,8 +3,10 @@ using System.Collections.Immutable;
 using System.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
+using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 
 namespace Retromind.ViewModels;
 
@@ -12,12 +14,14 @@ public partial class MainWindowViewModel
 {
     private bool _closingDownloads;
     private bool _downloadsReady;
+    private bool _isGameArchiveConfigured;
     private volatile bool _hasDownloadRecovery;
     private volatile DownloadState _downloadActivity;
     private volatile IReadOnlySet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
         ImmutableHashSet<(string, string?)>.Empty;
 
     public bool HasDownloadRecovery => _hasDownloadRecovery;
+    public bool IsGameArchiveConfigured => _isGameArchiveConfigured;
     public IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations => _pendingGogInstallations;
     public bool IsDownloadManagerActive => _downloadActivity is DownloadState.Downloading or DownloadState.Installing;
     public string DownloadManagerToolTip => _downloadActivity switch
@@ -62,6 +66,20 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void OpenDownloads() => _downloads.ShowDownloads(GetCurrentSelectedItem());
 
+    private void RefreshGameArchiveVisibility()
+    {
+        var configured = GameArchiveConfiguration.IsConfigured(_currentSettings.Downloads ?? new DownloadSettings(), AppPaths.DataRoot);
+        if (configured == _isGameArchiveConfigured)
+            return;
+        _isGameArchiveConfigured = configured;
+        OnPropertyChanged(nameof(IsGameArchiveConfigured));
+    }
+
+    private bool CanOpenGameArchive() => _loadDataTcs.Task.IsCompleted && !_closingDownloads;
+
+    [RelayCommand(CanExecute = nameof(CanOpenGameArchive))]
+    private void OpenGameArchive() => _downloads.ShowGameArchive();
+
     internal void ResumeAfterCancelledClose()
     {
         if (Volatile.Read(ref _cleanupOnce) != 0 || RequiresRestartAfterRestore)
@@ -80,6 +98,7 @@ public partial class MainWindowViewModel
     {
         _bigModeSession.ResumeAfterCancelledShutdown();
         _closingDownloads = false;
+        OpenGameArchiveCommand.NotifyCanExecuteChanged();
         if (_downloadsReady && !_metadataBackups.RequiresRestart)
             _downloads.Start();
     }

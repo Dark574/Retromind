@@ -65,7 +65,7 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            () => ShowGameArchive(dialog), () => ShowUpdates(dialog), GetPreparedDlcProducts,
+            ShowGameArchive, () => ShowUpdates(dialog), GetPreparedDlcProducts,
             () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null,
             async job =>
             {
@@ -84,6 +84,12 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Show(owner);
     }
 
+    internal void ShowGameArchive()
+    {
+        if (workspace.GetWindow() is { } owner)
+            ShowGameArchive(owner);
+    }
+
     internal void ShowGameArchive(Window owner, bool showLocalCheck = false)
     {
         if (!CanShowDownloadWindow(owner))
@@ -92,7 +98,16 @@ internal sealed partial class DesktopDownloadWorkflow
         {
             if (showLocalCheck && existing.DataContext is GogArchiveInventoryViewModel archive)
                 ApplyLocalCheck(archive, true);
-            existing.Activate();
+            // A modal confirmation or editor belongs to the existing archive.
+            // Bring it forward instead of interrupting the interaction underneath.
+            var active = existing;
+            while (active.OwnedWindows.LastOrDefault(window => window.IsDialog && window.IsVisible) is { } child)
+                active = child;
+            if (existing.WindowState == WindowState.Minimized)
+                existing.WindowState = WindowState.Normal;
+            if (active.WindowState == WindowState.Minimized)
+                active.WindowState = WindowState.Normal;
+            active.Activate();
             return;
         }
         if (gogArchive == null)
@@ -209,16 +224,25 @@ internal sealed partial class DesktopDownloadWorkflow
             finally { waitingForImport = false; }
         };
         _gameArchiveWindow = dialog;
-        dialog.Closed += (_, _) =>
+        dialog.Closed += (_, _) => ReleaseArchiveWindow();
+        try { dialog.Show(owner); }
+        catch
         {
+            ReleaseArchiveWindow();
+            throw;
+        }
+
+        void ReleaseArchiveWindow()
+        {
+            if (!ReferenceEquals(_gameArchiveWindow, dialog))
+                return;
+            _gameArchiveWindow = null;
             if (itch != null) itch.ArchiveChanged -= RefreshItch;
             gogDownloads.ArchivePublished -= RefreshPublished;
             _archiveHealth.ArchiveChecked -= RefreshLocalCheck;
             CleanupChanged -= RefreshCleanup;
             model.Dispose();
-            _gameArchiveWindow = null;
-        };
-        dialog.Show(owner);
+        }
 
         void ApplyLocalCheck(GogArchiveInventoryViewModel archive, bool show)
         {

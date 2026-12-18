@@ -67,7 +67,8 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.False(stale.IsSaved);
         Assert.Equal("Archive Test", settings.Downloads.GameArchiveRoot);
         await workflow.CompleteAsync(vm, false, false, () => { }, () => Task.FromResult((false, false)),
-            () => throw new InvalidOperationException("Unpersisted archive must not be published to the queue."), _ => Task.CompletedTask);
+            () => throw new InvalidOperationException("Unpersisted archive must not be published to the queue."), _ => Task.CompletedTask,
+            settingsPersisted: () => throw new InvalidOperationException("Unpersisted archive must not be shown."));
         Assert.Null(settings.Downloads.GameArchiveRoot);
         Assert.True(Directory.Exists(temp.GetPath("Archive Test/GOG")));
     }
@@ -157,7 +158,7 @@ public sealed class DesktopSettingsWorkflowTests
                 Assert.True(forceRefresh);
                 operations.Add("refresh");
                 return Task.CompletedTask;
-            });
+            }, settingsPersisted: () => operations.Add("persisted"));
 
         if (settingsSaved)
         {
@@ -180,7 +181,7 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(!settingsSaved, File.Exists(storeCacheFile));
         Assert.True(File.Exists(Path.Combine(retroCachePaths.GetCacheDirectory(), "catalog.json")));
         Assert.True(File.Exists(Path.Combine(storeCachePaths.GetSteamProgressCacheDirectory(), "progress.json")));
-        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "refresh"] : ["accepted", "save"],
+        Assert.Equal(requiresRestart ? [] : settingsSaved ? ["accepted", "save", "persisted", "refresh"] : ["accepted", "save"],
             operations);
     }
 

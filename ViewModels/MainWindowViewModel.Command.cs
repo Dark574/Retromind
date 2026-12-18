@@ -1372,7 +1372,8 @@ public partial class MainWindowViewModel
                     NotifyNodeCommandsCanExecuteChanged();
                 },
                 refreshAchievements: forceRefresh =>
-                    RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh));
+                    RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh),
+                settingsPersisted: RefreshGameArchiveVisibility);
         }
         finally
         {

@@ -537,6 +537,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _downloads.ExecuteOfflinePackage = ExecuteOfflinePackageAsync;
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
+        RefreshGameArchiveVisibility();
         
         // Seed layout values early so bindings are stable before LoadData completes.
         _treePaneWidth = new GridLength(_currentSettings.TreeColumnWidth);
@@ -694,6 +695,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             IsLibraryLoading = false;
             _loadDataTcs.TrySetResult(true);
+            OpenGameArchiveCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -981,6 +983,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _persistence.BeginShutdown();
         var bigModeClose = _bigModeSession.PrepareForShutdown();
         _closingDownloads = true;
+        OpenGameArchiveCommand.NotifyCanExecuteChanged();
         await _loadDataTcs.Task;
         if (_downloadsReady)
             await _downloads.StopAsync();

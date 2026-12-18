@@ -10,6 +10,10 @@ window for one job. Select a pending update or a completed GOG offline installer
 **Install** to open the store installation flow. The archive download completes on its own and
 installation always requires your approval. The existing store dialogs also handle separate DLC maintenance.
 
+Open **Game archive** directly next to the Download Manager in the desktop title bar after configuring an archive.
+The existing Download Manager entry opens the same window. The direct button remains available when the archive
+medium is disconnected or automatic GOG archiving is disabled.
+
 **Game archive** shows GOG, itch.io and local products together. Filter by source and select a product to see
 its packages and installation actions. **Download…** and **Add…** open the selected provider's
 workflow. **Manage** contains provider-specific checks and archive management.

@@ -28,6 +28,9 @@
 
     <Window.Resources>
         <!-- Vector icons to avoid emoji font fallback changes -->
+        <Geometry x:Key="IconGameArchive">
+            M3 3H21V8H3Z M4 10H20V21H4Z M9 13H15V15H9Z
+        </Geometry>
         <Geometry x:Key="IconThemeToggle">
             M12 2A10 10 0 1 0 22 12A8 8 0 0 1 12 2Z
         </Geometry>
@@ -85,11 +88,22 @@
                
                <!-- Buttons StackPanel -->
                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                   <Button Command="{Binding OpenGameArchiveCommand}"
+                           IsVisible="{Binding IsGameArchiveConfigured}"
+                           ToolTip.Tip="{x:Static p:GameArchiveStrings.Title}"
+                           AutomationProperties.Name="{x:Static p:GameArchiveStrings.Title}"
+                           Background="Transparent" BorderThickness="0" Height="30" Padding="8,0"
+                           VerticalContentAlignment="Stretch" Foreground="{Binding TextColor}">
+                       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                           <PathIcon Data="{StaticResource IconGameArchive}" Width="16" Height="16" />
+                           <TextBlock Text="{x:Static p:GameArchiveStrings.Title}" VerticalAlignment="Center" />
+                       </StackPanel>
+                   </Button>
                    <Button Command="{Binding OpenDownloadsCommand}"
                            ToolTip.Tip="{Binding DownloadManagerToolTip}"
                            Background="Transparent" BorderThickness="0" Height="30" Padding="8,0"
-                           Foreground="{Binding TextColor}">
-                       <Grid RowDefinitions="Auto,3">
+                           VerticalContentAlignment="Stretch" Foreground="{Binding TextColor}">
+                       <Grid x:Name="DownloadManagerButtonContent">
                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                <Grid>
                                    <PathIcon Data="{StaticResource IconDownloads}" Width="16" Height="16" />
@@ -98,10 +112,13 @@
                                </Grid>
                                <TextBlock Text="{x:Static p:DownloadStrings.Title}" VerticalAlignment="Center" />
                            </StackPanel>
-                           <ProgressBar Grid.Row="1" Height="2" MinHeight="0" VerticalAlignment="Bottom"
-                                        IsVisible="{Binding IsDownloadManagerActive}"
-                                        IsIndeterminate="{Binding IsDownloadManagerActive}"
-                                        IsHitTestVisible="False" />
+                           <!-- The underline must never participate in the button's desired size. -->
+                           <Canvas IsHitTestVisible="False">
+                               <ProgressBar Canvas.Bottom="0" Canvas.Left="0" Height="2" MinHeight="0" MinWidth="0"
+                                            Width="{Binding Bounds.Width, ElementName=DownloadManagerButtonContent}"
+                                            IsVisible="{Binding IsDownloadManagerActive}"
+                                            IsIndeterminate="{Binding IsDownloadManagerActive}" />
+                           </Canvas>
                        </Grid>
                    </Button>
                    

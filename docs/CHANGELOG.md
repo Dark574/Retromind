@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Open the configured **Game archive** directly from the desktop title bar, including when its storage device is disconnected.
 - Configure a single game archive folder under **Settings → Game archive**. Retromind creates fixed subfolders for GOG, itch.io and local installers. Existing archives remain at their previous locations until migration.
 - Permanently delete individual local and itch.io archive packages from the Game archive, with offline confirmation, protection for shared files and safe resumption after an interruption. Local games can retain only their patches or expansions.
 - Removing packages from large local and itch.io archives writes substantially less metadata. Interrupted historical GOG cleanup also uses the protected removal workspace, and filesystems that cannot perform safe moves report a clear restriction.

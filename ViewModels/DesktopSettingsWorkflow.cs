@@ -159,7 +159,8 @@ public sealed class DesktopSettingsWorkflow
         Action markLibraryDirty,
         Func<Task<(bool AllSaved, bool SettingsSaved)>> saveData,
         Action settingsAccepted,
-        Func<bool, Task> refreshAchievements)
+        Func<bool, Task> refreshAchievements,
+        Action? settingsPersisted = null)
     {
         // A restore leaves the old settings model in memory until the app closes.
         if (requiresRestart)
@@ -199,6 +200,7 @@ public sealed class DesktopSettingsWorkflow
         }
 
         if (archiveChanged) settingsAccepted();
+        settingsPersisted?.Invoke();
         settingsVm.CompleteAchievementSecretChanges();
         settingsVm.CompleteScraperCredentialChanges();
 

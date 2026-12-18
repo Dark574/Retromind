@@ -14,6 +14,32 @@ namespace Retromind.Tests.Services.Stores;
 public sealed class GameArchiveConfigurationTests
 {
     [Fact]
+    public void DirectAccessDependsOnConfigurationRatherThanAutomaticArchivingOrConnection()
+    {
+        using var temp = new TemporaryDirectory();
+        var empty = new DownloadSettings();
+        Assert.False(GameArchiveConfiguration.IsConfigured(empty, temp.RootPath));
+        Assert.False(GameArchiveConfiguration.IsConfigured(empty with { KeepGogInstallers = true }, temp.RootPath));
+        foreach (var settings in new[]
+        {
+            empty with { GameArchiveRoot = "Missing" },
+            empty with { GogArchiveDirectory = "Missing" },
+            empty with { GogArchiveIdentity = "historic" },
+            empty with { ItchArchiveDirectory = "Missing" },
+            empty with { ItchArchiveIdentity = Guid.NewGuid() },
+            empty with { LocalArchiveIdentity = Guid.NewGuid() }
+        })
+            Assert.True(GameArchiveConfiguration.IsConfigured(settings, temp.RootPath));
+        Assert.False(Directory.Exists(temp.GetPath("Missing")));
+
+        temp.CreateDirectory("GogOfflineInstallers");
+        Assert.True(GameArchiveConfiguration.IsConfigured(empty, temp.RootPath));
+        Directory.Delete(temp.GetPath("GogOfflineInstallers"));
+        temp.CreateFile(LocalArchiveStore.ProfileBindingName, "historical binding");
+        Assert.True(GameArchiveConfiguration.IsConfigured(empty, temp.RootPath));
+    }
+
+    [Fact]
     public async Task SinglePortableRootPreservesProviderIdentitiesAndForeignFilesAfterRestart()
     {
         using var temp = new TemporaryDirectory();
@@ -62,6 +88,7 @@ public sealed class GameArchiveConfigurationTests
         var settings = GameArchiveConfiguration.Confirm(new(), "Archive", temp.RootPath, true);
         Directory.Move(temp.GetPath("Archive"), temp.GetPath("Disconnected"));
         Assert.Equal(GameArchiveConnection.Missing, GameArchiveConfiguration.Observe(settings, temp.RootPath));
+        Assert.True(GameArchiveConfiguration.IsConfigured(settings with { KeepGogInstallers = false }, temp.RootPath));
         Assert.Throws<GogArchiveVolumeException>(() => GogArchiveVolume.Validate(settings));
         Assert.Throws<ItchException>(() => new ItchArchiveStore(temp.RootPath).Current(settings));
         await Assert.ThrowsAsync<LocalArchiveException>(() => new LocalArchiveStore(temp.RootPath, sharedSettings: settings).PrepareFolderAsync());

@@ -34,12 +34,30 @@ internal static class GameArchiveConfiguration
         return Path.TrimEndingDirectorySeparator(resolved);
     }
 
+    private static bool HasLegacyReference(DownloadSettings settings) =>
+        !string.IsNullOrWhiteSpace(settings.GogArchiveDirectory) || settings.GogArchiveIdentity != null ||
+        !string.IsNullOrWhiteSpace(settings.ItchArchiveDirectory) || settings.ItchArchiveIdentity != null ||
+        settings.LocalArchiveIdentity != null;
+
+    private static bool HasLegacyEntries(string dataRoot) =>
+        ReadEntryIdentity(Path.Combine(dataRoot, "GogOfflineInstallers")) != null ||
+        ReadEntryIdentity(Path.Combine(dataRoot, LocalArchiveStore.ProfileBindingName)) != null;
+
     // Only the transition reads the old locations. A confirmed root is never replaced implicitly.
     internal static bool HasLegacyArchive(DownloadSettings settings, string dataRoot) =>
-        settings.GameArchiveRoot == null && (settings.KeepGogInstallers || !string.IsNullOrWhiteSpace(settings.GogArchiveDirectory) || settings.GogArchiveIdentity != null ||
-            !string.IsNullOrWhiteSpace(settings.ItchArchiveDirectory) || settings.ItchArchiveIdentity != null ||
-            ReadEntryIdentity(Path.Combine(dataRoot, "GogOfflineInstallers")) != null ||
-            ReadEntryIdentity(Path.Combine(dataRoot, LocalArchiveStore.ProfileBindingName)) != null);
+        settings.GameArchiveRoot == null && (settings.KeepGogInstallers ||
+            HasLegacyReference(settings) || HasLegacyEntries(dataRoot));
+
+    // Visibility represents configured storage, even if its medium is disconnected.
+    // Profiles without saved references may still have the two historical local entries.
+    internal static bool IsConfigured(DownloadSettings settings, string dataRoot)
+    {
+        if (settings.GameArchiveRoot != null || HasLegacyReference(settings))
+            return true;
+        try { return OperatingSystem.IsLinux() && HasLegacyEntries(dataRoot); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { return false; }
+    }
 
     internal static GameArchiveConnection Observe(DownloadSettings settings, string dataRoot)
     {
