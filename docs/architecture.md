@@ -1617,11 +1617,22 @@ using their own current handles, package receipts and approval documents.
   An unsupported operation stops removal before any payload is moved; no overwrite fallback
   is permitted. Filesystem identity and recovery proofs remain independently required.
 
-  The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
+  The Download Manager opens one Game archive for GOG, itch.io and local sources. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
   installer details retain their existing commands. The itch.io panel uses recorded packages and
   their local availability. Installed-game update comparisons do not supply itch.io archive status.
-  Each provider keeps its own archive path and metadata. Opening and filtering the overview perform
+  `DownloadSettings.GameArchiveRoot` is the authoritative new root, resolved using portable path
+  helpers. `GOG`, `itch.io` and `Lokal` are fixed siblings. The explicit setup operation validates
+  path containment, existing provider entries, physical mount aliases and library references, then
+  initializes the existing markers and manifests independently. A root filesystem/directory binding
+  (ext or unique live mount) protects all three derived paths in addition to the provider identities.
+  The shared local archive uses its configured identity rather than creating a second profile binding.
+  The root is never recreated after a missing or changed medium. Legacy fields and the older fixed
+  local profile binding remain readable until the explicit migration stage. No existing package or
+  cleanup proof is rewritten by changing the presentation. Queue targets include the effective provider
+  path and its existing identity. GOG targets additionally pin the shared position when present.
+  Confirmation is separate from saving and no archive access is required by unrelated settings tabs.
+  Opening and filtering the overview perform
   no recovery, installer hashing or catalogue requests. Explicit GOG cleanup review retains the
   interrupted-journal workflow. The installer picker loads the owned catalog on request and resolves
   offers and owned DLCs for the selected family.

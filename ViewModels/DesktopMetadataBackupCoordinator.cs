@@ -145,6 +145,24 @@ internal sealed class DesktopMetadataBackupCoordinator
     {
         var root = JsonNode.Parse(json)!.AsObject();
         var downloads = root[nameof(AppSettings.Downloads)] as JsonObject;
+        // A restored settings backup cannot move or confirm the live shared archive.
+        if (current?.GameArchiveRoot != null || downloads?.ContainsKey(nameof(DownloadSettings.GameArchiveRoot)) == true)
+        {
+            if (downloads == null)
+                root[nameof(AppSettings.Downloads)] = downloads = new JsonObject();
+            var live = System.Text.Json.JsonSerializer.SerializeToNode(current ?? new DownloadSettings())!.AsObject();
+            foreach (var key in new[] { nameof(DownloadSettings.GameArchiveRoot), nameof(DownloadSettings.GameArchivePosition),
+                         nameof(DownloadSettings.GameArchiveMountDepth), nameof(DownloadSettings.ArchiveRemovalLimited),
+                         nameof(DownloadSettings.LocalArchiveIdentity), nameof(DownloadSettings.GogArchiveDirectory),
+                         nameof(DownloadSettings.GogArchiveIdentity), nameof(DownloadSettings.ItchArchiveDirectory),
+                         nameof(DownloadSettings.ItchArchiveIdentity), nameof(DownloadSettings.ItchArchiveInode),
+                         nameof(DownloadSettings.ItchArchiveFileSystem) })
+            {
+                if (live[key] is { } value) downloads[key] = value.DeepClone();
+                else downloads.Remove(key);
+            }
+            return root.ToJsonString();
+        }
         var path = nameof(DownloadSettings.GogArchiveDirectory);
         var identity = nameof(DownloadSettings.GogArchiveIdentity);
         if (current != null && (current.GogArchiveIdentity != null || !string.IsNullOrWhiteSpace(current.GogArchiveDirectory)))

@@ -112,9 +112,9 @@ internal static class GogInstallerArchive
 
     internal static string GetArchiveRoot(DownloadSettings settings)
     {
-        var root = string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
+        var root = string.IsNullOrWhiteSpace(settings.EffectiveGogArchiveDirectory)
             ? DefaultRoot
-            : AppPaths.ResolveDataPath(settings.GogArchiveDirectory);
+            : AppPaths.ResolveDataPath(settings.EffectiveGogArchiveDirectory);
         var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (StoreInstallPathSafety.IsDangerousInstallPath(normalized) ||
             Overlaps(normalized, Path.Combine(AppPaths.DataRoot, "State")) ||

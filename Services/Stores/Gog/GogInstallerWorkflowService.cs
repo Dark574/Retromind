@@ -132,6 +132,8 @@ public sealed partial class GogInstallerWorkflowService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (GameArchiveConfiguration.ConflictsWithInstallation(request.DownloadSettings, request.InstallPath, AppPaths.DataRoot))
+                throw new IOException("The installation overlaps the game archive.");
             if (preparedSource == null)
             {
                 request = request with { StagingDirectory = GetInstallStaging(request, out var interrupted) };
@@ -157,7 +159,7 @@ public sealed partial class GogInstallerWorkflowService
                 throw new IOException("A GOG DLC cannot replace or clean the main-game installation.");
             if (request.CleanInstall)
             {
-                var archivePath = request.DownloadSettings?.GogArchiveDirectory;
+                var archivePath = request.DownloadSettings?.EffectiveGogArchiveDirectory;
                 var archiveRoot = string.IsNullOrWhiteSpace(archivePath) ? GogInstallerArchive.DefaultRoot : AppPaths.ResolveDataPath(archivePath);
                 if (StoreMutationSafety.Contains(request.InstallPath, archiveRoot) || StoreMutationSafety.Contains(archiveRoot, request.InstallPath) ||
                     StoreMutationSafety.Contains(request.InstallPath, GogInstallerArchive.QueueRoot) ||

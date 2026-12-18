@@ -16,7 +16,7 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, long?>? availableSpace = null)
 {
     internal const string MarkerName = ".retromind-itch-archive-volume.json";
-    private const string ManifestName = ".retromind-itch-archive.json";
+    internal const string ManifestName = ".retromind-itch-archive.json";
     private const string ReceiptName = "receipt.json";
     private const string LockName = ".retromind-itch-archive.lock";
     private const string CopyName = ".package-copy";
@@ -36,6 +36,10 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     internal ItchArchiveTarget Configure(string selectedPath, bool portable, DownloadSettings settings, bool importExisting = false)
     {
         if (!Path.IsPathFullyQualified(selectedPath) || !ItchArchiveMetadata.SafePath(selectedPath))
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        GameArchiveConfiguration.Validate(settings, dataRoot, DownloadSettings.ItchArchiveFolder);
+        if (settings.GameArchiveRoot != null && !FileSystemPathIdentity.Equals(selectedPath,
+                GameArchiveConfiguration.Resolve(settings.EffectiveItchArchiveDirectory!, dataRoot)))
             throw new ItchException(ItchFailure.ArchiveChanged);
         var directory = Capture(selectedPath, settings);
         using var root = new DirectoryHandle(directory.Path, directory.Entry);
@@ -73,13 +77,16 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     private (StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchArchiveTarget Target) ReadTarget(DownloadSettings settings)
     {
         if (settings.ItchArchiveIdentity is not { } id ||
-            !StoreInstallPathHelper.TryResolveStoredPath(settings.ItchArchiveDirectory, out var path, dataRoot))
+            !StoreInstallPathHelper.TryResolveStoredPath(settings.EffectiveItchArchiveDirectory, out var path, dataRoot))
             throw new ItchException(ItchFailure.ArchiveMissing);
+        try { GameArchiveConfiguration.Validate(settings, dataRoot, DownloadSettings.ItchArchiveFolder); }
+        catch (GameArchiveConfigurationException ex)
+        { throw new ItchException(ex.Connection == GameArchiveConnection.Missing ? ItchFailure.ArchiveMissing : ItchFailure.ArchiveChanged); }
         var directory = Capture(path, settings);
         using var root = new DirectoryHandle(directory.Path, directory.Entry);
         if (Read<Marker>(directory, MarkerName) != new Marker(Version, id))
             throw new ItchException(ItchFailure.ArchiveChanged);
-        var target = new ItchArchiveTarget(settings.ItchArchiveDirectory!, id, root.Identity.Inode, PositionBinding(root));
+        var target = new ItchArchiveTarget(settings.EffectiveItchArchiveDirectory!, id, root.Identity.Inode, PositionBinding(root));
         if (target.Inode != settings.ItchArchiveInode || target.FileSystem != settings.ItchArchiveFileSystem)
             throw new ItchException(ItchFailure.ArchiveChanged);
         directory.Verify();
@@ -344,7 +351,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             Overlaps(path, Path.Combine(data, ItchDownloadPlan.RelativeRoot)) ||
             Overlaps(path, Path.Combine(data, "Library", "Prefixes")) ||
             Overlaps(path, Path.Combine(data, "GogOfflineInstallers")) ||
-            StoreInstallPathHelper.TryResolveStoredPath(settings.GogArchiveDirectory, out var gog, data) && Overlaps(path, gog))
+            StoreInstallPathHelper.TryResolveStoredPath(settings.EffectiveGogArchiveDirectory, out var gog, data) && Overlaps(path, gog))
             throw new ItchException(ItchFailure.ArchiveChanged);
         try { return StoreDirectoryDeletionHelper.CaptureDirectory(path); }
         catch (DirectoryNotFoundException) { throw new ItchException(ItchFailure.ArchiveMissing); }

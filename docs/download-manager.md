@@ -10,7 +10,7 @@ window for one job. Select a pending update or a completed GOG offline installer
 **Install** to open the store installation flow. The archive download completes on its own and
 installation always requires your approval. The existing store dialogs also handle separate DLC maintenance.
 
-**Game archive** shows GOG and itch.io products together. Filter by source and select a product to see
+**Game archive** shows GOG, itch.io and local products together. Filter by source and select a product to see
 its packages and installation actions. **Download…** and **Add…** open the selected provider's
 workflow. **Manage** contains provider-specific checks and archive management.
 
@@ -79,14 +79,31 @@ The **Download manager** tab in Settings offers three automatic update modes. **
 default. Switching to an active mode immediately queues known GOG and Epic base-game updates and
 requests a check for missing revisions. The daily window uses local time and may cross midnight.
 Equal start and end times allow downloads throughout the day. A global numeric speed limit applies to GOG HTTP transfers. A value of
-zero allows full speed. The archive path can be absolute or relative to the Retromind data directory.
-A blank path selects `GogOfflineInstallers` below that directory. The setting to keep installers is
-the default in the GOG installation and DLC dialogs. Changing it in the installation dialog applies
-to the game and any DLCs reinstalled with it. In the DLC dialog the choice applies to the selected
-DLCs. Retromind clears the temporary installer staging after a successful
-installation and keeps it available if the requested archive could not be saved.
-Both queued downloads and manual installations use one readable archive folder per base game,
-for example `GogOfflineInstallers/My_Game (123)/`. Main-game and DLC installer files are stored
+zero allows full speed.
+
+## Game archive settings
+
+In **Settings → Game archive**, choose one archive folder and confirm the target. Save the settings
+before using it. The default is `Spielearchiv` relative to Retromind's data directory. External absolute
+paths are also supported. The three fixed subfolders are `GOG`, `itch.io` and `Lokal`, independent of
+the interface language. You can organize files freely inside each folder. Setup preserves existing
+files and can run without any store accounts. Opening or editing settings does not create folders.
+Copy existing installers into the appropriate subfolder and use **Game archive → Add…** to register
+them. Keep installed games, their prefixes and the archive separate. GOG's automatic archiving,
+automatic cleanup and separate approval for imported originals are in this tab. After confirmation,
+GOG installation and DLC dialogs offer the existing one-time archiving choice when automatic archiving
+is off. It applies to the selected game or DLCs, including DLCs reinstalled with the game. Temporary
+installer staging remains available for retry when an explicitly requested archive publication fails.
+
+If a confirmed drive is missing, reconnect it to use the archive again. A foreign drive at the same
+path is protected. An ext filesystem binding can identify the original directory after a remount.
+The availability of safe removal depends on the mounted filesystem and driver. For example, the
+verified NTFS-3g configuration lacks the required no-replace rename. Initializing new metadata can
+also require that operation. Retromind reports the restriction and preserves existing installer files.
+Existing independently configured archives stay at their previous locations until a future migration.
+
+Both queued GOG downloads and manual installations use one readable archive folder per base game,
+for example `Spielearchiv/GOG/My_Game (123)/`. Main-game and DLC installer files are stored
 directly together in that folder when their names are distinct. If filenames match and contents differ,
 the incoming package goes into its own folder inside `Versions/` with its original filenames.
 Editing the library title does not create a second archive folder.

@@ -35,7 +35,7 @@ public partial class SettingsViewModel
     private bool CanSave()
     {
         // Prevent persisting half-configured scraper entries.
-        return !IsGeReleaseDownloadActive &&
+        return !_archiveConfirming && !IsGeReleaseDownloadActive &&
                Scrapers.All(s => s.Type != ScraperType.None) &&
                Scrapers.All(HasCompleteScreenScraperMemberCredentials) &&
                CanSaveRetroAchievements() &&
@@ -256,6 +256,11 @@ public partial class SettingsViewModel
     {
         if (!CanSave())
             return;
+        if (!ArchiveConfigurationCurrent)
+        {
+            await ShowArchiveConfigurationChangedAsync();
+            return;
+        }
 
         EnsureRunnerVersionIds();
 
@@ -304,6 +309,13 @@ public partial class SettingsViewModel
             return;
         }
 
+        if (!ArchiveConfigurationCurrent)
+        {
+            await RollbackAchievementChangesAsync();
+            await RollbackScraperCredentialChangesAsync();
+            await ShowArchiveConfigurationChangedAsync();
+            return;
+        }
         ApplyWorkingCopyToTarget(committed);
         IsSaved = true;
         RequestClose?.Invoke();
@@ -942,6 +954,8 @@ public partial class SettingsViewModel
             return;
 
         _disposed = true;
+        CancelArchiveObservation();
+        _archiveSetupCancellation?.Cancel();
         _geReleaseDownloadCts?.Cancel();
         DisposeControllerBindings();
         DisposeKeyboardBindings();

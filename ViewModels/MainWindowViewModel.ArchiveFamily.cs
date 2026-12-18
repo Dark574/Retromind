@@ -128,7 +128,7 @@ public partial class MainWindowViewModel
             var archive = GogArchiveTarget.Capture(family?.Settings ?? _currentSettings.Downloads ?? new());
             if (setup.Category?.Node is not { } category || CaptureImportTarget(category) is not { } target ||
                 !IsImportTargetCurrent(target) || !archive.IsConfirmed ||
-                GogArchiveTarget.Capture(_currentSettings.Downloads ?? new()).Identity != archive.Identity ||
+                !GogArchiveTarget.Capture(_currentSettings.Downloads ?? new()).MatchesLocalArchive(archive) ||
                 existing != null && (FindParentNode(RootItems, existing) != category ||
                     !IsArchiveInstallMatch(existing, targetProduct)))
                 throw ArchiveInstallConflict();
@@ -247,7 +247,7 @@ public partial class MainWindowViewModel
             if (!plan.IsStandaloneDlc && !plan.Base.IsSatisfied && order.Count != plan.Dlcs!.Length)
                 return Repair(DownloadReason.GogDependencyBlocked);
             var settings = execution.Settings;
-            if (GogArchiveTarget.Capture(settings).Identity != job.ArchiveTarget?.Identity)
+            if (!GogArchiveTarget.Capture(settings).MatchesLocalArchive(job.ArchiveTarget))
                 return Repair(DownloadReason.ArchiveVolumeDifferent);
             try
             {
@@ -259,6 +259,8 @@ public partial class MainWindowViewModel
                         .OpenLocalArchiveFamilyAsync(settings, plan, needed, token);
                     var request = RequestFor(needed[0], sources);
                     engine.ValidateArchiveDestination(request, sources[needed[0].Product].Lease.Root);
+                    if (execution.Settings.GameArchiveRoot is { } common)
+                        engine.ValidateArchiveDestination(request, GameArchiveConfiguration.Resolve(common, AppPaths.DataRoot));
                     if (local.Existing && request.ConfirmedDirectory is { } directory)
                         GogLinuxInstallTree.Inspect(directory, token).RequireSingleLinks();
                     if (StoreDiskSpaceHelper.TryGetAvailableBytes(StoreDiskSpaceHelper.GetNearestExistingPath(target), out var free) &&

@@ -56,8 +56,8 @@ public sealed partial class GogArchiveInventoryViewModel
             if (string.IsNullOrWhiteSpace(path))
                 return null;
             var chosen = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppPaths.ResolveDataPath(path)));
-            var configured = string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
-                ? GogInstallerArchive.DefaultRoot : AppPaths.ResolveDataPath(settings.GogArchiveDirectory);
+            var configured = string.IsNullOrWhiteSpace(settings.EffectiveGogArchiveDirectory)
+                ? GogInstallerArchive.DefaultRoot : AppPaths.ResolveDataPath(settings.EffectiveGogArchiveDirectory);
             return FileSystemPathIdentity.Equals(chosen, Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured)))
                 ? settings : null;
         }

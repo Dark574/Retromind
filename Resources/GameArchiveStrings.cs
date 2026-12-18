@@ -6,6 +6,13 @@ public static class GameArchiveStrings
         Strings.ResourceManager.GetString("GameArchive." + key, Strings.Culture) ?? fallback;
 
     public static string Title => Get("Title", "Game archive");
+    public static string Settings => Get("Configuration.Settings", "Game archive settings");
+    public static string ConfigurationIntro => Get("Configuration.Intro", "Keep installers in the game archive for later offline installation.");
+    public static string ConfigurationFolder => Get("Configuration.Folder", "Archive folder");
+    public static string ConfigurationStructure => Get("Configuration.Structure", "Retromind creates three folders: GOG, itch.io and Lokal.");
+    public static string ConfigurationLegacy => Get("Configuration.Legacy", "Existing archives remain in their current locations until migration.");
+    public static string ConfigurationLimited => Get("Configuration.Limited", "Safe removal is unavailable on this drive.");
+    public static string ConfigurationImport => Get("Configuration.Import", "Copy packages into the relevant folder, then register them using Add in the game archive.");
     public static string Download => Get("Download", "Download…");
     public static string Add => Get("Add", "Add…");
     public static string Check => Get("Check", "Check local archive");

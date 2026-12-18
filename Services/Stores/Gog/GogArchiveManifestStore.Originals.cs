@@ -248,8 +248,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         try
         {
-            using var archive = Open(new DownloadSettings { GogArchiveDirectory = authorization.Target.Directory,
-                GogArchiveIdentity = authorization.Target.Identity });
+            using var archive = Open(authorization.Target.ToSelection());
             using var lease = archive.TryExistingLease(true, out _);
             if (lease == null) return;
             var decisions = ReadDecisions(archive, out var stamp);

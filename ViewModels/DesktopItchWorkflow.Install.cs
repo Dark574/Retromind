@@ -168,7 +168,7 @@ internal sealed partial class DesktopItchWorkflow
             Children = { new TextBlock { Text = T("Itch.Install.Destination", "Installation path") }, field, browse, manualLaunch, error }
         };
         var alsoArchive = new CheckBox { Content = T("Itch.Archive.AlsoArchive", "Also save the package in the itch.io archive") };
-        var archivePath = new TextBlock { Text = Workspace.Settings.Downloads.ItchArchiveDirectory ??
+        var archivePath = new TextBlock { Text = Workspace.Settings.Downloads.EffectiveItchArchiveDirectory ??
             T("Itch.Archive.ChooseInDownloads", "Choose an itch.io archive folder in the Download Manager first."),
             TextWrapping = TextWrapping.Wrap };
         alsoArchive.IsEnabled = Workspace.Settings.Downloads.ItchArchiveIdentity != null;
@@ -276,8 +276,9 @@ internal sealed partial class DesktopItchWorkflow
                 }
                 var manually = manualLaunch.IsChecked == true;
                 var archiveSettings = Workspace.Settings.Downloads;
-                if (StoreInstallPathHelper.TryResolveStoredPath(archiveSettings.ItchArchiveDirectory, out var archiveFolder, dataRoot) &&
-                    ItchArchiveStore.Overlaps(archiveFolder, path))
+                if (await Task.Run(() => GameArchiveConfiguration.ConflictsWithInstallation(archiveSettings, path, dataRoot) ||
+                    StoreInstallPathHelper.TryResolveStoredPath(archiveSettings.EffectiveItchArchiveDirectory, out var archiveFolder, dataRoot) &&
+                    ItchArchiveStore.Overlaps(archiveFolder, path)))
                     throw new ItchException(ItchFailure.ArchiveChanged);
                 var archiveRequested = alsoArchive.IsChecked == true;
                 var archiveTitle = ItchArchiveMetadata.Label(item.Title) ?? $"itch.io {gameId}";
@@ -449,6 +450,8 @@ internal sealed partial class DesktopItchWorkflow
         try
         {
             var root = await Task.Run(operation.Target, ct);
+            if (await Task.Run(() => GameArchiveConfiguration.ConflictsWithInstallation(execution.Settings, Path.Combine(root.Path, operation.FinalName), AppPaths.DataRoot), ct))
+                throw new ItchException(ItchFailure.ArchiveChanged);
             var receipt = await Task.Run(() => operation.Recover(root), ct);
             published = receipt != null;
             if (receipt == null && !(replacing ? MatchesPreviousItem(item, operation) : ShouldOfferInstall(item)))

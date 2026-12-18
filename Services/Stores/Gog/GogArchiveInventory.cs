@@ -181,7 +181,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
             List<GogArchiveScanGap>? gaps = null)
         {
             var root = GogInstallerArchive.GetArchiveRoot(settings);
-            _volume = settings.GogArchiveIdentity != null || string.IsNullOrWhiteSpace(settings.GogArchiveDirectory)
+            _volume = settings.GogArchiveIdentity != null || string.IsNullOrWhiteSpace(settings.EffectiveGogArchiveDirectory)
                 ? GogArchiveVolume.Validate(settings) : null;
             _root = StoreDirectoryDeletionHelper.CaptureDirectory(root);
             _volume?.VerifyPath(root);

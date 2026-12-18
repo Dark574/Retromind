@@ -33,6 +33,7 @@ internal sealed partial class GogArchiveManifestStore
         if (backup.Volume == null || !GogArchiveVolume.TryReadConfirmedIdentity(selection, out var archiveId, out var depth) ||
             archiveId != backup.Manifest.ArchiveId)
             return null;
+        GameArchiveConfiguration.Validate(selection, AppPaths.DataRoot, DownloadSettings.GogArchiveFolder);
         var root = StoreDirectoryDeletionHelper.CaptureDirectory(GogInstallerArchive.GetArchiveRoot(selection));
         return GogArchiveVolume.MountBoundaryDepth(root) == depth ? root : null;
     }

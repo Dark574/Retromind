@@ -138,18 +138,21 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         "Gog.Install.CleanInstallHint",
         "Delete existing files in the target folder before installation.");
     public bool ShowOneTimeArchiving { get; }
+    public bool CanArchiveInstallers { get; }
+    public bool ShowAutomaticArchiving => CanArchiveInstallers && !ShowOneTimeArchiving;
     public bool HasArchivedInstaller { get; }
     public bool KeepOfflineInstallers
     {
-        get => !ShowOneTimeArchiving || _keepOfflineInstallers;
+        get => CanArchiveInstallers && (!ShowOneTimeArchiving || _keepOfflineInstallers);
         set
         {
-            if (ShowOneTimeArchiving)
+            if (CanArchiveInstallers && ShowOneTimeArchiving)
                 SetProperty(ref _keepOfflineInstallers, value);
         }
     }
 
-    public string KeepOfflineInstallersHint => T(
+    public string KeepOfflineInstallersHint => !CanArchiveInstallers
+        ? T("GameArchive.Configuration.OpenSettings", "Set up the game archive in Settings → Game archive.") : T(
         "Gog.Install.KeepOfflineInstallersHint",
         "Stores the installer for the game and any DLCs reinstalled with it in the configured GOG archive.");
     public string InstallButtonText => T("Button.Install", "Install");
@@ -167,12 +170,13 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         IEnumerable<GogDlcInstallationState>? installedDlcsToReinstall = null,
         bool keepOfflineInstallers = false,
         bool hasArchivedInstaller = false,
-        bool allowCleanUpdate = false)
+        bool allowCleanUpdate = false, bool canArchiveInstallers = true)
     {
         IsUpdate = isUpdate;
         _fixedDlcScope = allowCleanUpdate;
         ShowCleanInstallOption = !isUpdate || allowCleanUpdate;
         CleanInstall = !isUpdate;
+        CanArchiveInstallers = canArchiveInstallers;
         ShowOneTimeArchiving = !keepOfflineInstallers;
         HasArchivedInstaller = hasArchivedInstaller;
         Title = T("Gog.Install.DialogTitle", "Install GOG game");

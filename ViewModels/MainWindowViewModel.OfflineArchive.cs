@@ -348,6 +348,8 @@ public partial class MainWindowViewModel
     private void ValidateOfflineDestination(LocalGameInstaller installer, LocalInstallRequest request, string archiveRoot)
     {
         installer.ValidateArchiveDestination(request, archiveRoot);
+        if (_currentSettings.Downloads.GameArchiveRoot is { } common)
+            installer.ValidateArchiveDestination(request, GameArchiveConfiguration.Resolve(common, AppPaths.DataRoot));
         foreach (var root in _downloads.OtherArchiveRoots())
             installer.ValidateArchiveDestination(request, root);
     }

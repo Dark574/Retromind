@@ -32,8 +32,9 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<DesktopItchWorkflow.ArchiveAction, ItchArchiveStore.Entry?, Task>? itchArchiveAction = null,
         Func<Task>? importLocalArchive = null,
         Services.Downloads.DownloadManagerService? removalQueue = null,
-        Func<RemovalPrompt, Task<bool>>? confirmDeletion = null)
+        Func<RemovalPrompt, Task<bool>>? confirmDeletion = null, Func<Task>? openGameArchiveSettings = null)
     {
+        OpenGameArchiveSettings = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(openGameArchiveSettings ?? (() => Task.CompletedTask), () => openGameArchiveSettings != null);
         _inventory = inventory;
         _removalQueue = removalQueue;
         _confirmDeletion = confirmDeletion ?? (prompt => confirm(prompt.Message + Environment.NewLine +
@@ -49,7 +50,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         _saveProfileSettings = saveProfileSettings;
         ArchiveColumns.Restore(profileSettings?.GogArchiveOverviewColumnWidths, includeFolder: false);
         ImportColumns.Restore(profileSettings?.GogArchiveImportColumnWidths, includeFolder: true);
-        var configured = settings().GogArchiveDirectory;
+        var configured = settings().EffectiveGogArchiveDirectory;
         _root = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         _configuredArchiveRoot = _root;
         Browse = new AsyncRelayCommand(async ct =>
@@ -70,7 +71,14 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         ConfigureImport();
         ConfigureCleanup(runCleanup, confirmRemoval ?? ((message, files) =>
             confirm(message + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, files))));
-        OpenLocalImport = new RelayCommand(() => OpenImportFromOverview());
+        OpenLocalImport = new AsyncRelayCommand(async () =>
+        {
+            var selection = _settings();
+            if (openGameArchiveSettings != null && selection.GameArchiveRoot == null &&
+                !await Task.Run(() => Services.Stores.GameArchiveConfiguration.HasLegacyArchive(selection, Helpers.AppPaths.DataRoot)))
+                await openGameArchiveSettings();
+            else if (!_disposed) OpenImportFromOverview();
+        });
         ConfigureIntegrity();
         ConfigureArchiveManager(downloadInstaller);
         ConfigureLocalInstall(installLocal, showInstallError);

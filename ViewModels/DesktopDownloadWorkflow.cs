@@ -110,6 +110,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         {
             archive.RefreshConfiguredArchive();
             archive.RefreshConfiguredItchArchive();
+            _ = archive.LoadLocalArchiveAsync();
         }
         if (_running)
         {

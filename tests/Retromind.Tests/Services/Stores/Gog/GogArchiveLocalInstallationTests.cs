@@ -25,6 +25,44 @@ public sealed partial class GogArchiveDownloadTests
         chmod +x "$1/play.sh"
         """;
 
+    [Fact]
+    public async Task SharedRootPublishesInstallsAndRemovesGogWithoutFurtherProviderAccess()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var api = new Api(["11"], ["11"]);
+        const string entry = "setup.sh";
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", "1.0", api.Part(entry, NativeArchiveInstaller)));
+        await api.SignInAsync();
+        var settings = Retromind.Services.Stores.GameArchiveConfiguration.Confirm(new(), "Spielearchiv", root.RootPath, true);
+        root.CreateDirectory("Spielearchiv/GOG/Game");
+        var store = new GogArchiveManifestStore();
+        await GogArchiveManifestTests.Save(store, settings, await store.LoadAsync(settings), new("11", "Game", "Game"));
+        Serve(api, 1, entry, NativeArchiveInstaller);
+        var outcome = await new GogQueuedDownloadService(api.Installer).DownloadAsync(Execution(settings,
+            Plan(api, settings, "Game", "linux", "en", "one", "1.0", (entry, NativeArchiveInstaller))), "11",
+            GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.Completed, outcome.State);
+        settings = JsonSerializer.Deserialize<DownloadSettings>(JsonSerializer.Serialize(settings))!;
+        var requests = api.RequestPaths.Count;
+        var overview = await store.LoadOverviewAsync(settings);
+        var receipt = Assert.Single(overview.Receipts);
+        var source = await store.PrepareLocalInstallerAsync(settings, receipt, "Game", "1.0", default);
+        var destination = root.GetPath("Library/Installed");
+        await new LocalGameInstaller(root.GetPath("Library")).RunAsync(new(source.Source, LocalInstallPlatform.Linux,
+            destination, LaunchCommandLineHelper.QuoteIfNeeded(destination), null), _ => { }, default);
+        Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        overview = await store.LoadOverviewAsync(settings);
+        var index = new GogArchiveManifestStore.RemovalIndex(overview);
+        var plan = index.Prepare(settings, "11", receipt.GenerationId, q.Manager.GetArchiveUse);
+        Assert.Equal(Retromind.Services.ArchiveRemoval.ArchiveRemovalBlock.None, plan.Block);
+        Assert.Equal(Retromind.Services.ArchiveRemoval.ArchiveRemovalBlock.None, await index.RemoveAsync(store, settings, plan, q.Manager, () => true));
+        Assert.False(File.Exists(root.GetPath("Spielearchiv/GOG/Game/setup.sh")));
+        Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
+        Assert.Equal(requests, api.RequestPaths.Count);
+    }
+
     [Theory]
     [InlineData(2)]
     [InlineData(3)]

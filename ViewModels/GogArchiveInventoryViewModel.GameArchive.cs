@@ -116,7 +116,10 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    public string GogArchiveConnection => "GOG · " + (ShowArchiveTable ? ArchivePathForDisplay :
+    public string? SharedArchivePath => _settings().GameArchiveRoot is { } root
+        && StoreInstallPathHelper.TryResolveStoredPath(root, out var path) ? path : null;
+    public string GogArchiveConnection => "GOG · " + (ShowArchiveTable ? SharedArchivePath != null
+        ? GameArchiveStrings.Get("Configuration.AvailableShort", "Available") : ArchivePathForDisplay :
         (_archiveOverviewLoaded ? GogConnectionText : GameArchiveStrings.Get("Loading", "Loading…")));
     private string GogConnectionText => _overview is { RequiresRecovery: true }
         ? GameArchiveStrings.Get("RecoveryRequired", "Archive recovery required") : _overview?.Manifest.Status switch
@@ -134,15 +137,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 : ArchiveSetupNotice);
     public bool HasItchArchiveActions => _itchArchiveStore != null;
     public string ItchArchiveConnection => "itch.io · " + (_itchLoading ? GameArchiveStrings.Get("Loading", "Loading…") : _itchStatus);
-    public string ItchArchiveConnectionDetails => string.Join(Environment.NewLine, ItchArchiveConnection, _itchTarget.Path);
+    public string ItchArchiveConnectionDetails => string.Join(Environment.NewLine, ItchArchiveConnection,
+        StoreInstallPathHelper.TryResolveStoredPath(_itchTarget.Path, out var path) ? path : _itchTarget.Path);
     public bool GameArchiveEmpty => _archiveOverviewLoaded && !_itchLoading && !_localLoading && GameArchiveRows.Count == 0;
     private bool CanActOnItchPackage => _itchConnected && !IsTargetLocked &&
         SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Itch, Historical: false } &&
         SelectedItchPackage is { Entry.Available: true } selected && selected.Entry.Catalog?.Manifest.Removal == null;
 
+    public IAsyncRelayCommand OpenGameArchiveSettings { get; }
     public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
-    public IAsyncRelayCommand ConfigureItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand InstallItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand OpenItchArchiveFolder { get; private set; } = null!;
     public IAsyncRelayCommand ReloadGameArchive { get; private set; } = null!;
@@ -161,7 +165,6 @@ public sealed partial class GogArchiveInventoryViewModel
 
         DownloadItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Download), CanManageItch);
         ImportItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Import), CanManageItch);
-        ConfigureItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Configure), () => itchio != null && !IsTargetLocked);
         InstallItchArchive = new AsyncRelayCommand(async () =>
         {
             var selected = SelectedItchPackage;
@@ -245,7 +248,10 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             _itchLoading = true;
             if (gameId == null)
+            {
+                OnPropertyChanged(nameof(SharedArchivePath));
                 OnPropertyChanged(nameof(ItchArchiveConnection));
+            }
             if (target.Id == null)
             {
                 _itchStatus = GameArchiveStrings.Get("NotConfigured", "Not configured");
@@ -258,7 +264,9 @@ public sealed partial class GogArchiveInventoryViewModel
             _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.Receipt.GameId != gameId)
                 .Select(package => catalog == null ? package : new ItchArchivePackageRow(package.Entry with { Catalog = catalog }))
                 .Concat(packages).ToArray();
-            _itchStatus = target.Path ?? "";
+            _itchStatus = SharedArchivePath != null ? packages.Length == 0 ? GameArchiveStrings.Get("Configuration.Empty", "No packages registered") :
+                GameArchiveStrings.Get("Configuration.AvailableShort", "Available") :
+                StoreInstallPathHelper.TryResolveStoredPath(target.Path, out var path) ? path : target.Path ?? "";
             _itchConnected = true;
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
@@ -278,6 +286,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 _itchLoading = false;
                 if (Current())
                 {
+                    OnPropertyChanged(nameof(SharedArchivePath));
                     OnPropertyChanged(nameof(ItchArchiveConnection));
                     OnPropertyChanged(nameof(ItchArchiveConnectionDetails));
                     OnPropertyChanged(nameof(ArchiveSummary));
@@ -292,7 +301,7 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     private static (string? Path, Guid? Id, ulong Inode, string? FileSystem) SettingsTarget(DownloadSettings selection) =>
-        (selection.ItchArchiveDirectory, selection.ItchArchiveIdentity, selection.ItchArchiveInode, selection.ItchArchiveFileSystem);
+        (selection.EffectiveItchArchiveDirectory, selection.ItchArchiveIdentity, selection.ItchArchiveInode, selection.ItchArchiveFileSystem);
 
     internal void RefreshConfiguredItchArchive()
     {
@@ -304,7 +313,6 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         DownloadItchArchive?.NotifyCanExecuteChanged();
         ImportItchArchive?.NotifyCanExecuteChanged();
-        ConfigureItchArchive?.NotifyCanExecuteChanged();
         InstallItchArchive?.NotifyCanExecuteChanged();
         OpenItchArchiveFolder?.NotifyCanExecuteChanged();
         ReloadGameArchive?.NotifyCanExecuteChanged();

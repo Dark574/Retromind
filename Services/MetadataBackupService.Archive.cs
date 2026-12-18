@@ -53,13 +53,15 @@ public sealed partial class MetadataBackupService
         {
             return new(MetadataArchiveBackupStatus.Failed);
         }
-        if (selection.GogArchiveDirectory is { Length: > 0 } root && StoreMutationSafety.Contains(root, BackupDirectory))
+        if (selection.EffectiveGogArchiveDirectory is { Length: > 0 } root && StoreMutationSafety.Contains(root, BackupDirectory))
             throw new IOException("The metadata backup directory must be outside the configured GOG archive.");
         return await _archiveStore.CaptureBackupAsync(selection, _utcNow, ct).ConfigureAwait(false);
     }
 
     private DownloadSettings ResolveArchiveSelection(DownloadSettings selection)
     {
+        if (selection.GameArchiveRoot is { } common)
+            return selection with { GameArchiveRoot = GameArchiveConfiguration.Resolve(common, _dataRoot) };
         if (selection.GogArchiveDirectory is { Length: > 0 } path && !string.IsNullOrWhiteSpace(path))
             return selection with { GogArchiveDirectory = Path.GetFullPath(path, _dataRoot) };
         if (selection.GogArchiveIdentity != null)
@@ -197,7 +199,7 @@ public sealed partial class MetadataBackupService
                 value.Deserialize<DownloadSettings>() is not { } persisted)
                 return false;
             return persisted.GogArchiveIdentity == selection.GogArchiveIdentity &&
-                FileSystemPathIdentity.Equals(ResolveArchiveSelection(persisted).GogArchiveDirectory, selection.GogArchiveDirectory) &&
+                FileSystemPathIdentity.Equals(ResolveArchiveSelection(persisted).EffectiveGogArchiveDirectory, selection.EffectiveGogArchiveDirectory) &&
                 GogArchiveManifestStore.MarkerRestoreKeepsInstallers(persisted);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException)

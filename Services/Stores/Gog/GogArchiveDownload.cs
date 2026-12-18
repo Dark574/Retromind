@@ -6,16 +6,33 @@ using Retromind.Models;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed record GogArchiveTarget(string? Directory, string? Identity)
+internal sealed record GogArchiveTarget(string? Directory, string? Identity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedPosition = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SharedMountDepth = 0)
 {
     internal static GogArchiveTarget Capture(DownloadSettings settings) =>
-        new(settings.GogArchiveDirectory, settings.GogArchiveIdentity);
+        new(settings.EffectiveGogArchiveDirectory, settings.GogArchiveIdentity,
+            settings.GameArchiveRoot != null ? settings.GameArchivePosition : null, settings.GameArchiveRoot != null ? settings.GameArchiveMountDepth : 0);
+
+    internal bool MatchesLocalArchive(GogArchiveTarget? other) => other != null && Identity == other.Identity &&
+        (SharedPosition == null && other.SharedPosition == null || this == other);
+
+    internal DownloadSettings ToSelection() => new()
+    {
+        GogArchiveDirectory = SharedPosition == null ? Directory : null,
+        GogArchiveIdentity = Identity,
+        GameArchiveRoot = SharedPosition != null ? System.IO.Path.GetDirectoryName(Directory!) : null,
+        GameArchivePosition = SharedPosition, GameArchiveMountDepth = SharedMountDepth
+    };
 
     internal bool IsConfirmed => Identity is { } value && value.Split(':') is ["v1", var id, var depth] &&
         Guid.TryParseExact(id, "N", out _) && int.TryParse(depth, out var number) && number is >= -1 and <= 1024;
 
     internal bool IsValid => (Directory == null || Directory.Length <= 4096 && !Directory.Any(char.IsControl)) &&
-        (Identity == null || IsConfirmed);
+        (Identity == null || IsConfirmed) &&
+        (SharedPosition == null ? SharedMountDepth == 0 : SharedPosition is { Length: > 0 and <= 256 } &&
+            Directory != null && System.IO.Path.GetFileName(Directory) == DownloadSettings.GogArchiveFolder &&
+            System.IO.Path.GetDirectoryName(Directory) is { Length: > 0 } && IsConfirmed && SharedMountDepth is >= -1 and <= 1024);
 }
 
 internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant, ManualVariantUpdate }

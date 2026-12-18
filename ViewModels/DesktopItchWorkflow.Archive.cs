@@ -14,13 +14,14 @@ using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Itch;
 using Retromind.Services.Stores;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    internal enum ArchiveAction { Download, Import, Configure, Install }
+    internal enum ArchiveAction { Download, Import, Install }
 
     internal event Action<long?>? ArchiveChanged;
 
@@ -34,9 +35,6 @@ internal sealed partial class DesktopItchWorkflow
         {
             switch (action)
             {
-                case ArchiveAction.Configure:
-                    await ConfigureArchiveAsync(owner, store);
-                    break;
                 case ArchiveAction.Import:
                     await ImportArchivePackagesAsync(owner, store);
                     break;
@@ -63,47 +61,6 @@ internal sealed partial class DesktopItchWorkflow
         {
             await ShowInfoDialog(owner, ArchiveError(DownloadReason.ItchArchiveChanged));
         }
-    }
-
-    private async Task ConfigureArchiveAsync(Window owner, ItchArchiveStore store)
-    {
-        var folders = await (StorageProvider ?? owner.StorageProvider).OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = T("Itch.Archive.Configure", "Choose or reconnect an archive folder"), AllowMultiple = false
-        });
-        if (folders.Count == 0 || !folders[0].Path.IsFile)
-            return;
-        var path = folders[0].Path.LocalPath;
-        var snapshot = StorePrefixUsage.Capture(RootItems, null, Workspace.Settings);
-        if (await Task.Run(() => new StorePrefixUsage(path, separatePrefix: false,
-                new AppSettings { PreferPortableLaunchPaths = snapshot.PreferPortableLaunchPaths }).IsUsed(snapshot)))
-        {
-            await ShowInfoDialog(owner, T("Itch.Archive.FolderInUse", "A library installation, asset or prefix already uses this folder."));
-            return;
-        }
-        if (!await ShowConfirmDialog(owner, string.Format(T("Itch.Archive.ConfirmFolder",
-                "Use this folder as the itch.io archive?\n{0}\n\nExisting orders remain bound to their confirmed archive."), path)))
-            return;
-        var settings = Workspace.Settings.Downloads;
-        var portable = Workspace.Settings.PreferPortableLaunchPaths;
-        ItchArchiveTarget volume;
-        try { volume = await Task.Run(() => store.Configure(path, portable, settings)); }
-        catch (ItchException exception) when (exception.Failure == ItchFailure.TargetOccupied)
-        {
-            if (!await ShowConfirmDialog(owner, T("Itch.Archive.InitializeExisting",
-                    "Initialize this folder as an itch.io archive? Keep the existing files and folders, then import packages to register them.")))
-                return;
-            volume = await Task.Run(() => store.Configure(path, portable, settings, importExisting: true));
-        }
-        settings = Workspace.Settings.Downloads with
-        {
-            ItchArchiveDirectory = volume.Path, ItchArchiveIdentity = volume.Id,
-            ItchArchiveInode = volume.Inode, ItchArchiveFileSystem = volume.FileSystem
-        };
-        Workspace.Settings.Downloads = settings;
-        downloads.UpdateSettings(settings);
-        Workspace.SaveSettingsOnly?.Invoke();
-        ArchiveChanged?.Invoke(null);
     }
 
     private async Task<bool> QueueArchiveAsync(Window owner, ItchArchiveStore store)

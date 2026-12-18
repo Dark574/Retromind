@@ -12,13 +12,14 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Configure a single game archive folder under **Settings → Game archive**. Retromind creates fixed subfolders for GOG, itch.io and local installers. Existing archives remain at their previous locations until migration.
 - Permanently delete individual local and itch.io archive packages from the Game archive, with offline confirmation, protection for shared files and safe resumption after an interruption. Local games can retain only their patches or expansions.
 - Removing packages from large local and itch.io archives writes substantially less metadata. Interrupted historical GOG cleanup also uses the protected removal workspace, and filesystems that cannot perform safe moves report a clear restriction.
 - Permanently delete a selected GOG installer from **Game archive**, including the last archived version. Review the affected files and their size, keep shared files and installed games, and resume an interrupted removal.
 - Install patches, expansions and other additional software from the library context menu or the local game archive using an existing game's runner and installation folder. Review the installer outcome in the Download Manager while keeping the game's original launch configuration.
 - Browse local Linux and Windows installers alongside GOG and itch.io in **Game archive**. Edit package details and assignments, check individual installers, and install the selected main-game version offline. The Download Manager can finish saving a library entry after an interruption.
 - Install a selected GOG game version with local add-ons from **Game archive**, even while signed out. Select all available add-ons at once and confirm any versions whose compatibility is unknown together. The library records the installed archive version, and the Download Manager can resume unfinished installations.
-- Opt in to automatic removal of imported GOG installers verified against GOG after a future update has completed and the newer installer has been verified. The Downloads settings separate this permission from ordinary automatic cleanup.
+- Opt in to automatic removal of imported GOG installers verified against GOG after a future update has completed and the newer installer has been verified. The Game archive settings separate this permission from ordinary automatic cleanup.
 - Install local Linux and Windows games from **Add media**, choose and test the installed start file, and run local add-ons in an existing game's setup. Direct file use can also copy an explicitly selected set of files and folders into the library.
 - Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.
 - Browse the GOG installer archive in compact rows with separate GOG and local status. Review the selected installer, open its folder, and find its checks and cleanup actions next to collapsible details.

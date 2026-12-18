@@ -20,7 +20,11 @@ public partial class SettingsView : Window
         InitializeComponent();
         AddHandler(KeyDownEvent, OnKeyboardCaptureKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += OnDataContextChanged;
-        Activated += (_, _) => _viewModel?.RefreshGogRetentionStatus();
+        Activated += (_, _) =>
+        {
+            if (_viewModel is { SelectedSettingsTabIndex: SettingsViewModel.GameArchiveTabIndex } vm)
+                vm.RefreshArchiveConfiguration();
+        };
         Closed += OnClosed;
     }
 
@@ -54,6 +58,7 @@ public partial class SettingsView : Window
         if (_viewModel == null)
             return;
 
+        _viewModel.CancelArchiveObservation();
         _viewModel.RequestCopySupportDiagnostics -= CopySupportDiagnosticsAsync;
         _viewModel = null;
     }

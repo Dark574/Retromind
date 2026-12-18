@@ -34,6 +34,9 @@
         <TabControl Grid.Row="0"
                     SelectedIndex="{Binding SelectedSettingsTabIndex, Mode=TwoWay}"
                     HorizontalContentAlignment="Stretch">
+            <TabControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </TabControl.ItemsPanel>
             <TabControl.Styles>
                 <Style Selector="TabControl > TabItem">
                     <Setter Property="FontSize" Value="16" />
@@ -964,23 +967,44 @@
                                                Value="{Binding DownloadSpeedLimit}" Width="150" HorizontalAlignment="Left" />
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="{x:Static p:GameArchiveStrings.Title}">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12" Spacing="12">
+                        <Border Classes="section">
+                            <StackPanel Spacing="8">
+                                <TextBlock FontWeight="SemiBold" Text="{x:Static p:GameArchiveStrings.Title}" />
+                                <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationIntro}" TextWrapping="Wrap" />
+                                <StackPanel Spacing="8" IsVisible="{Binding !HasLegacyGameArchive}">
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationFolder}" />
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBox Text="{Binding GameArchiveInput}" IsReadOnly="{Binding !CanEditGameArchive}" />
+                                        <Button Grid.Column="1" Content="{x:Static p:DownloadStrings.Browse}" Command="{Binding BrowseGameArchiveCommand}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding ResolvedGameArchiveInput}" TextWrapping="Wrap" Opacity="0.75" />
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationStructure}" TextWrapping="Wrap" />
+                                    <Button Content="{x:Static p:DownloadStrings.ArchiveConfirm}" Command="{Binding ConfirmGameArchiveCommand}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                                <StackPanel Spacing="6" IsVisible="{Binding HasLegacyGameArchive}">
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationLegacy}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding LegacyArchiveLocations}" TextWrapping="Wrap" />
+                                    <Button Content="{x:Static p:DownloadStrings.ArchiveConfirm}" Command="{Binding ConfirmGogArchiveCommand}" IsVisible="{Binding ShowLegacyGogConfirmation}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding GameArchiveStatus}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ArchiveProviderStatus}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationLimited}" IsVisible="{Binding ArchiveRemovalLimited}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static p:GameArchiveStrings.ConfigurationImport}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                         <Border Classes="section">
                             <StackPanel Spacing="8">
                                 <TextBlock FontWeight="SemiBold" Text="{x:Static p:DownloadStrings.Archive}" />
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                    <TextBox Text="{Binding GogInstallerArchiveDirectory}" />
-                                    <Button Grid.Column="1" Content="{x:Static p:DownloadStrings.Browse}"
-                                            Command="{Binding BrowseGogInstallerArchiveCommand}" />
-                                </Grid>
-                                <TextBlock Text="{Binding GogArchiveHint}" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="{x:Static p:DownloadStrings.ArchiveConfirm}"
-                                            Command="{Binding ConfirmGogArchiveCommand}" />
-                                    <TextBlock Text="{Binding GogArchiveConfirmationStatus}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <CheckBox IsChecked="{Binding KeepGogOfflineInstallers}"
+                                <CheckBox IsEnabled="{Binding CanConfigureGogArchive}" IsChecked="{Binding KeepGogOfflineInstallers}"
                                           Content="{x:Static p:DownloadStrings.KeepInstallers}" />
-                                <CheckBox IsChecked="{Binding AutomaticGogCleanupEnabled, Mode=OneWay}"
+                                <CheckBox IsEnabled="{Binding CanConfigureGogArchive}" IsChecked="{Binding AutomaticGogCleanupEnabled, Mode=OneWay}"
                                           Command="{Binding ToggleGogCleanupCommand}"
                                           Content="{x:Static p:GogArchiveStrings.CleanupRemove}" />
                                 <CheckBox Margin="24,0,0,0" IsEnabled="{Binding AutomaticGogCleanupEnabled}"

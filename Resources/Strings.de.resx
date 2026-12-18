@@ -2300,7 +2300,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Downloads.ArchivePendingFormat" xml:space="preserve"><value>Der geprüfte Installer bleibt im Staging-Ordner verfügbar. {0}</value></data>
     <data name="Downloads.Reason.ArchiveVolumeMissing" xml:space="preserve"><value>Der Datenträger des GOG-Archivs ist nicht erreichbar.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>Das GOG-Archiv liegt auf einem anderen Datenträger als dem bestätigten Ziel.</value></data>
-    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Download-Einstellungen.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>Das GOG-Archivziel konnte nicht geprüft werden. Bestätige es in den Spielearchiv-Einstellungen.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>Der geprüfte GOG-Installer konnte nicht ins Archiv kopiert werden.</value></data>
     <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Die dauerhafte Speicherung im GOG-Archiv konnte nicht bestätigt werden. Wiederhole die Archivierung, wenn das Ziel verfügbar und beschreibbar ist.</value></data>
     <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>Die Identität vorhandener Dateien im Downloadordner ließ sich nicht bestätigen. Retromind hat die Dateien beibehalten.</value></data>
@@ -2727,7 +2727,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Importiere vorhandene Installer oder lade Installer aus deiner GOG-Kontobibliothek herunter.</value>
   </data>
   <data name="GogArchive.Manager.Configure" xml:space="preserve">
-    <value>Richte den Archivordner in den Download-Einstellungen ein und bestätige ihn dort.</value>
+    <value>Richte den Archivordner in den Spielearchiv-Einstellungen ein und bestätige ihn dort.</value>
   </data>
   <data name="GogArchive.Manager.NoLocalFinding" xml:space="preserve">
     <value>Die letzte lokale Prüfung meldet für dieses Produkt keinen Befund.</value>
@@ -2838,7 +2838,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Der Archivdatenträger wurde ausgetauscht.</value>
   </data>
   <data name="GogArchive.Manifest.Unconfirmed" xml:space="preserve">
-    <value>Bestätige das Archivziel in den Download-Einstellungen, um Zuordnungen zu speichern.</value>
+    <value>Bestätige das Archivziel in den Spielearchiv-Einstellungen, um Zuordnungen zu speichern.</value>
   </data>
   <data name="GogArchive.Manifest.Unavailable" xml:space="preserve">
     <value>Auf das Archivmanifest konnte nicht sicher zugegriffen werden.</value>
@@ -3157,7 +3157,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>GOG-Archivmedium nicht angeschlossen oder nicht verfügbar.</value>
   </data>
   <data name="MetadataBackup.Archive.Status.Unconfirmed" xml:space="preserve">
-    <value>GOG-Archivmedium in den Download-Einstellungen bestätigen.</value>
+    <value>GOG-Archivmedium in den Spielearchiv-Einstellungen bestätigen.</value>
   </data>
   <data name="MetadataBackup.Archive.Status.VolumeDifferent" xml:space="preserve">
     <value>Das angeschlossene GOG-Archivmedium weicht vom bestätigten Medium ab.</value>
@@ -3202,7 +3202,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Archivwiederherstellung konnte nicht abgeschlossen werden.</value>
   </data>
   <data name="MetadataBackup.Archive.Result.RetentionNotSaved" xml:space="preserve">
-    <value>Speichere vor der Wiederherstellung in den Download-Einstellungen „Alle Installer-Versionen behalten“ für dieses Archiv.</value>
+    <value>Speichere vor der Wiederherstellung in den Spielearchiv-Einstellungen „Alle Installer-Versionen behalten“ für dieses Archiv.</value>
   </data>
   <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
     <value>Wiederhergestellt</value>
@@ -3247,7 +3247,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Die Archivmarkerdatei fehlt. Das Archiv unter {0} stimmt mit der Sicherung überein.</value>
   </data>
   <data name="MetadataBackup.Archive.VolumeMarker.Retention" xml:space="preserve">
-    <value>Speichere vor der Wiederherstellung in den Download-Einstellungen „Alle Installer-Versionen behalten“.</value>
+    <value>Speichere vor der Wiederherstellung in den Spielearchiv-Einstellungen „Alle Installer-Versionen behalten“.</value>
   </data>
   <data name="MetadataBackup.Archive.VolumeMarker.Confirm" xml:space="preserve">
     <value>Die fehlende GOG-Archivmarkerdatei unter {0} wiederherstellen?</value>
@@ -5264,7 +5264,7 @@ Zielordner
   <data name="GogArchive.Delete.PendingReview" xml:space="preserve"><value>Die Entfernung wurde unterbrochen. Verbleibende Dateien können sich bereits im geschützten Arbeitsverzeichnis befinden.</value></data>
   <data name="GogArchive.Delete.PendingMetadata" xml:space="preserve"><value>Die bestätigten Löschschritte sind abgeschlossen. Nur der Archiveintrag muss noch aktualisiert werden.</value></data>
   <data name="GogArchive.Cleanup.Run.UnsupportedFileSystem" xml:space="preserve"><value>Das Archivdateisystem unterstützt den für die Bereinigung erforderlichen sicheren Verschiebevorgang nicht.</value></data>
-  <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Lege die ausgewählte Datei zuerst im lokalen Archivordner ab.</value></data>
+  <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Dieser Installer liegt außerhalb des lokalen Archivordners. Kopiere ihn zunächst in den Ordner „Lokal“ deines Spielearchivs oder einen seiner Unterordner.</value></data>
   <data name="LocalArchive.UnsafeFile" xml:space="preserve"><value>Retromind konnte diese Datei nicht als reguläre Datei innerhalb des Archivs prüfen. Prüfe den Pfad und mögliche Verknüpfungen.</value></data>
   <data name="LocalArchive.MissingFile" xml:space="preserve"><value>Die ausgewählte Datei fehlt. Stelle sie wieder her und wähle das Paket erneut aus.</value></data>
   <data name="LocalArchive.UnsupportedInstaller" xml:space="preserve"><value>Wähle einen unterstützten Windows- oder Linux-Installer. Die ausgewählte Datei konnte nicht als solcher erkannt werden.</value></data>
@@ -5517,4 +5517,29 @@ Zielordner
   <data name="GogArchive.Cleanup.PreparedWorkspace" xml:space="preserve">
     <value>Installerdateien sind vorbereitet. Bereinigung fortsetzen.</value>
   </data>
+  <data name="GameArchive.Configuration.Intro" xml:space="preserve"><value>Bewahre Installationsdateien auf, um deine Spiele später auch ohne Internetverbindung installieren zu können.</value></data>
+  <data name="GameArchive.Configuration.Folder" xml:space="preserve"><value>Archivordner</value></data>
+  <data name="GameArchive.Configuration.Structure" xml:space="preserve"><value>Retromind legt drei feste Unterordner an. GOG für Offline-Installer einschließlich DLCs, itch.io für heruntergeladene oder importierte Pakete und Lokal für eigene Installer, Patches und Erweiterungen. Innerhalb dieser Ordner kannst du deine Sammlung frei organisieren.</value></data>
+  <data name="GameArchive.Configuration.Legacy" xml:space="preserve"><value>Deine bisherigen Archivordner bleiben bis zur Migration verfügbar. Die gemeinsame Wurzel kann nach der späteren Migration des Altbestands eingerichtet werden.</value></data>
+  <data name="GameArchive.Configuration.Limited" xml:space="preserve"><value>Auf diesem Datenträger ist das sichere Entfernen nicht verfügbar. Andere unterstützte Archivfunktionen bleiben verfügbar.</value></data>
+  <data name="GameArchive.Configuration.Import" xml:space="preserve"><value>Kopiere vorhandene Installationsdateien in den passenden Unterordner. Öffne anschließend das Spielearchiv und verwende „Hinzufügen“, um sie zu registrieren. Die Installationsverzeichnisse bleiben getrennt.</value></data>
+  <data name="GameArchive.Configuration.Settings" xml:space="preserve"><value>Spielearchiv-Einstellungen</value></data>
+  <data name="GameArchive.Configuration.OpenSettings" xml:space="preserve"><value>Richte das Archiv unter Einstellungen → Spielearchiv ein.</value></data>
+  <data name="GameArchive.Configuration.ConfirmPrompt" xml:space="preserve"><value>Das Spielearchiv in diesem Ordner einrichten? Vorhandene Dateien bleiben erhalten. Speichere die Einstellungen, um dieses Archiv zu verwenden.
+
+{0}</value></data>
+  <data name="GameArchive.Configuration.Failed" xml:space="preserve"><value>Das Archiv konnte nicht eingerichtet werden. Prüfe den Ordner, den Datenträger und die Zugriffsrechte.</value></data>
+  <data name="GameArchive.Configuration.Available" xml:space="preserve"><value>Archivziel bestätigt und verbunden.</value></data>
+  <data name="GameArchive.Configuration.AvailableShort" xml:space="preserve"><value>Verfügbar</value></data>
+  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>Der bestätigte Archivdatenträger ist nicht verbunden. Verbinde ihn erneut.</value></data>
+  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>An diesem Ort befindet sich ein abweichendes Archiv oder ein fremder Datenträger. Verbinde das ursprüngliche Archiv erneut.</value></data>
+  <data name="GameArchive.Configuration.Invalid" xml:space="preserve"><value>Das Archiv konnte nicht geprüft werden. Prüfe den Ordner und den Anbieterstatus.</value></data>
+  <data name="GameArchive.Configuration.Unconfigured" xml:space="preserve"><value>Bestätige das Archivziel, um das Archiv einzurichten.</value></data>
+  <data name="GameArchive.Configuration.Empty" xml:space="preserve"><value>Noch keine Pakete registriert</value></data>
+  <data name="GameArchive.Configuration.ReconfirmPrompt" xml:space="preserve"><value>Bestätige, dass dies das ursprüngliche Archiv ist. Die automatische Bereinigung muss erneut freigegeben werden.
+
+{0}</value></data>
+  <data name="GameArchive.Configuration.Unsupported" xml:space="preserve"><value>Dieses Dateisystem unterstützt den sicheren Vorgang zum Anlegen der Archivverwaltung nicht. Verwende für ein neues Archiv einen geeigneten Datenträger. Vorhandene Dateien bleiben erhalten.</value></data>
+  <data name="GameArchive.Configuration.LegacyStatus" xml:space="preserve"><value>Bisherige Archivordner werden weiterverwendet.</value></data>
+  <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>Die Archivkonfiguration wurde in einem anderen Einstellungsfenster geändert. Öffne die Einstellungen erneut.</value></data>
 </root>

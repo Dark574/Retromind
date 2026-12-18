@@ -118,29 +118,6 @@ public partial class SettingsViewModel
         set => DownloadOptions = DownloadOptions with { MegabytesPerSecond = value ?? 0 };
     }
 
-    public string GogArchiveHint => string.Format(DownloadStrings.ArchiveHintFormat, GogInstallerArchive.DefaultRoot);
-
-    public string? GogInstallerArchiveDirectory
-    {
-        get => DownloadOptions.GogArchiveDirectory;
-        set
-        {
-            var path = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-            if (string.Equals(DownloadOptions.GogArchiveDirectory, path, StringComparison.Ordinal))
-                return;
-            DownloadOptions = DownloadOptions.ProtectExistingInstallers() with { GogArchiveDirectory = path, GogArchiveIdentity = null };
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
-            RefreshGogRetentionStatus();
-        }
-    }
-
-    public string GogArchiveConfirmationStatus => DownloadOptions.GogArchiveIdentity != null
-        ? T("Downloads.ArchiveConfirmed", "Archive target confirmed.")
-        : !string.IsNullOrWhiteSpace(DownloadOptions.GogArchiveDirectory)
-            ? T("Downloads.ArchiveNeedsConfirmation", "Confirm the chosen archive target before use.")
-            : string.Empty;
-
     [RelayCommand]
     private async Task ConfirmGogArchiveAsync()
     {
@@ -151,15 +128,19 @@ public partial class SettingsViewModel
         var settings = DownloadOptions;
         try
         {
-            var path = GogInstallerArchive.GetArchiveRoot(settings);
+            var path = await Task.Run(() => GogInstallerArchive.GetArchiveRoot(settings));
             var prompt = T("Downloads.ArchiveConfirmFormat",
                 "Confirm this archive directory when the intended drive is connected. The folder will be created if it does not exist.\n\n{0}\n\nNewly configured archives keep all installer versions. Automatic cleanup requires separate confirmation.");
             if (!await DesktopDialogs.ShowConfirmAsync(owner, string.Format(prompt, path)) ||
                 settings != DownloadOptions)
                 return;
 
-            DownloadOptions = GogArchiveVolume.ConfirmWithRetention(settings);
-            OnPropertyChanged(nameof(GogArchiveConfirmationStatus));
+            var confirmed = await Task.Run(() => GogArchiveVolume.ConfirmWithRetention(settings));
+            if (!_disposed && DownloadOptions == settings && ArchiveConfigurationCurrent)
+            {
+                _originalArchiveSettings ??= _targetSettings.Downloads;
+                DownloadOptions = confirmed;
+            }
             RefreshGogRetentionStatus();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -175,7 +156,7 @@ public partial class SettingsViewModel
         set => DownloadOptions = DownloadOptions with { KeepGogInstallers = value };
     }
 
-    public string GogRetentionStatus => GogArchiveStrings.DescribeRetention(DownloadOptions, warningsOnly: true);
+    public string GogRetentionStatus => _archiveRetentionStatus;
     public bool AutomaticGogCleanupEnabled => DownloadOptions.ConfirmedGogCleanupConsent != null;
     public bool ImportedGogCleanupEnabled => DownloadOptions.ConfirmedGogImportedCleanupConsent != null;
 
@@ -184,6 +165,7 @@ public partial class SettingsViewModel
         OnPropertyChanged(nameof(GogRetentionStatus));
         OnPropertyChanged(nameof(AutomaticGogCleanupEnabled));
         OnPropertyChanged(nameof(ImportedGogCleanupEnabled));
+        if (SelectedSettingsTabIndex == GameArchiveTabIndex) RefreshArchiveConfiguration();
     }
 
     [RelayCommand]
@@ -250,14 +232,15 @@ public partial class SettingsViewModel
     internal async Task ConfirmAutomaticCleanupAsync(Func<Task<bool>> confirm)
     {
         var settings = DownloadOptions;
-        var volume = GogArchiveVolume.Validate(settings);
+        var volume = await Task.Run(() => GogArchiveVolume.Validate(settings));
         if (volume.ArchiveId == null)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
-        if (volume.HasCleanupConsent(settings))
+        if (await Task.Run(() => volume.HasCleanupConsent(settings)))
             return;
         if (!await confirm() || DownloadOptions != settings)
             return;
-        DownloadOptions = volume.AllowFutureCleanup(settings);
+        var approved = await Task.Run(() => volume.AllowFutureCleanup(settings));
+        if (DownloadOptions == settings) DownloadOptions = approved;
         RefreshGogRetentionStatus();
     }
 
@@ -266,32 +249,16 @@ public partial class SettingsViewModel
         var settings = DownloadOptions;
         if (!AutomaticGogCleanupEnabled || ImportedGogCleanupEnabled)
             return;
-        var volume = GogArchiveVolume.Validate(settings);
-        if (!volume.HasCleanupConsent(settings))
+        var volume = await Task.Run(() => GogArchiveVolume.Validate(settings));
+        if (!await Task.Run(() => volume.HasCleanupConsent(settings)))
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
         if (!await confirm() || DownloadOptions != settings)
             return;
-        if (!volume.HasCleanupConsent(settings))
+        if (!await Task.Run(() => volume.HasCleanupConsent(settings)))
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
-        DownloadOptions = settings with { GogImportedCleanupConsent = Guid.NewGuid() };
+        if (!_disposed && DownloadOptions == settings)
+            DownloadOptions = settings with { GogImportedCleanupConsent = Guid.NewGuid() };
         RefreshGogRetentionStatus();
     }
 
-    [RelayCommand]
-    private async Task BrowseGogInstallerArchiveAsync()
-    {
-        if (ResolveStorageProvider() is not { } provider)
-            return;
-        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = T("Downloads.Archive", "GOG offline installer archive"),
-            AllowMultiple = false
-        });
-        if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path)
-        {
-            GogInstallerArchiveDirectory = PreferPortableLaunchPaths
-                ? PortablePathHelper.ConvertPathToPortableIfInsideDataRootPreserveEmpty(path)
-                : path;
-        }
-    }
 }

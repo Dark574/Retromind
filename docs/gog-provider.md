@@ -769,7 +769,7 @@ manual step. Historical file identities remain in the original receipts.
 ### Automatic cleanup consent
 
 Retromind keeps all installer versions by default. Confirming an empty or existing archive folder only
-confirms the storage location. In **Settings → Downloads**, check
+confirms the storage location. In **Settings → Game archive**, check
 **Remove superseded installers automatically after successful replacement** and save
 the settings to give permission for future jobs. Retromind can permanently remove an older version
 only after saving a verified replacement and completing the required download or installation.

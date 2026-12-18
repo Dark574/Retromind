@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json.Serialization;
+using System.IO;
 
 namespace Retromind.Models;
 
@@ -28,6 +29,29 @@ public enum GogUpdateInterval
 
 public sealed record DownloadSettings
 {
+    // Fixed names form the on-disk contract, independent of UI language.
+    internal const string DefaultGameArchiveRoot = "Spielearchiv";
+    internal const string GogArchiveFolder = "GOG";
+    internal const string ItchArchiveFolder = "itch.io";
+    internal const string LocalArchiveFolder = "Lokal";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GameArchiveRoot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GameArchivePosition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int GameArchiveMountDepth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LocalArchiveIdentity { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ArchiveRemovalLimited { get; init; }
+
+    internal string? EffectiveGogArchiveDirectory => GameArchiveRoot is { } root
+        ? Path.Combine(root, GogArchiveFolder) : GogArchiveDirectory;
+    internal string? EffectiveItchArchiveDirectory => GameArchiveRoot is { } root
+        ? Path.Combine(root, ItchArchiveFolder) : ItchArchiveDirectory;
+    internal string EffectiveLocalArchiveDirectory => Path.Combine(GameArchiveRoot ?? DefaultGameArchiveRoot, LocalArchiveFolder);
+
     public AutomaticUpdateMode AutomaticUpdates { get; init; } = AutomaticUpdateMode.Disabled;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public GameplayDownloadMode GameplayDownloads { get; init; }
@@ -44,6 +68,7 @@ public sealed record DownloadSettings
     public ulong ItchArchiveInode { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItchArchiveFileSystem { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveDirectory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveIdentity { get; init; }
@@ -72,7 +97,7 @@ public sealed record DownloadSettings
         GogRetention == GogInstallerRetention.RemoveSuperseded && !GogCleanupNewProfileDefault &&
         GogCleanupConsent is { } consent && consent != Guid.Empty &&
         GogCleanupExplicitConfirmation is { Medium.Length: > 0 } confirmed &&
-        confirmed.Consent == consent && confirmed.Directory == GogArchiveDirectory &&
+        confirmed.Consent == consent && confirmed.Directory == EffectiveGogArchiveDirectory &&
         confirmed.Identity == GogArchiveIdentity && confirmed.FileSystem == GogCleanupFileSystem &&
         confirmed.Identity?.Split(':') is ["v1", var marker, var depth] && marker == GogCleanupArchiveId &&
         Guid.TryParseExact(marker, "N", out _) && int.TryParse(depth, out var boundary) && boundary is >= -1 and <= 1024
@@ -100,7 +125,7 @@ public sealed record DownloadSettings
             GogRetention = GogInstallerRetention.RemoveSuperseded, GogCleanupConsent = consent,
             GogCleanupArchiveId = archiveId, GogCleanupFileSystem = fileSystem, GogCleanupNewProfileDefault = false,
             GogImportedCleanupConsent = null,
-            GogCleanupExplicitConfirmation = new(consent, GogArchiveDirectory, GogArchiveIdentity, fileSystem, medium)
+            GogCleanupExplicitConfirmation = new(consent, EffectiveGogArchiveDirectory, GogArchiveIdentity, fileSystem, medium)
         };
     }
 

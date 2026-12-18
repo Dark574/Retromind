@@ -111,8 +111,8 @@ If removal was interrupted, choose the uninstall action again to continue the sa
 
 ## Offline archive
 
-**Upcoming in 0.2.6-alpha.** Open **Download Manager → Game archive → Manage → itch.io** to choose or
-reconnect the archive folder. You can also confirm an existing folder to keep its files and register packages in place.
+**Upcoming in 0.2.6-alpha.** Open **Settings → Game archive** to confirm the shared archive root. Its fixed `itch.io` folder
+keeps itch.io packages. An existing independently configured archive stays available until migration.
 The archive identity stays tied to each queued order.
 To archive an accessible catalogue package without installing it, choose **Download… → itch.io**.
 The game can be absent from your Retromind library. For a regular installation, select **Also save the package in

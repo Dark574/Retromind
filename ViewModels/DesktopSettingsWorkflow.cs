@@ -176,10 +176,18 @@ public sealed class DesktopSettingsWorkflow
             return;
         }
 
-        settingsAccepted();
-        var saveResult = await saveData();
+        var archiveChanged = settingsVm.ArchiveTargetChanged;
+        if (!archiveChanged) settingsAccepted();
+        (bool AllSaved, bool SettingsSaved) saveResult;
+        try { saveResult = await saveData(); }
+        catch
+        {
+            settingsVm.RollbackArchiveTarget();
+            throw;
+        }
         if (!saveResult.SettingsSaved)
         {
+            settingsVm.RollbackArchiveTarget();
             var achievementSecretsRestored = await settingsVm.RollbackAchievementChangesAsync();
             var scraperSecretsRestored = await settingsVm.RollbackScraperCredentialChangesAsync();
             if (!achievementSecretsRestored || !scraperSecretsRestored)
@@ -190,6 +198,7 @@ public sealed class DesktopSettingsWorkflow
             return;
         }
 
+        if (archiveChanged) settingsAccepted();
         settingsVm.CompleteAchievementSecretChanges();
         settingsVm.CompleteScraperCredentialChanges();
 

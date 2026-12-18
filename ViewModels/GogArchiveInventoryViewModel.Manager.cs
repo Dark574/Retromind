@@ -279,6 +279,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(ShowArchiveStatus));
         OnPropertyChanged(nameof(ShowArchiveTable));
+        OnPropertyChanged(nameof(SharedArchivePath));
         OnPropertyChanged(nameof(GogArchiveConnection));
         OnPropertyChanged(nameof(GogArchiveConnectionDetails));
         OnPropertyChanged(nameof(ArchiveStatusTitle));

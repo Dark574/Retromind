@@ -101,17 +101,20 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         "Gog.Dlc.MainGameRequired",
         "Install the main game before installing DLCs.");
     public bool ShowOneTimeArchiving { get; }
+    public bool CanArchiveInstallers { get; }
+    public bool ShowAutomaticArchiving => CanArchiveInstallers && !ShowOneTimeArchiving;
     public bool KeepOfflineInstallers
     {
-        get => !ShowOneTimeArchiving || _keepOfflineInstallers;
+        get => CanArchiveInstallers && (!ShowOneTimeArchiving || _keepOfflineInstallers);
         set
         {
-            if (ShowOneTimeArchiving)
+            if (CanArchiveInstallers && ShowOneTimeArchiving)
                 SetProperty(ref _keepOfflineInstallers, value);
         }
     }
 
-    public string KeepOfflineInstallersHint => T(
+    public string KeepOfflineInstallersHint => !CanArchiveInstallers
+        ? T("GameArchive.Configuration.OpenSettings", "Set up the game archive in Settings → Game archive.") : T(
         "Gog.Dlc.KeepOfflineInstallersHint",
         "Stores the installers for the selected DLCs in the configured GOG archive.");
 
@@ -152,7 +155,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         IEnumerable<GogDlcInstallationState>? installedDlcs = null,
         Func<IReadOnlyList<GogDlcCatalogEntry>, bool, CancellationToken, Task<GogDlcInstallBatchResult>>? installAsync = null,
         Action<bool>? updateAvailabilityChanged = null,
-        bool keepOfflineInstallers = false)
+        bool keepOfflineInstallers = false, bool canArchiveInstallers = true)
     {
         _gogInstallService = gogInstallService ?? throw new ArgumentNullException(nameof(gogInstallService));
         if (string.IsNullOrWhiteSpace(gameId))
@@ -162,6 +165,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         _installedPlatform = installedPlatform;
         _installAsync = installAsync;
         _updateAvailabilityChanged = updateAvailabilityChanged;
+        CanArchiveInstallers = canArchiveInstallers;
         ShowOneTimeArchiving = !keepOfflineInstallers;
         _installedDlcs = installedDlcs?
             .Where(static state => !string.IsNullOrWhiteSpace(state.ProductId))

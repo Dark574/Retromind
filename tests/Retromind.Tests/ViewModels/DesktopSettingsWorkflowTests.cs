@@ -30,6 +30,48 @@ public sealed class DesktopSettingsWorkflowTests
         Assert.Equal(authorized.GogArchiveIdentity, restored.GogArchiveIdentity);
     }
 
+    [Fact]
+    public async Task SharedArchiveConfirmationIsExplicitAndFailedSettingsSaveRestoresLiveSelection()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var http = new HttpClient(new UnusedHandler());
+        using var runners = new RunnerVersionService(temp.RootPath);
+        var settings = new AppSettings();
+        var service = new SettingsService();
+        var secrets = new ControllableSecretStore();
+        var workflow = new DesktopSettingsWorkflow(settings, service,
+            new RetroAchievementsAccountService(new RetroAchievementsApiClient(http), secrets),
+            new SteamAchievementsAccountService(new SteamApiClient(http), secrets), new SteamAccountDiscoveryService([]),
+            runners, new ScraperCredentialService(secrets), new LibraryHealthService(),
+            new RetroAchievementsCachePathProvider(settings), new StoreAchievementCachePathProvider(settings));
+        using var vm = await workflow.CreateViewModelAsync([], null, null);
+        using var stale = await workflow.CreateViewModelAsync([], null, null);
+        vm.GameArchiveInput = "Archive Test";
+        vm.RefreshArchiveConfiguration();
+        vm.ApplyGameArchiveFolderSelection(temp.GetPath("Folder Picker Choice"));
+        Assert.Equal(temp.GetPath("Folder Picker Choice"), vm.GameArchiveInput);
+        vm.GameArchiveInput = "Archive Test";
+        vm.ApplyGameArchiveFolderSelection(null);
+        Assert.Equal("Archive Test", vm.GameArchiveInput);
+        Assert.False(Directory.Exists(temp.GetPath("Archive Test")));
+        await vm.ConfirmArchiveSelectionAsync(_ => Task.FromResult(false));
+        Assert.False(Directory.Exists(temp.GetPath("Archive Test")));
+        Assert.Null(settings.Downloads.GameArchiveRoot);
+        await vm.ConfirmArchiveSelectionAsync(_ => Task.FromResult(true));
+        Assert.True(vm.ArchiveRootConfirmed);
+        Assert.Null(settings.Downloads.GameArchiveRoot);
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("Archive Test", settings.Downloads.GameArchiveRoot);
+        await stale.SaveCommand.ExecuteAsync(null);
+        Assert.False(stale.IsSaved);
+        Assert.Equal("Archive Test", settings.Downloads.GameArchiveRoot);
+        await workflow.CompleteAsync(vm, false, false, () => { }, () => Task.FromResult((false, false)),
+            () => throw new InvalidOperationException("Unpersisted archive must not be published to the queue."), _ => Task.CompletedTask);
+        Assert.Null(settings.Downloads.GameArchiveRoot);
+        Assert.True(Directory.Exists(temp.GetPath("Archive Test/GOG")));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

@@ -913,6 +913,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         ScraperCredentialService? scraperCredentialService = null)
     {
         _targetSettings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _initialArchiveSettings = _targetSettings.Downloads ?? new DownloadSettings();
         _appSettings = CreateWorkingCopy(_targetSettings);
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _runnerVersionService = runnerVersionService ?? throw new ArgumentNullException(nameof(runnerVersionService));
@@ -1310,9 +1311,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     {
         // Tab order in SettingsView:
         // 0 = General, 1 = Controller, 2 = Emulators, 3 = Metadata,
-        // 4 = Launch/compatibility, 5 = Integrations, 6 = Backups, 7 = Download manager, 8 = Help.
-        if (value == 7)
-            RefreshGogRetentionStatus();
+        // 4 = Launch/compatibility, 5 = Integrations, 6 = Backups, 7 = Download manager, 8 = Game archive, 9 = Help.
+        if (value == GameArchiveTabIndex)
+            RefreshArchiveConfiguration();
+        else
+            CancelArchiveObservation();
         if (value != 4)
             return;
 

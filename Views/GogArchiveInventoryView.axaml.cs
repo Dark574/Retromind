@@ -260,13 +260,15 @@ public partial class GogArchiveInventoryView : Window
     }
 
     internal Task<string?> ChooseFolderAsync() => ChooseFolderAsync(this);
+    internal Task<string?> ChooseFolderAsync(string initial) => ChooseFolderAsync(this, initial);
 
-    internal static async Task<string?> ChooseFolderAsync(TopLevel owner)
+    internal static async Task<string?> ChooseFolderAsync(TopLevel owner, string? initial = null)
     {
         if (!owner.StorageProvider.CanPickFolder)
             return null;
         var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
+            SuggestedStartLocation = initial == null ? null : await owner.StorageProvider.TryGetFolderFromPathAsync(initial),
             Title = DownloadStrings.Archive,
             AllowMultiple = false
         });

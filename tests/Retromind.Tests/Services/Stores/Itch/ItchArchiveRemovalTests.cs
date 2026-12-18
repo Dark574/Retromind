@@ -14,6 +14,41 @@ namespace Retromind.Tests.Services.Stores.Itch;
 
 public sealed partial class ItchArchiveStoreTests
 {
+    [Fact]
+    public async Task SharedRootItchPackageCanBeImportedInstalledAndRemovedOffline()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var settings = GameArchiveConfiguration.Confirm(new(), "Spielearchiv", root.RootPath, true);
+        var store = new ItchArchiveStore(root.RootPath);
+        var target = store.Current(settings);
+        var path = CreateZip(root.CreateDirectory("Spielearchiv/itch.io/Collection"), "fixture", "game.zip");
+        await ImportAsync(store, root, Order(ImportPlan(root, target, path)), settings);
+        settings = JsonSerializer.Deserialize<DownloadSettings>(JsonSerializer.Serialize(settings))!;
+        var entry = Assert.Single(store.List(settings));
+        root.CreateDirectory("Library");
+        var installPlan = ItchDownloadPlan.Create(root.RootPath,
+            new(42, Guid.NewGuid(), new(17, null, "package", 0, null, true, false, ItchUploadStatus.Ready), "linux"), null);
+        var installation = new ItchInstallation(root.RootPath, new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Itch,
+            DownloadKind.Installation, "", false, false, false, DownloadState.Installing, Platform: "linux", StoreGameId: "2", Itch: installPlan));
+        var installRoot = installation.Target();
+        var work = await installation.OpenWorkAsync(installRoot, default);
+        var opened = store.OpenSource(entry.Source, 2, 17, null, "linux", settings);
+        using (var input = opened.Input)
+        {
+            await input.HashAsync(opened.Package, null, default);
+            var candidate = installation.Extract(installRoot, work, input, default);
+            var launch = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
+            installation.Publish(installRoot, candidate, opened.Package, launch);
+        }
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        var removal = await store.PrepareRemovalAsync(settings, entry, q.Manager);
+        Assert.Equal(None, removal.Block);
+        Assert.Equal(None, (await store.RemoveAsync(settings, entry, removal, q.Manager, () => true)).Block);
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(Path.Combine(installRoot.Path, installation.FinalName, "game.sh")));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

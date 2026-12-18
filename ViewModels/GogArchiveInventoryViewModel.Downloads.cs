@@ -67,7 +67,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!string.Equals(Root, _configuredArchiveRoot, StringComparison.Ordinal))
             return;
 
-        var configured = _settings().GogArchiveDirectory;
+        var configured = _settings().EffectiveGogArchiveDirectory;
         _configuredArchiveRoot = string.IsNullOrWhiteSpace(configured) ? GogInstallerArchive.DefaultRoot : configured;
         Root = _configuredArchiveRoot;
         _lastComparison = null;

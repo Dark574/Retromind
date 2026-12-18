@@ -2298,7 +2298,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <data name="Downloads.ArchivePendingFormat" xml:space="preserve"><value>The verified installer is available in staging. {0}</value></data>
     <data name="Downloads.Reason.ArchiveVolumeMissing" xml:space="preserve"><value>The GOG archive drive is unavailable.</value></data>
     <data name="Downloads.Reason.ArchiveVolumeDifferent" xml:space="preserve"><value>The GOG archive is on a different drive than the confirmed target.</value></data>
-    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Download settings.</value></data>
+    <data name="Downloads.Reason.ArchiveVolumeUnverified" xml:space="preserve"><value>The GOG archive target could not be verified. Confirm it in Game archive settings.</value></data>
     <data name="Downloads.Reason.ArchiveTransferFailed" xml:space="preserve"><value>The verified GOG installer could not be copied to the archive.</value></data>
     <data name="Downloads.Reason.GogArchiveDurabilityUnconfirmed" xml:space="preserve"><value>Durable storage in the GOG archive could not be confirmed. Retry archiving when the destination is available and writable.</value></data>
     <data name="Downloads.Reason.GogArchiveStagingProtected" xml:space="preserve"><value>The download directory contains files whose identity could not be verified. Retromind kept the existing files.</value></data>
@@ -2725,7 +2725,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>Import installers already on disk or download installers from your GOG account.</value>
   </data>
   <data name="GogArchive.Manager.Configure" xml:space="preserve">
-    <value>Configure and confirm the archive folder in Download settings.</value>
+    <value>Configure and confirm the archive folder in Game archive settings.</value>
   </data>
   <data name="GogArchive.Manager.NoLocalFinding" xml:space="preserve">
     <value>No finding for this product in the last local check.</value>
@@ -2836,7 +2836,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>The archive drive has changed.</value>
   </data>
   <data name="GogArchive.Manifest.Unconfirmed" xml:space="preserve">
-    <value>Confirm the archive target in Download settings to save assignments.</value>
+    <value>Confirm the archive target in Game archive settings to save assignments.</value>
   </data>
   <data name="GogArchive.Manifest.Unavailable" xml:space="preserve">
     <value>The archive manifest could not be accessed safely.</value>
@@ -3155,7 +3155,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>GOG archive medium is disconnected or unavailable.</value>
   </data>
   <data name="MetadataBackup.Archive.Status.Unconfirmed" xml:space="preserve">
-    <value>Confirm the GOG archive medium in Download settings.</value>
+    <value>Confirm the GOG archive medium in Game archive settings.</value>
   </data>
   <data name="MetadataBackup.Archive.Status.VolumeDifferent" xml:space="preserve">
     <value>The connected GOG archive medium differs from the confirmed one.</value>
@@ -3200,7 +3200,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>Archive restore could not finish.</value>
   </data>
   <data name="MetadataBackup.Archive.Result.RetentionNotSaved" xml:space="preserve">
-    <value>Save “Keep all installer versions” for this archive in Download settings before restoring the marker.</value>
+    <value>Save “Keep all installer versions” for this archive in Game archive settings before restoring the marker.</value>
   </data>
   <data name="MetadataBackup.Archive.Outcome.Restored" xml:space="preserve">
     <value>Restored</value>
@@ -3245,7 +3245,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>The volume marker is missing. The archive at {0} matches the backup.</value>
   </data>
   <data name="MetadataBackup.Archive.VolumeMarker.Retention" xml:space="preserve">
-    <value>To restore the volume marker, save “Keep all installer versions” in Download settings first.</value>
+    <value>To restore the volume marker, save “Keep all installer versions” in Game archive settings first.</value>
   </data>
   <data name="MetadataBackup.Archive.VolumeMarker.Confirm" xml:space="preserve">
     <value>Restore the missing GOG archive volume marker at {0}?</value>
@@ -4488,7 +4488,7 @@ You confirm the association. itch.io has not verified the package.</value>
     <value>Also save the package in the itch.io archive</value>
   </data>
   <data name="Itch.Archive.ChooseInDownloads" xml:space="preserve">
-    <value>Choose an itch.io archive folder in the Download Manager first.</value>
+    <value>Set up the game archive in the Game archive settings first.</value>
   </data>
   <data name="Itch.Archive.Order" xml:space="preserve">
     <value>Archive package</value>
@@ -5262,7 +5262,7 @@ Destination
   <data name="GogArchive.Delete.PendingReview" xml:space="preserve"><value>Removal was interrupted. Remaining files may already be in the protected working directory.</value></data>
   <data name="GogArchive.Delete.PendingMetadata" xml:space="preserve"><value>The confirmed removal steps are complete. Only the archive registration still needs to be updated.</value></data>
   <data name="GogArchive.Cleanup.Run.UnsupportedFileSystem" xml:space="preserve"><value>The archive filesystem does not support the safe move operation required for cleanup.</value></data>
-  <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Put the selected file in the local archive folder before adding it.</value></data>
+  <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>This installer is outside the local archive folder. Copy it into the Lokal folder of your game archive or one of its subfolders before adding it.</value></data>
   <data name="LocalArchive.UnsafeFile" xml:space="preserve"><value>Retromind could not verify this file as a regular file inside the archive. Check the path and any links.</value></data>
   <data name="LocalArchive.MissingFile" xml:space="preserve"><value>The selected file is missing. Restore it and select the package again.</value></data>
   <data name="LocalArchive.UnsupportedInstaller" xml:space="preserve"><value>Choose a supported Windows or Linux installer. The selected file could not be identified as one.</value></data>
@@ -5515,4 +5515,29 @@ Destination
   <data name="GogArchive.Cleanup.PreparedWorkspace" xml:space="preserve">
     <value>Installer files are prepared. Resume cleanup.</value>
   </data>
+  <data name="GameArchive.Configuration.Intro" xml:space="preserve"><value>Keep installation files for later offline installation.</value></data>
+  <data name="GameArchive.Configuration.Folder" xml:space="preserve"><value>Archive folder</value></data>
+  <data name="GameArchive.Configuration.Structure" xml:space="preserve"><value>Retromind creates three fixed folders. GOG for offline installers and DLC, itch.io for downloaded or imported packages, and Lokal for your own installers, patches and expansions. Organize files freely inside each folder.</value></data>
+  <data name="GameArchive.Configuration.Legacy" xml:space="preserve"><value>Your existing archive locations remain available until migration. You can set up the shared root after moving the existing archive in a later migration step.</value></data>
+  <data name="GameArchive.Configuration.Limited" xml:space="preserve"><value>Safe removal is unavailable on this drive. Other supported archive actions remain available.</value></data>
+  <data name="GameArchive.Configuration.Import" xml:space="preserve"><value>Copy existing installation files into the matching folder. Then open the game archive and use Add to register them. Installation directories remain separate.</value></data>
+  <data name="GameArchive.Configuration.Settings" xml:space="preserve"><value>Game archive settings</value></data>
+  <data name="GameArchive.Configuration.OpenSettings" xml:space="preserve"><value>Set up the game archive in Settings → Game archive.</value></data>
+  <data name="GameArchive.Configuration.ConfirmPrompt" xml:space="preserve"><value>Set up the game archive in this folder? Existing files will be kept. Save the settings to use this archive.
+
+{0}</value></data>
+  <data name="GameArchive.Configuration.Failed" xml:space="preserve"><value>The archive could not be set up. Check the directory, drive, and permissions.</value></data>
+  <data name="GameArchive.Configuration.Available" xml:space="preserve"><value>Archive target confirmed and connected.</value></data>
+  <data name="GameArchive.Configuration.AvailableShort" xml:space="preserve"><value>Available</value></data>
+  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>The confirmed archive drive is unavailable. Reconnect it to continue.</value></data>
+  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>A different archive or drive is present at this location. Reconnect the original archive.</value></data>
+  <data name="GameArchive.Configuration.Invalid" xml:space="preserve"><value>The archive could not be verified. Check the folder and provider status.</value></data>
+  <data name="GameArchive.Configuration.Unconfigured" xml:space="preserve"><value>Confirm the archive target to set up the archive.</value></data>
+  <data name="GameArchive.Configuration.Empty" xml:space="preserve"><value>No packages registered</value></data>
+  <data name="GameArchive.Configuration.ReconfirmPrompt" xml:space="preserve"><value>Confirm that this is the original archive. Automatic cleanup must be enabled again.
+
+{0}</value></data>
+  <data name="GameArchive.Configuration.Unsupported" xml:space="preserve"><value>This filesystem does not support the safe operation needed to create archive metadata. Use a supported drive for a new archive. Existing files are preserved.</value></data>
+  <data name="GameArchive.Configuration.LegacyStatus" xml:space="preserve"><value>Existing archive locations are retained.</value></data>
+  <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>The archive configuration changed in another settings window. Reopen settings before continuing.</value></data>
 </root>

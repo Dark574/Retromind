@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
+        xmlns:converters="using:Avalonia.Data.Converters"
         x:Class="Retromind.Views.GogDlcDialogView"
         x:DataType="vm:GogDlcDialogViewModel"
         Title="{Binding DialogTitleText}"
@@ -154,11 +155,17 @@
                         Spacing="2"
                         IsVisible="{Binding CanInstallDlcs}">
                 <TextBlock Text="{x:Static p:DownloadStrings.AutomaticArchiving}"
-                           IsVisible="{Binding !ShowOneTimeArchiving}" Opacity="0.7" TextWrapping="Wrap" />
+                           IsVisible="{Binding ShowAutomaticArchiving}" Opacity="0.7" TextWrapping="Wrap" />
                 <CheckBox Content="{x:Static p:DownloadStrings.KeepInstallers}"
                           IsVisible="{Binding ShowOneTimeArchiving}"
-                          IsChecked="{Binding KeepOfflineInstallers, Mode=TwoWay}"
-                          IsEnabled="{Binding IsInteractionEnabled}" />
+                          IsChecked="{Binding KeepOfflineInstallers, Mode=TwoWay}">
+                    <CheckBox.IsEnabled>
+                        <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
+                            <Binding Path="CanArchiveInstallers" />
+                            <Binding Path="IsInteractionEnabled" />
+                        </MultiBinding>
+                    </CheckBox.IsEnabled>
+                </CheckBox>
                 <TextBlock Margin="24,0,0,0"
                            IsVisible="{Binding ShowOneTimeArchiving}"
                            Text="{Binding KeepOfflineInstallersHint}"

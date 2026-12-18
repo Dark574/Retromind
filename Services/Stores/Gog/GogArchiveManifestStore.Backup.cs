@@ -29,7 +29,7 @@ internal sealed partial class GogArchiveManifestStore
 
     private GogArchiveBackupCapture CaptureBackup(DownloadSettings selection, Func<DateTimeOffset> clock, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(selection.GogArchiveDirectory) && selection.GogArchiveIdentity == null && !selection.KeepGogInstallers)
+        if (string.IsNullOrWhiteSpace(selection.EffectiveGogArchiveDirectory) && selection.GogArchiveIdentity == null && !selection.KeepGogInstallers)
             return new(MetadataArchiveBackupStatus.NotConfigured);
 
         try

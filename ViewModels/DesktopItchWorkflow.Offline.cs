@@ -119,8 +119,10 @@ internal sealed partial class DesktopItchWorkflow
         var target = await Task.Run(() => store.Current(settings));
         var entries = await Task.Run(() => store.List(settings));
         var portable = Workspace.Settings.PreferPortableLaunchPaths;
-        var files = await (StorageProvider ?? owner.StorageProvider).OpenFilePickerAsync(new FilePickerOpenOptions
+        var provider = StorageProvider ?? owner.StorageProvider;
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
+            SuggestedStartLocation = await provider.TryGetFolderFromPathAsync(GameArchiveConfiguration.Resolve(target.Path, AppPaths.DataRoot)),
             Title = T("Itch.Archive.Import", "Import existing packages"), AllowMultiple = true,
             FileTypeFilter = [ArchiveFileType(), FilePickerFileTypes.All]
         });

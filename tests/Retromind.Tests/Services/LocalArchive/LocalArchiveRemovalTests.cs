@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Retromind.Helpers;
+using Retromind.Services;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 using Retromind.Services.LocalArchive;
@@ -27,6 +28,33 @@ public sealed partial class LocalArchiveStoreTests
         var removed = await store.RemoveAsync(catalog, key, plan, queue.Manager, () => true);
         Assert.Equal(None, removed.Block);
         Assert.NotNull(removed.Catalog);
+    }
+
+    [Fact]
+    public async Task SharedRootLocalPackageRemainsInstallableAndRemovableAfterSettingsReload()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var settings = Retromind.Services.Stores.GameArchiveConfiguration.Confirm(new(), "Spielearchiv", root.RootPath, true);
+        var store = new LocalArchiveStore(root.RootPath, sharedSettings: settings);
+        var file = root.CreateFile("Spielearchiv/Lokal/Strategy/setup.sh", "#!/bin/sh\n# Makeself fixture\nprintf '#!/bin/sh\\nexit 0\\n' > \"$1/play.sh\"\nchmod +x \"$1/play.sh\"\n");
+        var added = await AddAsync(store, file);
+        settings = JsonSerializer.Deserialize<Retromind.Models.DownloadSettings>(JsonSerializer.Serialize(settings))!;
+        store = new LocalArchiveStore(root.RootPath, sharedSettings: settings);
+        var catalog = (await store.CatalogAsync())!;
+        var source = await store.PrepareInstallAsync(Key(catalog, added), value => value, default);
+        var destination = root.GetPath("Library/Installed");
+        using (var verified = await store.OpenInstallerAsync(source.Package, null, default))
+        {
+            verified.Verify();
+            await new LocalGameInstaller(root.GetPath("Library")).RunAsync(new(verified.Source, LocalInstallPlatform.Linux,
+                destination, LaunchCommandLineHelper.QuoteIfNeeded(destination), null), _ => { }, default, verified);
+        }
+        Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        await Remove(store, q, added);
+        Assert.False(File.Exists(file));
+        Assert.Empty((await store.BrowseAsync())!.Products);
     }
 
     [Fact]

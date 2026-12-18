@@ -62,7 +62,9 @@ internal sealed partial class DesktopGogWorkflow
                     ct,
                     downloadSettings with { KeepGogInstallers = keepOfflineInstallers }),
                 hasUpdate => SetGogDlcUpdateAvailability(item, hasUpdate),
-                keepOfflineInstallers: downloadSettings.KeepGogInstallers);
+                keepOfflineInstallers: downloadSettings.KeepGogInstallers,
+                canArchiveInstallers: downloadSettings.GameArchiveRoot != null || downloadSettings.KeepGogInstallers ||
+                    await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot)));
             ConnectDlcSaveStatus(viewModel, item);
             dialog.DataContext = viewModel;
             await dialog.ShowDialog(owner);

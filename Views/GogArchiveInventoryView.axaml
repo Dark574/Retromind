@@ -3,6 +3,7 @@
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
         xmlns:converters="using:Avalonia.Data.Converters"
+        xmlns:helpers="clr-namespace:Retromind.Helpers"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         x:Class="Retromind.Views.GogArchiveInventoryView"
         x:DataType="vm:GogArchiveInventoryViewModel"
@@ -154,21 +155,21 @@
                                         <Separator />
                                         <MenuItem Header="{Binding ArchiveCleanupPolicy}" IsEnabled="False" />
                                     </MenuItem>
-                                    <MenuItem Header="itch.io" IsVisible="{Binding HasItchArchiveActions}">
-                                        <MenuItem Header="{x:Static p:GameArchiveStrings.ConfigureItch}" Command="{Binding ConfigureItchArchive}" />
-                                    </MenuItem>
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.Settings}" Command="{Binding OpenGameArchiveSettings}" />
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
                     </WrapPanel>
                 </Grid>
+                <TextBlock Text="{Binding SharedArchivePath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SharedArchivePath}"
+                           IsVisible="{Binding SharedArchivePath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
                     <TextBlock Text="{Binding GogArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
                                ToolTip.Tip="{Binding GogArchiveConnectionDetails}" />
                     <TextBlock Grid.Column="1" Text="{Binding ItchArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
                                IsVisible="{Binding HasItchArchiveActions}" ToolTip.Tip="{Binding ItchArchiveConnectionDetails}" />
                     <TextBlock Grid.Column="2" Text="{Binding LocalConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
-                               IsVisible="{Binding HasLocalConnection}" ToolTip.Tip="{Binding LocalConnection}" />
+                               IsVisible="{Binding HasLocalConnection}" ToolTip.Tip="{Binding LocalConnectionDetails}" />
                 </Grid>
                 <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowInitialArchiveLoading}" />
                 <WrapPanel ItemSpacing="12" LineSpacing="3">

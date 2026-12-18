@@ -265,8 +265,9 @@ internal sealed partial class DesktopItchWorkflow
 
     private bool TouchesInstallerArchive(string path)
     {
-        return Touches(Workspace.Settings.Downloads.GogArchiveDirectory) ||
-               Touches(Workspace.Settings.Downloads.ItchArchiveDirectory);
+        return Touches(Workspace.Settings.Downloads.EffectiveGogArchiveDirectory) ||
+               Touches(Workspace.Settings.Downloads.EffectiveItchArchiveDirectory) ||
+               Touches(Workspace.Settings.Downloads.EffectiveLocalArchiveDirectory);
 
         bool Touches(string? configured)
         {

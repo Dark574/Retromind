@@ -32,7 +32,10 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool HasLocalConnection => _localStore != null;
     public string LocalConnection => GameArchiveStrings.Get("Local", "Local") + " · " +
         (_localLoading ? GameArchiveStrings.Get("Loading", "Loading…") : _localError ??
-            (_localConnected ? _localStore?.Invoke().ArchiveFolder : Get("NotRegistered")));
+            (_localConnected ? SharedArchivePath != null ? _localCatalog?.Manifest.Products.Length == 0
+                ? GameArchiveStrings.Get("Configuration.Empty", "No packages registered")
+                : GameArchiveStrings.Get("Configuration.AvailableShort", "Available") : _localStore?.Invoke().ArchiveFolder : Get("NotRegistered")));
+    public string LocalConnectionDetails => string.Join(Environment.NewLine, LocalConnection, _localStore?.Invoke().ArchiveFolder);
     public string? LocalCheckText { get => _localCheckText; private set => SetProperty(ref _localCheckText, value); }
     public double LocalCheckProgress { get => _localCheckProgress; private set => SetProperty(ref _localCheckProgress, value); }
     public IReadOnlyList<LocalArchivePackageRow> SelectedLocalPackages => SelectedGameArchiveRow?.LocalPackages ?? [];
@@ -166,6 +169,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _localLoading = true;
         RefreshLocalCommands();
         OnPropertyChanged(nameof(LocalConnection));
+            OnPropertyChanged(nameof(LocalConnectionDetails));
         OnPropertyChanged(nameof(LocalArchiveConnected));
         try
         {
@@ -200,6 +204,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     if (checkStock) LocalCheckText = _localError;
                     RefreshLocalCommands();
                     OnPropertyChanged(nameof(LocalConnection));
+                    OnPropertyChanged(nameof(LocalConnectionDetails));
             OnPropertyChanged(nameof(LocalArchiveConnected));
                     OnPropertyChanged(nameof(ArchiveSummary));
                     OnPropertyChanged(nameof(ArchiveTotals));
@@ -225,6 +230,7 @@ public sealed partial class GogArchiveInventoryViewModel
             _localConnected = false;
             _localError = GameArchiveStrings.Get("NotConnected", "Not connected");
             OnPropertyChanged(nameof(LocalConnection));
+            OnPropertyChanged(nameof(LocalConnectionDetails));
             OnPropertyChanged(nameof(LocalArchiveConnected));
             RebuildGameArchiveRows();
             RefreshLocalCommands();

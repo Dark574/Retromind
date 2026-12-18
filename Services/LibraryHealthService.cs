@@ -130,7 +130,7 @@ public sealed class LibraryHealthService
             Issues = report.Issues.Concat(archive.Findings.Select(finding => new LibraryHealthIssue(
                 LibraryHealthIssueKind.GogArchive, LibraryHealthIssueReason.ArchiveFinding,
                 finding.Assignment?.ProductTitle ?? finding.Assignment?.ProductId ?? string.Empty,
-                settings.GogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
+                settings.EffectiveGogArchiveDirectory ?? GogInstallerArchive.DefaultRoot, finding.Path, finding.Size)
                 { ArchiveFinding = finding })).ToArray()
         };
     }

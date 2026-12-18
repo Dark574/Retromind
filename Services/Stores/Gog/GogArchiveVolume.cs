@@ -124,10 +124,16 @@ internal sealed class GogArchiveVolume
     {
         try
         {
+            try { GameArchiveConfiguration.Validate(settings, AppPaths.DataRoot, DownloadSettings.GogArchiveFolder); }
+            catch (GameArchiveConfigurationException ex)
+            {
+                throw new GogArchiveVolumeException(ex.Connection == GameArchiveConnection.Missing ? DownloadReason.ArchiveVolumeMissing :
+                    ex.Connection == GameArchiveConnection.Different ? DownloadReason.ArchiveVolumeDifferent : DownloadReason.ArchiveVolumeUnverified);
+            }
             var root = GogInstallerArchive.GetArchiveRoot(settings);
             if (settings.GogArchiveIdentity == null)
             {
-                if (!string.IsNullOrWhiteSpace(settings.GogArchiveDirectory))
+                if (!string.IsNullOrWhiteSpace(settings.EffectiveGogArchiveDirectory))
                     throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeUnverified);
 
                 var local = StoreDirectoryDeletionHelper.CaptureDirectory(AppPaths.DataRoot);
@@ -172,8 +178,14 @@ internal sealed class GogArchiveVolume
 
     internal static DownloadSettings Confirm(DownloadSettings settings)
     {
+        GameArchiveConfiguration.Validate(settings, AppPaths.DataRoot, DownloadSettings.GogArchiveFolder);
+        if (settings.GameArchiveRoot != null && settings.GogArchiveIdentity != null)
+        {
+            _ = Validate(settings);
+            return settings;
+        }
         var root = GogInstallerArchive.GetArchiveRoot(settings);
-        var directory = StoreDirectoryDeletionHelper.PrepareDirectory(root);
+        var directory = settings.GameArchiveRoot == null ? StoreDirectoryDeletionHelper.PrepareDirectory(root) : StoreDirectoryDeletionHelper.CaptureDirectory(root);
         var token = ReadToken(directory);
         using var handle = new LinuxFileSystemHelper.DirectoryHandle(root, directory.Entry);
         if (token == null)

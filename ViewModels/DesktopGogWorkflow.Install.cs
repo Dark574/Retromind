@@ -156,7 +156,9 @@ internal sealed partial class DesktopGogWorkflow
             installedDlcsToReinstall: installedDlcsToReapply,
             keepOfflineInstallers: installPlan?.KeepArchive ?? downloadSettings.KeepGogInstallers,
             hasArchivedInstaller: hasArchivedInstaller,
-            allowCleanUpdate: installPlan is { Version: 2 });
+            allowCleanUpdate: installPlan is { Version: 2 },
+            canArchiveInstallers: installPlan?.KeepArchive == true || downloadSettings.GameArchiveRoot != null || downloadSettings.KeepGogInstallers ||
+                await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot)));
         if (queuedPayload != null || installPlan != null)
             dialogVm.CleanInstall = installPlan?.Clean ?? false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);

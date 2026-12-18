@@ -22,6 +22,7 @@ internal sealed partial class DesktopDownloadWorkflow
 {
     private Window? _downloadWindow;
     private Window? _gameArchiveWindow;
+    internal Func<Task>? OpenArchiveSettings { get; set; }
     internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
     internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteLocalArchiveInstall { get; set; }
     internal Func<Window, LocalArchiveStore, LocalArchivePackageKey, Task>? InstallOfflinePackage { get; set; }
@@ -99,9 +100,19 @@ internal sealed partial class DesktopDownloadWorkflow
         var dialog = new GogArchiveInventoryView();
         GogArchiveInventoryViewModel? overview = null;
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
-            dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
+            () => dialog.ChooseFolderAsync(StoreInstallPathHelper.TryResolveStoredPath(workspace.Settings.Downloads.EffectiveGogArchiveDirectory, out var initial)
+                ? initial : GogInstallerArchive.DefaultRoot), message => DesktopDialogs.ShowConfirmAsync(dialog, message),
+            openGameArchiveSettings: OpenArchiveSettings,
             manifestStore: _cleanupArchive, runCleanup: RunReviewedCleanupAsync,
-            downloadInstaller: (productId, known) => ShowInstallerPicker(dialog, productId, known),
+            downloadInstaller: async (productId, known) =>
+            {
+                var settings = workspace.Settings.Downloads;
+                if (settings.GameArchiveRoot == null && !await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(settings, AppPaths.DataRoot)))
+                {
+                    if (OpenArchiveSettings != null) await OpenArchiveSettings();
+                }
+                else ShowInstallerPicker(dialog, productId, known);
+            },
             openFolder: dialog.LaunchArchiveFolderAsync, backupService: metadataBackups,
             openBackupRestore: metadataBackups is { } service ? archiveId => ShowArchiveBackupDialogAsync(dialog, service, archiveId) : null,
             profileSettings: workspace.Settings, saveProfileSettings: workspace.SaveSettingsOnly, libraryHealth: _archiveHealth,
@@ -114,9 +125,23 @@ internal sealed partial class DesktopDownloadWorkflow
             installLocal: InstallArchivedGame is { } install ? source => install(dialog, source) : null,
             showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             itchArchiveStore: itch == null ? null : new ItchArchiveStore(AppPaths.DataRoot),
-            itchArchiveAction: itch == null ? null : (action, entry) => itch.RunArchiveActionAsync(dialog, action, entry),
+            itchArchiveAction: itch == null ? null : async (action, entry) =>
+            {
+                if (workspace.Settings.Downloads.ItchArchiveIdentity == null && action is DesktopItchWorkflow.ArchiveAction.Import or DesktopItchWorkflow.ArchiveAction.Download)
+                {
+                    if (OpenArchiveSettings != null) await OpenArchiveSettings();
+                    return;
+                }
+                await itch.RunArchiveActionAsync(dialog, action, entry);
+            },
             importLocalArchive: async () =>
             {
+                var settings = workspace.Settings.Downloads;
+                if (settings.GameArchiveRoot == null && !await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(settings, AppPaths.DataRoot)))
+                {
+                    if (OpenArchiveSettings != null) await OpenArchiveSettings();
+                    return;
+                }
                 if ((await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync)).Imported)
                     await overview!.LoadLocalArchiveAsync();
             });
@@ -204,14 +229,14 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal LocalArchiveStore CreateLocalArchiveStore()
     {
-        return new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: OtherArchiveRoots());
+        return new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: OtherArchiveRoots(), sharedSettings: workspace.Settings.Downloads);
     }
 
     internal string[] OtherArchiveRoots()
     {
         var settings = workspace.Settings.Downloads ?? new DownloadSettings();
         var roots = new List<string> { GogInstallerArchive.DefaultRoot };
-        foreach (var configured in new[] { settings.GogArchiveDirectory, settings.ItchArchiveDirectory })
+        foreach (var configured in new[] { settings.EffectiveGogArchiveDirectory, settings.EffectiveItchArchiveDirectory })
             if (StoreInstallPathHelper.TryResolveStoredPath(configured, out var path))
                 roots.Add(path);
         return roots.ToArray();

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
+using Retromind.Models;
 using Retromind.Services.Stores;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
@@ -18,24 +19,44 @@ internal sealed partial class LocalArchiveStore
     internal const string ManifestName = "manifest.json";
     internal const string MarkerName = "volume";
     internal const string ProfileBindingName = ".retromind-local-archive-binding-v1";
-    private const string CommonFolder = "Spielearchiv";
-    private const string LocalFolder = "Lokal";
+    private const string CommonFolder = DownloadSettings.DefaultGameArchiveRoot;
+    private const string LocalFolder = DownloadSettings.LocalArchiveFolder;
     private readonly string _profile;
     private readonly bool _defaultLocation;
     private readonly Action? _beforeManifestPublish;
     private readonly string[] _protectedRoots;
+    private readonly DownloadSettings? _sharedSettings;
+    private readonly bool _confirmingShared;
 
     internal LocalArchiveStore(string dataRoot, string? archiveRoot = null, Action? beforeManifestPublish = null,
-        string[]? protectedRoots = null)
+        string[]? protectedRoots = null, DownloadSettings? sharedSettings = null, bool confirmingShared = false)
     {
         _profile = Path.GetFullPath(dataRoot);
-        _defaultLocation = archiveRoot == null;
+        _sharedSettings = sharedSettings?.GameArchiveRoot != null ? sharedSettings : null;
+        _confirmingShared = confirmingShared;
+        _defaultLocation = archiveRoot == null && _sharedSettings == null;
+        if (_sharedSettings != null)
+            archiveRoot = GameArchiveConfiguration.Resolve(_sharedSettings.EffectiveLocalArchiveDirectory, _profile);
         ArchiveFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(archiveRoot ?? Path.Combine(_profile, CommonFolder, LocalFolder)));
         _beforeManifestPublish = beforeManifestPublish;
         _protectedRoots = protectedRoots ?? [];
     }
 
     internal string ArchiveFolder { get; }
+
+    internal static Guid ConfirmSharedArchive(string dataRoot, DownloadSettings settings)
+    {
+        var store = new LocalArchiveStore(dataRoot, sharedSettings: settings, confirmingShared: true);
+        using var volume = store.OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: true, allowRemoval: true)!;
+        return metadata.Manifest.Archive;
+    }
+
+    internal void ValidateConnection()
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        VerifyMarker(volume);
+    }
 
     internal Task<LocalArchiveManifest?> BrowseAsync(CancellationToken ct = default) => Task.Run(() =>
     {
@@ -84,6 +105,14 @@ internal sealed partial class LocalArchiveStore
 
     private Volume? OpenVolume(bool allowMissing)
     {
+        if (_sharedSettings != null)
+        {
+            try { GameArchiveConfiguration.Validate(_sharedSettings, _profile, LocalFolder); }
+            catch (GameArchiveConfigurationException ex)
+            { throw new LocalArchiveException(ex.Connection == GameArchiveConnection.Missing ? LocalArchiveFailure.Unavailable : LocalArchiveFailure.DifferentArchive, inner: ex); }
+            if (!_confirmingShared && _sharedSettings.LocalArchiveIdentity == null)
+                throw new LocalArchiveException(LocalArchiveFailure.Unavailable);
+        }
         foreach (var existing in _protectedRoots)
         {
             if (StoreMutationSafety.Contains(existing, ArchiveFolder) || StoreMutationSafety.Contains(ArchiveFolder, existing))
@@ -93,7 +122,8 @@ internal sealed partial class LocalArchiveStore
         var profileDirectory = new DirectoryHandle(profile.Path, profile.Entry);
         try
         {
-            var expected = ReadBinding(profileDirectory);
+            var expected = _sharedSettings == null ? ReadBinding(profileDirectory) :
+                _sharedSettings.LocalArchiveIdentity is { } id ? new ArchiveBinding(id, null) : null;
             if (ReadEntryIdentity(ArchiveFolder) == null)
             {
                 if (allowMissing && expected == null && !StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(ArchiveFolder))
@@ -110,7 +140,7 @@ internal sealed partial class LocalArchiveStore
             {
                 if (expected?.Position is { } position && handle.ReadExtFileSystemBinding() != position)
                     throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
-                return new Volume(profile, profileDirectory, root, handle, expected);
+                return new Volume(profile, profileDirectory, root, handle, expected, _sharedSettings != null);
             }
             catch
             {
@@ -353,7 +383,7 @@ internal sealed partial class LocalArchiveStore
         ex is not LocalArchiveException && ex is IOException or UnauthorizedAccessException or ArgumentException;
 
     private sealed class Volume(StoreDirectoryDeletionHelper.DirectoryIdentity profile, DirectoryHandle profileDirectory,
-        StoreDirectoryDeletionHelper.DirectoryIdentity anchor, DirectoryHandle root, ArchiveBinding? expected) : IDisposable
+        StoreDirectoryDeletionHelper.DirectoryIdentity anchor, DirectoryHandle root, ArchiveBinding? expected, bool shared) : IDisposable
     {
         private readonly ulong? _mount = root.ReadUniqueMountId();
         internal DirectoryHandle Root => root;
@@ -368,7 +398,7 @@ internal sealed partial class LocalArchiveStore
                 profile.Verify();
                 anchor.Verify();
                 if (_mount != null && ReadUniqueMountId(anchor.Path) != _mount ||
-                    ReadBinding(profileDirectory) != Binding)
+                    !shared && ReadBinding(profileDirectory) != Binding)
                     throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
             }
             catch (Exception ex) when (IsFileError(ex))
@@ -381,6 +411,11 @@ internal sealed partial class LocalArchiveStore
         {
             if (Expected == id)
                 return;
+            if (shared)
+            {
+                Binding = new(id, null);
+                return;
+            }
             var temporary = ".retromind-local-bind-" + Guid.NewGuid().ToString("N");
             EntryIdentity? identity = null;
             var position = root.ReadExtFileSystemBinding();
