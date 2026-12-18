@@ -1,7 +1,11 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.IO;
+using Retromind.Helpers;
 using Retromind.Services.ArchiveRemoval;
+using Retromind.Services.LocalInstall;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Services.Downloads;
@@ -12,6 +16,58 @@ public sealed partial class DownloadManagerService
 
     // Reserve before taking the nonblocking archive lease. No queue lock over archive I/O.
     internal IDisposable? ReserveRemoval(ArchivePackageKey key) => ReserveRemoval(key, [], [], null);
+
+    internal IDisposable? ReserveRemovalPlan(ArchiveRemovalPlan plan)
+    {
+        lock (_gate)
+        {
+            if (GetRemovalUse(plan) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
+                return null;
+            _removing = plan.Key;
+            return access;
+        }
+    }
+
+    internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan)
+    {
+        lock (_gate)
+        {
+            var use = GetArchiveUse(plan.Key);
+            if (use != ArchiveUse.None) return use;
+            if (plan.Key.Provider == DownloadStore.Itch)
+            {
+                foreach (var job in _jobs.Where(job => !CanRemoveHistory(job) && job.Itch?.LocalSource != null))
+                {
+                    var source = job.Itch!.LocalSource!;
+                    if (StoreInstallPathHelper.TryResolveStoredPath(source.Path, out var path, _itchDataRoot ?? AppPaths.DataRoot) &&
+                        plan.Files.Any(file => FileSystemPathIdentity.Equals(path, Path.Combine(plan.Root, file.Name)) ||
+                            file.Current is { } stamp && stamp.Identity.Inode == source.Inode && stamp.Size == source.Length &&
+                            stamp.ChangeSeconds == source.ChangeSeconds && stamp.ChangeNanoseconds == source.ChangeNanoseconds &&
+                            stamp.WriteSeconds == source.WriteSeconds && stamp.WriteNanoseconds == source.WriteNanoseconds))
+                        return SourceUse(job);
+                }
+                return ArchiveUse.None;
+            }
+            if (plan.Key.Provider != DownloadStore.Local) return use;
+            var files = plan.Files.Select(file => Path.Combine(plan.Root, file.Name)).ToArray();
+            foreach (var job in _jobs.Where(job => !CanRemoveHistory(job) && job.LocalArchive?.External != null))
+            {
+                var external = job.LocalArchive!.External!;
+                if (external.Identities?.Any(identity => plan.Files.Any(file => file.Current is { } actual &&
+                    ArchiveFileEvidence.SameEntry(identity, actual.Identity, ArchiveBinding.Remounted))) == true)
+                    return SourceUse(job);
+                if (!StoreInstallPathHelper.TryResolveStoredPath(external.Entry, out var entry, _itchDataRoot ?? AppPaths.DataRoot))
+                    continue;
+                var directory = Path.GetDirectoryName(entry)!;
+                if (files.Any(path => FileSystemPathIdentity.Equals(path, entry)) ||
+                    job.Platform == "windows" && InstallerPartNames.MatchCompanions(Path.GetFileName(entry), files
+                        .Where(path => FileSystemPathIdentity.Equals(directory, Path.GetDirectoryName(path)))
+                        .Select(Path.GetFileName).OfType<string>().ToArray()).Length != 0)
+                    return SourceUse(job);
+            }
+            return ArchiveUse.None;
+        }
+    }
 
     // A transfer acknowledged under the archive lease no longer needs the source.
     // The durable receipt already carries its completion, even before the queue is saved.
@@ -75,17 +131,16 @@ public sealed partial class DownloadManagerService
                 }
                 if (job.LocalArchive?.Source?.Key is { } local && local.Archive.ToString("N") == key.Archive &&
                     local.Product.ToString("N") == key.Product && local.Package.ToString("N") == key.Package)
-                    return ArchiveUse.Installation;
+                    return SourceUse(job);
                 if (job.Itch?.ArchivedSource is { } source && source.Target.Id.ToString("N") == key.Archive &&
-                    source.Generation.ToString("N") == key.Package) return ArchiveUse.Installation;
+                    source.Generation.ToString("N") == key.Package) return SourceUse(job);
                 if (job.Itch?.Archive is { } order && order.Target.Id.ToString("N") == key.Archive &&
-                    job.StoreGameId == key.Product) return ArchiveUse.Download;
+                    job.Id.ToString("N") == key.Package) return ArchiveUse.Download;
             }
             // A transfer can still publish new sources before its final job is known.
             if (key.Provider == DownloadStore.Gog && _active is { Job.Store: DownloadStore.Gog, Installing: false })
                 return ArchiveUse.ActiveTransfer;
-            if (key.Provider == DownloadStore.Gog && (_active?.Installing == true ||
-                _exclusiveInstallAccess && _removing == null))
+            if (_active?.Installing == true || _exclusiveInstallAccess && _removing == null)
                 return ArchiveUse.Reserved;
             return ArchiveUse.None;
         }
@@ -127,6 +182,15 @@ public sealed partial class DownloadManagerService
             (job.PublishedArchiveGeneration == key.Package || job.InstalledArchiveGeneration == key.Package ||
              job.PreparedOriginals?.Generation == key.Package || job.ArchiveDownload?.Generations.Contains(key.Package) == true);
     }
+
+    private static ArchiveUse SourceUse(DownloadJob job) => job.State switch
+    {
+        DownloadState.Paused => ArchiveUse.Paused,
+        DownloadState.RepairRequired when job.Reason == DownloadReason.SavePending => ArchiveUse.SavePending,
+        DownloadState.RepairRequired or DownloadState.Failed => ArchiveUse.Recovery,
+        DownloadState.InstallationPending => ArchiveUse.PendingInstallation,
+        _ => ArchiveUse.Installation
+    };
 
     private static bool UsesPreparedSource(DownloadJob job, string archive, string? directory = null, string? generation = null) =>
         job.KeepsPreparedGogSources && job.GogPlan!.Components.Any(component =>

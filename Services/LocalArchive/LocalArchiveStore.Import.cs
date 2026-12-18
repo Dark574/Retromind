@@ -14,7 +14,7 @@ using static Retromind.Services.LocalArchive.LocalArchiveManifest;
 
 namespace Retromind.Services.LocalArchive;
 
-internal sealed record LocalArchiveSelectionFile(string Path, FileStamp Stamp);
+internal sealed record LocalArchiveSelectionFile(string Path, FileStamp Stamp, EntryIdentity? Parent = null);
 internal sealed record LocalArchivePartCandidate(LocalArchiveSelectionFile File, bool Suggested);
 internal sealed record LocalArchiveSelection(LocalArchiveSelectionFile Entry, LocalInstallPlatform Platform,
     LocalArchivePartCandidate[] Candidates, bool LargeFolder);
@@ -97,6 +97,7 @@ internal sealed partial class LocalArchiveStore
             throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage, entry.Path);
 
         var newFiles = new List<LocalArchiveFile>();
+        var refreshedFiles = new Dictionary<string, LocalArchiveFile>(StringComparer.Ordinal);
         long total = 0;
         foreach (var file in selected)
         {
@@ -128,8 +129,12 @@ internal sealed partial class LocalArchiveStore
                     if (previous != null && previous.Sha256 != digest)
                         throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
                     if (previous == null)
-                        newFiles.Add(new(file.Path, file.Stamp.Size, digest, observation));
+                        newFiles.Add(new(file.Path, file.Stamp.Size, digest, observation,
+                            RecordedStamp: file.Stamp, ParentIdentity: file.Parent));
                 }
+                if (previous != null && (previous.RecordedStamp != file.Stamp || previous.ParentIdentity != file.Parent))
+                    refreshedFiles[file.Path] = previous with { Observation = observation, RecordedStamp = file.Stamp,
+                        ParentIdentity = file.Parent, Damaged = false };
                 processed += file.Stamp.Size;
                 progress?.Report(new(processed, total, file.Path));
             }
@@ -154,7 +159,7 @@ internal sealed partial class LocalArchiveStore
         archive.Save(archive.Manifest with
         {
             Products = product == null ? [.. products, updated] : products.Select(value => value.Id == updated.Id ? updated : value).ToArray(),
-            Files = [.. archive.Manifest.Files, .. newFiles]
+            Files = [.. archive.Manifest.Files.Select(file => refreshedFiles.GetValueOrDefault(file.Path, file)), .. newFiles]
         }, () =>
         {
             _beforeManifestPublish?.Invoke();
@@ -215,7 +220,7 @@ internal sealed partial class LocalArchiveStore
         try
         {
             using var parent = OpenParent(volume, path, out var name);
-            return parent.ObserveFile(name) is { } stamp ? new(path, stamp)
+            return parent.ObserveFile(name) is { } stamp ? new(path, stamp, parent.Identity)
                 : throw new LocalArchiveException(LocalArchiveFailure.MissingFile, path);
         }
         catch (Exception ex) when (IsFileError(ex))
@@ -266,7 +271,8 @@ internal sealed partial class LocalArchiveStore
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
-            if (Observe(volume, file.Path).Stamp != file.Stamp)
+            var current = Observe(volume, file.Path);
+            if (current.Stamp != file.Stamp || file.Parent != null && current.Parent != file.Parent)
                 throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
         }
     }

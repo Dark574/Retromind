@@ -84,6 +84,7 @@ public sealed partial class GogArchiveInventoryViewModel
             SelectedLocalPackage = SelectedLocalPackages.FirstOrDefault(package => package.Key == selected) ??
                 SelectedLocalPackages.FirstOrDefault();
             RefreshLocalCommands();
+            PrepareRemoval();
         }
     }
 
@@ -137,7 +138,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool GameArchiveEmpty => _archiveOverviewLoaded && !_itchLoading && !_localLoading && GameArchiveRows.Count == 0;
     private bool CanActOnItchPackage => _itchConnected && !IsTargetLocked &&
         SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Itch, Historical: false } &&
-        SelectedItchPackage is { Entry.Available: true };
+        SelectedItchPackage is { Entry.Available: true } selected && selected.Entry.Catalog?.Manifest.Removal == null;
 
     public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
@@ -161,7 +162,17 @@ public sealed partial class GogArchiveInventoryViewModel
         DownloadItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Download), CanManageItch);
         ImportItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Import), CanManageItch);
         ConfigureItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Configure), () => itchio != null && !IsTargetLocked);
-        InstallItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Install), () => itchio != null && CanActOnItchPackage);
+        InstallItchArchive = new AsyncRelayCommand(async () =>
+        {
+            var selected = SelectedItchPackage;
+            IsPackageBusy = true;
+            try
+            {
+                await RemovalReady;
+                if (!_disposed && ReferenceEquals(selected, SelectedItchPackage)) await RunItch(ArchiveAction.Install);
+            }
+            finally { IsPackageBusy = false; }
+        }, () => itchio != null && CanActOnItchPackage);
         OpenItchArchiveFolder = new AsyncRelayCommand(async ct =>
         {
             if (store == null || _openFolder == null || SelectedItchPackage is not { } package)
@@ -243,7 +254,9 @@ public sealed partial class GogArchiveInventoryViewModel
             var packages = await Task.Run(() => store.List(settings, gameId, load.Token)
                 .Select(entry => new ItchArchivePackageRow(entry)).ToArray(), load.Token);
             if (!Current()) return;
+            var catalog = packages.FirstOrDefault()?.Entry.Catalog;
             _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.Receipt.GameId != gameId)
+                .Select(package => catalog == null ? package : new ItchArchivePackageRow(package.Entry with { Catalog = catalog }))
                 .Concat(packages).ToArray();
             _itchStatus = target.Path ?? "";
             _itchConnected = true;
@@ -297,6 +310,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ReloadGameArchive?.NotifyCanExecuteChanged();
         CheckGameArchive?.NotifyCanExecuteChanged();
         ReviewGogCleanup?.NotifyCanExecuteChanged();
+        if (ShowItchDetails) PrepareRemoval();
     }
 
     private int ItchArchiveProducts => _itchPackages.Select(package => package.Key.Product).Distinct().Count();

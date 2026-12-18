@@ -232,6 +232,8 @@
                         </Grid>
                         <TextBlock Text="{Binding CleanupNotice}" TextWrapping="Wrap"
                                    IsVisible="{Binding CleanupNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <TextBlock Text="{Binding ExternalRemovalFeedback}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                   IsVisible="{Binding ExternalRemovalFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                     </StackPanel>
                     <Grid Grid.Row="1" ColumnDefinitions="11.8*,8.2*" ColumnSpacing="12">
@@ -551,8 +553,12 @@
                                 </Grid>
                                 <WrapPanel ItemSpacing="6" LineSpacing="4">
                                     <Button Classes="accent" Content="{x:Static p:GameArchiveStrings.InstallItch}" Command="{Binding InstallItchArchive}" />
+                                    <Button x:Name="RemoveItchArchivePackageButton" Content="{Binding RemovalLabel}" Command="{Binding RemoveReviewedInstaller}"
+                                            IsVisible="{Binding ShowsInstallerRemoval}" AutomationProperties.HelpText="{Binding RemovalHint}" />
                                     <Button Content="{x:Static p:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenItchArchiveFolder}" />
                                 </WrapPanel>
+                                <TextBlock Classes="archiveAttention" Text="{Binding RemovalHint}" TextWrapping="Wrap"
+                                           IsVisible="{Binding RemovalHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 <TextBlock FontWeight="SemiBold" Text="{x:Static p:GameArchiveStrings.Packages}" />
                                 <ListBox ItemsSource="{Binding SelectedItchPackages}" SelectedItem="{Binding SelectedItchPackage}" MaxHeight="180"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -618,8 +624,12 @@
                                             IsVisible="{Binding ShowLocalAdditional}" Classes="accent" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.Edit}" Command="{Binding EditLocalPackage}" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.Verify}" Command="{Binding VerifyLocalPackage}" />
+                                    <Button x:Name="RemoveLocalArchivePackageButton" Content="{Binding RemovalLabel}" Command="{Binding RemoveReviewedInstaller}"
+                                            IsVisible="{Binding ShowsInstallerRemoval}" AutomationProperties.HelpText="{Binding RemovalHint}" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.OpenFolder}" Command="{Binding OpenLocalPackageFolder}" />
                                 </WrapPanel>
+                                <TextBlock Classes="archiveAttention" Text="{Binding RemovalHint}" TextWrapping="Wrap"
+                                           IsVisible="{Binding RemovalHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 <TextBlock Text="{Binding LocalCheckText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                            IsVisible="{Binding LocalCheckText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 <StackPanel IsVisible="{Binding VerifyLocalPackage.IsRunning}" Spacing="4">

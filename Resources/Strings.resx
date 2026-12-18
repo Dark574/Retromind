@@ -5333,6 +5333,21 @@ Destination
   <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer exit code {0}. The game may already have changed.</value></data>
   <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer exited successfully. Check the result in the game.</value></data>
   <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer exited successfully. The previous start file is missing.</value></data>
+  <data name="GogArchive.Delete.LocalIdentity" xml:space="preserve">
+    <value>The file identity is unconfirmed. Verify the selected installer again before deleting it.</value>
+  </data>
+  <data name="GogArchive.Delete.ItchIdentity" xml:space="preserve">
+    <value>The saved local file identity is unconfirmed. Use the archive import and assignment action to confirm this package again.</value>
+  </data>
+  <data name="GogArchive.Delete.ItchAction" xml:space="preserve">
+    <value>Delete package…</value>
+  </data>
+  <data name="GogArchive.Delete.ItchTitle" xml:space="preserve">
+    <value>Permanently delete package?</value>
+  </data>
+  <data name="GogArchive.Delete.ItchWarning" xml:space="preserve">
+    <value>The selected archive package will be permanently deleted. Any existing game installation will remain unaffected.</value>
+  </data>
   <data name="GogArchive.Delete.Title" xml:space="preserve">
     <value>Permanently delete installer?</value>
   </data>

@@ -178,7 +178,7 @@ public partial class MainWindowViewModel
         // Installer arguments are explicitly entered in this dialog. Never persist recognizable credentials.
         if (LaunchSecretRedactor.RedactArguments(request.Arguments) != request.Arguments)
             throw new IOException(Get("AdditionalArguments", "Remove credentials from the installer arguments."));
-        var external = file == null ? null : new LocalAdditionalSource(StorePath(file.Source.Path), file.Revision);
+        var external = file == null ? null : new LocalAdditionalSource(StorePath(file.Source.Path), file.Revision, file.Identities);
         var plan = new LocalArchiveInstallPlan(2, source?.Package, context.Item.Title.Trim(), source?.Version, context.Node.Id,
             StorePath(context.Directory.Path), StorePath(context.Directory.Path), ArchiveTargetIdentity(context.Directory),
             true, context.Binding, request.Runner, request.Prefix, request.ExpectedWindowsTarget,

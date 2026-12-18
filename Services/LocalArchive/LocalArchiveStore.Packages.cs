@@ -8,12 +8,13 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Services.LocalInstall;
+using static Retromind.Helpers.LinuxFileSystemHelper;
 using static Retromind.Services.LocalArchive.LocalArchiveManifest;
 
 namespace Retromind.Services.LocalArchive;
 
 internal enum LocalArchiveFileState { Pending, Missing, Unavailable, Stale, Changed, Confirmed }
-internal sealed record LocalArchiveCatalog(LocalArchiveManifest Manifest, LocalArchiveIndex Index);
+internal sealed record LocalArchiveCatalog(LocalArchiveManifest Manifest, LocalArchiveIndex Index, FileStamp? Stamp = null);
 internal sealed record LocalArchivePackageKey(Guid Archive, Guid Product, Guid Package);
 internal sealed record LocalArchivePackageRef(LocalArchivePackageKey Key, string Revision);
 internal sealed record LocalArchivePackageEdit(LocalArchivePackageKey Key, LocalArchiveProduct OriginalProduct,
@@ -28,7 +29,7 @@ internal sealed partial class LocalArchiveStore
     internal Task<LocalArchiveCatalog?> CatalogAsync(CancellationToken ct = default) => Task.Run(() =>
     {
         using var volume = OpenVolume(allowMissing: true);
-        using var metadata = volume == null ? null : OpenMetadata(volume, write: false);
+        using var metadata = volume == null ? null : OpenMetadata(volume, write: false, allowRemoval: true);
         return metadata?.Catalog;
     }, ct);
 
@@ -103,8 +104,8 @@ internal sealed partial class LocalArchiveStore
         }
         var result = metadata.Manifest with { Products = products };
         var index = result.Index();
-        metadata.Save(result, ct.ThrowIfCancellationRequested);
-        return new LocalArchiveEditResult(new(result, index), destination.Id);
+        metadata.Save(result, ct.ThrowIfCancellationRequested, index);
+        return new LocalArchiveEditResult(metadata.Catalog, destination.Id);
     }, ct);
 
     internal Task<LocalArchiveVerification> VerifyAsync(LocalArchivePackageKey key, IProgress<LocalArchiveProgress>? progress,
@@ -146,15 +147,17 @@ internal sealed partial class LocalArchiveStore
                 {
                     Observation = matched ? FileObservation(medium, observed.Stamp) : null,
                     CheckedAt = DateTimeOffset.UtcNow,
-                    Damaged = !matched
+                    Damaged = !matched,
+                    RecordedStamp = matched ? observed.Stamp : reference.RecordedStamp,
+                    ParentIdentity = matched ? observed.Parent : reference.ParentIdentity
                 };
             }
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
         var result = metadata.Manifest with { Files = metadata.Manifest.Files.Select(file => updates.GetValueOrDefault(file.Path, file)).ToArray() };
         var index = result.Index();
-        metadata.Save(result, () => VerifyFiles(volume, [..inspected], ct));
-        return new LocalArchiveVerification(new(result, index), new(results), opened, bytes);
+        metadata.Save(result, () => VerifyFiles(volume, [..inspected], ct), index);
+        return new LocalArchiveVerification(metadata.Catalog, new(results), opened, bytes);
     }, ct);
 
     internal Task<T> PrepareInstallAsync<T>(LocalArchivePackageKey key, Func<LocalArchiveInstallSource, T> use,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -6,6 +7,8 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
+using Retromind.Services.ArchiveRemoval;
+using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.Stores.Itch;
 
@@ -16,6 +19,8 @@ internal sealed partial class ItchArchiveStore
     internal sealed record Entry(ItchArchiveTarget Target, ItchArchiveReceipt Receipt, bool Available)
     {
         internal Availability Local { get; init; } = Available ? Availability.Available : Availability.Unassessable;
+        internal RemovalCatalog? Catalog { get; init; }
+        internal bool RemovalPending => Catalog?.Manifest.Removal?.Selection.Key.Package == Receipt.Generation.ToString("N");
         internal ItchArchivedSource Source => new(Target, Receipt.Generation, Receipt.Sha256, Receipt.Origin);
 
         internal ItchPackageSelection Selection => new(0, Guid.Empty,
@@ -28,14 +33,19 @@ internal sealed partial class ItchArchiveStore
     internal Entry[] List(DownloadSettings settings, long? gameId = null, CancellationToken ct = default)
     {
         var (directory, target) = ReadTarget(settings);
-        return ReadManifest(directory, target.Id, initialize: false).Packages
+        using var root = new DirectoryHandle(directory.Path, directory.Entry);
+        var stamp = root.ObserveFile(ManifestName);
+        var manifest = ReadManifest(directory, target.Id, initialize: false, allowRemoval: true);
+        if (root.ObserveFile(ManifestName) != stamp) throw new ItchException(ItchFailure.ArchiveChanged);
+        var catalog = stamp is { } known ? MakeRemovalCatalog(manifest, known) : null;
+        return manifest.Packages
             .Where(receipt => gameId == null || receipt.GameId == gameId)
             .OrderByDescending(receipt => receipt.ArchivedAt)
             .Select(receipt =>
             {
                 ct.ThrowIfCancellationRequested();
                 var local = ObserveAvailability(directory, receipt);
-                return new Entry(target, receipt, local == Availability.Available) { Local = local };
+                return new Entry(target, receipt, local == Availability.Available) { Local = local, Catalog = catalog };
             }).ToArray();
     }
 
@@ -57,13 +67,19 @@ internal sealed partial class ItchArchiveStore
             receipt.Platform != platform || receipt.Sha256 != source.Sha256 || receipt.Origin != source.Origin)
             throw new ItchException(ItchFailure.ArchiveChanged);
 
-        var located = Locate(root, receipt);
-        return (ItchPackageFile.Open(located.Directory, Path.GetFileName(receipt.PackagePath), manual: true, verifyArchive: () =>
+        var lease = ReaderLease(root, exclusive: false);
+        try
         {
-            VerifyRoot(root, source.Target, settings);
-            if (!ReadManifest(root, source.Target.Id, initialize: false).Packages.Contains(receipt))
-                throw new ItchException(ItchFailure.ArchiveChanged);
-        }), receipt.Package);
+            var located = Locate(root, receipt);
+            var input = ItchPackageFile.Open(located.Directory, Path.GetFileName(receipt.PackagePath), manual: true, verifyArchive: () =>
+            {
+                VerifyRoot(root, source.Target, settings);
+                if (!ReadManifest(root, source.Target.Id, initialize: false).Packages.Contains(receipt))
+                    throw new ItchException(ItchFailure.ArchiveChanged);
+            }, archiveLease: lease);
+            return (input, receipt.Package);
+        }
+        catch { lease.Dispose(); throw; }
     }
 
     private async Task<Published?> AdoptOrFindDuplicateAsync(StoreDirectoryDeletionHelper.DirectoryIdentity root, DownloadJob job,
@@ -80,9 +96,10 @@ internal sealed partial class ItchArchiveStore
         if (duplicates.FirstOrDefault() is { } duplicate)
         {
             var found = Locate(root, duplicate);
-            await VerifyPackageAsync(found.Directory, duplicate, ct).ConfigureAwait(false);
+            var verified = await VerifyPackageAsync(found.Directory, duplicate, ct).ConfigureAwait(false);
             input.Verify();
             VerifyRoot(root, order.Target, settings);
+            Register(root, order, manifest, duplicate, settings, new(verified, found.Directory.Entry));
             return found;
         }
 
@@ -95,7 +112,7 @@ internal sealed partial class ItchArchiveStore
         var located = Locate(root, adopted);
         input.Verify();
         ct.ThrowIfCancellationRequested();
-        Register(root, order, manifest, adopted, settings);
+        Register(root, order, manifest, adopted, settings, new(input.Stamp, located.Directory.Entry));
         return located;
     }
 

@@ -9,6 +9,8 @@ using Retromind.Resources;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
+using Retromind.Services.LocalArchive;
 using static Retromind.Services.ArchiveRemoval.ArchiveRemovalBlock;
 
 namespace Retromind.ViewModels;
@@ -22,24 +24,40 @@ public sealed partial class GogArchiveInventoryViewModel
     private CancellationTokenSource? _planning;
     private ArchiveRemovalPlan? _removal;
     private bool _planningFailed;
-    private (GogArchiveCleanupPreview? Preview, OverviewGenerationRow? Row) _planningFor;
+    private (object? Catalog, object? Row) _planningFor;
     internal Task RemovalReady { get; private set; } = Task.CompletedTask;
 
-    public bool ShowsInstallerRemoval => SelectedOverviewGeneration?.Receipt is { IsFullyRemoved: false };
-    public string RemovalLabel => _removal?.MetadataOnly == true ? DeleteText("Finish") :
-        _removal?.Operation != null ? DeleteText("Resume") : GogArchiveStrings.CleanupManualRemove;
+    private (object? Catalog, object? Row) RemovalSelection => SelectedGameArchiveRow?.Key.Source switch
+    {
+        GameArchiveSource.Local => (_localCatalog, SelectedLocalPackage),
+        GameArchiveSource.Itch => (SelectedItchPackage?.Entry.Catalog, SelectedItchPackage),
+        _ => (_cleanupPreview, SelectedOverviewGeneration)
+    };
+
+    private bool ExternalRemoval => ShowLocalDetails || ShowItchDetails;
+    private bool CanEditSelectedRemoval => !ExternalRemoval ? CanEditCleanup() : !_disposed && IsArchiveHome && !IsTargetLocked &&
+        (ShowLocalDetails ? _localConnected && !_localLoading && !_localBusy : _itchConnected && !_itchLoading);
+
+    public bool ShowsInstallerRemoval => ExternalRemoval ? RemovalSelection.Row != null :
+        SelectedOverviewGeneration?.Receipt is { IsFullyRemoved: false };
+    public string RemovalLabel => _removal?.CanReturn == true && ExternalRemoval ? DeleteText("Return") :
+        _removal?.MetadataOnly == true ? DeleteText("Finish") : _removal?.Operation != null ? DeleteText("Resume") :
+        ShowItchDetails ? DeleteText("ItchAction") : GogArchiveStrings.CleanupManualRemove;
 
     public string RemovalHint => !ShowsInstallerRemoval || IsTargetLocked ? "" :
         _removalQueue == null ? DeleteText("Queue") : _planningFailed ? DeleteText("Changed") : _removal == null ? DeleteText("Preparing") :
         _removal.Block == InUse ? DescribeUse(_removal, _removal.Use) :
         _removal.Block == PendingPublication ? DescribeUse(_removal, ArchiveUse.Completion) :
+        _removal.Block == UnprovenIdentity && ExternalRemoval ? DeleteText(ShowLocalDetails ? "LocalIdentity" : "ItchIdentity") :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
             ? Format("Delete.Uncertain", "Check {0} and {1}.", journal.Receipt.SourceDirectory, journal.Progress.Folder)
-            : RemovalReason(_removal.Block);
+            : _removal.Block == Uncertain && ExternalRemoval && _removal.Operation is { } operation
+                ? Format("Delete.Uncertain", "Check {0} and {1}.", _removal.Root, Services.ArchiveRemoval.RemovalProgress.WorkspaceName(operation))
+                : RemovalReason(_removal.Block);
 
-    private bool CanDeleteInstaller() => ShowsInstallerRemoval && CanEditCleanup() && _removalQueue != null &&
-        _removal is { CanPlan: true } plan && plan.Key.Package == SelectedOverviewGeneration?.Key &&
-        _planningFor == (_cleanupPreview, SelectedOverviewGeneration);
+    private bool CanDeleteInstaller() => ShowsInstallerRemoval && CanEditSelectedRemoval && _removalQueue != null &&
+        _removal is { } plan && (plan.CanPlan || ExternalRemoval && plan.CanReturn) &&
+        _planningFor == RemovalSelection;
 
     private void ResetRemoval()
     {
@@ -54,7 +72,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RemovalUsageChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || IsTargetLocked || _removal == null || _removalQueue == null) return;
-        if (_removalQueue.GetArchiveUse(_removal.Key) != _removal.Use || _removal.Block == ArchiveBusy)
+        if (_removalQueue.GetRemovalUse(_removal) != _removal.Use || _removal.Block == ArchiveBusy)
         {
             ResetRemoval();
             PrepareRemoval();
@@ -64,17 +82,30 @@ public sealed partial class GogArchiveInventoryViewModel
     private void PrepareRemoval()
     {
         if (_disposed) return;
-        if (!IsTargetLocked && _planningFor == (_cleanupPreview, SelectedOverviewGeneration) && _planning != null) return;
+        var selection = RemovalSelection;
+        if (!IsTargetLocked && _planningFor == selection && _planning != null) return;
         ResetRemoval();
-        if (CanEditCleanup() && ShowsInstallerRemoval && _removalQueue is { } manager &&
-            _removalIndex is { } index && SelectedOverviewGeneration?.Receipt is { } receipt &&
-            ConfirmedSelectionFor(Root) is { } settings)
+        if (CanEditSelectedRemoval && ShowsInstallerRemoval && _removalQueue is { } manager)
         {
-            _planningFor = (_cleanupPreview, SelectedOverviewGeneration);
-            _planning = new();
-            // A cancelled selection can still hold its short archive lease while
-            // the worker unwinds. Keep the task chain until every probe has ended.
-            RemovalReady = ObserveAsync(RemovalReady, _planning.Token);
+            Func<CancellationToken, Task<ArchiveRemovalPlan>>? prepare = null;
+            var settings = _settings();
+            if (ShowLocalDetails && _localStore is { } local && _localCatalog is { } catalog && SelectedLocalPackage is { } row)
+            {
+                var store = local();
+                prepare = ct => store.PrepareRemovalAsync(catalog, row.Key, manager, ct);
+            }
+            else if (ShowItchDetails && _itchArchiveStore is { } itch && SelectedItchPackage is { } package)
+                prepare = ct => itch.PrepareRemovalAsync(settings, package.Entry, manager, ct);
+            else if (!ExternalRemoval && _removalIndex is { } index && SelectedOverviewGeneration?.Receipt is { } receipt &&
+                ConfirmedSelectionFor(Root) is { } gogSettings)
+                prepare = async ct => await (await index).PrepareAsync(gogSettings, receipt.Assignment.ProductId,
+                    receipt.GenerationId, manager.GetArchiveUse, ct);
+            if (prepare != null)
+            {
+                _planningFor = selection;
+                _planning = new();
+                RemovalReady = ObserveAsync(RemovalReady, _planning.Token);
+            }
 
             async Task ObserveAsync(Task previous, CancellationToken ct)
             {
@@ -82,12 +113,10 @@ public sealed partial class GogArchiveInventoryViewModel
                 {
                     await previous;
                     ct.ThrowIfCancellationRequested();
-                    var service = await index;
                     for (var attempt = 0; ; attempt++)
                     {
-                        var plan = await service.PrepareAsync(settings, receipt.Assignment.ProductId,
-                            receipt.GenerationId, manager.GetArchiveUse, ct);
-                        if (_disposed || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(Root)) return;
+                        var plan = await prepare!(ct);
+                        if (_disposed || ct.IsCancellationRequested || selection != RemovalSelection || settings != _settings()) return;
                         if (plan.Block == ArchiveBusy && attempt < 2)
                         {
                             await Task.Delay(80, ct);
@@ -99,7 +128,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.IO.IOException)
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.IO.IOException or ItchException)
                 {
                     if (_disposed || ct.IsCancellationRequested) return;
                     _planningFailed = true;
@@ -125,6 +154,11 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private async Task RunRemovalAsync(CancellationToken ct, bool returning)
     {
+        if (ExternalRemoval)
+        {
+            await RunExternalRemovalAsync(ct);
+            return;
+        }
         if (!(returning ? CanEditCleanup() && _removal?.CanReturn == true : CanDeleteInstaller()) || _removal is not { } plan || _removalQueue is not { } queue ||
             _removalIndex is not { } index || ConfirmedSelectionFor(Root) is not { } settings ||
             SelectedOverviewGeneration is not { } row || _cleanupPreview is not { } preview) return;
@@ -165,6 +199,79 @@ public sealed partial class GogArchiveInventoryViewModel
             ReferenceEquals(row, SelectedOverviewGeneration) && settings == ConfirmedSelectionFor(Root);
     }
 
+    private async Task RunExternalRemovalAsync(CancellationToken ct)
+    {
+        if (!CanDeleteInstaller() || _removal is not { } plan || _removalQueue is not { } queue) return;
+        var selection = RemovalSelection;
+        var provider = SelectedGameArchiveRow!.Key;
+        var settings = _settings();
+        var retry = false;
+        var local = ShowLocalDetails;
+        IsPackageBusy = true;
+        try
+        {
+            if (plan.CanReturn)
+            {
+                if (!await _confirmDeletion(new(DeleteText("Return"), DeleteText("ReturnWarning"), DeleteText("Files"),
+                    [.. plan.Files.Where(file => file.Exclusive).Select(file => file.Name)], DeleteText("ReturnConfirm")))) return;
+            }
+            else if (!plan.MetadataOnly && !await _confirmDeletion(DescribeRemoval(plan, null))) return;
+            if (!Current() || ct.IsCancellationRequested) return;
+            RemovalProgress = DeleteText(plan.CanReturn ? "Return" : "Working");
+            ArchiveRemovalBlock result;
+            if (local && selection is (LocalArchiveCatalog catalog, LocalArchivePackageRow row) && _localStore is { } store)
+            {
+                var removal = await store().RemoveAsync(catalog, row.Key, plan, queue, Current);
+                result = removal.Block;
+                if (removal.Catalog is { } updated && !_disposed)
+                {
+                    _localCatalog = updated;
+                    if (_localStock != null)
+                        _localStock = new(_localStock.Files.Where(pair => updated.Index.Files.ContainsKey(pair.Key)).ToDictionary(StringComparer.Ordinal));
+                    UpdateLocalProducts(row.Key.Product);
+                    RebuildGameArchiveRows(provider);
+                }
+                else retry = true;
+            }
+            else if (!local && selection.Row is ItchArchivePackageRow package && _itchArchiveStore is { } itch)
+            {
+                var removal = await itch.RemoveAsync(settings, package.Entry, plan, queue, Current);
+                result = removal.Block;
+                if (removal.Catalog is { } updated && !_disposed)
+                {
+                    var ids = updated.Manifest.Packages.Select(receipt => receipt.Generation).ToHashSet();
+                    _itchPackages = _itchPackages.Where(row => ids.Contains(row.Entry.Receipt.Generation)).Select(row =>
+                        new ItchArchivePackageRow(row.Entry with { Catalog = updated })).ToArray();
+                    OnPropertyChanged(nameof(ArchiveSummary));
+                    OnPropertyChanged(nameof(ArchiveTotals));
+                    RebuildGameArchiveRows(provider);
+                }
+                else retry = true;
+            }
+            else return;
+            _externalRemovalFeedback = result == None ? Format("Delete.Success", "Removed {0} · {1}.", plan.Title,
+                plan.Version ?? GameArchiveStrings.Get("Unknown", "Unknown")) : result == InUse
+                    ? DescribeUse(plan, queue.GetRemovalUse(plan)) : result == Uncertain && plan.CanReturn
+                        ? DeleteText("Returned") : RemovalReason(result);
+            OnPropertyChanged(nameof(ExternalRemovalFeedback));
+        }
+        finally
+        {
+            RemovalProgress = string.Empty;
+            IsPackageBusy = false;
+            if (retry && !_disposed)
+            {
+                if (local) await LoadLocalArchiveAsync();
+                else await RefreshItchArchiveAsync();
+            }
+        }
+
+        bool Current() => !_disposed && selection == RemovalSelection && settings == _settings();
+    }
+
+    private string? _externalRemovalFeedback;
+    public string? ExternalRemovalFeedback => _externalRemovalFeedback;
+
     private static string DeleteText(string key) => GogArchiveStrings.Get("Delete." + key, key);
 
     private static string DescribeUse(ArchiveRemovalPlan plan, ArchiveUse use) => use switch
@@ -188,11 +295,11 @@ public sealed partial class GogArchiveInventoryViewModel
         _ => DeleteText("Identity")
     };
 
-    internal static RemovalPrompt DescribeRemoval(ArchiveRemovalPlan plan, GogArchiveOverview overview)
+    internal static RemovalPrompt DescribeRemoval(ArchiveRemovalPlan plan, GogArchiveOverview? overview)
     {
         var count = plan.Files.Count(f => f.Exclusive);
         var shared = plan.Files.Count(f => f.Shared && f.Current != null);
-        var last = !overview.Receipts.Any(r => !r.IsFullyRemoved && r.Assignment.ProductId == plan.Key.Product &&
+        var last = overview != null && !overview.Receipts.Any(r => !r.IsFullyRemoved && r.Assignment.ProductId == plan.Key.Product &&
             r.GenerationId != plan.Key.Package && r.Language == plan.Language &&
             GogInstallerArchive.GetPlatformName(r.Platform) == plan.Platform);
         var platform = plan.Platform == "windows" ? "Windows" : "Linux";
@@ -201,12 +308,13 @@ public sealed partial class GogArchiveInventoryViewModel
         var lines = new List<string>
         {
             plan.Title,
-            (string.IsNullOrWhiteSpace(plan.Version) ? plan.Files.Single(f => f.EntryPoint).Name :
-                Format("Delete.Version", "Version {0}", plan.Version)) + " · " + variant,
+            (plan.PackageType == null ? "" : LocalArchiveStrings.Get(plan.PackageType) + " · ") +
+                (string.IsNullOrWhiteSpace(plan.Version) ? plan.Files.Single(f => f.EntryPoint).Name :
+                    Format("Delete.Version", "Version {0}", plan.Version)) + " · " + variant,
             "",
             Format(count == 1 ? "Delete.Single" : "Delete.Count", "{0} files · {1}", count, Size(plan.ExpectedBytes)),
             "",
-            DeleteText(count == 0 ? "EntryOnly" : "Warning")
+            DeleteText(count == 0 ? "EntryOnly" : plan.Key.Provider == DownloadStore.Itch ? "ItchWarning" : "Warning")
         };
         if (last) lines.Add(DeleteText(plan.Language == null ? "LastUnknown" : "Last"));
         if (shared > 0) lines.Add(Format(shared == 1 ? "Delete.OneShared" : "Delete.Shared", "{0} shared", shared));
@@ -215,7 +323,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (plan.Files.Count(f => f.Current == null) > plan.Removed) lines.Add(DeleteText("Absent"));
         var files = plan.Files.Select(f => f.Name + " · " + (f.Current is not { } stamp ? DeleteText("NotPresent") :
             Size(stamp.Size) + " · " + DeleteText(f.Shared ? "Keep" : f.State == ArchiveFileState.Changed ? "ChangedFile" : "Remove"))).ToArray();
-        return new(DeleteText(count == 0 ? "EntryTitle" : "Title"), string.Join(Environment.NewLine, lines),
+        return new(DeleteText(count == 0 ? "EntryTitle" : plan.Key.Provider == DownloadStore.Itch ? "ItchTitle" : "Title"), string.Join(Environment.NewLine, lines),
             DeleteText("Files"), files, DeleteText(count == 0 ? "EntryConfirm" : "Confirm"));
 
         static string Size(long bytes)

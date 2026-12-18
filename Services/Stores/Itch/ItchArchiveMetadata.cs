@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
 using Retromind.Helpers;
+using Retromind.Services.ArchiveRemoval;
+using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.Stores.Itch;
 
@@ -65,7 +68,11 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long GameId, string T
             : null, Evidence);
 }
 
-internal sealed record ItchArchiveManifest(int Version, Guid Archive, ItchArchiveReceipt[] Packages);
+internal sealed record ItchArchiveFileBinding(FileStamp Stamp, EntryIdentity Parent);
+
+internal sealed record ItchArchiveManifest(int Version, Guid Archive, ItchArchiveReceipt[] Packages,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveFileBinding>? FileBindings = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchiveManifestRemoval? Removal = null);
 
 internal static class ItchArchiveMetadata
 {

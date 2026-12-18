@@ -62,7 +62,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand? OpenLocalPackageFolder { get; private set; }
     public IRelayCommand? CancelLocalVerification { get; private set; }
     private bool CanActOnLocalPackage => _localConnected && !_localLoading && !_localBusy &&
-        !IsTargetLocked && SelectedLocalPackage != null;
+        !IsTargetLocked && _localCatalog?.Manifest.Removal == null && SelectedLocalPackage != null;
 
     internal void ConfigureLocalArchive(Func<LocalArchiveStore> store,
         Func<LocalArchiveCatalog, LocalArchivePackageEdit, Task<LocalArchiveEditResult?>> edit,
@@ -139,7 +139,12 @@ public sealed partial class GogArchiveInventoryViewModel
             _localBusy = true;
             LocalCheckText = null;
             RefreshLocalCommands();
-            try { await action(store(), row, CancellationToken.None); }
+            try
+            {
+                await RemovalReady;
+                if (!_disposed && ReferenceEquals(row, SelectedLocalPackage))
+                    await action(store(), row, CancellationToken.None);
+            }
             catch (OperationCanceledException) { if (!_disposed) LocalCheckText = Get("Cancelled"); }
             catch (LocalArchiveException ex) { if (!_disposed) LocalCheckText = Message(ex); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -250,6 +255,7 @@ public sealed partial class GogArchiveInventoryViewModel
         InstallLocalAdditional?.NotifyCanExecuteChanged();
         OpenLocalPackageFolder?.NotifyCanExecuteChanged();
         CheckGameArchive?.NotifyCanExecuteChanged();
+        if (ShowLocalDetails) PrepareRemoval();
     }
 
     private void AddLocalGameRows(List<GameArchiveRow> rows)

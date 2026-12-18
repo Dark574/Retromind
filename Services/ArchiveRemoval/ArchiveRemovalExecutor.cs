@@ -25,16 +25,19 @@ internal sealed record RemovalProgress(Guid Operation, EntryIdentity Workspace, 
 // The provider owns authorization, durable publication and retirement. This layer only
 // operates on an exact set of already selected single names and held parent directories.
 internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHandle work,
-    Action<RemovalProgress> persist, Action verify, Action<RemovalEvent, string> checkpoint, bool returnOnFailure = true)
+    Action<RemovalProgress> persist, Action verify, Action<RemovalEvent, string> checkpoint, bool returnOnFailure = true,
+    Func<string, (DirectoryHandle Parent, string Name)>? sourceFor = null, Func<string, string>? workspaceName = null)
 {
     internal static bool SameAfterMove(FileStamp original, FileStamp actual) =>
         actual with { ChangeSeconds = original.ChangeSeconds, ChangeNanoseconds = original.ChangeNanoseconds } == original;
 
     internal static RemovalPart ReconcilePart(RemovalPart part, RemovalPhase phase, DirectoryHandle source,
-        DirectoryHandle? work, ArchiveBinding binding)
+        DirectoryHandle? work, ArchiveBinding binding, string? sourceName = null, string? capturedName = null)
     {
-        var current = source.ObserveFile(part.Name);
-        var captured = work?.ObserveFile(part.Name, out _);
+        sourceName ??= part.Name;
+        capturedName ??= part.Name;
+        var current = source.ObserveFile(sourceName);
+        var captured = work?.ObserveFile(capturedName, out _);
         FileStamp OnMount(FileStamp stamp) => stamp with { Identity = stamp.Identity with { MountId = source.Identity.MountId } };
         bool Same(FileStamp? saved, FileStamp? actual) => saved == null ? actual == null :
             actual != null && new ArchiveFileEvidence(saved.Value, true).Matches(actual.Value, binding);
@@ -51,14 +54,14 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 (part.State == RemovalStep.Moving || Same(part.Captured, captured)));
             if (part.State == RemovalStep.Moving)
             {
-                work!.ObserveFile(part.Name, out var birth);
+                work!.ObserveFile(capturedName, out var birth);
                 Require(birth.HasValue && birth.Value.CompareTo((original.ChangeSeconds, original.ChangeNanoseconds)) <= 0);
             }
             return part with { Original = original, State = RemovalStep.Captured, Captured = captured };
         }
         if (phase == RemovalPhase.Returning && current is { } returned && SameAfterMove(original, returned))
         {
-            source.ObserveFile(part.Name, out var birth);
+            source.ObserveFile(sourceName, out var birth);
             Require(birth.HasValue && birth.Value.CompareTo((original.ChangeSeconds, original.ChangeNanoseconds)) <= 0);
             return part with { Original = original, State = RemovalStep.Pending, Captured = null };
         }
@@ -79,11 +82,13 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
         foreach (var part in progress.Parts.Where(p => p.State == RemovalStep.Captured))
         {
             verify();
-            using var pin = work.PinFile(part.Name, part.Captured!.Value);
-            work.MoveEntryTo(part.Name, source, part.Name);
-            var returned = source.ObservePinned(pin);
-            Require(SameAfterMove(part.Captured.Value, returned) && source.ObserveFile(part.Name) == returned);
-            source.Flush();
+            var (parent, name) = Source(part.Name);
+            var captured = WorkName(part.Name);
+            using var pin = work.PinFile(captured, part.Captured!.Value);
+            work.MoveEntryTo(captured, parent, name);
+            var returned = parent.ObservePinned(pin);
+            Require(SameAfterMove(part.Captured.Value, returned) && parent.ObserveFile(name) == returned);
+            parent.Flush();
             work.Flush();
             checkpoint(RemovalEvent.Returned, part.Name);
         }
@@ -96,7 +101,11 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
         {
             VerifySet();
             foreach (var part in progress.Parts.Where(p => p.State != RemovalStep.Removed))
-                pins.Add(part.Name, (part.Captured == null ? source : work).PinFile(part.Name, part.Captured ?? part.Original));
+            {
+                var (parent, name) = Source(part.Name);
+                pins.Add(part.Name, part.Captured == null ? parent.PinFile(name, part.Original) :
+                    work.PinFile(WorkName(part.Name), part.Captured.Value));
+            }
 
             for (var i = 0; i < progress.Parts.Length; i++)
             {
@@ -104,19 +113,21 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 if (part.State != RemovalStep.Pending) continue;
                 SavePart(i, part with { State = RemovalStep.Moving });
                 var name = part.Name;
+                var (parent, originalName) = Source(name);
+                var capturedName = WorkName(name);
                 verify();
-                Require(source.ObserveFile(name) == part.Original);
+                Require(parent.ObserveFile(originalName) == part.Original);
                 checkpoint(RemovalEvent.Move, name);
                 verify();
-                source.MoveEntryTo(name, work, name);
+                parent.MoveEntryTo(originalName, work, capturedName);
                 var verifiedMove = false;
                 try
                 {
                     var moved = work.ObservePinned(pins[name]);
-                    Require(SameAfterMove(part.Original, moved) && work.ObserveFile(name) == moved);
+                    Require(SameAfterMove(part.Original, moved) && work.ObserveFile(capturedName) == moved);
                     verifiedMove = true;
                     checkpoint(RemovalEvent.Moved, name);
-                    SyncBoth();
+                    SyncBoth(parent);
                     SavePart(i, part with { State = RemovalStep.Captured, Captured = moved });
                 }
                 catch
@@ -147,7 +158,7 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 checkpoint(RemovalEvent.Unlink, name);
                 VerifySet();
                 Require(work.ObservePinned(pins[name]) == stamp &&
-                    work.RemoveVerifiedFile(name, stamp) == VerifiedFileRemoval.Removed &&
+                    work.RemoveVerifiedFile(WorkName(name), stamp) == VerifiedFileRemoval.Removed &&
                     work.WasUnlinked(pins[name], stamp.Identity));
                 checkpoint(RemovalEvent.Unlinked, name);
                 work.Flush();
@@ -167,13 +178,19 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 if (progress.Parts.Any(p => p.Captured != null))
                     Save(progress with { Phase = RemovalPhase.Returning });
                 foreach (var part in progress.Parts.Reverse())
-                    if (part.Captured != null && work.ReadEntry(part.Name, out _) == part.Original.Identity &&
-                        source.ReadEntry(part.Name, out _) == null)
+                {
+                    var (parent, name) = Source(part.Name);
+                    if (part.Captured != null && work.ReadEntry(WorkName(part.Name), out _) == part.Original.Identity &&
+                        parent.ReadEntry(name, out _) == null)
                         Return(part.Name);
+                }
                 if (!work.EnumerateNames().Any() && progress.Parts.All(p =>
-                    p.State == RemovalStep.Pending || (p.State == RemovalStep.Moving
-                        ? source.ReadEntry(p.Name, out _) != null
-                        : source.ReadEntry(p.Name, out _) == p.Original.Identity)))
+                {
+                    var (parent, name) = Source(p.Name);
+                    return p.State == RemovalStep.Pending || (p.State == RemovalStep.Moving
+                        ? parent.ReadEntry(name, out _) != null
+                        : parent.ReadEntry(name, out _) == p.Original.Identity);
+                }))
                     restored();
             }
             throw;
@@ -183,13 +200,14 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
             foreach (var pin in pins.Values) pin.Dispose();
         }
 
-        void SyncBoth() { work.Flush(); source.Flush(); }
+        void SyncBoth(DirectoryHandle parent) { work.Flush(); parent.Flush(); }
 
         void Return(string name)
         {
             verify();
-            work.MoveEntryTo(name, source, name);
-            SyncBoth();
+            var (parent, originalName) = Source(name);
+            work.MoveEntryTo(WorkName(name), parent, originalName);
+            SyncBoth(parent);
         }
 
         void Save(RemovalProgress next)
@@ -209,10 +227,15 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
             {
                 var captured = p.Captured != null && p.State != RemovalStep.Removed;
                 if (captured) remaining++;
-                Require(source.ObserveFile(p.Name) == (p.Captured == null ? p.Original : null) &&
-                    work.ObserveFile(p.Name) == (captured ? p.Captured : null));
+                var (parent, name) = Source(p.Name);
+                Require(parent.ObserveFile(name) == (p.Captured == null ? p.Original : null) &&
+                    work.ObserveFile(WorkName(p.Name)) == (captured ? p.Captured : null));
             }
             Require(work.EnumerateNames().Count() == remaining);
         }
     }
+    private (DirectoryHandle Parent, string Name) Source(string name) => sourceFor?.Invoke(name) ?? (source, name);
+
+    private string WorkName(string name) => workspaceName?.Invoke(name) ?? name;
+
 }

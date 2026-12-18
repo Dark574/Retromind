@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Permanently delete individual local and itch.io archive packages from the Game archive, with offline confirmation, protection for shared files and safe resumption after an interruption. Local games can retain only their patches or expansions.
 - Permanently delete a selected GOG installer from **Game archive**, including the last archived version. Review the affected files and their size, keep shared files and installed games, and resume an interrupted removal.
 - Install patches, expansions and other additional software from the library context menu or the local game archive using an existing game's runner and installation folder. Review the installer outcome in the Download Manager while keeping the game's original launch configuration.
 - Browse local Linux and Windows installers alongside GOG and itch.io in **Game archive**. Edit package details and assignments, check individual installers, and install the selected main-game version offline. The Download Manager can finish saving a library entry after an interruption.

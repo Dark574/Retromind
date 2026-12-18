@@ -5335,6 +5335,21 @@ Zielordner
   <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer-Exitcode {0}. Das Spiel wurde möglicherweise bereits verändert.</value></data>
   <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer erfolgreich beendet. Prüfe das Ergebnis im Spiel.</value></data>
   <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer erfolgreich beendet. Die bisherige Startdatei fehlt.</value></data>
+  <data name="GogArchive.Delete.LocalIdentity" xml:space="preserve">
+    <value>Die Dateiidentität ist nicht ausreichend bestätigt. Prüfe den ausgewählten Installer erneut, bevor du ihn löschst.</value>
+  </data>
+  <data name="GogArchive.Delete.ItchIdentity" xml:space="preserve">
+    <value>Die gespeicherte lokale Dateiidentität ist nicht ausreichend bestätigt. Ordne dieses Paket über den bestehenden Archivimport erneut zu.</value>
+  </data>
+  <data name="GogArchive.Delete.ItchAction" xml:space="preserve">
+    <value>Paket löschen …</value>
+  </data>
+  <data name="GogArchive.Delete.ItchTitle" xml:space="preserve">
+    <value>Paket dauerhaft löschen?</value>
+  </data>
+  <data name="GogArchive.Delete.ItchWarning" xml:space="preserve">
+    <value>Das ausgewählte Archivpaket wird dauerhaft gelöscht. Eine bestehende Spielinstallation bleibt erhalten.</value>
+  </data>
   <data name="GogArchive.Delete.Title" xml:space="preserve">
     <value>Installer dauerhaft löschen?</value>
   </data>

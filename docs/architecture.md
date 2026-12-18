@@ -1584,6 +1584,24 @@ using their own current handles, package receipts and approval documents.
   operation recheck the selected source and replacement and their possible owner directories.
   Numeric non-increasing versions and equal-content renames cannot authorize automatic removal.
 
+  Local and itch.io manual archive removal reuse the same executor, reference index,
+  queue reservation and confirmation. A selected local package can span several
+  confirmed parent directories. The common executor captures these parts in flat
+  named slots in one private workspace, then deletes the entire prepared remainder.
+  Each provider's existing manifest embeds a checksummed removal journal with a
+  temporary schema version that older writers reject. The ordinary schema is restored
+  atomically with the registration retirement. Independent registrations remain intact.
+  Local references are counted across product boundaries, and a product may consist
+  entirely of additional packages. The last package retirement removes its empty
+  active product registration. Historical installation references remain in the library.
+  Local imports and explicit verification retain current object and parent stamps;
+  earlier exact ext filesystem observations can still identify an unchanged file.
+  itch.io publication and explicit duplicate import retain the verified local package
+  identity in the existing manifest, independently of HTTP validators. Older packages
+  without adequate local evidence require explicit re-association before removal.
+  Offline itch.io readers share the existing volume marker lease. The removal also
+  holds the writer lock. The preview and execution read administrative metadata only.
+
   The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
   installer details retain their existing commands. The itch.io panel uses recorded packages and

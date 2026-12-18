@@ -16,25 +16,27 @@ internal sealed class ItchPackageFile : IDisposable
     private readonly string _name;
     private readonly bool _manual;
     private readonly Action? _verifyArchive;
+    private readonly IDisposable? _archiveLease;
     internal LinuxFileSystemHelper.FileStamp Stamp { get; }
     internal FileStream Stream { get; }
     internal string FilePath => Path.Combine(_parent.Path, _name);
 
     private ItchPackageFile(StoreDirectoryDeletionHelper.DirectoryIdentity parent, string name, bool manual,
         LinuxFileSystemHelper.DirectoryHandle directory, LinuxFileSystemHelper.FileStamp stamp, FileStream stream,
-        Action? verifyArchive)
+        Action? verifyArchive, IDisposable? archiveLease)
     {
         _parent = parent;
         _directory = directory;
         _name = name;
         _manual = manual;
         _verifyArchive = verifyArchive;
+        _archiveLease = archiveLease;
         Stamp = stamp;
         Stream = stream;
     }
 
     internal static ItchPackageFile Open(StoreDirectoryDeletionHelper.DirectoryIdentity parent, string name, bool manual = false,
-        Action? verifyArchive = null)
+        Action? verifyArchive = null, IDisposable? archiveLease = null)
     {
         var directory = new LinuxFileSystemHelper.DirectoryHandle(parent.Path, parent.Entry);
         FileStream? stream = null;
@@ -43,7 +45,7 @@ internal sealed class ItchPackageFile : IDisposable
             var stamp = directory.ObserveFile(name) ?? throw new ItchException(manual
                 ? ItchFailure.LocalSourceUnavailable : ItchFailure.InvalidPackage);
             stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
-            var file = new ItchPackageFile(parent, name, manual, directory, stamp, stream, verifyArchive);
+            var file = new ItchPackageFile(parent, name, manual, directory, stamp, stream, verifyArchive, archiveLease);
             file.Verify();
             return file;
         }
@@ -121,5 +123,6 @@ internal sealed class ItchPackageFile : IDisposable
     {
         Stream.Dispose();
         _directory.Dispose();
+        _archiveLease?.Dispose();
     }
 }

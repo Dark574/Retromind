@@ -29,7 +29,9 @@ internal sealed record LocalArchiveInstallPlan(int Version, LocalArchivePackageR
         (Version == 1 && !Additional || Version == 2 && Additional) &&
         (Source?.Key is { } key && key.Archive != Guid.Empty && key.Product != Guid.Empty && key.Package != Guid.Empty &&
             Digest(Source.Revision) && External == null ||
-            Source == null && Additional && External is { } file && Text(file.Entry) && Digest(file.Revision)) &&
+            Source == null && Additional && External is { } file && Text(file.Entry) && Digest(file.Revision) &&
+            (file.Identities == null || file.Identities is { Length: > 0 and <= LocalArchiveManifest.MaxPackageFiles } &&
+                file.Identities.All(identity => identity.IsRegularFile && identity.Inode != 0))) &&
         job is { Store: DownloadStore.Local, Kind: DownloadKind.Installation, Automatic: false, RepairRequested: false,
             Platform: "linux" or "windows", StoreGameId: null, GogPlan: null, Itch: null, ArchiveTarget: null,
             ArchiveDownload: null, PendingInstallation: null, PayloadRevision: null, PayloadReady: true } &&

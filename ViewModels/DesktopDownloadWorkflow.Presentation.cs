@@ -165,7 +165,7 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closing += async (_, closing) =>
         {
             if (closingAfterImport) return;
-            if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.InstallSelectedArchive.IsRunning ||
+            if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.RemoveReviewedInstaller.IsRunning || model.InstallSelectedArchive.IsRunning ||
                 model.InstallLocalPackage?.IsRunning == true || model.InstallLocalAdditional?.IsRunning == true || model.EditLocalPackage?.IsRunning == true))
             {
                 closing.Cancel = true;

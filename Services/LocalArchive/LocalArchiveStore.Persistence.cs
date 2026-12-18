@@ -38,7 +38,7 @@ internal sealed partial class LocalArchiveStore
     internal Task<LocalArchiveManifest?> BrowseAsync(CancellationToken ct = default) => Task.Run(() =>
     {
         using var volume = OpenVolume(allowMissing: true);
-        using var metadata = volume == null ? null : OpenMetadata(volume, write: false);
+        using var metadata = volume == null ? null : OpenMetadata(volume, write: false, allowRemoval: true);
         return metadata?.Manifest;
     }, ct);
 
@@ -128,7 +128,8 @@ internal sealed partial class LocalArchiveStore
         }
     }
 
-    private static Metadata? OpenMetadata(Volume volume, bool write)
+    private static Metadata? OpenMetadata(Volume volume, bool write, bool allowRemoval = false,
+        bool exclusive = false, LocalArchiveCatalog? observed = null)
     {
         DirectoryHandle? directory = null;
         FileStream? lease = null;
@@ -150,17 +151,21 @@ internal sealed partial class LocalArchiveStore
                 throw new LocalArchiveException(LocalArchiveFailure.Unavailable));
             var marker = directory.ObserveFile(MarkerName) ?? throw new LocalArchiveException(LocalArchiveFailure.Damaged);
             lease = directory.OpenRegularFile(MarkerName, FileMode.Open, FileAccess.Read, marker.Identity, out _);
-            if (!(write ? DirectoryHandle.TryTakeExclusiveLease(lease) : DirectoryHandle.TryTakeSharedLease(lease)))
+            if (!(write || exclusive ? DirectoryHandle.TryTakeExclusiveLease(lease) : DirectoryHandle.TryTakeSharedLease(lease)))
                 throw new LocalArchiveException(LocalArchiveFailure.Busy);
             var archive = ReadIdentity(lease, marker);
             if (volume.Expected is { } expected && archive != expected)
                 throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
 
             var manifestStamp = directory.ObserveFile(ManifestName) ?? throw new LocalArchiveException(LocalArchiveFailure.Damaged);
-            var manifest = ReadManifest(directory, manifestStamp);
+            if (observed?.Stamp is { } expectedStamp && expectedStamp != manifestStamp)
+                throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
+            var manifest = observed?.Stamp == manifestStamp ? observed.Manifest : ReadManifest(directory, manifestStamp);
             if (manifest.Archive != archive)
                 throw new LocalArchiveException(LocalArchiveFailure.Damaged);
-            var index = manifest.Index();
+            if (manifest.Removal != null && !allowRemoval)
+                throw new LocalArchiveException(LocalArchiveFailure.Busy);
+            var index = observed?.Stamp == manifestStamp ? observed.Index : manifest.Index();
 
             volume.Verify();
             if (volume.Root.ReadEntry(MetadataDirectory, out _) != directory.Identity ||
@@ -262,7 +267,7 @@ internal sealed partial class LocalArchiveStore
                 {
                     if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out var schema))
                         throw new JsonException();
-                    if (schema != CurrentVersion)
+                    if (schema != CurrentVersion && schema != RemovingVersion)
                         throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
                     return JsonSerializer.Deserialize<LocalArchiveManifest>(payload, Json) ?? throw new JsonException();
                 }
@@ -406,7 +411,8 @@ internal sealed partial class LocalArchiveStore
     {
         internal LocalArchiveManifest Manifest => manifest;
         internal LocalArchiveIndex Index => index;
-        internal LocalArchiveCatalog Catalog => new(manifest, index);
+        internal LocalArchiveCatalog Catalog => new(manifest, index, manifestStamp);
+        internal FileStamp Stamp => manifestStamp;
 
         internal void Verify()
         {
@@ -417,7 +423,7 @@ internal sealed partial class LocalArchiveStore
         }
 
 
-        internal void Save(LocalArchiveManifest updated, Action beforePublish)
+        internal void Save(LocalArchiveManifest updated, Action beforePublish, LocalArchiveIndex? updatedIndex = null)
         {
             var temporary = "manifest-" + Guid.NewGuid().ToString("N") + ".tmp";
             EntryIdentity? identity = null;
@@ -433,10 +439,16 @@ internal sealed partial class LocalArchiveStore
                 }
                 beforePublish();
                 Verify();
-                directory.Replace(temporary, identity.Value, ManifestName, manifestStamp.Identity);
+                var published = identity.Value;
+                directory.Replace(temporary, published, ManifestName, manifestStamp.Identity);
                 identity = null;
                 directory.Flush();
                 volume.Verify();
+                manifestStamp = directory.ObserveFile(ManifestName) ?? throw new IOException("The archive manifest disappeared.");
+                if (manifestStamp.Identity != published)
+                    throw new IOException("The published archive manifest changed.");
+                manifest = updated;
+                if (updatedIndex != null) index = updatedIndex;
             }
             catch (Exception ex) when (IsFileError(ex))
             {

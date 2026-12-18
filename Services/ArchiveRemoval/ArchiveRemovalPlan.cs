@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
 using static Retromind.Helpers.LinuxFileSystemHelper;
@@ -23,7 +24,8 @@ internal enum ArchiveRemovalBlock
 }
 
 internal sealed record ArchiveRemovalFile(string Name, ArchiveFileEvidence Recorded, FileStamp? Current,
-    ArchiveFileState State, int OtherOwners, bool EntryPoint)
+    ArchiveFileState State, int OtherOwners, bool EntryPoint,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryIdentity? Parent = null)
 {
     internal static ArchiveRemovalFile Observe(DirectoryHandle parent, string name, ArchiveFileEvidence recorded,
         ArchiveBinding binding, bool knownParent, int otherOwners, bool entryPoint)
@@ -66,6 +68,8 @@ internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, st
     internal Guid? Operation { get; init; }
     internal int Removed { get; init; }
     internal bool CanReturn { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? PackageType { get; init; }
     internal bool MetadataOnly => Operation != null && CanPlan && !Files.Any(file => file.Exclusive);
     internal bool CanPlan => Block == ArchiveRemovalBlock.None && Snapshot != null;
     internal long ExpectedBytes => CanPlan ? Files.Where(file => file.Exclusive)

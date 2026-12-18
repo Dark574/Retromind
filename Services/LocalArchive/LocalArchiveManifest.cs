@@ -5,20 +5,26 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Retromind.Services.LocalInstall;
+using Retromind.Services.ArchiveRemoval;
+using Retromind.Services.Downloads;
+using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.LocalArchive;
 
 public enum LocalArchivePackageType { MainGame, Expansion, Patch, Other }
 
 internal sealed record LocalArchiveFile(string Path, long Bytes, string Sha256, string? Observation = null, DateTimeOffset? CheckedAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Damaged = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Damaged = false,
+    FileStamp? RecordedStamp = null, EntryIdentity? ParentIdentity = null);
 internal sealed record LocalArchivePackage(Guid Id, LocalArchivePackageType Type, string Name,
     LocalInstallPlatform Platform, string Entry, string[] Companions, DateTimeOffset RegisteredAt,
     string? Version = null, string? Language = null);
 internal sealed record LocalArchiveProduct(Guid Id, string Title, LocalArchivePackage[] Packages);
-internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArchiveProduct[] Products, LocalArchiveFile[] Files)
+internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArchiveProduct[] Products, LocalArchiveFile[] Files,
+    ArchiveManifestRemoval? Removal = null)
 {
     internal const int CurrentVersion = 1;
+    internal const int RemovingVersion = 2;
     internal const int MaxBytes = 64 * 1024 * 1024;
     internal const int MaxProducts = 10_000;
     internal const int MaxPackages = 50_000;
@@ -41,10 +47,14 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
         var entries = new Dictionary<string, LocalArchivePackage>(StringComparer.Ordinal);
         var files = new Dictionary<string, LocalArchiveFile>(StringComparer.Ordinal);
         var references = new Dictionary<string, int>(StringComparer.Ordinal);
+        var claims = new ArchiveFileReferences();
         var packageIds = new HashSet<Guid>();
 
-        if (Version != CurrentVersion)
+        if (Version != CurrentVersion && Version != RemovingVersion)
             throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
+        if ((Version == RemovingVersion) != (Removal != null) ||
+            Removal != null && !Removal.IsValid(DownloadStore.Local, Archive.ToString("N")))
+            throw Corrupt();
         if (Archive == Guid.Empty || Products == null || Files == null ||
             Products.Length > MaxProducts || Files.Length > MaxFiles)
             throw Corrupt();
@@ -52,7 +62,9 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
         foreach (var file in Files)
         {
             if (file == null || !IsPath(file.Path) || file.Bytes < 0 || !IsDigest(file.Sha256) ||
-                file.Observation != null && !IsDigest(file.Observation) || !files.TryAdd(file.Path, file))
+                file.Observation != null && !IsDigest(file.Observation) ||
+                file.RecordedStamp is { } recorded && (!recorded.Identity.IsRegularFile || recorded.Size != file.Bytes) ||
+                file.ParentIdentity is { IsDirectory: false } || !files.TryAdd(file.Path, file))
                 throw Corrupt();
         }
         foreach (var product in Products)
@@ -81,12 +93,13 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
                         throw Corrupt();
                     references.TryGetValue(member, out var consumers);
                     references[member] = consumers + 1;
+                    claims.Add(package.Id.ToString("N"), member, files[member].RecordedStamp?.Identity, true, false);
                 }
             }
         }
         if (references.Count != files.Count)
             throw Corrupt();
-        return new(products, entries, files, references);
+        return new(products, entries, files, references, claims);
     }
 
     internal static bool IsLabel(string? value, int limit) =>
@@ -134,7 +147,7 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
 
 internal sealed record LocalArchiveIndex(IReadOnlyDictionary<Guid, LocalArchiveProduct> Products,
     IReadOnlyDictionary<string, LocalArchivePackage> Entries, IReadOnlyDictionary<string, LocalArchiveFile> Files,
-    IReadOnlyDictionary<string, int> Consumers);
+    IReadOnlyDictionary<string, int> Consumers, ArchiveFileReferences References);
 
 internal enum LocalArchiveFailure
 {

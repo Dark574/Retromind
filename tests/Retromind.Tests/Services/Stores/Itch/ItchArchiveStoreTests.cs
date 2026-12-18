@@ -10,7 +10,7 @@ using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services.Stores.Itch;
 
-public sealed class ItchArchiveStoreTests
+public sealed partial class ItchArchiveStoreTests
 {
     [Theory]
     [InlineData(true, null)]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text.Json.Serialization;
 using Retromind.Helpers;
 using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores;
@@ -14,12 +15,14 @@ namespace Retromind.Services.LocalInstall;
 
 // A freely selected installer has no archive receipt. Bind the exact current file
 // observations, including its recognized parts, and refuse a different selection on retry.
-internal sealed record LocalAdditionalSource(string Entry, string Revision)
+internal sealed record LocalAdditionalSource(string Entry, string Revision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryIdentity[]? Identities = null)
 {
     internal sealed class Selection(LocalInstallerSource source, string[] names, FileStamp[] stamps) : LocalInstallerLease
     {
         internal LocalInstallerSource Source { get; } = source;
         internal string[] Paths => names;
+        internal EntryIdentity[] Identities => stamps.Select(stamp => stamp.Identity).ToArray();
         internal long Bytes => stamps.Aggregate(0L, (total, file) => StoreDiskSpaceHelper.SaturatingAdd(total, file.Size));
         internal string Revision => GogArchiveManifestStore.CheckKey(new { Source.Platform, Names = names, Stamps = stamps });
         internal override string Root => Source.Directory.Path;

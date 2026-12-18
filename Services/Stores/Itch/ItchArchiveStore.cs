@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -21,6 +22,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     private const string CopyProofName = ".copy-proof.json";
     private const int Version = 1;
     private const int InPlaceVersion = 2;
+    private const int RemovingVersion = 3;
     private const long MaxManifestBytes = 32 * 1024 * 1024;
     private const int MaxPackages = 4096;
     private sealed record Marker(int Version, Guid Id);
@@ -86,7 +88,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     internal ItchArchiveManifest Browse(DownloadSettings settings)
     {
         var (directory, target) = ReadTarget(settings);
-        return ReadManifest(directory, target.Id, initialize: false);
+        return ReadManifest(directory, target.Id, initialize: false, allowRemoval: true);
     }
 
     internal StoreDirectoryDeletionHelper.DirectoryIdentity Open(ItchArchiveTarget target, DownloadSettings settings)
@@ -110,7 +112,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             if (!MatchesJob(adopted, job, gameId) || !order.Import)
                 throw new ItchException(ItchFailure.ArchiveChanged);
             var located = Locate(root, adopted);
-            await VerifyPackageAsync(located.Directory, adopted, ct).ConfigureAwait(false);
+            var verified = await VerifyPackageAsync(located.Directory, adopted, ct).ConfigureAwait(false);
+            Register(root, order, manifest, adopted, settings, new(verified, located.Directory.Entry));
             return located;
         }
         var gamePath = GameDirectory(root, order.Title, gameId, create: false);
@@ -119,8 +122,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         if (OpenGeneration(game, job.Id.ToString("N")) is { } final)
         {
             var entry = ReadReceipt(final, job, gameId);
-            await VerifyPackageAsync(final, entry, ct).ConfigureAwait(false);
-            Register(root, order, manifest, entry, settings);
+            var verified = await VerifyPackageAsync(final, entry, ct).ConfigureAwait(false);
+            Register(root, order, manifest, entry, settings, new(verified, final.Entry));
             return new(final, entry);
         }
         if (manifest.Packages.Any(entry => entry.Generation == job.Id))
@@ -132,8 +135,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         using var handle = new DirectoryHandle(pending.Path, pending.Entry);
         if (handle.ReadRegularFile(Path.GetFileName(receipt.PackagePath)) == null)
             return null; // A copy may have stopped before its no-replace rename.
-        await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
-        return PublishDirectory(root, game, pending, job, manifest, receipt, settings, ct, afterPublish);
+        var checkedStamp = await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
+        return PublishDirectory(root, game, pending, job, manifest, receipt, settings, ct, afterPublish, checkedStamp);
     }
 
     internal async Task<Published> PublishAsync(DownloadJob job, ItchPackageFile input, ItchLocalPackage package,
@@ -184,19 +187,20 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         var name = Path.GetFileName(receipt.PackagePath);
         ct.ThrowIfCancellationRequested();
         VerifyRoot(root, order.Target, settings);
+        FileStamp verified;
         if (pendingHandle.ReadRegularFile(name) != null)
-            await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
+            verified = await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
         else if (input.MoveStagedTo(pendingHandle, name))
-            await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
+            verified = await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
         else
-            await CopyAsync(input, pending, pendingHandle, receipt, ct, afterCopyStarted).ConfigureAwait(false);
+            verified = await CopyAsync(input, pending, pendingHandle, receipt, ct, afterCopyStarted).ConfigureAwait(false);
         beforePublish?.Invoke();
-        return PublishDirectory(root, game, pending, job, manifest, receipt, settings, ct, afterPublish);
+        return PublishDirectory(root, game, pending, job, manifest, receipt, settings, ct, afterPublish, verified);
     }
 
     private Published PublishDirectory(StoreDirectoryDeletionHelper.DirectoryIdentity root, StoreDirectoryDeletionHelper.DirectoryIdentity game,
         StoreDirectoryDeletionHelper.DirectoryIdentity pending, DownloadJob job, ItchArchiveManifest manifest, ItchArchiveReceipt receipt,
-        DownloadSettings settings, CancellationToken ct, Action? afterPublish)
+        DownloadSettings settings, CancellationToken ct, Action? afterPublish, FileStamp verified)
     {
         var order = job.Itch!.Archive!;
         ct.ThrowIfCancellationRequested();
@@ -208,27 +212,35 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         parent.PublishNewDirectory(Pending(job.Id), pending.Entry, name);
         parent.Flush();
         afterPublish?.Invoke();
-        Register(root, order, manifest, receipt, settings);
+        Register(root, order, manifest, receipt, settings, new(verified, pending.Entry));
         return new(new(Path.Combine(game.Path, name), pending.Entry), receipt);
     }
 
     private void Register(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveOrder order,
-        ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings)
+        ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings, ItchArchiveFileBinding binding)
     {
         VerifyRoot(root, order.Target, settings);
-        if (manifest.Packages.FirstOrDefault(entry => entry.Generation == receipt.Generation) is { } prior)
+        var located = Locate(root, receipt);
+        using var source = new DirectoryHandle(located.Directory.Path, located.Directory.Entry);
+        if (source.Identity != binding.Parent || source.ObserveFile(Path.GetFileName(receipt.PackagePath)) != binding.Stamp)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        var prior = manifest.Packages.FirstOrDefault(entry => entry.Generation == receipt.Generation);
+        if (prior != null)
         {
             if (prior != receipt)
                 throw new ItchException(ItchFailure.ArchiveChanged);
-            return;
+            if (manifest.FileBindings?.GetValueOrDefault(receipt.Generation) == binding) return;
         }
         EnsureManifestCapacity(manifest, receipt);
+        var bindings = manifest.FileBindings == null ? new Dictionary<Guid, ItchArchiveFileBinding>() : new(manifest.FileBindings);
+        bindings[receipt.Generation] = binding;
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(root, Path.Combine(root.Path, ManifestName), stream =>
         {
             System.Text.Json.JsonSerializer.Serialize(stream, manifest with
             {
                 Version = receipt.InPlace ? InPlaceVersion : manifest.Version,
-                Packages = [.. manifest.Packages, receipt]
+                Packages = prior == null ? [.. manifest.Packages, receipt] : manifest.Packages,
+                FileBindings = bindings
             });
             if (stream.Length > MaxManifestBytes)
                 throw new ItchException(ItchFailure.Storage);
@@ -243,7 +255,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             throw new ItchException(ItchFailure.Storage);
     }
 
-    private async Task CopyAsync(ItchPackageFile input, StoreDirectoryDeletionHelper.DirectoryIdentity pending,
+    private async Task<FileStamp> CopyAsync(ItchPackageFile input, StoreDirectoryDeletionHelper.DirectoryIdentity pending,
         DirectoryHandle output, ItchArchiveReceipt receipt, CancellationToken ct, Action? afterCopyStarted)
     {
         if (output.ReadRegularFile(CopyName) is { } old)
@@ -291,18 +303,25 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         }
         input.Verify();
         file.Flush(flushToDisk: true);
+        var before = output.ObserveOpenedFile(file);
         output.PublishNew(CopyName, created, Path.GetFileName(receipt.PackagePath));
         output.Flush();
         if (output.ReadRegularFile(CopyProofName) is { } proof)
             output.RemoveTemporary(CopyProofName, proof);
         output.Flush();
+        var moved = output.ObserveOpenedFile(file);
+        if (!Retromind.Services.ArchiveRemoval.ArchiveRemovalExecutor.SameAfterMove(before, moved) ||
+            output.ObserveFile(Path.GetFileName(receipt.PackagePath)) != moved)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        return moved;
     }
 
-    private static async Task VerifyPackageAsync(StoreDirectoryDeletionHelper.DirectoryIdentity directory, ItchArchiveReceipt receipt,
+    private static async Task<FileStamp> VerifyPackageAsync(StoreDirectoryDeletionHelper.DirectoryIdentity directory, ItchArchiveReceipt receipt,
         CancellationToken ct)
     {
         using var input = ItchPackageFile.Open(directory, Path.GetFileName(receipt.PackagePath));
         await input.HashAsync(receipt.Package, null, ct).ConfigureAwait(false);
+        return input.Stamp;
     }
 
     private static ItchArchiveReceipt ReadReceipt(StoreDirectoryDeletionHelper.DirectoryIdentity directory, DownloadJob job, long gameId) =>
@@ -356,7 +375,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         catch (IOException) { throw new ItchException(ItchFailure.ArchiveBusy); }
     }
 
-    private static ItchArchiveManifest ReadManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, Guid id, bool initialize = true)
+    private static ItchArchiveManifest ReadManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, Guid id, bool initialize = true,
+        bool allowRemoval = false)
     {
         var manifest = Read<ItchArchiveManifest>(root, ManifestName, MaxManifestBytes);
         if (manifest == null)
@@ -368,12 +388,22 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             if (initialize)
                 Write(root, ManifestName, manifest);
         }
-        if (manifest.Version is not (Version or InPlaceVersion) || manifest.Archive != id ||
+        if (manifest.Version is not (Version or InPlaceVersion or RemovingVersion) || manifest.Archive != id ||
             manifest.Packages is not { Length: <= MaxPackages } || manifest.Packages.Any(package => package?.IsValid != true) ||
             manifest.Version == Version && manifest.Packages.Any(package => package.InPlace) ||
             manifest.Packages.Select(package => package.Generation).Distinct().Count() != manifest.Packages.Length ||
-            manifest.Packages.Select(package => package.PackagePath).Distinct(FileSystemPathIdentity.Comparer).Count() != manifest.Packages.Length)
+            manifest.Packages.Select(package => package.PackagePath).Distinct(FileSystemPathIdentity.Comparer).Count() != manifest.Packages.Length ||
+            (manifest.Version == RemovingVersion) != (manifest.Removal != null) ||
+            manifest.Removal != null && !manifest.Removal.IsValid(DownloadStore.Itch, id.ToString("N")))
             throw new ItchException(ItchFailure.ArchiveChanged);
+        if (manifest.FileBindings is { } bindings)
+        {
+            var packages = manifest.Packages.ToDictionary(package => package.Generation);
+            if (bindings.Any(pair => pair.Value == null || !pair.Value.Parent.IsDirectory || !pair.Value.Stamp.Identity.IsRegularFile ||
+                !packages.TryGetValue(pair.Key, out var package) || package.Length != pair.Value.Stamp.Size))
+                throw new ItchException(ItchFailure.ArchiveChanged);
+        }
+        if (manifest.Removal != null && !allowRemoval) throw new ItchException(ItchFailure.ArchiveBusy);
         return manifest;
     }
 
