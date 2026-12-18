@@ -21,10 +21,10 @@ internal sealed record LocalArchivePackage(Guid Id, LocalArchivePackageType Type
     string? Version = null, string? Language = null);
 internal sealed record LocalArchiveProduct(Guid Id, string Title, LocalArchivePackage[] Packages);
 internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArchiveProduct[] Products, LocalArchiveFile[] Files,
-    ArchiveManifestRemoval? Removal = null)
+    ArchiveManifestRemoval? Removal = null, Guid? CompletedRemoval = null)
 {
-    internal const int CurrentVersion = 1;
-    internal const int RemovingVersion = 2;
+    internal const int LegacyVersion = 1;
+    internal const int CurrentVersion = 3;
     internal const int MaxBytes = 64 * 1024 * 1024;
     internal const int MaxProducts = 10_000;
     internal const int MaxPackages = 50_000;
@@ -50,9 +50,9 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
         var claims = new ArchiveFileReferences();
         var packageIds = new HashSet<Guid>();
 
-        if (Version != CurrentVersion && Version != RemovingVersion)
+        if (Version != CurrentVersion && Version != LegacyVersion)
             throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
-        if ((Version == RemovingVersion) != (Removal != null) ||
+        if (CompletedRemoval == Guid.Empty || Version == LegacyVersion && (Removal != null || CompletedRemoval != null) ||
             Removal != null && !Removal.IsValid(DownloadStore.Local, Archive.ToString("N")))
             throw Corrupt();
         if (Archive == Guid.Empty || Products == null || Files == null ||
@@ -153,7 +153,7 @@ internal enum LocalArchiveFailure
 {
     Unavailable, DifferentArchive, ProviderOverlap, Busy, Damaged, FormatVersion, ArchiveTooLarge, CannotSave,
     OutsideArchive, UnsafeFile, MissingFile, UnsupportedInstaller, MissingPart, UnconfirmedParts,
-    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails, ActiveInstallation
+    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails, ActiveInstallation, UnsupportedFileSystem
 }
 
 internal sealed class LocalArchiveException(LocalArchiveFailure failure, string? subject = null, Exception? inner = null)

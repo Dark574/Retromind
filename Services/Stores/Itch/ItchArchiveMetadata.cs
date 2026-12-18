@@ -72,7 +72,8 @@ internal sealed record ItchArchiveFileBinding(FileStamp Stamp, EntryIdentity Par
 
 internal sealed record ItchArchiveManifest(int Version, Guid Archive, ItchArchiveReceipt[] Packages,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveFileBinding>? FileBindings = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchiveManifestRemoval? Removal = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchiveManifestRemoval? Removal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CompletedRemoval = null);
 
 internal static class ItchArchiveMetadata
 {

@@ -34,10 +34,11 @@ internal sealed partial class ItchArchiveStore
     {
         var (directory, target) = ReadTarget(settings);
         using var root = new DirectoryHandle(directory.Path, directory.Entry);
-        var stamp = root.ObserveFile(ManifestName);
-        var manifest = ReadManifest(directory, target.Id, initialize: false, allowRemoval: true);
+        using var lease = ReaderLease(directory, exclusive: false);
+        var manifest = ReadManifest(directory, target.Id, out var stamp, out var journalStamp,
+            initialize: false, allowRemoval: true);
         if (root.ObserveFile(ManifestName) != stamp) throw new ItchException(ItchFailure.ArchiveChanged);
-        var catalog = stamp is { } known ? MakeRemovalCatalog(manifest, known) : null;
+        var catalog = stamp is { } known ? MakeRemovalCatalog(manifest, known, journalStamp) : null;
         return manifest.Packages
             .Where(receipt => gameId == null || receipt.GameId == gameId)
             .OrderByDescending(receipt => receipt.ArchivedAt)
@@ -61,15 +62,14 @@ internal sealed partial class ItchArchiveStore
         long gameId, long upload, long? build, string platform, DownloadSettings settings)
     {
         var root = Open(source.Target, settings);
-        var receipt = ReadManifest(root, source.Target.Id, initialize: false).Packages
-            .FirstOrDefault(entry => entry.Generation == source.Generation);
-        if (receipt == null || receipt.GameId != gameId || receipt.UploadId != upload || receipt.BuildId != build ||
-            receipt.Platform != platform || receipt.Sha256 != source.Sha256 || receipt.Origin != source.Origin)
-            throw new ItchException(ItchFailure.ArchiveChanged);
-
         var lease = ReaderLease(root, exclusive: false);
         try
         {
+            var receipt = ReadManifest(root, source.Target.Id, initialize: false).Packages
+                .FirstOrDefault(entry => entry.Generation == source.Generation);
+            if (receipt == null || receipt.GameId != gameId || receipt.UploadId != upload || receipt.BuildId != build ||
+                receipt.Platform != platform || receipt.Sha256 != source.Sha256 || receipt.Origin != source.Origin)
+                throw new ItchException(ItchFailure.ArchiveChanged);
             var located = Locate(root, receipt);
             var input = ItchPackageFile.Open(located.Directory, Path.GetFileName(receipt.PackagePath), manual: true, verifyArchive: () =>
             {

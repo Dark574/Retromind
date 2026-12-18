@@ -1575,7 +1575,9 @@ using their own current handles, package receipts and approval documents.
   evidence using the common recovery comparison. Revoked or uncertain operations can return proven
   surviving files without renewing their deletion authority. The traditional explicitly reviewed pair
   and original journal paths remain as compatibility paths. They retain their original consent rules
-  and content verification. The scheduler reserves the selected queue source under the archive lease
+  and content verification, and now use the same checked-set executor and workspace reconciliation.
+  An older single-file intent is interpreted conservatively. A fresh explicit review is required
+  before resuming the remaining parts of a historical manual operation. The scheduler reserves the selected queue source under the archive lease
   without waiting. Publication proofs acknowledged durably in the same handoff no longer need the
   source. For an unregistered original, a legacy pending installation can be associated with the
   separately verified replacement by its exact provider and payload identity. The passive removal
@@ -1588,9 +1590,16 @@ using their own current handles, package receipts and approval documents.
   queue reservation and confirmation. A selected local package can span several
   confirmed parent directories. The common executor captures these parts in flat
   named slots in one private workspace, then deletes the entire prepared remainder.
-  Each provider's existing manifest embeds a checksummed removal journal with a
-  temporary schema version that older writers reject. The ordinary schema is restored
-  atomically with the registration retirement. Independent registrations remain intact.
+  Each provider keeps one bounded, checksummed removal journal in its existing metadata
+  directory (local archive) or root (itch.io). All step publications are atomic and synced
+  while the existing writer lease is held. The journal binds the original manifest stamp,
+  volume, exact selection and workspace. The ordinary manifest is published once at retirement
+  with the completed operation identifier. A restart can recognise that commit and retire
+  only the journal. Ordinary writers reject an incomplete operation; an independently changed
+  manifest is protected. Local schema 3 and itch.io schema 4 prevent older development writers
+  from ignoring the separate journal. An existing ordinary older manifest is upgraded under
+  the writer lease before the first separate journal is published. Unreleased embedded-removal
+  schemas are rejected; they cannot authorize further deletion.
   Local references are counted across product boundaries, and a product may consist
   entirely of additional packages. The last package retirement removes its empty
   active product registration. Historical installation references remain in the library.
@@ -1598,9 +1607,15 @@ using their own current handles, package receipts and approval documents.
   earlier exact ext filesystem observations can still identify an unchanged file.
   itch.io publication and explicit duplicate import retain the verified local package
   identity in the existing manifest, independently of HTTP validators. Older packages
-  without adequate local evidence require explicit re-association before removal.
+  without adequate local evidence require explicit re-association before removal. Timestamps
+  alone no longer establish historical in-place package identity. The managed and in-place
+  receipt layouts use one manifest version without changing installation receipts.
   Offline itch.io readers share the existing volume marker lease. The removal also
   holds the writer lock. The preview and execution read administrative metadata only.
+  On filesystems without a confirmed ext binding, the new private workspace tests the
+  mounted driver's no-replace rename on its own empty file before the intent is published.
+  An unsupported operation stops removal before any payload is moved; no overwrite fallback
+  is permitted. Filesystem identity and recovery proofs remain independently required.
 
   The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and

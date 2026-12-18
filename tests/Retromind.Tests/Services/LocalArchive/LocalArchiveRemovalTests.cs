@@ -131,11 +131,13 @@ public sealed partial class LocalArchiveStoreTests
     }
 
     [Theory]
+    [InlineData("JournalPublished")]
     [InlineData("Move")]
     [InlineData("Moved")]
     [InlineData("Captured")]
     [InlineData("Prepared")]
     [InlineData("Removed")]
+    [InlineData("ManifestCommitted")]
     public async Task Removal_LocalResumesInFreshProcess(string boundary)
     {
         using var root = new TemporaryDirectory();
@@ -153,6 +155,21 @@ public sealed partial class LocalArchiveStoreTests
         var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(process, TimeSpan.FromSeconds(30));
         Assert.True(code == 75, $"{code}: {stdout} {stderr}");
         store = new LocalArchiveStore(root.RootPath, store.ArchiveFolder);
+        if (boundary == "ManifestCommitted")
+        {
+            var journal = Path.Combine(store.ArchiveFolder, LocalArchiveManifest.MetadataDirectory, ArchiveManifestJournal.Name);
+            Assert.True(File.Exists(journal));
+            var committed = (await store.BrowseAsync())!;
+            Assert.Null(committed.Removal);
+            Assert.Empty(committed.Products);
+            Assert.False(File.Exists(path));
+            Assert.False(File.Exists(companion));
+            await AddAsync(store, Native(root, "Archive/new.sh"));
+            Assert.False(File.Exists(journal));
+            Assert.Single((await store.BrowseAsync())!.Products);
+            Assert.True(File.Exists(foreign));
+            return;
+        }
         Assert.NotNull((await store.BrowseAsync())!.Removal);
         Assert.True(File.Exists(foreign));
         await using var q = new RemovalQueue(root.RootPath, new());
@@ -163,6 +180,66 @@ public sealed partial class LocalArchiveStoreTests
         Assert.False(File.Exists(companion));
         Assert.Empty(Directory.GetDirectories(store.ArchiveFolder, ".retromind-removal-*"));
         Assert.All(monitor.CountOpens(), file => Assert.Equal(0, file.Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removal_LocalSeparateJournalNeverOverwritesAnIndependentManifestOrAcceptsCorruption(bool corrupt)
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        var path = Native(root, "Archive/setup.sh");
+        var other = Native(root, "Archive/other.sh");
+        var added = await AddAsync(store, path);
+        await AddAsync(store, other, "Other");
+        await using var q = new RemovalQueue(root.RootPath, new());
+        var catalog = (await store.CatalogAsync())!;
+        var key = Key(catalog, added);
+        var plan = await store.PrepareRemovalAsync(catalog, key, q.Manager);
+        var manifestPath = ManifestPath(store);
+        var before = File.ReadAllBytes(manifestPath);
+        Assert.NotEqual(None, (await store.RemoveAsync(catalog, key, plan, q.Manager, () => true, (step, _) =>
+        { if (step == RemovalEvent.JournalPublished) throw new IOException("Interrupted before move"); })).Block);
+        Assert.Equal(before, File.ReadAllBytes(manifestPath));
+        var journal = Path.Combine(Path.GetDirectoryName(manifestPath)!, ArchiveManifestJournal.Name);
+        Assert.True(File.Exists(journal));
+        if (corrupt) File.WriteAllText(journal, "{}");
+        else File.AppendAllText(manifestPath, "\n");
+        var changed = File.ReadAllBytes(manifestPath);
+        await Assert.ThrowsAsync<LocalArchiveException>(() => new LocalArchiveStore(root.RootPath, store.ArchiveFolder).BrowseAsync());
+        Assert.NotEqual(None, (await store.RemoveAsync(catalog, key, plan, q.Manager, () => true)).Block);
+        Assert.Equal(changed, File.ReadAllBytes(manifestPath));
+        Assert.True(File.Exists(path));
+        Assert.True(File.Exists(other));
+    }
+
+    [Fact]
+    public async Task Removal_LegacyLocalManifestSetsTheNewWriterBoundaryBeforePublishingTheJournal()
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        var path = Native(root, "Archive/legacy.sh");
+        var added = await AddAsync(store, path);
+        var manifest = (await store.BrowseAsync())!;
+        var manifestPath = ManifestPath(store);
+        File.WriteAllText(manifestPath, System.Text.Json.JsonSerializer.Serialize(manifest with { Version = 1 }, LocalArchiveManifest.Json));
+        await using var q = new RemovalQueue(root.RootPath, new());
+        var catalog = (await store.CatalogAsync())!;
+        var key = Key(catalog, added);
+        var plan = await store.PrepareRemovalAsync(catalog, key, q.Manager);
+        Assert.Equal(None, plan.Block);
+        Assert.NotEqual(None, (await store.RemoveAsync(catalog, key, plan, q.Manager, () => true, (step, _) =>
+        {
+            if (step != RemovalEvent.JournalPublished) return;
+            var stored = System.Text.Json.JsonSerializer.Deserialize<LocalArchiveManifest>(File.ReadAllText(manifestPath), LocalArchiveManifest.Json)!;
+            Assert.Equal(LocalArchiveManifest.CurrentVersion, stored.Version);
+            Assert.Null(stored.Removal);
+            Assert.True(File.Exists(path));
+            throw new IOException("Interrupted before move");
+        })).Block);
+        await Remove(new LocalArchiveStore(root.RootPath, store.ArchiveFolder), q, added);
+        Assert.False(File.Exists(path));
     }
 
     private static async Task<int> RemovalProbe(LocalArchiveStore store, string profile, string mode)
@@ -274,7 +351,7 @@ public sealed partial class LocalArchiveStoreTests
         var completion = await store.PrepareRemovalAsync(catalog, key, q.Manager);
         Assert.True(completion.MetadataOnly);
         Assert.Equal(None, (await store.RemoveAsync(catalog, key, completion, q.Manager, () => true,
-            (_, _) => throw new InvalidOperationException("Unexpected payload operation"))).Block);
+            (step, _) => Assert.Equal(RemovalEvent.ManifestCommitted, step))).Block);
         Assert.Empty((await store.BrowseAsync())!.Products);
     }
 

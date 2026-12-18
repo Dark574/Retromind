@@ -104,6 +104,7 @@ public sealed partial class GogArchiveCleanupTests
         }
         if (scenario == "interrupted")
         {
+            var originalBytes = File.ReadAllBytes(sandsExe);
             using var interrupted = new CancellationTokenSource();
             var store = new GogArchiveManifestStore((checkpoint, path) =>
             {
@@ -114,9 +115,11 @@ public sealed partial class GogArchiveCleanupTests
                 settings, preview, candidate, () => true, interrupted.Token));
             Assert.False(File.Exists(sandsBin));
             await f.Store.RunCleanupAsync(f.Settings, [], () => true);
-            Assert.True(File.Exists(sandsExe));
+            Assert.False(File.Exists(sandsExe));
             var restarted = new GogArchiveManifestStore();
             preview = await restarted.PreviewReviewedCleanupAsync(settings, default);
+            var workspace = Assert.Single(preview.Originals, row => row.Key?.ProductId == cursedSands).Progress!.Workspace!;
+            Assert.Equal(originalBytes, File.ReadAllBytes(Path.Combine(f.Archive, workspace.Progress.Folder, Path.GetFileName(sandsExe))));
             Assert.DoesNotContain(preview.RemovedOriginals, key => key.ProductId == cursedSands);
             var remaining = Assert.Single(preview.ManualRows, row => row.Assignment.ProductId == cursedSands);
             Assert.Equal(sands + ".exe", Assert.Single(remaining.Files).Name);

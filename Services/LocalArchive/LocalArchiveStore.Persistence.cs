@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
+using Retromind.Services.ArchiveRemoval;
+using Retromind.Services.Downloads;
 using static Retromind.Helpers.LinuxFileSystemHelper;
 using static Retromind.Services.LocalArchive.LocalArchiveManifest;
 
@@ -160,10 +162,16 @@ internal sealed partial class LocalArchiveStore
             var manifestStamp = directory.ObserveFile(ManifestName) ?? throw new LocalArchiveException(LocalArchiveFailure.Damaged);
             if (observed?.Stamp is { } expectedStamp && expectedStamp != manifestStamp)
                 throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
-            var manifest = observed?.Stamp == manifestStamp ? observed.Manifest : ReadManifest(directory, manifestStamp);
+            var manifest = observed?.Stamp == manifestStamp ? observed.Manifest with { Removal = null } : ReadManifest(directory, manifestStamp);
             if (manifest.Archive != archive)
                 throw new LocalArchiveException(LocalArchiveFailure.Damaged);
-            if (manifest.Removal != null && !allowRemoval)
+            var journal = new ArchiveManifestJournal(directory, Json);
+            try { journal.Read(volume.Root, DownloadStore.Local, archive, manifestStamp, manifest.CompletedRemoval); }
+            catch (InvalidDataException ex) { throw new LocalArchiveException(LocalArchiveFailure.Damaged, inner: ex); }
+            if (journal.Stamp != null && manifest.Version != CurrentVersion ||
+                observed != null && observed.JournalStamp != journal.Stamp)
+                throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
+            if (journal.Pending != null && !allowRemoval)
                 throw new LocalArchiveException(LocalArchiveFailure.Busy);
             var index = observed?.Stamp == manifestStamp ? observed.Index : manifest.Index();
 
@@ -174,7 +182,8 @@ internal sealed partial class LocalArchiveStore
 
             if (write)
                 volume.Bind(archive);
-            var result = new Metadata(volume, directory, lease, marker, manifestStamp, manifest, index);
+            var result = new Metadata(volume, directory, lease, marker, manifestStamp, manifest, index, journal);
+            if (write && !allowRemoval) result.ClearCompletedRemoval();
             directory = null;
             lease = null;
             return result;
@@ -207,7 +216,9 @@ internal sealed partial class LocalArchiveStore
                     new LocalArchiveManifest(CurrentVersion, id, [], []), Json), out manifest);
                 staged.Flush();
                 volume.Verify();
-                volume.Root.PublishNewDirectory(name, staged.Identity, MetadataDirectory);
+                try { volume.Root.PublishNewDirectory(name, staged.Identity, MetadataDirectory); }
+                catch (IOException ex) when (ex.HResult is 22 or 38 or 95)
+                { throw new LocalArchiveException(LocalArchiveFailure.UnsupportedFileSystem, inner: ex); }
                 published = true;
                 volume.Root.Flush();
             }
@@ -267,9 +278,11 @@ internal sealed partial class LocalArchiveStore
                 {
                     if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out var schema))
                         throw new JsonException();
-                    if (schema != CurrentVersion && schema != RemovingVersion)
+                    if (schema != CurrentVersion && schema != LegacyVersion)
                         throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
-                    return JsonSerializer.Deserialize<LocalArchiveManifest>(payload, Json) ?? throw new JsonException();
+                    var manifest = JsonSerializer.Deserialize<LocalArchiveManifest>(payload, Json) ?? throw new JsonException();
+                    if (manifest.Removal != null) throw new JsonException();
+                    return manifest;
                 }
                 reader.Skip();
             }
@@ -407,12 +420,13 @@ internal sealed partial class LocalArchiveStore
     }
 
     private sealed class Metadata(Volume volume, DirectoryHandle directory, FileStream lease, FileStamp marker,
-        FileStamp manifestStamp, LocalArchiveManifest manifest, LocalArchiveIndex index) : IDisposable
+        FileStamp manifestStamp, LocalArchiveManifest manifest, LocalArchiveIndex index, ArchiveManifestJournal journal) : IDisposable
     {
-        internal LocalArchiveManifest Manifest => manifest;
+        internal LocalArchiveManifest Manifest => journal.Pending is { } pending ? manifest with { Removal = pending } : manifest;
         internal LocalArchiveIndex Index => index;
-        internal LocalArchiveCatalog Catalog => new(manifest, index, manifestStamp);
+        internal LocalArchiveCatalog Catalog => new(Manifest, index, manifestStamp, journal.Stamp);
         internal FileStamp Stamp => manifestStamp;
+        internal FileStamp? JournalStamp => journal.Stamp;
 
         internal void Verify()
         {
@@ -420,11 +434,16 @@ internal sealed partial class LocalArchiveStore
             if (volume.Root.ReadEntry(MetadataDirectory, out _) != directory.Identity ||
                 directory.ObserveFile(MarkerName) != marker || directory.ObserveFile(ManifestName) != manifestStamp)
                 throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+            journal.Verify();
         }
 
+        internal void SaveRemoval(ArchiveManifestRemoval progress, Action verify) => journal.Save(progress, verify);
+
+        internal void ClearCompletedRemoval() => journal.ClearCompleted(manifest.CompletedRemoval, Verify);
 
         internal void Save(LocalArchiveManifest updated, Action beforePublish, LocalArchiveIndex? updatedIndex = null)
         {
+            updated = updated with { Version = CurrentVersion, Removal = null };
             var temporary = "manifest-" + Guid.NewGuid().ToString("N") + ".tmp";
             EntryIdentity? identity = null;
             try

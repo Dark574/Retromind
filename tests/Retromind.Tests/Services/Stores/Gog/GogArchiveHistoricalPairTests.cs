@@ -221,6 +221,8 @@ public sealed partial class GogArchiveCleanupTests
 
     [Theory]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupIntentSaved), nameof(GogArchiveCleanupStepState.Pending))]
+    [InlineData(nameof(GogArchiveManifestCheckpoint.RemovalMoved), nameof(GogArchiveCleanupStepState.Pending))]
+    [InlineData(nameof(GogArchiveManifestCheckpoint.RemovalPrepared), nameof(GogArchiveCleanupStepState.Pending))]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupUnlinked), nameof(GogArchiveCleanupStepState.Uncertain))]
     [InlineData(nameof(GogArchiveManifestCheckpoint.CleanupResultSaved), nameof(GogArchiveCleanupStepState.Removed))]
     public async Task HistoricalPairRecoversConservativelyAfterProcessExit(string boundary, string stateExpected)

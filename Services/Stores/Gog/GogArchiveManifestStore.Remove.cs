@@ -445,49 +445,11 @@ internal sealed partial class GogArchiveManifestStore
         }
         catch (GogArchiveVolumeException) { return GogArchiveCleanupRun.VolumeUnavailable; }
         catch (InvalidDataException) { return GogArchiveCleanupRun.Protected; }
+        catch (ArchiveRemovalUnsupportedFileSystem) { return GogArchiveCleanupRun.UnsupportedFileSystem; }
         catch (Exception ex) when (IsFileError(ex))
         {
             return GogArchiveCleanupRun.PersistenceFailed;
         }
-    }
-
-    private GogArchiveCleanupStepState RemoveCheckedCleanupFile(Archive archive, LinuxFileSystemHelper.DirectoryHandle source,
-        string directory, string name, FileStream input, LinuxFileSystemHelper.FileStamp stamp, Action intent,
-        Func<GogArchiveCleanupStepState?> guard, Func<GogArchiveCleanupFailure, GogArchiveCleanupStepState> failed, Action track)
-    {
-        var label = FromDirectory(directory, name);
-        if (installerDirectoryInUse?.Invoke(archive.Id, directory) == true)
-            return GogArchiveCleanupStepState.Pending;
-        intent();
-        checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupIntentSaved, label);
-        if (installerDirectoryInUse?.Invoke(archive.Id, directory) == true)
-            return GogArchiveCleanupStepState.Pending;
-        if (guard() is { } blocked) return blocked;
-        archive.VerifyLease();
-        try
-        {
-            var removal = source.RemoveVerifiedFile(name, stamp);
-            if (removal != LinuxFileSystemHelper.VerifiedFileRemoval.Removed)
-                return removal switch
-                {
-                    LinuxFileSystemHelper.VerifiedFileRemoval.Missing or LinuxFileSystemHelper.VerifiedFileRemoval.Changed =>
-                        GogArchiveCleanupStepState.Uncertain,
-                    LinuxFileSystemHelper.VerifiedFileRemoval.AccessDenied => failed(GogArchiveCleanupFailure.AccessDenied),
-                    LinuxFileSystemHelper.VerifiedFileRemoval.Busy => failed(GogArchiveCleanupFailure.Busy),
-                    _ => failed(GogArchiveCleanupFailure.Unlink)
-                };
-        }
-        catch (IOException) { archive.VerifyLease(); return failed(GogArchiveCleanupFailure.Unlink); }
-
-        checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupUnlinked, label);
-        var unlinked = source.WasUnlinked(input, stamp.Identity);
-        try { source.Flush(); }
-        catch (IOException) { throw new CleanupStateException(); }
-        checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupDirectorySynced, label);
-        archive.VerifyLease();
-        if (archive.FindDirectory(directory) != source.Identity) return GogArchiveCleanupStepState.Uncertain;
-        track();
-        return unlinked ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain;
     }
 
     private static bool TryRemoveCleanedGenerationDirectory(Archive archive, GogArchivePackageReceipt receipt,

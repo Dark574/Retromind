@@ -47,11 +47,12 @@ internal sealed partial class GogArchiveManifestStore
             var reason = GogArchiveCleanupReason.NoReplacement;
             var canCheck = false;
             Guid? importedConsent = null;
-            var visited = new HashSet<string>(StringComparer.Ordinal) { receipt.GenerationId };
+            HashSet<string>? visited = null;
             var currentConsent = consent != null;
             var awaitingInstallation = false;
             while (edges[previous.GenerationId].Any())
             {
+                visited ??= new(StringComparer.Ordinal) { receipt.GenerationId };
                 ct.ThrowIfCancellationRequested();
                 var candidates = edges[previous.GenerationId].Take(2).ToArray();
                 if (candidates.Length != 1 || candidates[0].link != GogArchivePredecessor.From(previous) ||
@@ -116,7 +117,8 @@ internal sealed partial class GogArchiveManifestStore
             }
             var row = new GogArchiveCleanupRow(receipt, replacement, status, reason, bytes, canCheck)
                 { ImportedConsent = importedConsent };
-            if (canCheck && receipt.Cleanup?.Workspace == null && !receipt.IsFullyRemoved && edges[receipt.GenerationId].FirstOrDefault().receipt is { } direct)
+            if (canCheck && (receipt.Cleanup?.Workspace == null || receipt.Cleanup.JobId == receipt.Cleanup.Consent) &&
+                !receipt.IsFullyRemoved && edges[receipt.GenerationId].FirstOrDefault().receipt is { } direct)
             {
                 var reviewedOriginal = IsReviewedOriginalPair(receipt, direct);
                 if ((reviewedOriginal || IsReviewedManagedPair(receipt, direct)) &&
@@ -239,7 +241,8 @@ internal sealed partial class GogArchiveManifestStore
                     return newFailure;
                 if (oldRoute && (sourceStamp != legacy!.Source || !oldFiles.SequenceEqual(legacy.Files)))
                     return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
-                if (reviewedOriginal && oldFiles.Length > 0 && !MatchesAdoptedParts(source!, reference, oldFiles))
+                var resuming = previous.Cleanup?.Workspace != null;
+                if (reviewedOriginal && !resuming && oldFiles.Length > 0 && !MatchesAdoptedParts(source!, reference, oldFiles))
                     return Result(GogArchiveCleanupStatus.Protected, GogArchiveCleanupReason.SharedFiles);
                 if (!prepareRemoval && !MatchesOverview(archive, preview.Overview, ct))
                     return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
@@ -264,7 +267,8 @@ internal sealed partial class GogArchiveManifestStore
                     return Failure(true, GogArchiveCleanupCheckIssue.DirectoryChanged, previous.SourceDirectory);
                 if (archive.FindDirectory(replacement.SourceDirectory) != target!.Identity || target.ObserveDirectory() != targetStamp)
                     return Failure(false, GogArchiveCleanupCheckIssue.DirectoryChanged, replacement.SourceDirectory);
-                if (oldFiles.Any(part => source.ObserveFile(part.Name) != part.Stamp))
+                if (resuming ? !RemainingReviewedParts(archive, source, previous, replacement).SequenceEqual(oldFiles) :
+                    oldFiles.Any(part => source.ObserveFile(part.Name) != part.Stamp))
                     return Failure(true, GogArchiveCleanupCheckIssue.StampChanged, previous.SourceDirectory);
                 if (newFiles.Any(part => target.ObserveFile(part.Name) != part.Stamp))
                     return Failure(false, GogArchiveCleanupCheckIssue.StampChanged, replacement.SourceDirectory);
@@ -274,7 +278,7 @@ internal sealed partial class GogArchiveManifestStore
 
                 if (mountWatch?.IsCurrent() == false)
                     return Result(GogArchiveCleanupStatus.VolumeUnavailable);
-                if (!prepareRemoval && checks != null)
+                if (!prepareRemoval && !resuming && checks != null)
                 {
                     var checkedAt = DateTimeOffset.UtcNow;
                     var checksForPair = new[]
@@ -324,6 +328,11 @@ internal sealed partial class GogArchiveManifestStore
                             ? GogArchiveCleanupCheckIssue.MediumUnconfirmed : GogArchiveCleanupCheckIssue.DirectoryChanged,
                             receipt.SourceDirectory);
                     stamp = directory.ObserveDirectory();
+                    if (original && receipt.Cleanup?.Workspace != null)
+                    {
+                        checkedFiles = [.. RemainingReviewedParts(archive, directory, previous, replacement)];
+                        return checkedFiles.IsEmpty ? Failure(true, GogArchiveCleanupCheckIssue.StampChanged, receipt.SourceDirectory) : null;
+                    }
                     var files = ImmutableArray.CreateBuilder<GogArchiveCleanupFile>();
                     for (var index = 0; index < receipt.Files.Length; index++)
                     {
@@ -371,6 +380,9 @@ internal sealed partial class GogArchiveManifestStore
                     GogArchivePackageReceipt receipt, bool original, ImmutableArray<GogArchiveCleanupFile> observed, byte[] buffer)
                 {
                     var recorded = receipt.Files.ToDictionary(part => part.RelativePath, StringComparer.Ordinal);
+                    var workspace = original ? receipt.Cleanup?.Workspace : null;
+                    using var work = workspace != null && archive.Directory.ReadEntry(workspace.Progress.Folder, out _) is { } location
+                        ? archive.Directory.OpenChildDirectory(workspace.Progress.Folder, location) : null;
                     foreach (var file in observed)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -380,8 +392,9 @@ internal sealed partial class GogArchiveManifestStore
                         var path = FromDirectory(receipt.SourceDirectory, file.Name);
                         try
                         {
-                            using var stream = directory.OpenRegularFile(file.Name, FileMode.Open, FileAccess.Read, file.Stamp.Identity, out _);
-                            if (directory.ObserveOpenedFile(stream) != file.Stamp || directory.ObserveFile(file.Name) != file.Stamp)
+                            var parent = work != null && directory.ObserveFile(file.Name) == null ? work : directory;
+                            using var stream = parent.OpenRegularFile(file.Name, FileMode.Open, FileAccess.Read, file.Stamp.Identity, out _);
+                            if (parent.ObserveOpenedFile(stream) != file.Stamp || parent.ObserveFile(file.Name) != file.Stamp)
                                 return Failure(original, GogArchiveCleanupCheckIssue.FileIdentityChanged, path);
                             if (!await VerifyCleanupDigestsAsync(stream, recorded[file.Name], buffer, count =>
                             {
@@ -395,7 +408,7 @@ internal sealed partial class GogArchiveManifestStore
                                 return Failure(original, GogArchiveCleanupCheckIssue.DigestMismatch, path);
                             checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, path);
                             archive.VerifyLease();
-                            if (directory.ObserveOpenedFile(stream) != file.Stamp || directory.ObserveFile(file.Name) != file.Stamp)
+                            if (parent.ObserveOpenedFile(stream) != file.Stamp || parent.ObserveFile(file.Name) != file.Stamp)
                                 return Failure(original, GogArchiveCleanupCheckIssue.StampChanged, path);
                         }
                         catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)

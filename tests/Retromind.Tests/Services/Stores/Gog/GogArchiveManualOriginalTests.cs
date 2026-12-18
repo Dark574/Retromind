@@ -29,6 +29,7 @@ public sealed partial class GogArchiveCleanupTests
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var candidate = Assert.Single(preview.ManualRows);
+        var originalBytes = File.ReadAllBytes(original);
         using var interrupted = new CancellationTokenSource();
         var store = new GogArchiveManifestStore((phase, path) =>
         {
@@ -38,8 +39,10 @@ public sealed partial class GogArchiveCleanupTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             store.RemoveReviewedInstallerAsync(settings, preview, candidate, () => true, interrupted.Token));
         Assert.False(File.Exists(part));
-        Assert.True(File.Exists(original));
+        Assert.False(File.Exists(original));
         var reopened = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
+        var workspace = Assert.Single(reopened.Originals).Progress!.Workspace!;
+        Assert.Equal(originalBytes, File.ReadAllBytes(Path.Combine(fixture.Archive, workspace.Progress.Folder, reference.FileName)));
         var remaining = Assert.Single(reopened.ManualRows);
         var savedSet = Assert.Single(reopened.OriginalSets);
         Assert.False(savedSet.Approved);
@@ -54,6 +57,48 @@ public sealed partial class GogArchiveCleanupTests
         Assert.False(File.Exists(original));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
         Assert.DoesNotContain(reference, Assert.Single((await fixture.Store.LoadAsync(settings)).Assignments).BoundInstallers);
+    }
+
+    [Fact]
+    public async Task ReviewedOriginalPreparedWorkspaceSurvivesProcessExitAndNeedsAnotherExplicitDecision()
+    {
+        using var fixture = new Fixture();
+        var (original, part, replacement, reference) = await PrepareManualOriginal(fixture, "setup_original_unknown");
+        var settings = fixture.Settings.ProtectExistingInstallers();
+        var originals = new[] { original, part }.ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
+        fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
+        var process = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, WorkingDirectory = fixture.Root.RootPath
+        };
+        foreach (var argument in new[] { typeof(GogArchiveCleanupTests).Assembly.Location, "--gog-archive-cleanup-probe",
+            fixture.Root.RootPath, nameof(GogArchiveManifestCheckpoint.RemovalPrepared), "reviewed" })
+            process.ArgumentList.Add(argument);
+        using (var child = Process.Start(process)!)
+        {
+            try { Assert.Equal("checkpoint", await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15))); }
+            finally
+            {
+                if (!child.HasExited) child.Kill();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Assert.NotEqual(0, child.ExitCode);
+        }
+        var reopened = new GogArchiveManifestStore();
+        await reopened.RunCleanupAsync(fixture.Settings, [], () => true);
+        var preview = await reopened.PreviewReviewedCleanupAsync(settings, default);
+        var pending = Assert.Single(preview.Originals).Progress!;
+        var workspace = pending.Workspace!;
+        Assert.All(originals, file => Assert.Equal(file.Value, File.ReadAllBytes(Path.Combine(fixture.Archive, workspace.Progress.Folder, file.Key))));
+        Assert.False(File.Exists(original));
+        Assert.False(File.Exists(part));
+        var candidate = Assert.Single(preview.ManualRows);
+        Assert.Equal(2, candidate.Files.Count);
+        Assert.Equal(GogArchiveCleanupRun.Finished, (await reopened.RemoveReviewedInstallerAsync(settings, preview, candidate,
+            () => true, default)).Status);
+        Assert.True(File.Exists(fixture.PartPath(replacement)));
+        Assert.Contains(new GogOriginalKey("11", reference), (await reopened.PreviewReviewedCleanupAsync(settings, default)).RemovedOriginals);
+        Assert.False(Directory.Exists(Path.Combine(fixture.Archive, workspace.Progress.Folder)));
     }
 
     [Theory]
@@ -102,6 +147,7 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         var (original, part, replacement, reference) = await PrepareManualOriginal(fixture, "setup_original_unknown");
+        var originalBytes = File.ReadAllBytes(original);
         var settings = fixture.Settings.ProtectExistingInstallers();
         var root = fixture.Root.RootPath;
         fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
@@ -132,8 +178,11 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal("Cleanup.Step.Uncertain", stopped.Reason);
             Assert.Equal(GogArchiveCleanupStepState.Pending, Assert.Single(stopped.Progress!.Steps).State);
             Assert.Empty(before.ManualRows);
-            Assert.True(File.Exists(original));
+            Assert.False(File.Exists(original));
+            Assert.Equal(originalBytes, File.ReadAllBytes(Path.Combine(fixture.Archive,
+                stopped.Progress.Workspace!.Progress.Folder, reference.FileName)));
             var recorded = await fixture.Store.RefreshReviewedCleanupAsync(settings, default);
+            Assert.Equal(originalBytes, File.ReadAllBytes(original));
             Assert.Equal(GogArchiveCleanupStepState.Uncertain, Assert.Single(Assert.Single(recorded.Originals).Progress!.Steps).State);
             Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(settings)).Assignments).BoundInstallers);
             return;
@@ -226,6 +275,7 @@ public sealed partial class GogArchiveCleanupTests
             return;
         using var fixture = new Fixture(useMount: true);
         var (original, part, replacement, _) = await PrepareManualOriginal(fixture, "setup_original_unknown");
+        var originalBytes = File.ReadAllBytes(original);
         var settings = fixture.Settings;
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var candidate = Assert.Single(preview.ManualRows);
@@ -237,8 +287,11 @@ public sealed partial class GogArchiveCleanupTests
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             store.RemoveReviewedInstallerAsync(settings, preview, candidate, () => true, cancelled.Token));
-        Assert.True(File.Exists(original));
+        Assert.False(File.Exists(original));
         Assert.False(File.Exists(part));
+        var paused = await store.PreviewReviewedCleanupAsync(settings, default);
+        var workspace = Assert.Single(paused.Originals).Progress!.Workspace!;
+        Assert.Equal(originalBytes, File.ReadAllBytes(Path.Combine(fixture.Archive, workspace.Progress.Folder, Path.GetFileName(original))));
         fixture.Unmount(lazy: true);
         var other = fixture.Root.CreateDirectory("Different archive");
         var foreign = fixture.Root.CreateFile("Different archive/keep.txt", "foreign file");

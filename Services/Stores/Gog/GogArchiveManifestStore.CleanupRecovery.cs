@@ -134,7 +134,7 @@ internal sealed partial class GogArchiveManifestStore
                             ? step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null } : step)] };
                 var complete = workspace.Progress.Parts.All(part => part.State == RemovalStep.Removed &&
                     progress.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed && expected(step).Name == part.Name));
-                var revoked = settings.CleanupConsentFor(archive.Id) != progress.Consent ||
+                var revoked = progress.JobId != progress.Consent && settings.CleanupConsentFor(archive.Id) != progress.Consent ||
                     progress.ImportedConsent != null && settings.ConfirmedGogImportedCleanupConsent != progress.ImportedConsent ||
                     originalRevoked;
                 if (source == null || !complete && !revoked && !uncertain && workspace.Progress.Phase != RemovalPhase.Returning)

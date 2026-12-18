@@ -129,5 +129,5 @@ internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement,
         GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain);
 }
 
-internal enum GogArchiveCleanupRun { Finished, Busy, VolumeUnavailable, PersistenceFailed, Protected }
+internal enum GogArchiveCleanupRun { Finished, Busy, VolumeUnavailable, PersistenceFailed, Protected, UnsupportedFileSystem }
 internal sealed record GogArchiveCleanupApproval(string Previous, string Replacement, Guid JobId);

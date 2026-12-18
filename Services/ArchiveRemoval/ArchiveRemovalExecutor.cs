@@ -10,7 +10,10 @@ namespace Retromind.Services.ArchiveRemoval;
 
 internal enum RemovalPhase { Confirmed, Prepared, Deleting, Metadata, Returning }
 internal enum RemovalStep { Pending, Moving, Captured, Deleting, Removed }
-internal enum RemovalEvent { Move, Moved, Captured, Prepared, Unlink, Unlinked, Removed, Synced, Returned }
+internal enum RemovalEvent { Move, Moved, Captured, Prepared, Unlink, Unlinked, Removed, Synced, Returned, JournalPublished, ManifestCommitted }
+
+internal sealed class ArchiveRemovalUnsupportedFileSystem(Exception? inner = null)
+    : IOException("The archive filesystem cannot safely move entries without replacement.", inner);
 
 internal sealed record RemovalPart(string Name, FileStamp Original, RemovalStep State = RemovalStep.Pending,
     FileStamp? Captured = null);
@@ -28,6 +31,64 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
     Action<RemovalProgress> persist, Action verify, Action<RemovalEvent, string> checkpoint, bool returnOnFailure = true,
     Func<string, (DirectoryHandle Parent, string Name)>? sourceFor = null, Func<string, string>? workspaceName = null)
 {
+    internal static DirectoryHandle CreateWorkspace(DirectoryHandle root, string folder)
+    {
+        var workspace = root.CreateChildDirectory(folder);
+        try
+        {
+            if (workspace.ObserveDirectory().Mode != (UnixFileMode)448)
+                throw new ArchiveRemovalUnsupportedFileSystem();
+            // ext provides the required rename semantics. On other filesystems
+            // test the actual mounted driver's no-replace operation on a private,
+            // empty metadata file before publishing an intent or moving payloads.
+            if (root.ReadExtFileSystemBinding() == null)
+            {
+                const string probe = "probe", occupied = "probe-occupied", moved = "probe-moved";
+                EntryIdentity? identity = null, occupant = null;
+                try
+                {
+                    using (workspace.OpenRegularFile(probe, FileMode.CreateNew, FileAccess.Write, null, out var created))
+                        identity = created;
+                    using (workspace.OpenRegularFile(occupied, FileMode.CreateNew, FileAccess.Write, null, out var target))
+                        occupant = target;
+                    try
+                    {
+                        workspace.MoveEntryTo(probe, workspace, occupied);
+                        throw new ArchiveRemovalUnsupportedFileSystem();
+                    }
+                    catch (IOException ex) when (ex.HResult == 17) { }
+                    if (workspace.ReadEntry(probe, out _) != identity || workspace.ReadEntry(occupied, out _) != occupant)
+                        throw new ArchiveRemovalUnsupportedFileSystem();
+                    workspace.MoveEntryTo(probe, workspace, moved);
+                    if (workspace.ReadEntry(moved, out _) != identity)
+                        throw new ArchiveRemovalUnsupportedFileSystem();
+                }
+                catch (IOException ex) when (ex.HResult is 22 or 38 or 95)
+                { throw new ArchiveRemovalUnsupportedFileSystem(ex); }
+                finally
+                {
+                    if (identity is { } own)
+                    {
+                        workspace.RemoveTemporary(probe, own);
+                        workspace.RemoveTemporary(moved, own);
+                        workspace.RemoveTemporary(occupied, own);
+                    }
+                    if (occupant is { } target) workspace.RemoveTemporary(occupied, target);
+                }
+            }
+            return workspace;
+        }
+        catch
+        {
+            try
+            {
+                if (!workspace.EnumerateNames().Any()) root.RemoveEmptyChildDirectory(folder, workspace.Identity);
+            }
+            finally { workspace.Dispose(); }
+            throw;
+        }
+    }
+
     internal static bool SameAfterMove(FileStamp original, FileStamp actual) =>
         actual with { ChangeSeconds = original.ChangeSeconds, ChangeNanoseconds = original.ChangeNanoseconds } == original;
 

@@ -59,6 +59,13 @@ internal sealed partial class LocalArchiveStore
             var (plan, journal) = InspectRemoval(volume, metadata, session, InitialRemovalPlan(catalog, key), key, queue);
             if (!plan.CanPlan && !plan.CanReturn) return new LocalArchiveRemovalResult(plan.Block, metadata.Catalog);
             if (!plan.SamePreview(confirmed) || !current()) return new LocalArchiveRemovalResult(StaleMetadata, metadata.Catalog);
+            // Older development clients must reject the manifest before a
+            // separate journal can authorize any physical change.
+            metadata.ClearCompletedRemoval();
+            if (metadata.Manifest.Version != CurrentVersion && plan.Files.Any(file => file.Exclusive))
+                metadata.Save(metadata.Manifest, BeforePublish);
+            plan = plan with { Snapshot = plan.Snapshot! with { Manifest = metadata.Stamp, Receipt = metadata.Stamp,
+                Authority = metadata.JournalStamp } };
             var (product, package) = Find(metadata, key);
             var members = Members(package).ToHashSet(StringComparer.Ordinal);
             var remaining = product.Packages.Where(part => part.Id != package.Id).ToArray();
@@ -72,11 +79,16 @@ internal sealed partial class LocalArchiveStore
             var index = updated.Index();
             session.Execute(plan, journal, progress =>
             {
-                metadata.Save(metadata.Manifest with { Version = RemovingVersion, Removal = progress }, BeforePublish);
+                var first = metadata.Manifest.Removal == null;
+                metadata.SaveRemoval(progress, BeforePublish);
+                if (first) checkpoint?.Invoke(RemovalEvent.JournalPublished, progress.Progress.Folder);
             }, returning =>
             {
                 var result = returning ? metadata.Manifest with { Version = CurrentVersion, Removal = null } : updated;
+                result = result with { CompletedRemoval = metadata.Manifest.Removal?.Progress.Operation ?? result.CompletedRemoval };
                 metadata.Save(result, BeforePublish, returning ? metadata.Index : index);
+                checkpoint?.Invoke(RemovalEvent.ManifestCommitted, ManifestName);
+                metadata.ClearCompletedRemoval();
             }, Verify, checkpoint ?? ((_, _) => { }));
             return new LocalArchiveRemovalResult(plan.CanReturn ? Uncertain : None, metadata.Catalog);
 
@@ -112,7 +124,7 @@ internal sealed partial class LocalArchiveStore
         var revision = Revision(package, metadata.Index);
         plan = plan with { Key = plan.Key with { Revision = revision }, Revision = revision,
             Registration = StoreInstallationReceipt.Hash(System.Text.Json.JsonSerializer.Serialize(new { product.Title, package }, Json)),
-            Snapshot = session.Snapshot(metadata.Stamp, metadata.Stamp), Metadata = ArchiveMetadataWork.RetirePackage };
+            Snapshot = session.Snapshot(metadata.Stamp, metadata.Stamp) with { Authority = metadata.JournalStamp }, Metadata = ArchiveMetadataWork.RetirePackage };
         var members = package.Companions.Append(package.Entry).ToArray();
         if (metadata.Manifest.Removal is { } journal)
         {
@@ -145,6 +157,7 @@ internal sealed partial class LocalArchiveStore
         LocalArchiveException { Failure: LocalArchiveFailure.DifferentArchive or LocalArchiveFailure.ProviderOverlap } => VolumeMismatch,
         LocalArchiveException { Failure: LocalArchiveFailure.UnknownProduct or LocalArchiveFailure.DifferentPackage } => UnknownPackage,
         LocalArchiveException { Failure: LocalArchiveFailure.ChangedFile } or InvalidDataException => StaleMetadata,
+        ArchiveRemovalUnsupportedFileSystem or LocalArchiveException { Failure: LocalArchiveFailure.UnsupportedFileSystem } => UnsupportedFileSystem,
         DirectoryNotFoundException => DirectoryUnavailable,
         UnauthorizedAccessException => AccessDenied,
         IOException error when Retromind.Helpers.LinuxFileSystemHelper.IsUnsafeEntry(error) => UnsafePath,

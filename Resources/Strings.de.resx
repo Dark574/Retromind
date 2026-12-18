@@ -5259,6 +5259,11 @@ Zielordner
   <data name="LocalArchive.FormatVersion" xml:space="preserve"><value>Für dieses Archiv ist eine andere Retromind-Version erforderlich.</value></data>
   <data name="LocalArchive.ArchiveTooLarge" xml:space="preserve"><value>Das lokale Archiv überschreitet die unterstützte Größe.</value></data>
   <data name="LocalArchive.CannotSave" xml:space="preserve"><value>Das lokale Archiv konnte nicht gespeichert werden. Prüfe den freien Speicher und die Schreibrechte und öffne das Archiv erneut.</value></data>
+  <data name="LocalArchive.UnsupportedFileSystem" xml:space="preserve"><value>Das Archivdateisystem unterstützt kein sicheres Verschieben ohne Überschreiben vorhandener Dateien. Verwende ein Dateisystem, das diesen Vorgang unterstützt.</value></data>
+  <data name="GogArchive.Delete.UnsupportedFileSystem" xml:space="preserve"><value>Das Archivdateisystem unterstützt kein sicheres Verschieben ohne Überschreiben vorhandener Dateien. Der Installer kann hier nicht sicher entfernt werden.</value></data>
+  <data name="GogArchive.Delete.PendingReview" xml:space="preserve"><value>Die Entfernung wurde unterbrochen. Verbleibende Dateien können sich bereits im geschützten Arbeitsverzeichnis befinden.</value></data>
+  <data name="GogArchive.Delete.PendingMetadata" xml:space="preserve"><value>Die bestätigten Löschschritte sind abgeschlossen. Nur der Archiveintrag muss noch aktualisiert werden.</value></data>
+  <data name="GogArchive.Cleanup.Run.UnsupportedFileSystem" xml:space="preserve"><value>Das Archivdateisystem unterstützt den für die Bereinigung erforderlichen sicheren Verschiebevorgang nicht.</value></data>
   <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Lege die ausgewählte Datei zuerst im lokalen Archivordner ab.</value></data>
   <data name="LocalArchive.UnsafeFile" xml:space="preserve"><value>Retromind konnte diese Datei nicht als reguläre Datei innerhalb des Archivs prüfen. Prüfe den Pfad und mögliche Verknüpfungen.</value></data>
   <data name="LocalArchive.MissingFile" xml:space="preserve"><value>Die ausgewählte Datei fehlt. Stelle sie wieder her und wähle das Paket erneut aus.</value></data>

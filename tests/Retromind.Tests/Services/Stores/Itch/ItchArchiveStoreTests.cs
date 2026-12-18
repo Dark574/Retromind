@@ -33,7 +33,7 @@ public sealed partial class ItchArchiveStoreTests
         Assert.Equal(build, entry.Receipt.BuildId);
         Assert.True(entry.Available);
         Assert.Equal(inPlace, entry.Receipt.InPlace);
-        Assert.Equal(inPlace ? 2 : 1, store.Browse(settings).Version);
+        Assert.Equal(ItchArchiveStore.ManifestVersion, store.Browse(settings).Version);
         var stored = Path.Combine(archive, entry.Receipt.PackagePath);
         Assert.Equal(inPlace, stored == path);
         Assert.Equal(bytes, File.ReadAllBytes(path));

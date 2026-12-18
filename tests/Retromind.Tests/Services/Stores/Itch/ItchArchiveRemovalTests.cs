@@ -65,7 +65,8 @@ public sealed partial class ItchArchiveStoreTests
         var path = CreateZip(root.CreateDirectory(inPlace ? "archive/manual" : "outside"), "old", "old.zip");
         await ImportAsync(store, root, Order(ImportPlan(root, target, path)), settings);
         var manifest = store.Browse(settings);
-        File.WriteAllText(root.GetPath("archive/.retromind-itch-archive.json"), JsonSerializer.Serialize(manifest with { FileBindings = null }));
+        File.WriteAllText(root.GetPath("archive/.retromind-itch-archive.json"), JsonSerializer.Serialize(manifest with
+            { Version = inPlace ? 2 : 1, FileBindings = null }));
         var selected = Assert.Single(store.List(settings));
         await using var q = new RemovalQueue(root.RootPath, settings);
         var plan = await store.PrepareRemovalAsync(settings, selected, q.Manager);
@@ -131,10 +132,12 @@ public sealed partial class ItchArchiveStoreTests
     }
 
     [Theory]
+    [InlineData("JournalPublished")]
     [InlineData("Move")]
     [InlineData("Moved")]
     [InlineData("Prepared")]
     [InlineData("Removed")]
+    [InlineData("ManifestCommitted")]
     public async Task Removal_ItchManagedGenerationResumesAfterProcessExit(string boundary)
     {
         using var root = new TemporaryDirectory();
@@ -151,6 +154,19 @@ public sealed partial class ItchArchiveStoreTests
         var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(process, TimeSpan.FromSeconds(30));
         Assert.True(code == 76, stdout + stderr);
         store = new ItchArchiveStore(root.RootPath);
+        if (boundary == "ManifestCommitted")
+        {
+            var journal = root.GetPath("archive/" + ArchiveManifestJournal.Name);
+            Assert.True(File.Exists(journal));
+            Assert.Empty(store.List(settings));
+            Assert.False(File.Exists(stored));
+            Assert.True(File.Exists(path));
+            var next = CreateZip(root.GetPath("external"), "next", "next.zip");
+            await ImportAsync(store, root, Order(ImportPlan(root, target, next)), settings);
+            Assert.False(File.Exists(journal));
+            Assert.Single(store.List(settings));
+            return;
+        }
         entry = Assert.Single(store.List(settings));
         Assert.True(entry.RemovalPending);
         await using var q = new RemovalQueue(root.RootPath, settings);

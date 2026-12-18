@@ -13,8 +13,7 @@ using static Retromind.Services.ArchiveRemoval.ArchiveRemovalBlock;
 
 namespace Retromind.Services.ArchiveRemoval;
 
-// Local and itch.io keep their registration and this small journal in the same
-// atomic manifest. The ordinary writers reject the removal-only schema.
+// Local and itch.io use this checksummed journal under their existing archive lease.
 [JsonConverter(typeof(ArchiveManifestRemovalJson))]
 internal sealed record ArchiveManifestRemoval(ArchiveRemovalPlan Selection, RemovalProgress Progress)
 {
@@ -79,7 +78,7 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
             root.ObserveDirectory(), manifest, receipt, null, null);
 
     internal ArchiveRemovalFile Observe(string path, ArchiveFileEvidence? recorded, EntryIdentity? recordedParent,
-        Func<FileStamp, (long, uint)?, bool> historical, ArchiveFileReferences references, string owner, bool entryPoint)
+        Func<FileStamp, (long, uint)?, bool>? historical, ArchiveFileReferences references, string owner, bool entryPoint)
     {
         var (parent, name) = Source(path);
         var binding = root.ReadExtFileSystemBinding() != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;
@@ -97,7 +96,7 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
                 else if (state == ArchiveFileState.Changed && (recordedParent == null || binding == ArchiveBinding.Exact))
                     state = ArchiveFileState.Unproven;
             }
-            else if (historical(actual.Value, birth))
+            else if (historical?.Invoke(actual.Value, birth) == true)
             {
                 recorded = new(actual.Value, true);
                 state = ArchiveFileState.Present;
@@ -186,6 +185,9 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
         Action<ArchiveManifestRemoval> persist, Action<bool> finish, Action verify,
         Action<RemovalEvent, string> checkpoint)
     {
+        var capturedNames = pending?.Selection.Files.Where(file => file.Exclusive).Select(file => file.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var parentGroups = plan.Files.GroupBy(file => Path.GetDirectoryName(file.Name) ?? "", StringComparer.Ordinal).ToArray();
         Verify();
         if (pending == null && !plan.Files.Any(file => file.Exclusive))
         {
@@ -195,7 +197,7 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
         Require(!root.IsVolatileFileSystem());
         var id = pending?.Progress.Operation ?? Guid.NewGuid();
         var folder = RemovalProgress.WorkspaceName(id);
-        using var work = pending == null ? root.CreateChildDirectory(folder) :
+        using var work = pending == null ? CreateWorkspace(root, folder) :
             root.ReadEntry(folder, out _) is { } entry ? root.OpenChildDirectory(folder, entry) : null;
         var selection = pending?.Selection ?? plan with { Root = "" };
         var progress = pending?.Progress ?? new(id, work!.Identity, [.. plan.Files.Where(file => file.Exclusive)
@@ -229,13 +231,17 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
         void Verify()
         {
             verify();
-            foreach (var file in plan.Files)
+            foreach (var group in parentGroups)
             {
-                var (parent, name) = Source(file.Name);
-                using var current = OpenParent(file.Name);
-                Require(parent.Identity == current.Identity && parent.Identity == file.Parent);
-                if (pending?.Selection.Files.FirstOrDefault(old => old.Name == file.Name)?.Exclusive != true && !file.Exclusive)
-                    Require(parent.ObserveFile(name) == file.Current);
+                var (parent, _) = Source(group.First().Name);
+                using var current = OpenParent(group.First().Name);
+                Require(parent.Identity == current.Identity);
+                foreach (var file in group)
+                {
+                    Require(parent.Identity == file.Parent);
+                    if (capturedNames?.Contains(file.Name) != true && !file.Exclusive)
+                        Require(parent.ObserveFile(Path.GetFileName(file.Name)) == file.Current);
+                }
             }
         }
 

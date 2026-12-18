@@ -86,6 +86,7 @@ internal sealed partial class GogArchiveManifestStore
                         result = None;
                     }
                     catch (InvalidDataException) { result = StaleMetadata; }
+                    catch (ArchiveRemovalUnsupportedFileSystem) { result = UnsupportedFileSystem; }
                     catch (Exception ex) when (IsFileError(ex))
                     {
                         result = ex is UnauthorizedAccessException or IOException { HResult: 1 or 13 or 30 }
@@ -171,7 +172,7 @@ internal sealed partial class GogArchiveManifestStore
         var name = GogArchiveManifest.FileName;
         Check(GogArchiveManifestCheckpoint.RemovalValidated);
         VerifyManifest();
-        using var work = pending == null ? root.CreateChildDirectory(folder) :
+        using var work = pending == null ? CreateWorkspace(root, folder) :
             root.ReadEntry(folder, out _) is { } location ? root.OpenChildDirectory(folder, location) : null;
         var journal = pending ?? new(receipt, plan.Snapshot, plan.Files,
             new(operation, work!.Identity, [.. plan.Files.Where(f => f.Exclusive).Select(f => new RemovalPart(f.Name, f.Current!.Value))]));

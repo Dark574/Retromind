@@ -34,8 +34,12 @@ public sealed partial class GogArchiveInventoryViewModel
     public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true }
         ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
     public bool CanRetryCleanup => _removal?.CanReturn == true || _cleanupPreview?.Overview.Manifest.Document?.Removal == null &&
-        (InterruptedOriginal != null || CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup) ||
+        (InterruptedOriginal != null || CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup, LegacyReviewedRetry) ||
             _runCleanup != null && RetryTarget != null);
+    private GogArchiveManualCleanupRow? LegacyReviewedRetry => SelectedOverviewGeneration?.Receipt is { } receipt
+        ? _cleanupPreview?.ManualRows.FirstOrDefault(candidate => candidate.OriginalRevision == null &&
+            candidate.Previous?.GenerationId == receipt.GenerationId)
+        : null;
     private GogArchiveManualCleanupRow? InterruptedOriginal => SelectedOverviewGeneration is { } row
         ? _cleanupPreview?.ManualRows.FirstOrDefault(candidate => candidate.OriginalRevision is { } revision &&
             row.History.Any(item => item.Progress?.OriginalRevision == revision &&
@@ -121,9 +125,10 @@ public sealed partial class GogArchiveInventoryViewModel
         try
         {
             var original = InterruptedOriginal;
-            if (original != null || CanRetryReviewedRemoval(row.Cleanup))
+            var legacy = LegacyReviewedRetry;
+            if (original != null || CanRetryReviewedRemoval(row.Cleanup, legacy))
             {
-                var prepared = original == null ? await _manifestStore.PrepareCleanupAsync(settings, preview, row.Cleanup!, ct) : null;
+                var prepared = original == null ? await _manifestStore.PrepareCleanupAsync(settings, preview, row.Cleanup!, ct, legacy) : null;
                 using var review = prepared?.ManualProof;
                 if (prepared != null && review == null)
                 {
@@ -280,8 +285,8 @@ public sealed partial class GogArchiveInventoryViewModel
             Previous.Cleanup: { OriginalApproved: false, OriginalRevision: null, ReviewedOriginal: false, ImportedConsent: null } progress } &&
         progress.Replacement == replacement.GenerationId && !GogArchiveManifestStore.IsReviewedOriginalPair(row.Previous, replacement);
 
-    private static bool CanRetryReviewedRemoval(GogArchiveCleanupRow? row) =>
-        row is { RemovalReplacement: not null, Previous.Cleanup: { } journal } &&
+    private static bool CanRetryReviewedRemoval(GogArchiveCleanupRow? row, GogArchiveManualCleanupRow? legacy) =>
+        row is { Previous.Cleanup: { } journal } && (row.RemovalReplacement != null || legacy != null) &&
         (journal.OriginalApproved || journal.ReviewedOriginal || journal.JobId == journal.Consent) &&
         (!journal.Steps.IsEmpty || journal.Block != GogArchiveCleanupBlock.None);
 

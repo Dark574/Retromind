@@ -17,7 +17,7 @@ internal sealed partial class GogArchiveManifestStore
     private async Task ExecuteCheckedCleanupAsync(Archive archive, DirectoryHandle source, string directory,
         IReadOnlyList<string> names, IReadOnlyList<RemovalPart> checkedParts, GogArchiveCleanupProgress state,
         bool originalWithoutReceipt, Action<GogArchiveCleanupProgress> save, Action verify, Action<string> track,
-        Func<FileStream, string, Task<bool>> verifyContent)
+        Func<FileStream, string, Task<bool>> verifyContent, bool reviewedStamps = false)
     {
         verify();
         var root = archive.Directory;
@@ -25,7 +25,7 @@ internal sealed partial class GogArchiveManifestStore
         var existing = state.Workspace;
         var operation = existing?.Progress.Operation ?? Guid.NewGuid();
         var folder = RemovalProgress.WorkspaceName(operation);
-        using var work = existing == null ? root.CreateChildDirectory(folder) :
+        using var work = existing == null ? CreateWorkspace(root, folder) :
             root.ReadEntry(folder, out _) is { } identity ? root.OpenChildDirectory(folder, identity) : null;
         if (existing == null) track(".");
         var progress = existing?.Progress ?? new RemovalProgress(operation, work!.Identity, [.. checkedParts]);
@@ -142,7 +142,7 @@ internal sealed partial class GogArchiveManifestStore
                 var index = Array.IndexOf(names.ToArray(), first.Name);
                 steps = [.. steps.Where(s => s.Index != index), new(index, GogArchiveCleanupStepState.Pending,
                     OriginalFile: originalWithoutReceipt ? first.Name : null,
-                    ReviewedStamp: state.ImportedConsent != null ? first.Original : null)];
+                    ReviewedStamp: state.ImportedConsent != null || state.ReviewedOriginal || reviewedStamps ? first.Original : null)];
             }
             foreach (var part in next.Parts)
             {
@@ -154,7 +154,8 @@ internal sealed partial class GogArchiveManifestStore
                 var outcome = part.State == RemovalStep.Removed ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Pending;
                 steps = [.. steps.Where(s => s.Index != index), new(index, outcome,
                     OriginalFile: originalWithoutReceipt ? part.Name : null,
-                    ReviewedStamp: outcome == GogArchiveCleanupStepState.Pending && state.ImportedConsent != null ? part.Original : null)];
+                    ReviewedStamp: outcome == GogArchiveCleanupStepState.Pending && (state.ImportedConsent != null ||
+                        state.ReviewedOriginal || reviewedStamps) ? part.Original : null)];
             }
             state = state with { Workspace = new(source.Identity, fileSystem, next), Steps = steps, Block = GogArchiveCleanupBlock.None };
             save(state);
@@ -193,6 +194,33 @@ internal sealed partial class GogArchiveManifestStore
                     break;
             }
         }
+    }
+
+    // The existing pair-specific grant is still checked by its caller. This
+    // read-only preview resolves exactly the remaining names in the shared workspace.
+    private static IReadOnlyList<GogArchiveCleanupFile> ReviewedWorkspaceParts(Archive archive, DirectoryHandle source,
+        string directory, GogCleanupWorkspace workspace, Func<string, FileStamp, bool> matchesRecorded)
+    {
+        var binding = workspace.FileSystem == null ? ArchiveBinding.Exact : ArchiveBinding.Remounted;
+        var progress = workspace.Progress;
+        Require(workspace.FileSystem == archive.Directory.ReadExtFileSystemBinding() &&
+            ArchiveFileEvidence.SameEntry(workspace.Source, source.Identity, binding) && progress.Phase != RemovalPhase.Returning);
+        var location = archive.Directory.ReadEntry(progress.Folder, out _);
+        Require(location != null && ArchiveFileEvidence.SameEntry(progress.Workspace, location.Value, binding));
+        using var work = archive.Directory.OpenChildDirectory(progress.Folder, location!.Value);
+        Require(work.ObserveDirectory().Mode == (UnixFileMode)448);
+        var remaining = new List<GogArchiveCleanupFile>();
+        var captured = 0;
+        foreach (var part in progress.Parts)
+        {
+            Require(matchesRecorded(part.Name, part.Original));
+            var actual = ReconcilePart(part, progress.Phase, source, work, binding);
+            if (actual.State == RemovalStep.Removed) continue;
+            if (actual.Captured != null) captured++;
+            remaining.Add(new(directory, part.Name, actual.Captured ?? actual.Original));
+        }
+        Require(work.EnumerateNames().Count() == captured);
+        return remaining;
     }
 
     private static bool ValidCleanupWorkspace(GogArchiveCleanupProgress state, int count,

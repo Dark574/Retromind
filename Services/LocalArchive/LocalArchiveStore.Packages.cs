@@ -14,7 +14,8 @@ using static Retromind.Services.LocalArchive.LocalArchiveManifest;
 namespace Retromind.Services.LocalArchive;
 
 internal enum LocalArchiveFileState { Pending, Missing, Unavailable, Stale, Changed, Confirmed }
-internal sealed record LocalArchiveCatalog(LocalArchiveManifest Manifest, LocalArchiveIndex Index, FileStamp? Stamp = null);
+internal sealed record LocalArchiveCatalog(LocalArchiveManifest Manifest, LocalArchiveIndex Index, FileStamp? Stamp = null,
+    FileStamp? JournalStamp = null);
 internal sealed record LocalArchivePackageKey(Guid Archive, Guid Product, Guid Package);
 internal sealed record LocalArchivePackageRef(LocalArchivePackageKey Key, string Revision);
 internal sealed record LocalArchivePackageEdit(LocalArchivePackageKey Key, LocalArchiveProduct OriginalProduct,

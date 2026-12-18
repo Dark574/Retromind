@@ -5257,6 +5257,11 @@ Destination
   <data name="LocalArchive.FormatVersion" xml:space="preserve"><value>This archive requires a different version of Retromind.</value></data>
   <data name="LocalArchive.ArchiveTooLarge" xml:space="preserve"><value>The local archive exceeds the supported size.</value></data>
   <data name="LocalArchive.CannotSave" xml:space="preserve"><value>The local archive could not be saved. Check free space and write permissions, then reopen the archive.</value></data>
+  <data name="LocalArchive.UnsupportedFileSystem" xml:space="preserve"><value>The archive filesystem does not support safe moves without overwriting existing files. Use a filesystem that supports this operation.</value></data>
+  <data name="GogArchive.Delete.UnsupportedFileSystem" xml:space="preserve"><value>The archive filesystem does not support safe removal without overwriting existing files. The installer cannot be removed safely here.</value></data>
+  <data name="GogArchive.Delete.PendingReview" xml:space="preserve"><value>Removal was interrupted. Remaining files may already be in the protected working directory.</value></data>
+  <data name="GogArchive.Delete.PendingMetadata" xml:space="preserve"><value>The confirmed removal steps are complete. Only the archive registration still needs to be updated.</value></data>
+  <data name="GogArchive.Cleanup.Run.UnsupportedFileSystem" xml:space="preserve"><value>The archive filesystem does not support the safe move operation required for cleanup.</value></data>
   <data name="LocalArchive.OutsideArchive" xml:space="preserve"><value>Put the selected file in the local archive folder before adding it.</value></data>
   <data name="LocalArchive.UnsafeFile" xml:space="preserve"><value>Retromind could not verify this file as a regular file inside the archive. Check the path and any links.</value></data>
   <data name="LocalArchive.MissingFile" xml:space="preserve"><value>The selected file is missing. Restore it and select the package again.</value></data>

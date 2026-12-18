@@ -468,7 +468,10 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(GogArchiveCleanupReason.UncertainOutcome, row.Reason);
             Assert.Equal(GogArchiveCleanupReason.ReplacementInUse, reopened.Rows.Single(item =>
                 item.Previous.GenerationId == replacement.GenerationId).Reason);
-            Assert.Equal(GogCleanupPartPresence.Present, row.Presence![old.Files[0].RelativePath]);
+            // Returning a captured survivor changes ctime but preserves its exact object and data.
+            Assert.Equal(GogCleanupPartPresence.Changed, row.Presence![old.Files[0].RelativePath]);
+            Assert.Equal(old.Files[0].FileIdentity.Identity,
+                LinuxFileSystemHelper.ReadEntryIdentity(remainingPart));
             Assert.Equal(GogCleanupPartPresence.Missing, row.Presence[old.Files[1].RelativePath]);
             File.WriteAllText(pendingPart, "different file with the same name");
             var checkedAgain = await new GogArchiveManifestStore().RefreshReviewedCleanupAsync(settings, default);

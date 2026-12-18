@@ -48,6 +48,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _removalQueue == null ? DeleteText("Queue") : _planningFailed ? DeleteText("Changed") : _removal == null ? DeleteText("Preparing") :
         _removal.Block == InUse ? DescribeUse(_removal, _removal.Use) :
         _removal.Block == PendingPublication ? DescribeUse(_removal, ArchiveUse.Completion) :
+        _removal.Block == None && _removal.Operation != null ? DeleteText(_removal.MetadataOnly ? "PendingMetadata" : "PendingReview") :
         _removal.Block == UnprovenIdentity && ExternalRemoval ? DeleteText(ShowLocalDetails ? "LocalIdentity" : "ItchIdentity") :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
             ? Format("Delete.Uncertain", "Check {0} and {1}.", journal.Receipt.SourceDirectory, journal.Progress.Folder)
@@ -291,6 +292,7 @@ public sealed partial class GogArchiveInventoryViewModel
         PendingRemoval => DeleteText("Other"),
         StaleMetadata => DeleteText("Changed"),
         StorageFailure or AccessDenied or ReadFailure => DeleteText("Storage"),
+        UnsupportedFileSystem => DeleteText("UnsupportedFileSystem"),
         Orphaned => DeleteText("Missing"),
         _ => DeleteText("Identity")
     };

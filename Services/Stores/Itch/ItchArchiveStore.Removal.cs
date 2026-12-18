@@ -17,16 +17,17 @@ namespace Retromind.Services.Stores.Itch;
 
 internal sealed partial class ItchArchiveStore
 {
-    internal sealed record RemovalCatalog(ItchArchiveManifest Manifest, FileStamp Stamp, ArchiveFileReferences References);
+    internal sealed record RemovalCatalog(ItchArchiveManifest Manifest, FileStamp Stamp, ArchiveFileReferences References,
+        FileStamp? JournalStamp);
     internal sealed record RemovalResult(ArchiveRemovalBlock Block, RemovalCatalog? Catalog);
 
-    private static RemovalCatalog MakeRemovalCatalog(ItchArchiveManifest manifest, FileStamp stamp)
+    private static RemovalCatalog MakeRemovalCatalog(ItchArchiveManifest manifest, FileStamp stamp, FileStamp? journalStamp = null)
     {
         var references = new ArchiveFileReferences();
         foreach (var package in manifest.Packages)
             references.Add(package.Generation.ToString("N"), package.PackagePath,
                 manifest.FileBindings?.GetValueOrDefault(package.Generation)?.Stamp.Identity, true, false);
-        return new(manifest, stamp, references);
+        return new(manifest, stamp, references, journalStamp);
     }
 
     // The existing volume marker also coordinates offline readers, including
@@ -54,12 +55,13 @@ internal sealed partial class ItchArchiveStore
         var stamp = root.ObserveFile(ManifestName) ?? throw new ItchException(ItchFailure.ArchiveChanged);
         if (selected.Catalog is { } catalog)
         {
-            Require(catalog.Stamp == stamp);
+            Require(catalog.Stamp == stamp && root.ObserveFile(ArchiveManifestJournal.Name) == catalog.JournalStamp);
             return catalog;
         }
-        var manifest = ReadManifest(directory, selected.Target.Id, initialize: false, allowRemoval: true);
-        Require(root.ObserveFile(ManifestName) == stamp);
-        return MakeRemovalCatalog(manifest, stamp);
+        var manifest = ReadManifest(directory, selected.Target.Id, out var observed, out var journalStamp,
+            initialize: false, allowRemoval: true);
+        Require(observed == stamp && root.ObserveFile(ManifestName) == stamp);
+        return MakeRemovalCatalog(manifest, stamp, journalStamp);
     }
 
     internal Task<ArchiveRemovalPlan> PrepareRemovalAsync(DownloadSettings settings, Entry selected,
@@ -79,7 +81,7 @@ internal sealed partial class ItchArchiveStore
             var catalog = ReadRemovalCatalog(directory, root, selected);
             var prepared = InspectRemoval(directory, root, session, catalog, selected, plan, queue);
             VerifyRoot(directory, selected.Target, settings);
-            Require(root.ObserveFile(ManifestName) == catalog.Stamp);
+            Require(root.ObserveFile(ManifestName) == catalog.Stamp && root.ObserveFile(ArchiveManifestJournal.Name) == catalog.JournalStamp);
             ct.ThrowIfCancellationRequested();
             return prepared.Plan;
         }
@@ -114,7 +116,7 @@ internal sealed partial class ItchArchiveStore
             var packages = catalog.Manifest.Packages.Where(package => package.Generation != receipt.Generation).ToArray();
             var remaining = catalog.Manifest.FileBindings == null ? null : new Dictionary<Guid, ItchArchiveFileBinding>(catalog.Manifest.FileBindings);
             remaining?.Remove(receipt.Generation);
-            var updated = catalog.Manifest with { Version = packages.Any(package => package.InPlace) ? InPlaceVersion : Version,
+            var updated = catalog.Manifest with { Version = ManifestVersion,
                 Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null };
             var receiptDirectory = Path.GetDirectoryName(Path.Combine(directory.Path, receipt.PackagePath))!;
             var parentIdentity = plan.Files.Single().Parent!.Value;
@@ -122,7 +124,20 @@ internal sealed partial class ItchArchiveStore
             var receiptStamp = plan.Snapshot!.Receipt;
             var marker = root.ObserveOpenedFile(readers);
             var lockStamp = root.ObserveOpenedFile(writer);
-            session.Execute(plan, journal, progress => Save(catalog.Manifest with { Version = RemovingVersion, Removal = progress }), returning =>
+            var progressStore = new ArchiveManifestJournal(root, JournalJson);
+            progressStore.Read(root, DownloadStore.Itch, selected.Target.Id, catalog.Stamp, catalog.Manifest.CompletedRemoval);
+            Require(progressStore.Stamp == catalog.JournalStamp);
+            progressStore.ClearCompleted(catalog.Manifest.CompletedRemoval, Verify);
+            if (catalog.Manifest.Version != ManifestVersion && plan.Files.Any(file => file.Exclusive))
+                Save(catalog.Manifest with { Version = ManifestVersion });
+            plan = plan with { Snapshot = plan.Snapshot! with { Manifest = catalog.Stamp,
+                Receipt = receipt.InPlace ? catalog.Stamp : receiptStamp, Authority = progressStore.Stamp } };
+            session.Execute(plan, journal, progress =>
+            {
+                var first = progressStore.Pending == null;
+                progressStore.Save(progress, BeforePublish);
+                if (first) checkpoint?.Invoke(RemovalEvent.JournalPublished, progress.Progress.Folder);
+            }, returning =>
             {
                 if (!returning && !receipt.InPlace && parent.ObserveFile(ReceiptName) is { } stamp)
                 {
@@ -130,8 +145,10 @@ internal sealed partial class ItchArchiveStore
                     Require(stamp == receiptStamp && parent.RemoveVerifiedFile(ReceiptName, stamp) == VerifiedFileRemoval.Removed);
                     parent.Flush();
                 }
-                Save(returning ? catalog.Manifest with { Version = catalog.Manifest.Packages.Any(package => package.InPlace) ? InPlaceVersion : Version,
-                    Removal = null } : updated, final: true);
+                var result = returning ? catalog.Manifest with { Removal = null } : updated;
+                Save(result with { CompletedRemoval = progressStore.Pending?.Progress.Operation ?? result.CompletedRemoval });
+                checkpoint?.Invoke(RemovalEvent.ManifestCommitted, ManifestName);
+                progressStore.ClearCompleted(catalog.Manifest.CompletedRemoval, Verify);
                 if (!returning && !receipt.InPlace && !parent.EnumerateNames().Any())
                 {
                     // This is only the empty owned generation directory. A
@@ -154,16 +171,23 @@ internal sealed partial class ItchArchiveStore
             void Verify()
             {
                 VerifyRoot(directory, selected.Target, settings);
+                progressStore.Verify();
                 Require(current() && root.ObserveFile(ManifestName) == catalog.Stamp && root.ObserveFile(MarkerName) == marker &&
                     root.ObserveFile(LockName) == lockStamp && queue.GetRemovalUse(plan) == ArchiveUse.None);
                 if (!receipt.InPlace)
                 {
                     var observed = parent.ObserveFile(ReceiptName);
-                    Require(observed == receiptStamp || observed == null && catalog.Manifest.Removal?.Progress.Phase == RemovalPhase.Metadata);
+                    Require(observed == receiptStamp || observed == null && progressStore.Pending?.Progress.Phase == RemovalPhase.Metadata);
                 }
             }
 
-            void Save(ItchArchiveManifest manifest, bool final = false)
+            void BeforePublish()
+            {
+                beforeManifestPublish?.Invoke();
+                Verify();
+            }
+
+            void Save(ItchArchiveManifest manifest)
             {
                 Verify();
                 var temporary = ".retromind-itch-removal-" + Guid.NewGuid().ToString("N");
@@ -177,15 +201,14 @@ internal sealed partial class ItchArchiveStore
                         if (stream.Length > MaxManifestBytes) throw new ItchException(ItchFailure.Storage);
                         stream.Flush(flushToDisk: true);
                     }
-                    beforeManifestPublish?.Invoke();
-                    Verify();
+                    BeforePublish();
                     var published = identity.Value;
                     root.Replace(temporary, published, ManifestName, catalog.Stamp.Identity);
                     identity = null;
                     root.Flush();
                     var stamp = root.ObserveFile(ManifestName);
                     Require(stamp?.Identity == published);
-                    catalog = final ? MakeRemovalCatalog(manifest, stamp!.Value) : catalog with { Manifest = manifest, Stamp = stamp!.Value };
+                    catalog = catalog with { Manifest = manifest, Stamp = stamp!.Value };
                 }
                 finally
                 {
@@ -234,7 +257,7 @@ internal sealed partial class ItchArchiveStore
             }
         }
         plan = plan with { Root = directory.Path, Registration = StoreInstallationReceipt.Hash(System.Text.Json.JsonSerializer.Serialize(receipt)),
-            Snapshot = session.Snapshot(catalog.Stamp, metadata), Metadata = ArchiveMetadataWork.RetirePackage };
+            Snapshot = session.Snapshot(catalog.Stamp, metadata) with { Authority = catalog.JournalStamp }, Metadata = ArchiveMetadataWork.RetirePackage };
         if (journal != null)
         {
             var resumed = session.Resume(plan, journal, catalog.References, [receipt.PackagePath]);
@@ -243,15 +266,12 @@ internal sealed partial class ItchArchiveStore
         }
         var recorded = catalog.Manifest.FileBindings?.GetValueOrDefault(receipt.Generation);
         var file = session.Observe(receipt.PackagePath, recorded == null ? null : new(recorded.Stamp, true), recorded?.Parent,
-            (actual, birth) => receipt.InPlace && root.ReadExtFileSystemBinding() != null && birth is { } created &&
-                actual.Size == receipt.Length && BeforeRegistration(created) && BeforeRegistration((actual.ChangeSeconds, actual.ChangeNanoseconds)),
+            null,
             catalog.References, plan.Key.Package, true);
         plan = plan with { Files = [file], Block = ArchiveManifestRemovalSession.BlockFor([file]) };
         var usage = queue.GetRemovalUse(plan);
         return (usage == ArchiveUse.None ? plan : plan with { Block = InUse, Use = usage }, null);
 
-        bool BeforeRegistration((long Seconds, uint Nanoseconds) stamp) => stamp.CompareTo((receipt.ArchivedAt.ToUnixTimeSeconds(),
-            (uint)((receipt.ArchivedAt.UtcTicks % TimeSpan.TicksPerSecond) * 100))) <= 0;
     }
 
     private static ArchiveRemovalBlock RemovalFailure(Exception ex) => ex switch
@@ -260,6 +280,7 @@ internal sealed partial class ItchArchiveStore
         ItchException { Failure: ItchFailure.ArchiveMissing } => VolumeUnavailable,
         ItchException { Failure: ItchFailure.ArchiveChanged } => VolumeMismatch,
         InvalidDataException => StaleMetadata,
+        ArchiveRemovalUnsupportedFileSystem => UnsupportedFileSystem,
         DirectoryNotFoundException => DirectoryUnavailable,
         UnauthorizedAccessException => AccessDenied,
         IOException error when IsUnsafeEntry(error) => UnsafePath,

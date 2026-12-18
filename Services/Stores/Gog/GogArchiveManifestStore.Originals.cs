@@ -433,6 +433,10 @@ internal sealed partial class GogArchiveManifestStore
         if (selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem != fileSystem)
             throw new GogArchiveVolumeException(DownloadReason.ArchiveVolumeDifferent);
         var rebindReceipt = fileSystem != null && fileSystem == selection.GogCleanupFileSystem;
+        if (!overview.Receipts.Any(r => r.Origin == GogArchiveReceiptOrigin.Adopted && !r.IsFullyRemoved) &&
+            !manifest.Assignments.Any(assignment => !assignment.BoundInstallers.IsDefaultOrEmpty))
+            return result;
+        var activeByProduct = overview.Receipts.Where(r => !r.IsFullyRemoved).ToLookup(r => r.Assignment.ProductId, StringComparer.Ordinal);
         var paths = new CleanupPathComparer();
         var receipts = overview.Receipts.SelectMany(r => r.Files.Select(f => (File: (r.SourceDirectory, f.RelativePath), Receipt: r)))
             .ToLookup(x => x.File, x => x.Receipt, paths);
@@ -450,7 +454,7 @@ internal sealed partial class GogArchiveManifestStore
         var unpublishedNames = PendingParts(overview.Issues);
         foreach (var assignment in manifest.Assignments.Where(assignment => products == null || products.Contains(assignment.ProductId)))
         {
-            var owned = overview.Receipts.Where(r => r.Assignment.ProductId == assignment.ProductId && !r.IsFullyRemoved).ToArray();
+            var owned = activeByProduct[assignment.ProductId];
             var references = assignment.BoundInstallers.Concat(owned.Where(r => r.Origin == GogArchiveReceiptOrigin.Adopted)
                 .SelectMany(r => r.Files.Where(f => IsInstallerEntry(f.RelativePath)).Select(f => new GogArchiveInstallerReference(r.SourceDirectory, f.RelativePath))));
             foreach (var reference in references.Distinct())
@@ -640,7 +644,7 @@ internal sealed partial class GogArchiveManifestStore
         return numbered.SequenceEqual(Enumerable.Range(1, numbered.Length)) ? null : GogOriginalProtection.IncompleteSet;
     }
 
-    private static GogOriginalVariant? ProvenOriginalVariant(GogArchivePackageReceipt? receipt, GogArchivePackageReceipt[] history)
+    private static GogOriginalVariant? ProvenOriginalVariant(GogArchivePackageReceipt? receipt, IEnumerable<GogArchivePackageReceipt> history)
     {
         if (receipt == null) return null;
         if (receipt.Evidence == GogArchiveReceiptEvidence.Provider)

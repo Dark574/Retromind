@@ -20,7 +20,7 @@ internal enum ArchiveRemovalBlock
 {
     None, VolumeUnavailable, VolumeMismatch, AccessDenied, ReadFailure, DirectoryUnavailable, MissingLease, ArchiveBusy,
     UnsafePath, UnknownPackage, ConflictingAssignment, StaleMetadata, UnprovenIdentity, ReplacedFile,
-    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Orphaned, Uncertain, StorageFailure
+    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Orphaned, Uncertain, StorageFailure, UnsupportedFileSystem
 }
 
 internal sealed record ArchiveRemovalFile(string Name, ArchiveFileEvidence Recorded, FileStamp? Current,
