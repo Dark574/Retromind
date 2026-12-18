@@ -80,11 +80,18 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(fileChecks);
         Assert.True(File.Exists(fixture.PartPath(old)));
         var replacementRecord = File.ReadAllBytes(ReceiptPath(fixture, replacement));
+        await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         var prompts = 0;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
             _ => Task.FromResult(false), store,
             (settings, generation, approvals, ct) => store.RunCleanupAsync(settings, [], () => true, generation, approvals, ct),
-            confirmRemoval: (message, paths) =>
+            removalQueue: queue.Manager, confirmDeletion: prompt =>
+            {
+                prompts++;
+                Assert.Contains("Odd Realm", prompt.Message);
+                Assert.Single(prompt.Files);
+                return Task.FromResult(true);
+            }, confirmRemoval: (message, paths) =>
             {
                 prompts++;
                 Assert.Contains("Odd Realm", message);
@@ -94,7 +101,8 @@ public sealed partial class GogArchiveCleanupTests
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
         Assert.Equal(retry, model.CanRetryCleanup);
-        Assert.Equal(!retry, model.CanRemoveReviewedInstaller);
+        await model.RemovalReady;
+        Assert.Equal(!retry, model.RemoveReviewedInstaller.CanExecute(null));
         if (retry)
         {
             Assert.Contains(GogArchiveStrings.Get("Cleanup.ManualApproval", "Manual removal was confirmed."), model.SelectedCleanupDetails);
@@ -109,7 +117,14 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
         Assert.Equal("user file", File.ReadAllText(manual));
         Assert.Equal("user installer", File.ReadAllText(mod));
-        Assert.Equal(replacementRecord, File.ReadAllBytes(ReceiptPath(fixture, replacement)));
+        if (retry) Assert.Equal(replacementRecord, File.ReadAllBytes(ReceiptPath(fixture, replacement)));
+        if (!retry)
+        {
+            Assert.Empty(fileChecks);
+            Assert.False(File.Exists(ReceiptPath(fixture, old)));
+            Assert.Empty(Assert.Single((await ReadRemovalOverview(fixture)).Receipts).Replaces);
+            return;
+        }
         Assert.Single(fileChecks, path => path.EndsWith(replacement.Files[0].RelativePath, StringComparison.Ordinal));
         var after = Find(await new GogArchiveManifestStore().PreviewCleanupAsync(fixture.Settings), old).Previous;
         Assert.Equal(damaged ? GogArchiveCleanupStepState.Changed : GogArchiveCleanupStepState.Removed,
@@ -160,6 +175,9 @@ public sealed partial class GogArchiveCleanupTests
         var completed = await ReadRemovalOverview(fixture);
         Assert.Equal(ArchiveRemovalBlock.AlreadyRemoved, Plan(fixture, completed, old).Block);
         Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, completed, replacement).Block);
+        Assert.Equal(ArchiveRemovalBlock.None, await Delete(fixture, replacement));
+        Assert.False(File.Exists(ReceiptPath(fixture, replacement)));
+        Assert.True(File.Exists(ReceiptPath(fixture, old))); // E8 owns completed legacy journals.
     }
 
     private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacement(

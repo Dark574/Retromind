@@ -55,11 +55,19 @@ public sealed partial class GogArchiveCleanupTests
                 return new(DownloadState.RepairRequired, DownloadReason.SavePending, PayloadReady: true);
             });
             var id = Guid.NewGuid();
+            var key = new ArchivePackageKey(DownloadStore.Gog, old.ArchiveId, "12", old.GenerationId);
+            using (var reserved = manager.ReserveRemoval(key))
+            {
+                Assert.NotNull(reserved);
+                Assert.Null(manager.ReserveRemoval(key));
+                Assert.False(manager.EnqueueLocalArchiveInstallation(id, "installed", plan, GogArchiveTarget.Capture(fixture.Settings)));
+            }
             Assert.True(manager.EnqueueLocalArchiveInstallation(id, "installed", plan, GogArchiveTarget.Capture(fixture.Settings)));
             await running.Task.WaitAsync(deadline.Token);
             var index = new GogArchiveManifestStore.RemovalIndex(preview);
             ArchiveRemovalPlan Preview() => index.Prepare(fixture.Settings, "12", old.GenerationId, manager.GetArchiveUse);
             Assert.Equal(ArchiveUse.Installation, Preview().Use);
+            Assert.Null(manager.ReserveRemoval(Preview().Key));
             Assert.Equal(GogArchiveCleanupRun.Busy,
                 (await store.RemoveCheckedGenerationAsync(fixture.Settings, preview, removal, () => true, deadline.Token)).Status);
 
@@ -68,6 +76,7 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(DownloadReason.SavePending, manager.Snapshot().Single().Job.Reason);
             var queueBytes = File.ReadAllBytes(path);
             Assert.Equal(ArchiveUse.Completion, Preview().Use);
+            Assert.Null(manager.ReserveRemoval(Preview().Key));
             Assert.Equal(queueBytes, File.ReadAllBytes(path));
             Assert.True(manager.IsGogArchiveSourceInUse(part.Archive!.Archive, part.Archive.Directory));
             Assert.Equal(GogArchiveCleanupRun.Protected,

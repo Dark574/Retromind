@@ -219,7 +219,7 @@ public sealed partial class GogArchiveInventoryViewModel
             ? $"{OverviewGenerationRow.GetDisplayVersion(receipt)} · {receipt.Platform} · {LanguageLabel(receipt.Language!)}"
             : string.Empty;
 
-        private static string LanguageLabel(string language)
+        internal static string LanguageLabel(string language)
         {
             try { return CultureInfo.GetCultureInfo(language).DisplayName; }
             catch (CultureNotFoundException) { return language; }

@@ -21,7 +21,13 @@
         <ListBox x:Name="DetailsList" IsVisible="False" Height="230"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto" />
         <Expander x:Name="CollapsibleDetails" IsVisible="False" HorizontalAlignment="Stretch">
-            <ListBox x:Name="CollapsibleDetailsList" Height="230" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+            <ListBox x:Name="CollapsibleDetailsList" MaxHeight="220" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="sys:String">
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" ToolTip.Tip="{Binding}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
         </Expander>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">

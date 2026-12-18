@@ -485,16 +485,28 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static GogArchiveCleanupPreview ReadOriginalCleanupStatus(DownloadSettings settings,
-        GogArchiveCleanupPreview preview, CancellationToken ct)
+        GogArchiveCleanupPreview preview, CancellationToken ct, bool reviewPairs = true)
     {
         var overview = preview.Overview;
         var rows = new List<GogOriginalCleanupStatus>();
         try
         {
             using var archive = Open(settings);
-            using var lease = archive.TryExistingLease(false, out _);
+            using var lease = PresentationLease();
             if (lease == null || !MatchesOverview(archive, overview, ct))
                 return preview with { Originals = [new("", "", "Protected", "Cleanup.Reason.ArchiveChanged")] };
+            FileStream? PresentationLease()
+            {
+                // A just-closed window may still be releasing its selection probe.
+                // Don't present a complete inventory as stale on that brief collision.
+                for (var attempt = 0; ; attempt++)
+                {
+                    var held = archive.TryExistingLease(false, out var exists);
+                    if (held != null || !exists || reviewPairs || attempt == 3) return held;
+                    if (ct.WaitHandle.WaitOne(10 << attempt)) ct.ThrowIfCancellationRequested();
+                }
+            }
+
             var removedGenerations = overview.Receipts.Where(receipt => receipt.IsFullyRemoved &&
                 RemovedFilesStillAbsent(archive, receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)))
                 .Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal);
@@ -534,8 +546,13 @@ internal sealed partial class GogArchiveManifestStore
             var decisions = ReadDecisions(archive, out var decisionStamp, out var authorityStamp);
             var active = decisions.Values.Where(d => d.CanAuthorize).ToDictionary(d => d.Revision);
             var sets = OriginalSets(archive, settings, overview, decisions, ct);
+            // A retained veto is authority metadata, not an installer registration.
+            if (!reviewPairs)
+                sets.RemoveAll(set => set.Protection?.Kind == GogOriginalProtection.MissingBinding &&
+                    set.Decision?.Kind == GogOriginalDecisionKind.Revoked);
             var setsByKey = sets.ToDictionary(set => set.Key);
             var represented = new HashSet<Guid>();
+            var interruptedReviews = new HashSet<GogOriginalKey>();
             var superseded = overview.Receipts.SelectMany(r => r.Replaces).Select(p => p.GenerationId).ToHashSet(StringComparer.Ordinal);
             var protectedReplacements = CleanupProtectedReplacements(overview.Receipts);
             foreach (var receipt in overview.Receipts)
@@ -549,6 +566,8 @@ internal sealed partial class GogArchiveManifestStore
                 string? reason = null;
                 var key = new GogOriginalKey(receipt.Assignment.ProductId, link.Installer);
                 var manual = publication.Completion == GogOriginalCompletion.ReviewedRemoval;
+                if (manual && progress != null && !IsCompletedOriginalRemoval(progress, link))
+                    interruptedReviews.Add(key);
                 if (IsCompletedOriginalRemoval(progress, link)) state = "Cleaned";
                 else if (link.Reviewed is { } evidence
                     ? !ReviewedEvidenceCurrent(evidence, decisions.GetValueOrDefault(key), overview,
@@ -622,7 +641,8 @@ internal sealed partial class GogArchiveManifestStore
                 using var source = OpenCleanupSource(archive, receipt, canRebind: false);
                 if (source != null && MatchFiles(source, receipt, canRebind: false)) replacements.Add(receipt);
             }
-            var reviewed = sets.Where(set => !removedOriginals.Contains(set.Key))
+            var reviewed = sets.Where(set => (reviewPairs || interruptedReviews.Contains(set.Key)) &&
+                    !removedOriginals.Contains(set.Key))
                 .Select(set => BuildReviewedRemoval(archive, settings, overview, overview.Receipts, superseded, protectedReplacements, set))
                 .OfType<GogArchiveManualCleanupRow>().ToArray();
             var approvedKeys = sets.Where(set => set.Decision?.Kind == GogOriginalDecisionKind.Approved)

@@ -14,7 +14,7 @@ internal enum ArchiveRemovalBlock
 {
     None, VolumeUnavailable, VolumeMismatch, AccessDenied, ReadFailure, DirectoryUnavailable, MissingLease, ArchiveBusy,
     UnsafePath, UnknownPackage, ConflictingAssignment, StaleMetadata, UnprovenIdentity, ReplacedFile,
-    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Orphaned
+    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Orphaned, Uncertain, StorageFailure
 }
 
 internal sealed record ArchiveRemovalFile(string Name, ArchiveFileEvidence Recorded, FileStamp? Current,
@@ -58,10 +58,14 @@ internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, st
     ArchiveUse Use, ImmutableArray<ArchiveRemovalFile> Files, ArchiveRemovalSnapshot? Snapshot,
     string? Registration = null, ArchiveMetadataWork Metadata = ArchiveMetadataWork.None, string? BaseProduct = null)
 {
+    internal Guid? Operation { get; init; }
+    internal int Removed { get; init; }
+    internal bool CanReturn { get; init; }
+    internal bool MetadataOnly => Operation != null && CanPlan && !Files.Any(file => file.Exclusive);
     internal bool CanPlan => Block == ArchiveRemovalBlock.None && Snapshot != null;
     internal long ExpectedBytes => CanPlan ? Files.Where(file => file.Exclusive)
         .Aggregate(0L, (total, file) => StoreDiskSpaceHelper.SaturatingAdd(total, file.Current!.Value.Size)) : 0;
 
-    internal bool SamePreview(ArchiveRemovalPlan other) => CanPlan && other.CanPlan &&
+    internal bool SamePreview(ArchiveRemovalPlan other) => (CanPlan || CanReturn) && (other.CanPlan || other.CanReturn) &&
         this with { Files = other.Files } == other && Files.SequenceEqual(other.Files);
 }

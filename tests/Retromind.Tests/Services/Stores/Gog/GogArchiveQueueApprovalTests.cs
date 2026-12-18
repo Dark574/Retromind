@@ -534,7 +534,7 @@ public sealed partial class GogArchiveCleanupTests
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
         Assert.True(model.SelectedOverviewGeneration.HasCompletedRemoval);
         Assert.False(model.CanRevokeOriginal);
-        Assert.False(model.CanRemoveReviewedInstaller);
+        Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
         await f.Store.RunCleanupAsync(f.Settings, [ArchiveProof(f, receipt, scope)], () => true);
         Assert.True(File.Exists(old));
         Assert.Empty(api.RequestPaths);

@@ -55,12 +55,12 @@ internal sealed partial class GogArchiveManifestStore
 
     private static GogArchiveOverview ReadOverview(Archive archive, CancellationToken ct, bool checkMissingReceipts = true,
         IReadOnlySet<string>? integrityProducts = null, Dictionary<string, List<string>>? directoryEntries = null,
-        Func<string, bool>? localDirectories = null)
+        Func<string, bool>? localDirectories = null, bool showRemoval = false)
     {
         var stamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
         // A targeted presentation scan checks directory identities in its own scope below.
         // Operational readers still validate all assignments.
-        var manifest = Read(archive, verifyDirectories: localDirectories == null);
+        var manifest = Read(archive, verifyDirectories: localDirectories == null, showRemoval);
         var directories = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
@@ -100,6 +100,10 @@ internal sealed partial class GogArchiveManifestStore
                 GogArchiveReceiptProblem.PreviousAssignment, recorded.ProductId));
             return true;
         });
+        // Keep a selectable recovery row even across the receipt-unlink / final-manifest gap.
+        if (manifest.Document?.Removal is { Progress.Phase: ArchiveRemoval.RemovalPhase.Metadata } pending &&
+            receipts.All(r => r.GenerationId != pending.Receipt.GenerationId))
+            receipts.Add(pending.Receipt);
         if (!MatchesOverview(archive, result, ct))
             throw new IOException("The archive metadata changed while the overview was read.");
         return result;

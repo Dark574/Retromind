@@ -83,9 +83,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public string SelectedInstallerCleanup =>
         SelectedOverviewGeneration is not { } installer ? string.Empty :
-        installer.CleanupInterruption ?? (CanRemoveReviewedInstaller
-            ? Label("ManualRemoval", "Manual removal available")
-            : installer.Cleanup?.IsCandidate == true ? Label("AutomaticRemoval", "Eligible for automatic cleanup")
+        installer.CleanupInterruption ?? (installer.Cleanup?.IsCandidate == true ? Label("AutomaticRemoval", "Eligible for automatic cleanup")
             : installer.BlockedCleanupMessage);
 
     public string SelectedCleanupDetails
@@ -94,7 +92,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (SelectedOverviewGeneration is not { } installer || !installer.HasCleanupDetails)
                 return string.Empty;
-            var replacement = installer.Cleanup?.RemovalReplacement ?? installer.Manual?.Replacement ?? installer.Cleanup?.Replacement;
+            var replacement = installer.Cleanup?.RemovalReplacement ?? installer.Cleanup?.Replacement;
             var previous = replacement == null ? null : Format("Presentation.Predecessor", "Predecessor · {0} · {1}",
                 installer.Version, installer.Name);
             var next = replacement == null ? null : Format("Presentation.Replacement", "Replacement · {0} · {1}",

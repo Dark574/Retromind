@@ -249,6 +249,16 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             (row.ProductId, row.Platform, row.Language);
     }
 
+    internal void RemoveGeneration(GogArchiveTarget target, string product, string generation) =>
+        UpdateBuckets(target, new[] { product }, id => id, (prior, _) => prior with
+        {
+            Content = [.. prior.Content.Where(c => c.ProductId != product || c.Generation != generation)],
+            // An offer can describe the surviving download even when the comparison
+            // was made against its predecessor. Keep the provider revision and time.
+            Offers = [.. prior.Offers.Where(o => o.ProductId != product || o.MatchingGeneration != generation)
+                .Select(o => o.ProductId == product ? o with { Generations = [.. o.Generations.Where(id => id != generation)] } : o)]
+        });
+
     internal Task RecordContentAsync(GogArchiveTarget target, GogArchiveCheckBinding binding,
         IReadOnlyList<GogArchiveContentObservation> observations) => Task.Run(() =>
             RecordContent(target, binding, observations));

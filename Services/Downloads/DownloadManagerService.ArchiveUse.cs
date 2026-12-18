@@ -7,7 +7,25 @@ namespace Retromind.Services.Downloads;
 
 public sealed partial class DownloadManagerService
 {
-    // Called before taking an archive lease. No filesystem calls under the queue lock.
+    private ArchivePackageKey? _removing;
+
+    // Reserve before taking the nonblocking archive lease. No queue lock over archive I/O.
+    internal IDisposable? ReserveRemoval(ArchivePackageKey key)
+    {
+        lock (_gate)
+        {
+            if (GetArchiveUse(key) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
+                return null;
+            _removing = key;
+            return access;
+        }
+    }
+
+    private bool RemovalConflict(DownloadJob job) => _removing is { } key && job.Store == key.Provider &&
+        (job.StoreGameId == key.Product || UsesPreparedSource(job, key.Archive, generation: key.Package) ||
+         job.ArchiveDownload?.Generations.Contains(key.Package) == true);
+
+    // Also called under the lease. Callers holding _gate must never wait for an archive lock.
     internal ArchiveUse GetArchiveUse(ArchivePackageKey key)
     {
         lock (_gate)

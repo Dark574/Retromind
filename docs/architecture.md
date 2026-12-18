@@ -1558,9 +1558,19 @@ using their own current handles, package receipts and approval documents.
   The installer picker and update search can document the same verified predecessor. Picker downloads
   retain the existing cleanup rules for individually approved originals. They do not authorize
   automatic removal of a predecessor just because the download recorded its relationship.
-  For an older unlinked download, a saved GOG comparison can nominate a pair for manual review.
-  Retromind checks the complete contents of both packages and records the relationship before
-  the existing removal journal starts. A saved comparison alone cannot authorize removal.
+  Manual deletion of a registered GOG installer uses a selection-specific local removal plan.
+  The inventory shares a reference index across selections. It compares file and directory identities,
+  mount evidence, receipt observations and queue usage without opening installer contents. No lease
+  spans the confirmation dialog. After confirmation the store reserves queue access, acquires the
+  archive lease without waiting and recomputes the exact scope. Shared files stay in place.
+  The provider-neutral removal executor pins each exclusive object, moves all parts into a private
+  directory on the same filesystem and verifies the entire set before the first unlink. The GOG
+  store journals each intent and result in a temporary manifest schema. Ordinary readers reject it.
+  The inventory can resume after fresh confirmation or finish an already proven metadata-only step.
+  A lost unlink result permits returning surviving files while keeping the registration for review.
+  The final manifest retires exclusive bindings and the temporary journal. The inventory refreshes
+  affected owner directories. Automatic cleanup and retries of earlier pair-based journals retain
+  their own consent rules and content verification.
   The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
   installer details retain their existing commands. The itch.io panel uses recorded packages and

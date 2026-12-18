@@ -196,6 +196,13 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Single(plan.Files, file => file.State == ArchiveFileState.Missing);
         Assert.Equal(shared.RelativePath, Assert.Single(plan.Files, file => file.Shared).Name);
         Assert.Equal(first.Files[0].Size + first.Files[3].Size, plan.ExpectedBytes);
+        Assert.Equal(None, await Delete(fixture, first));
+        Assert.False(File.Exists(fixture.PartPath(first)));
+        Assert.True(File.Exists(PartPaths(fixture, first).ElementAt(1)));
+        Assert.True(File.Exists(missing + ".away"));
+        Assert.Equal("foreign", File.ReadAllText(Path.Combine(fixture.Archive, first.SourceDirectory, "setup-4.bin")));
+        Assert.False(File.Exists(ReceiptPath(fixture, first)));
+        Assert.True(File.Exists(ReceiptPath(fixture, other)));
     }
 
     [Fact]
@@ -208,6 +215,10 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(all.CanPlan);
         Assert.Equal(0, all.ExpectedBytes);
         Assert.All(all.Files, file => Assert.True(file.Shared));
+        Assert.Equal(None, await Delete(fixture, first));
+        Assert.False(File.Exists(ReceiptPath(fixture, first)));
+        Assert.All(PartPaths(fixture, first), path => Assert.True(File.Exists(path)));
+        Assert.Single((await ReadRemovalOverview(fixture)).Receipts);
     }
 
     [Fact]

@@ -50,6 +50,8 @@ internal sealed record GogArchiveManifest(int SchemaVersion, string ArchiveId,
     ImmutableArray<GogArchiveIgnoredImport> IgnoredImports = default)
 {
     internal const int CurrentSchema = 1;
+    internal const int RemovingSchema = -703;
+    internal GogRemovalJournal? Removal { get; init; }
     internal const string FileName = ".retromind-archive.json";
     internal const string BackupName = FileName + ".bak";
     internal const string LeaseName = ".retromind-archive.lock";
@@ -82,7 +84,9 @@ internal enum GogArchiveManifestCheckpoint
 {
     BeforeFileSync, BeforeRename, AfterRename, BeforeDirectorySync, Synced, BackupCaptured, CleanupFileChecked,
     CleanupIntentSaved, CleanupUnlinked, CleanupDirectorySynced, CleanupResultSaved, OriginalWithdrawalRequested,
-    PredecessorPartHashing, LocalCheckDirectoryListed
+    PredecessorPartHashing, LocalCheckDirectoryListed,
+    RemovalValidated, RemovalMove, RemovalMoved, RemovalCaptured, RemovalPrepared, RemovalUnlink,
+    RemovalUnlinked, RemovalRemoved, RemovalMetadata, RemovalReceipt, RemovalFinished
 }
 internal enum GogArchiveDirectoryPlanKind { Registered, BaseProduct, New, Collision, BaseProductNeeded, Unavailable, AssignmentRequired }
 internal sealed record GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind Kind, string? RelativePath = null);

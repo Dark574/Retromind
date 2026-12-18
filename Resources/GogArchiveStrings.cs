@@ -86,7 +86,7 @@ public static class GogArchiveStrings
     public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide games with complete local sets");
     public static string LocalInstallerPresence => Get("Picker.LocalInstallers", "Local installer sets");
     public static string ReloadOverview => Get("ReloadOverview", "Reload overview");
-    public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Remove old installer");
+    public static string CleanupManualRemove => Get("Cleanup.ManualRemove", "Delete installer…");
     public static string CleanupSafety => Get("Cleanup.Safety", "Removal requires approval and a verified replacement.");
     public static string CleanupKeep => Get("Cleanup.Keep", "Keep all installer versions");
     public static string CleanupRemove => Get("Cleanup.Remove", "Remove superseded installers after successful replacement");

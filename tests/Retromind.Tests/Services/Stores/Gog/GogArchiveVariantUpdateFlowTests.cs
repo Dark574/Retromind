@@ -159,6 +159,8 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts.Single(receipt => receipt.GenerationId == current.GenerationId).Replaces);
         }
 
+        await using var removalQueue = new RemovalQueue(root.RootPath, settings);
+        var manuallyRemoved = File.Exists(oldPath);
         using (var view = Open(store, inventory))
         {
             await view.LoadAssignments.ExecuteAsync(null);
@@ -167,11 +169,12 @@ public sealed partial class GogArchiveDownloadTests
             {
                 var previousRow = Assert.Single(view.SelectedInstallerSets, row => row.Key == previous.GenerationId);
                 view.SelectedOverviewGeneration = previousRow;
-                Assert.True(view.CanRemoveReviewedInstaller);
+                await view.RemovalReady;
+                Assert.True(view.RemoveReviewedInstaller.CanExecute(null), view.RemovalHint);
                 using var monitor = new GogArchiveManifestTests.OpenMonitor([oldPath, currentPath]);
                 await view.RemoveReviewedInstaller.ExecuteAsync(null);
                 Assert.False(File.Exists(oldPath));
-                Assert.All(monitor.CountOpens(), file => Assert.Equal(1, file.Value));
+                Assert.All(monitor.CountOpens(), file => Assert.Equal(0, file.Value));
             }
         }
 
@@ -182,7 +185,8 @@ public sealed partial class GogArchiveDownloadTests
         AssertCurrent(reopened);
         var final = await restartedStore.LoadOverviewAsync(settings);
         var replacement = Assert.Single(final.Receipts, receipt => receipt.GenerationId == current.GenerationId);
-        Assert.Equal(previous.GenerationId, Assert.Single(replacement.Replaces).GenerationId);
+        if (manuallyRemoved) Assert.Empty(replacement.Replaces);
+        else Assert.Equal(previous.GenerationId, Assert.Single(replacement.Replaces).GenerationId);
         if (manual)
         {
             Assert.Null(replacement.CleanupConsent);
@@ -192,7 +196,7 @@ public sealed partial class GogArchiveDownloadTests
         Assert.Equal(requests, api.RequestPaths.Count);
 
         GogArchiveInventoryViewModel Open(GogArchiveManifestStore manifest, GogArchiveInventory catalog) =>
-            new(catalog, () => settings, () => Task.FromResult<string?>(null), _ => Task.FromResult(true), manifest);
+            new(catalog, () => settings, () => Task.FromResult<string?>(null), _ => Task.FromResult(true), manifest, removalQueue: removalQueue.Manager);
 
         void AssertCurrent(GogArchiveInventoryViewModel viewModel)
         {

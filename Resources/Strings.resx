@@ -3628,25 +3628,13 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>Remove superseded installers automatically after successful replacement</value>
   </data>
   <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
-    <value>Remove old installer</value>
-  </data>
-  <data name="GogArchive.Cleanup.ManualConfirm" xml:space="preserve">
-    <value>Permanently remove the listed installer files once the replacement has been fully verified?</value>
-  </data>
-  <data name="GogArchive.Cleanup.ManualNoProof" xml:space="preserve">
-    <value>There is no sufficient GOG evidence for the old installer.</value>
+    <value>Delete installer…</value>
   </data>
   <data name="GogArchive.Cleanup.RemovedFilesPresent" xml:space="preserve">
     <value>Review file path after cleanup</value>
   </data>
   <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
     <value>Review for manual removal</value>
-  </data>
-  <data name="GogArchive.Cleanup.ManualRemovedSingle" xml:space="preserve">
-    <value>1 file confirmed removed.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ManualRemoved" xml:space="preserve">
-    <value>{0} files confirmed removed.</value>
   </data>
   <data name="GogArchive.Cleanup.Reclaimable" xml:space="preserve">
     <value>Potentially reclaimable space · {0}</value>
@@ -3724,23 +3712,14 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.ConfirmRemoval" xml:space="preserve">
     <value>Permanently remove the listed predecessor files?</value>
   </data>
-  <data name="GogArchive.Cleanup.ConfirmImportedRemoval" xml:space="preserve">
-    <value>Permanently remove the listed files of this previously imported installer?</value>
-  </data>
   <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
     <value>A saved decision protects this imported installer.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ConfirmFiles" xml:space="preserve">
-    <value>{0} files · {1} potentially reclaimable</value>
   </data>
   <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
     <value>Checking predecessor and replacement · {0} of {1} read</value>
   </data>
   <data name="GogArchive.Cleanup.ConfirmVerification" xml:space="preserve">
     <value>Retromind will fully verify both installer sets after confirmation. The replacement will be kept.</value>
-  </data>
-  <data name="GogArchive.Cleanup.ConfirmAgain" xml:space="preserve">
-    <value>Review the current installer details and confirm removal again.</value>
   </data>
   <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
     <value>Installer directory is missing or inaccessible · {0}</value>
@@ -4774,9 +4753,6 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
     <value>No findings</value>
   </data>
-  <data name="GogArchive.Presentation.ManualRemoval" xml:space="preserve">
-    <value>Manual removal available</value>
-  </data>
   <data name="GogArchive.Presentation.AutomaticRemoval" xml:space="preserve">
     <value>Eligible for automatic cleanup</value>
   </data>
@@ -5357,4 +5333,124 @@ Destination
   <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer exit code {0}. The game may already have changed.</value></data>
   <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer exited successfully. Check the result in the game.</value></data>
   <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer exited successfully. The previous start file is missing.</value></data>
+  <data name="GogArchive.Delete.Title" xml:space="preserve">
+    <value>Permanently delete installer?</value>
+  </data>
+  <data name="GogArchive.Delete.Files" xml:space="preserve">
+    <value>Show affected files</value>
+  </data>
+  <data name="GogArchive.Delete.Confirm" xml:space="preserve">
+    <value>Delete permanently</value>
+  </data>
+  <data name="GogArchive.Delete.Version" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="GogArchive.Delete.Count" xml:space="preserve">
+    <value>{0} files · {1}</value>
+  </data>
+  <data name="GogArchive.Delete.Single" xml:space="preserve">
+    <value>1 file · {1}</value>
+  </data>
+  <data name="GogArchive.Delete.Warning" xml:space="preserve">
+    <value>The selected installer files will be permanently deleted. Any existing game installation will remain unaffected.</value>
+  </data>
+  <data name="GogArchive.Delete.EntryOnly" xml:space="preserve">
+    <value>Only this archive entry will be removed. All existing files will be kept.</value>
+  </data>
+  <data name="GogArchive.Delete.EntryTitle" xml:space="preserve">
+    <value>Remove archive entry?</value>
+  </data>
+  <data name="GogArchive.Delete.EntryConfirm" xml:space="preserve">
+    <value>Remove entry</value>
+  </data>
+  <data name="GogArchive.Delete.Last" xml:space="preserve">
+    <value>This is the last archived version of this product for the platform and language shown.</value>
+  </data>
+  <data name="GogArchive.Delete.OneShared" xml:space="preserve">
+    <value>One file is needed by another installer and will be kept.</value>
+  </data>
+  <data name="GogArchive.Delete.Shared" xml:space="preserve">
+    <value>{0} files are needed by other installers and will be kept.</value>
+  </data>
+  <data name="GogArchive.Delete.Modified" xml:space="preserve">
+    <value>Some files have changed since archiving. Those changes will also be lost.</value>
+  </data>
+  <data name="GogArchive.Delete.Absent" xml:space="preserve">
+    <value>Missing files are excluded from the total.</value>
+  </data>
+  <data name="GogArchive.Delete.Removed" xml:space="preserve">
+    <value>Files already deleted in this operation — {0}.</value>
+  </data>
+  <data name="GogArchive.Delete.Keep" xml:space="preserve">
+    <value>Keep</value>
+  </data>
+  <data name="GogArchive.Delete.Remove" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="GogArchive.Delete.ChangedFile" xml:space="preserve">
+    <value>Delete including changes</value>
+  </data>
+  <data name="GogArchive.Delete.NotPresent" xml:space="preserve">
+    <value>No longer present</value>
+  </data>
+  <data name="GogArchive.Delete.Finish" xml:space="preserve">
+    <value>Finish removal</value>
+  </data>
+  <data name="GogArchive.Delete.Resume" xml:space="preserve">
+    <value>Continue removal…</value>
+  </data>
+  <data name="GogArchive.Delete.Preparing" xml:space="preserve">
+    <value>Checking file ownership…</value>
+  </data>
+  <data name="GogArchive.Delete.Working" xml:space="preserve">
+    <value>Removing installer…</value>
+  </data>
+  <data name="GogArchive.Delete.Success" xml:space="preserve">
+    <value>Removed the archive entry for {0} · {1}.</value>
+  </data>
+  <data name="GogArchive.Delete.Pending" xml:space="preserve">
+    <value>Unfinished removal of {0} · {1}. Confirmed deletions {2} of {3}. Select this installer to continue.</value>
+  </data>
+  <data name="GogArchive.Delete.Other" xml:space="preserve">
+    <value>A previous removal is unfinished. Check its status and finish that operation first.</value>
+  </data>
+  <data name="GogArchive.Delete.Queue" xml:space="preserve">
+    <value>The download manager is using this installer or cannot confirm that it is available. Check pending jobs.</value>
+  </data>
+  <data name="GogArchive.Delete.Busy" xml:space="preserve">
+    <value>The archive is busy. Wait for the operation to finish and refresh the view.</value>
+  </data>
+  <data name="GogArchive.Delete.Volume" xml:space="preserve">
+    <value>Connect the confirmed archive and refresh the view.</value>
+  </data>
+  <data name="GogArchive.Delete.Changed" xml:space="preserve">
+    <value>The archive changed. Review the current selection before confirming again.</value>
+  </data>
+  <data name="GogArchive.Delete.Storage" xml:space="preserve">
+    <value>Removal stopped. Check write permissions, available space and the archive drive, then refresh the view.</value>
+  </data>
+  <data name="GogArchive.Delete.Missing" xml:space="preserve">
+    <value>All files are missing. Review the local archive findings.</value>
+  </data>
+  <data name="GogArchive.Delete.Identity" xml:space="preserve">
+    <value>Files cannot be matched safely to this installer. Check the archive folder and refresh the view.</value>
+  </data>
+  <data name="GogArchive.Delete.Uncertain" xml:space="preserve">
+    <value>The outcome is uncertain. Check the original folder {0} and the work folder {1} in the archive. Keep both copies and refresh the view after resolving the conflict.</value>
+  </data>
+  <data name="GogArchive.Delete.LastUnknown" xml:space="preserve">
+    <value>This is the last archived version for this platform with an unspecified language.</value>
+  </data>
+  <data name="GogArchive.Delete.Return" xml:space="preserve">
+    <value>Stop removal…</value>
+  </data>
+  <data name="GogArchive.Delete.ReturnConfirm" xml:space="preserve">
+    <value>Keep remaining files</value>
+  </data>
+  <data name="GogArchive.Delete.ReturnWarning" xml:space="preserve">
+    <value>The outcome of one file removal could not be confirmed. Return the remaining files to their original locations and end this operation? The archive entry will be kept. Missing files cannot be restored.</value>
+  </data>
+  <data name="GogArchive.Delete.Returned" xml:space="preserve">
+    <value>Removal stopped. The archive entry was kept. Check the missing files before using this installer.</value>
+  </data>
 </root>

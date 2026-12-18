@@ -120,34 +120,39 @@ public sealed partial class GogArchiveCleanupTests
             Assert.DoesNotContain(preview.RemovedOriginals, key => key.ProductId == cursedSands);
             var remaining = Assert.Single(preview.ManualRows, row => row.Assignment.ProductId == cursedSands);
             Assert.Equal(sands + ".exe", Assert.Single(remaining.Files).Name);
-            Assert.Equal(GogArchiveCleanupRun.Finished, (await restarted.RemoveReviewedInstallerAsync(
-                settings, preview, remaining, () => true, default)).Status);
-        }
-        else
-        {
-            var confirm = false;
-            string? prompt = null;
+            var confirmations = 0;
             using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
-                () => Task.FromResult<string?>(null), message => { prompt = message; return Task.FromResult(confirm); }, f.Store);
+                () => Task.FromResult<string?>(null), _ => throw new Exception(), restarted,
+                confirmRemoval: (_, files) =>
+                {
+                    Assert.Contains(sands + ".exe", Assert.Single(files));
+                    confirmations++;
+                    return Task.FromResult(true);
+                });
             await model.LoadAssignments.ExecuteAsync(null);
             model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
             model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == cursedSands);
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == Path.GetFileName(sandsExe));
-            Assert.True(model.CanRemoveReviewedInstaller);
-            await model.RemoveReviewedInstaller.ExecuteAsync(null);
-            Assert.Contains(sands + ".exe", prompt);
-            Assert.Contains(sands + "-1.bin", prompt);
-            Assert.Contains(sandReplacement.Files[0].RelativePath, prompt);
+            Assert.False(model.ShowsInstallerRemoval);
+            Assert.True(model.RetryCleanup.CanExecute(null));
+            await model.RetryCleanup.ExecuteAsync(null);
+            Assert.Equal(1, confirmations);
+        }
+        else
+        {
+            // No package receipt exists for this original. Its historic approval
+            // can still be reconciled by the legacy service, never by Delete installer.
+            using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+                () => Task.FromResult<string?>(null), _ => throw new Exception(), f.Store);
+            await model.LoadAssignments.ExecuteAsync(null);
+            model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
+            model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == cursedSands);
+            model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == Path.GetFileName(sandsExe));
+            Assert.False(model.ShowsInstallerRemoval);
+            Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
             Assert.True(File.Exists(sandsExe));
-            confirm = true;
-            await WaitForArchiveRefresh(model);
-            Assert.True(model.RemoveReviewedInstaller.CanExecute(null));
-            await model.RemoveReviewedInstaller.ExecuteAsync(null);
-            await WaitForArchiveRefresh(model);
-            Assert.Equal(sandReplacement.GenerationId, Assert.Single(model.SelectedInstallerSets).Receipt?.GenerationId);
-            Assert.Equal(sandReplacement.GenerationId, model.SelectedOverviewGeneration?.Receipt?.GenerationId);
-            Assert.False(model.CanRevokeOriginal);
-            Assert.False(model.CanRemoveReviewedInstaller);
+            Assert.Equal(GogArchiveCleanupRun.Finished, (await f.Store.RemoveReviewedInstallerAsync(
+                settings, preview, candidate, () => true, default)).Status);
         }
 
         Assert.False(File.Exists(sandsExe));

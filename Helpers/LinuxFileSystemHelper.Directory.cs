@@ -126,6 +126,23 @@ internal static partial class LinuxFileSystemHelper
             return Observe(_handle, name, NoFollowNoAutomount);
         }
 
+        // O_PATH pins the object, including an installer with mode 0000, without read access.
+        internal SafeFileHandle PinFile(string name, FileStamp expected)
+        {
+            RequireChildName(name);
+            var handle = Own(OpenAt(_handle, name, NoFollowCloseOnExec | 0x200000, 0), name);
+            try
+            {
+                if (ObservePinned(handle) != expected || ObserveFile(name) != expected)
+                    throw UnsafeEntry("The selected archive file changed.");
+                return handle;
+            }
+            catch { handle.Dispose(); throw; }
+        }
+
+        internal FileStamp ObservePinned(SafeFileHandle handle) =>
+            Observe(handle, "", EmptyPath) ?? throw UnsafeEntry("The pinned file vanished.");
+
         internal FileStamp ObserveOpenedFile(FileStream stream) =>
             Observe(stream.SafeFileHandle, "", EmptyPath) ?? throw new IOException("The opened archive file vanished.");
 
@@ -267,7 +284,10 @@ internal static partial class LinuxFileSystemHelper
         }
 
         internal bool WasUnlinked(FileStream opened, EntryIdentity expected) =>
-            Inspect(opened.SafeFileHandle.DangerousGetHandle().ToInt32(), "removed archive file", out var links) == expected &&
+            WasUnlinked(opened.SafeFileHandle, expected);
+
+        internal bool WasUnlinked(SafeFileHandle opened, EntryIdentity expected) =>
+            Inspect(opened.DangerousGetHandle().ToInt32(), "removed archive file", out var links) == expected &&
             links == 0;
 
         internal string? ReadExtFileSystemBinding()

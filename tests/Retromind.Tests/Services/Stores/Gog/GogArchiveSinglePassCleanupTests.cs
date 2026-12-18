@@ -52,12 +52,13 @@ public sealed partial class GogArchiveCleanupTests
         var originalReceipt = File.ReadAllBytes(ReceiptPath(fixture, old));
         using var reads = new GogArchiveManifestTests.OpenMonitor(paths);
         var prompted = false;
+        await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
             message =>
             {
                 prompted = true;
                 Assert.False(reads.HasActivity());
-                Assert.All(PartPaths(fixture, old), path => Assert.Contains(path, message));
+                Assert.All(PartPaths(fixture, old), path => Assert.Contains(Path.GetFileName(path), message));
                 using var archive = new LinuxFileSystemHelper.DirectoryHandle(fixture.Archive,
                     LinuxFileSystemHelper.ReadEntryIdentity(fixture.Archive)!.Value);
                 var name = GogArchiveManifest.LeaseName;
@@ -66,10 +67,11 @@ public sealed partial class GogArchiveCleanupTests
                 if (changeDuringDialog)
                     File.AppendAllText(paths[0], "changed during confirmation");
                 return Task.FromResult(changeDuringDialog);
-            }, fixture.Store);
+            }, fixture.Store, removalQueue: queue.Manager);
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.True(model.CanRemoveReviewedInstaller);
+        await model.RemovalReady;
+        Assert.True(model.RemoveReviewedInstaller.CanExecute(null));
         Assert.False(reads.HasActivity());
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
         Assert.True(prompted);

@@ -17,7 +17,7 @@ internal sealed partial class GogArchiveManifestStore
 {
     // One in-memory index per complete, validated overview. A filtered product scan is
     // insufficient because a second product can own a companion in the same directory.
-    internal sealed class RemovalIndex
+    internal sealed partial class RemovalIndex
     {
         private readonly GogArchiveOverview _overview;
         private readonly ArchiveFileReferences _files;
@@ -28,6 +28,7 @@ internal sealed partial class GogArchiveManifestStore
         private readonly HashSet<string> _busy;
         private readonly HashSet<string> _linked = new(StringComparer.Ordinal);
         private readonly HashSet<string> _openOriginalFolders = new(StringComparer.OrdinalIgnoreCase);
+        private readonly bool _manifestBoundReview;
         private readonly HashSet<string> _pendingPublications = new(StringComparer.Ordinal);
 
         internal RemovalIndex(GogArchiveCleanupPreview preview) : this(preview.Overview, preview.References) { }
@@ -67,6 +68,8 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (link.Generation != null) _linked.Add(link.Generation);
                     if (link.Progress == null || IsCompletedOriginalRemoval(link.Progress, link)) continue;
+                    // A legacy review may pin the manifest stamp across the entire archive.
+                    if (link.Reviewed != null) _manifestBoundReview = true;
                     _busy.Add(id);
                     // An unregistered original may have additional parts without a receipt.
                     _openOriginalFolders.Add(link.Installer.Directory);
@@ -81,8 +84,16 @@ internal sealed partial class GogArchiveManifestStore
         internal ArchiveRemovalPlan Prepare(DownloadSettings selection, string product, string generation,
             Func<ArchivePackageKey, ArchiveUse> usage, CancellationToken ct = default)
         {
+            return Inspect(selection, product, generation, usage, ct, null);
+        }
+
+        private ArchiveRemovalPlan Inspect(DownloadSettings selection, string product, string generation,
+            Func<ArchivePackageKey, ArchiveUse> usage, CancellationToken ct,
+            Action<Archive, DirectoryHandle, ArchiveRemovalPlan, GogRemovalJournal?>? execute)
+        {
             ct.ThrowIfCancellationRequested();
             var manifest = _overview.Manifest;
+            var journal = manifest.Document?.Removal;
             var key = new ArchivePackageKey(DownloadStore.Gog, manifest.ArchiveId ?? "", product, generation);
             var receipt = _packages.GetValueOrDefault(generation);
             var assignment = _assignments.GetValueOrDefault(product);
@@ -102,11 +113,13 @@ internal sealed partial class GogArchiveManifestStore
                 return plan with { Block = StaleMetadata };
             if (receipt == null || assignment == null || !SameBinding(assignment, receipt.Assignment) ||
                 receipt.ArchiveId != key.Archive) return plan;
+            if (journal != null && journal.Receipt.GenerationId != generation)
+                return plan with { Block = PendingRemoval };
             var path = receipt.SourceDirectory;
             if (!IsRelativeDirectory(path) || !ContainsDirectory(assignment.RelativePath, path) ||
                 receipt.Files.Any(p => !IsReceiptPart(p.RelativePath))) return plan with { Block = UnsafePath };
             if (receipt.IsFullyRemoved) return plan with { Block = AlreadyRemoved };
-            if (_busy.Contains(generation)) return plan with { Block = PendingRemoval };
+            if (_manifestBoundReview || _busy.Contains(generation)) return plan with { Block = PendingRemoval };
             if (receipt.InstallCleanup is { Completed: false } || receipt.Pending != null || _pendingPublications.Contains(generation))
                 return plan with { Block = PendingPublication };
             if (LocalInstallEntry(receipt) is not { } entry ||
@@ -135,6 +148,8 @@ internal sealed partial class GogArchiveManifestStore
                 // holds a shared lease. Never carry this short lock across a dialog.
                 using var lease = archive.TryExistingLease(exclusive: true, out var exists);
                 if (lease == null) return plan with { Block = exists ? ArchiveBusy : MissingLease };
+                if (execute != null && usage(key) is not ArchiveUse.None)
+                    return plan with { Block = InUse };
                 if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
                     return plan with { Block = StaleMetadata };
                 using var source = archive.OpenDirectory(path);
@@ -145,7 +160,7 @@ internal sealed partial class GogArchiveManifestStore
                     return plan with { Block = UnprovenIdentity };
                 var names = source.EnumerateNames().ToLookup(n => n, StringComparer.OrdinalIgnoreCase);
                 if (!OwnersCurrent(archive, source, path, names, ct) ||
-                    ReceiptStamp(_overview, receipt) is not { } metadata)
+                    (ReceiptStamp(_overview, receipt) ?? (journal?.Progress.Phase == RemovalPhase.Metadata ? journal.Snapshot.Receipt : null)) is not { } metadata)
                     return plan with { Block = StaleMetadata };
                 var decisions = ReadDecisions(archive, out var decisionStamp, out var authority);
                 var decision = decisions.GetValueOrDefault(new(product, installer));
@@ -187,20 +202,27 @@ internal sealed partial class GogArchiveManifestStore
                     work |= ArchiveMetadataWork.DetachRelationships;
                 if (decision?.Kind == GogOriginalDecisionKind.Approved &&
                     (decision.Generation == null || decision.Generation == generation)) work |= ArchiveMetadataWork.RetireApproval;
-                return plan with
+                plan = plan with
                 {
                     Block = block, Files = parts.MoveToImmutable(), Metadata = work,
                     Registration = FromDirectory(assignment.RelativePath, receipt.FileName),
                     Snapshot = new(binding.Directory, mount, binding.FileSystem, parent, manifestStamp, metadata,
                         decisionStamp, authority)
                 };
+                if (journal != null)
+                {
+                    if (block is not (None or Orphaned)) return plan with { Block = Uncertain };
+                    (plan, journal) = Resume(archive, source, plan, receipt, journal);
+                }
+                if (plan.CanPlan || plan.CanReturn) execute?.Invoke(archive, source, plan, journal);
+                return plan;
             }
             catch (GogArchiveVolumeException ex)
             {
                 return plan with { Block = ex.Reason == DownloadReason.ArchiveVolumeMissing ? VolumeUnavailable : VolumeMismatch };
             }
             catch (IOException ex) when (IsUnsafeEntry(ex)) { return plan with { Block = UnsafePath }; }
-            catch (InvalidDataException) { return plan with { Block = ConflictingAssignment }; }
+            catch (InvalidDataException) { return plan with { Block = journal == null ? ConflictingAssignment : Uncertain }; }
             catch (Exception ex) when (IsFileError(ex))
             {
                 return plan with { Block = ex is UnauthorizedAccessException or IOException { HResult: 1 or 13 }

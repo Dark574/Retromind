@@ -49,7 +49,7 @@ public sealed class GogArchivePresentationTests
         Assert.Equal("8 B", model.SelectedArchiveSize);
         Assert.Equal(GogArchiveStrings.Get("Manager.IntegrityUnknown", "Contents not checked"), model.SelectedContentStatus);
         Assert.True(model.CheckInstallerIntegrity.CanExecute(null));
-        Assert.False(model.CanRemoveReviewedInstaller);
+        Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
         Assert.Contains(receipt.GenerationId, model.SelectedOverviewGeneration?.ReceiptIdentity);
 
         var check = setup.Store.CheckLocalInventory(setup.Settings, default);

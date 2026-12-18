@@ -341,14 +341,16 @@
                                             Command="{Binding InstallSelectedArchive}" IsVisible="{Binding ShowsArchiveInstallation}" />
                                     <Button x:Name="CheckInstallerIntegrityButton" Content="{x:Static p:GogArchiveStrings.CompactCheckInstaller}"
                                             Command="{Binding CheckInstallerIntegrity}" IsVisible="{Binding HasSelectedInstaller}" />
-                                    <Button Content="{x:Static p:GogArchiveStrings.CleanupManualRemove}" Command="{Binding RemoveReviewedInstaller}"
-                                            IsVisible="{Binding CanRemoveReviewedInstaller}" />
+                                    <Button x:Name="RemoveArchiveInstallerButton" Content="{Binding RemovalLabel}" Command="{Binding RemoveReviewedInstaller}"
+                                            IsVisible="{Binding ShowsInstallerRemoval}" AutomationProperties.HelpText="{Binding RemovalHint}" />
                                     <Button Content="{x:Static p:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenProductFolder}"
                                             CommandParameter="{Binding SelectedArchiveRow}" />
                                 </WrapPanel>
                             </StackPanel>
                             <ScrollViewer x:Name="ArchiveDetailsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Spacing="7">
+                                    <SelectableTextBlock Classes="archiveAttention" Text="{Binding RemovalHint}" TextWrapping="Wrap"
+                                                         Focusable="True" IsVisible="{Binding RemovalHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock Text="{Binding ArchiveInstallProblem}" TextWrapping="Wrap" Classes="archiveAttention"
                                                IsVisible="{Binding ArchiveInstallProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock Classes="archiveAttention" Text="{Binding SelectedActionNotice}" TextWrapping="Wrap"
@@ -435,7 +437,7 @@
                                         </Grid>
                                         <TextBlock Text="{Binding SelectedInstallerCleanup}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedInstallerCleanup, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                        <Button Content="{x:Static p:GogArchiveStrings.CleanupRetry}" Command="{Binding RetryCleanup}"
+                                        <Button Content="{Binding RetryCleanupLabel}" Command="{Binding RetryCleanup}"
                                                 IsVisible="{Binding CanRetryCleanup}" />
                                     </StackPanel>
                                     <ComboBox ItemsSource="{Binding SelectedOverviewProduct.Variants}" SelectedItem="{Binding SelectedOverviewVariant}"

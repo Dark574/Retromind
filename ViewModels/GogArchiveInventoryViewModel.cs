@@ -30,9 +30,15 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         Func<GogArchiveLocalInstaller, Task>? installLocal = null, Func<string, Task>? showInstallError = null,
         ItchArchiveStore? itchArchiveStore = null,
         Func<DesktopItchWorkflow.ArchiveAction, ItchArchiveStore.Entry?, Task>? itchArchiveAction = null,
-        Func<Task>? importLocalArchive = null)
+        Func<Task>? importLocalArchive = null,
+        Services.Downloads.DownloadManagerService? removalQueue = null,
+        Func<RemovalPrompt, Task<bool>>? confirmDeletion = null)
     {
         _inventory = inventory;
+        _removalQueue = removalQueue;
+        _confirmDeletion = confirmDeletion ?? (prompt => confirm(prompt.Message + Environment.NewLine +
+            string.Join(Environment.NewLine, prompt.Files)));
+        if (removalQueue != null) removalQueue.Changed += RemovalUsageChanged;
         _settings = settings;
         _libraryHealth = libraryHealth;
         _manifestStore = manifestStore ?? new GogArchiveManifestStore(checks: inventory.CheckStore);
@@ -128,6 +134,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        if (_removalQueue != null) _removalQueue.Changed -= RemovalUsageChanged;
+        ResetRemoval();
         _itchArchiveLoad?.Cancel();
         _localConnectionTimer.Stop();
         _localRead?.Cancel();

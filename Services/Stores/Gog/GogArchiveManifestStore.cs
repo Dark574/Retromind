@@ -464,10 +464,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         }
     }
 
-    private static GogArchiveManifestSnapshot Read(Archive archive, bool verifyDirectories = true)
+    private static GogArchiveManifestSnapshot Read(Archive archive, bool verifyDirectories = true, bool showRemoval = false)
     {
         archive.Verify();
-        var primary = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories);
+        var primary = ReadDocument(archive, GogArchiveManifest.FileName, verifyDirectories, showRemoval);
         var status = primary.Status;
         var document = primary.Document;
         LinuxFileSystemHelper.EntryIdentity? backupIdentity = null;
@@ -492,7 +492,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             primary.Identity, backupIdentity, recoveryCause);
     }
 
-    private static DocumentRead ReadDocument(Archive archive, string name, bool verifyDirectories = true)
+    private static DocumentRead ReadDocument(Archive archive, string name, bool verifyDirectories = true, bool showRemoval = false)
     {
         var identity = archive.Directory.ReadRegularFile(name);
         if (identity == null)
@@ -510,6 +510,8 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 throw new IOException("Archive metadata changed during the read.");
 
             var result = DecodeManifest(bytes, archive.Id, verifyDirectories ? archive : null);
+            if (showRemoval && result.Status == GogArchiveManifestStatus.UnsupportedVersion)
+                result = ReadRemoval(bytes, archive, verifyDirectories) ?? result;
             return result with { Identity = identity };
         }
         catch (Exception ex) when (ex is JsonException or EndOfStreamException)

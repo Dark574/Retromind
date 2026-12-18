@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
 
@@ -251,10 +252,9 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanCheckArchive() => !_disposed && !IsTargetLocked && _overview?.CanCompare == true;
 
     private async Task ReadOverviewAsync(DownloadSettings? settings, string root, CancellationToken ct,
-        GogArchiveOverview? observed = null, bool onlyIfIdle = false)
+        GogArchiveOverview? observed = null, bool onlyIfIdle = false, ArchiveRemovalPlan? changed = null)
     {
-        var preview = settings == null ? null : await _manifestStore.PreviewReviewedCleanupAsync(settings, ct, observed,
-            checkMissingReceipts: false);
+        var preview = settings == null ? null : await _manifestStore.InventoryAsync(settings, ct, observed, _cleanupPreview, changed);
         var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, ct);
         if (_disposed || root != Root || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(root) ||
             onlyIfIdle && (IsTargetLocked || !IsArchiveHome))
@@ -270,6 +270,11 @@ public sealed partial class GogArchiveInventoryViewModel
         }
         SetManifest(manifest, resetOverview: false);
         _cleanupPreview = preview;
+        _removalIndex = preview == null ? null : Task.Run(() => new GogArchiveManifestStore.RemovalIndex(preview));
+        if (manifest.Document?.Removal is { } interrupted)
+            SetManualCleanupOutcome(Format("Delete.Pending", "Unfinished removal of {0} · {1}. Select this installer to continue.",
+                interrupted.Receipt.Assignment.ProductTitle, interrupted.Receipt.VersionLabel,
+                interrupted.Progress.Parts.Count(p => p.State == RemovalStep.Removed), interrupted.Progress.Parts.Length));
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
         _overview = preview?.Overview;
@@ -367,6 +372,8 @@ public sealed partial class GogArchiveInventoryViewModel
         _overview = null;
         _storedChecks = StoredChecks.Empty;
         _cleanupPreview = null;
+        _removalIndex = null;
+        ResetRemoval();
         _cleanupFeedback = null;
         _manualCleanupOutcome = null;
         _originalApprovals.Clear();
@@ -389,7 +396,6 @@ public sealed partial class GogArchiveInventoryViewModel
         var account = (_lastComparison?.AccountProducts ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
         var receipts = (_overview?.Receipts ?? []).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
         var cleanup = (_cleanupPreview?.Rows ?? []).ToDictionary(row => row.Previous.GenerationId, StringComparer.Ordinal);
-        var manuals = (_cleanupPreview?.ManualRows ?? []).ToLookup(row => row.Assignment.ProductId, StringComparer.Ordinal);
         var originals = (_cleanupPreview?.OriginalSets ?? []).ToLookup(row => row.Key.ProductId, StringComparer.Ordinal);
         var history = (_cleanupPreview?.Originals ?? []).Where(row => row.Key != null)
             .ToLookup(row => row.Key!.ProductId, StringComparer.Ordinal);
@@ -441,7 +447,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     comparison = null;
                 return new OverviewVariantRow(key.Item1, key.Item2, comparison, prior[key], cached);
             }).ToList();
-            var installers = BuildInstallerSets(id, assignment, variants, cleanup, manuals[id], originals[id], history[id])
+            var installers = BuildInstallerSets(id, assignment, variants, cleanup, originals[id], history[id])
                 .Where(installer => installer.Receipt is { } receipt
                     ? _cleanupPreview?.RemovedGenerations.Contains(receipt.GenerationId) != true
                     : installer.Reference is not { } reference || _cleanupPreview?.RemovedOriginals.Contains(new(id, reference)) != true)
@@ -600,7 +606,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var current = variants.Select(variant => variant.PreferredGeneration).OfType<string>().ToHashSet(StringComparer.Ordinal);
             InstallerSets = installerSets.GroupBy(set => (set.Platform, set.Language)).SelectMany(OrderVersionGroup)
                 .OrderByDescending(set => current.Contains(set.Key))
-                .ThenBy(set => set.Cleanup?.Replacement != null || set.Manual?.Replacement != null).ToArray();
+                .ThenBy(set => set.Cleanup?.Replacement != null).ToArray();
             HasProblems = issues.Count > 0;
             HasPendingPublication = issues.Any(issue => issue.Problem == GogArchiveReceiptProblem.PublicationPending);
             Summary = string.Join(" · ", variants.Select(row => row.StatusLabel).Distinct());
@@ -705,11 +711,10 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static IReadOnlyList<OverviewGenerationRow> BuildInstallerSets(string productId, GogArchiveAssignment? assignment,
         IEnumerable<OverviewVariantRow> variants, Dictionary<string, GogArchiveCleanupRow> cleanup,
-        IEnumerable<GogArchiveManualCleanupRow> manualRows, IEnumerable<GogOriginalSet> originals,
+        IEnumerable<GogOriginalSet> originals,
         IEnumerable<GogOriginalCleanupStatus> history)
     {
         var documented = variants.SelectMany(v => v.Generations).ToArray();
-        var manualByGeneration = manualRows.Where(r => r.Previous != null).ToLookup(r => r.Previous!.GenerationId);
         var generationIds = documented.Select(row => row.Receipt!.GenerationId).ToHashSet(StringComparer.Ordinal);
         var originalByGeneration = originals.ToLookup(r =>
             (r.Generation ?? r.Decision?.Generation) is { } id && generationIds.Contains(id) ? id : null);
@@ -718,19 +723,17 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             var id = row.Receipt!.GenerationId;
             row.Cleanup = cleanup.GetValueOrDefault(id);
-            row.Manual = manualByGeneration[id].FirstOrDefault();
             row.Original = originalByGeneration[id].FirstOrDefault();
             row.History = historyByGeneration[id].ToArray();
         }
         var documentedFiles = documented.SelectMany(row => row.Receipt!.Files.Select(file =>
             new GogArchiveInstallerReference(row.Receipt.SourceDirectory, file.RelativePath))).ToHashSet();
-        var unrecorded = manualRows.Where(row => row.Previous == null).ToLookup(row => row.Installer);
         var local = originalByGeneration[null].ToLookup(row => row.Key.Installer);
         var journals = historyByGeneration[null].ToLookup(row => row.Key!.Installer);
         return documented.Concat((assignment?.BoundInstallers ?? []).Concat(local.Select(group => group.Key))
             .Concat(journals.Select(group => group.Key)).Distinct().Where(reference => !documentedFiles.Contains(reference))
             .Select(reference => new OverviewGenerationRow(reference, productId, assignment?.ProductTitle,
-                local[reference].FirstOrDefault(), unrecorded[reference].FirstOrDefault(), journals[reference].ToArray()))).ToArray();
+                local[reference].FirstOrDefault(), journals[reference].ToArray()))).ToArray();
     }
 
     public sealed class OverviewGenerationRow
@@ -771,24 +774,22 @@ public sealed partial class GogArchiveInventoryViewModel
         }
 
         internal OverviewGenerationRow(GogArchiveInstallerReference reference, string productId, string? title, GogOriginalSet? original,
-            GogArchiveManualCleanupRow? manual, IReadOnlyList<GogOriginalCleanupStatus> history)
+            IReadOnlyList<GogOriginalCleanupStatus> history)
         {
             Key = productId + "/" + Path.Combine(reference.Directory, reference.FileName);
             ArchiveKey = new(new(GameArchiveSource.Gog, productId), Key);
             Reference = reference;
             Original = original;
-            Manual = manual;
             History = history;
             Source = reference.Directory;
             Platform = (original?.Platform ?? (reference.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 ? GogInstallPlatform.Windows : GogInstallPlatform.Linux)).ToString();
             Language = original?.ProvenVariant?.Language ?? original?.Decision?.Variant?.Language;
-            Version = original?.Version ?? manual?.Version ??
+            Version = original?.Version ??
                 GogArchiveImportNames.ReadImportName(reference.FileName, title).DisplayVersion ?? UnspecifiedVersion;
             Verification = StatusName(GogArchiveUpdateStatus.NoInstallerProven);
             var files = original?.Parts.Select(file => new OverviewInstallerFile(file.Name, file.Stamp.Size, file.Sha256,
-                ObservedMode: file.Stamp.Mode)) ?? manual?.Files.Select(file =>
-                    new OverviewInstallerFile(file.Name, file.Stamp.Size, null, ObservedMode: file.Stamp.Mode));
+                ObservedMode: file.Stamp.Mode));
             Files = files?.ToArray() ?? [];
             if (Files.Count == 0)
                 Files = history.SelectMany(row => row.Files ?? []).Append(reference.FileName).Distinct(StringComparer.Ordinal)
@@ -812,19 +813,18 @@ public sealed partial class GogArchiveInventoryViewModel
         internal OriginalApprovalRow? Approval { get; set; }
         internal GogArchiveInstallerPresence? Presence { get; set; }
         internal GogArchiveCleanupRow? Cleanup { get; set; }
-        internal GogArchiveManualCleanupRow? Manual { get; set; }
         internal IReadOnlyList<GogOriginalCleanupStatus> History { get; set; } = [];
         internal bool HasCompletedRemoval => Receipt?.IsFullyRemoved == true || History.Any(row => row.State == "Cleaned");
-        private bool HasManualRemoval => Manual != null || Cleanup?.RemovalReplacement != null;
+        private bool HasManualRemoval => Cleanup?.RemovalReplacement != null;
         private bool HasManualApproval => Receipt?.Cleanup is { OriginalApproved: true } or { ReviewedOriginal: true };
         private bool HasFailedManualRemoval => HasManualApproval && Receipt?.Cleanup is { } journal &&
             (journal.Block != GogArchiveCleanupBlock.None || journal.Steps.Any(step => step.State is
                 GogArchiveCleanupStepState.Changed or GogArchiveCleanupStepState.Missing or
                 GogArchiveCleanupStepState.Shared or GogArchiveCleanupStepState.Failed));
-        internal bool IsCleanupCandidate => HasManualRemoval || Cleanup?.IsCandidate == true || CanApproveRemoval(Cleanup) ||
+        internal bool IsCleanupCandidate => HasManualRemoval || Cleanup?.IsCandidate == true || HasPendingOriginalApproval(Cleanup) ||
             History.Any(row => row.State == "Pending" && row.RetryRevision.HasValue);
         internal bool CleanupNeedsAttention => HasCompletedRemoval || Receipt?.RemovalHistory is { RemovedParts.IsEmpty: false } ||
-            CanApproveRemoval(Cleanup) || HasInterruptedCleanup || ProtectionReasons.Any(reason => IsReceiptDifference(reason.Kind)) ||
+            HasPendingOriginalApproval(Cleanup) || HasInterruptedCleanup || ProtectionReasons.Any(reason => IsReceiptDifference(reason.Kind)) ||
             History.Any(row => row.State == "Protected") ||
             Cleanup?.Previous.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
@@ -863,7 +863,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public string ShortInstallerPresence => ShortInstallerIssue.Length != 0 ? ShortInstallerIssue :
             Presence?.State == GogArchivePresenceState.Complete ? Label("Complete", "Complete") : Label("OfferUnknown", "Unknown");
         public bool HasCleanupDetails => Approval != null || History.Count != 0 || Cleanup?.Replacement != null ||
-            Manual != null || CleanupNeedsAttention || ProtectionReasons.Any();
+            CleanupNeedsAttention || ProtectionReasons.Any();
         internal string BlockedCleanupMessage
         {
             get
@@ -872,7 +872,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     return Label("MissingReplacement", "The replacement installer is incomplete.");
                 if (HasChangedMetadata)
                     return Label("CleanupChanged", "Installer or folder metadata has changed.");
-                if ((Cleanup?.Replacement != null || Manual?.Replacement != null) &&
+                if (Cleanup?.Replacement != null &&
                     (Cleanup?.Status == GogArchiveCleanupStatus.VolumeUnavailable ||
                      ProtectionReasons.Any(reason => reason.Kind == GogOriginalProtection.UnconfirmedMount)))
                     return Label("UnconfirmedCleanupMedium", "The drive has not been confirmed for cleanup.");

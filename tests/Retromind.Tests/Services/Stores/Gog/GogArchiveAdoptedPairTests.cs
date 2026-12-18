@@ -251,24 +251,25 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
-    public async Task ImportedHistoricalPairUsesAnExplicitConfirmationWithFullOriginalPath()
+    public async Task ImportedHistoricalPairUsesAnExplicitConfirmationWithOriginalFileName()
     {
         using var fixture = new Fixture(enableCleanup: false);
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
         var (old, replacement) = await PublishAdoptedPair(fixture);
         string? confirmation = null;
+        await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
-            message => { confirmation = message; return Task.FromResult(false); }, fixture.Store);
+            message => { confirmation = message; return Task.FromResult(false); }, fixture.Store, removalQueue: queue.Manager);
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.True(model.CanRemoveReviewedInstaller);
+        await model.RemovalReady;
+        Assert.True(model.RemoveReviewedInstaller.CanExecute(null));
         await model.RemoveReviewedInstaller.ExecuteAsync(null);
-        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmImportedRemoval", ""), confirmation);
-        Assert.Contains(GogArchiveStrings.Get("Cleanup.ConfirmVerification", ""), confirmation);
-        Assert.Contains("Project Zomboid · Linux · en", confirmation);
+        Assert.Contains(GogArchiveStrings.Get("Delete.Warning", ""), confirmation);
+        Assert.Contains("Project Zomboid", confirmation);
         Assert.Contains(old.VersionLabel!, confirmation);
-        Assert.Contains(replacement.VersionLabel!, confirmation);
-        Assert.Contains(fixture.PartPath(old), confirmation);
+        Assert.DoesNotContain(replacement.VersionLabel!, confirmation);
+        Assert.Contains(Path.GetFileName(fixture.PartPath(old)), confirmation);
         Assert.True(File.Exists(fixture.PartPath(old)));
         Assert.Empty(api.RequestPaths);
     }

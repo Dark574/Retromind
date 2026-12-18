@@ -97,6 +97,7 @@ public sealed partial class DownloadManagerService
         {
             lock (owner._gate)
             {
+                owner._removing = null;
                 owner._exclusiveInstallAccess = false;
                 owner.Notify();
             }
@@ -1835,7 +1836,9 @@ public sealed partial class DownloadManagerService
         IReadOnlyList<GogArchiveLibraryCompletion>? installs = null, IReadOnlyList<DownloadJob>? itchCleanup = null,
         IReadOnlyList<GogQueuedStagingRelease>? gogStaging = null)
     {
-        if (!_loaded || _persistenceFailed)
+        if (!_loaded || _persistenceFailed || _removing is { } key &&
+            (jobs.Any(job => RemovalConflict(job) && !_jobs.Contains(job)) ||
+             installs?.Any(i => i.Archive.Generation == key.Package && !_pendingArchiveInstalls.Contains(i)) == true))
             return false;
         try
         {

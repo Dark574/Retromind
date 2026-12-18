@@ -73,7 +73,7 @@ public sealed class GogArchiveReceiptModeTests
         await model.LoadAssignments.ExecuteAsync(null);
         var row = Assert.Single(model.SelectedInstallerSets);
         Assert.False(model.CanApproveOriginal);
-        Assert.False(model.CanRemoveReviewedInstaller);
+        Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
         if (explicitZero)
             Assert.Contains(Label("InstallerSet.ChangedFile"), row.InstallerStatus);
         else
@@ -179,7 +179,7 @@ public sealed class GogArchiveReceiptModeTests
         Assert.Contains(Label("Original.Protection.ChangedFile"), row.CleanupDetails);
         Assert.DoesNotContain(primary, row.CleanupDetails);
         Assert.False(model.CanApproveOriginal);
-        Assert.False(model.CanRemoveReviewedInstaller);
+        Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
     }
 
     [Fact]
