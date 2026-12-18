@@ -244,7 +244,7 @@ public sealed partial class GogArchiveCleanupTests
         var later = await f.Publish("11", "second", "another replacement", originalOrder: scope);
         Assert.Null(later.OriginalPublication);
         await f.Store.RunCleanupAsync(f.Settings, [], () => true);
-        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+        Assert.True(await CleanupPartRetained(f, f.Root.GetPath("Archive/Game/" + OriginalExe)));
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public sealed partial class GogArchiveCleanupTests
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.RunCleanupAsync(f.Settings, [proof], () => true, ct: cancel.Token));
         var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
-        Assert.True(File.Exists(original));
+        Assert.True(await CleanupPartRetained(f, original));
         Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
         if (revoke)
         {
@@ -449,7 +449,7 @@ public sealed partial class GogArchiveCleanupTests
             await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
         }
         await f.Store.RunCleanupAsync(f.Settings, [], () => true);
-        Assert.Equal(revoke, File.Exists(original));
+        Assert.Equal(revoke, await CleanupPartRetained(f, original));
         Assert.Equal("replacement", File.ReadAllText(f.PartPath(next)));
     }
 
@@ -521,7 +521,7 @@ public sealed partial class GogArchiveCleanupTests
         await firstRemoved.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await store.SaveOriginalsAsync(f.Settings, [new(original, GogOriginalDecisionKind.Revoked)]);
         Assert.Equal(GogArchiveCleanupRun.Protected, await cleanup);
-        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+        Assert.True(await CleanupPartRetained(f, f.Root.GetPath("Archive/Game/" + OriginalExe)));
         Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
         Assert.Equal(GogOriginalDecisionKind.Revoked, Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings),
             s => s.Decision != null).Decision!.Kind);

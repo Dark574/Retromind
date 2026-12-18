@@ -5488,4 +5488,13 @@ Zielordner
   <data name="GogArchive.Delete.Returned" xml:space="preserve">
     <value>Entfernung abgebrochen. Der Archiveintrag bleibt erhalten. Bitte vor der Verwendung die fehlenden Dateien prüfen.</value>
   </data>
+  <data name="GogArchive.Cleanup.PrivateWorkspace" xml:space="preserve">
+    <value>Verbleibende Dateien sind im privaten Arbeitsverzeichnis {0} des Archivs geschützt.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Captured" xml:space="preserve">
+    <value>Im privaten Arbeitsverzeichnis nachgewiesen</value>
+  </data>
+  <data name="GogArchive.Cleanup.PreparedWorkspace" xml:space="preserve">
+    <value>Installerdateien sind vorbereitet. Bereinigung fortsetzen.</value>
+  </data>
 </root>

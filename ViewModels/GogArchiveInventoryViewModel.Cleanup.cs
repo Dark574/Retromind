@@ -29,9 +29,9 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand RevokeOriginal { get; private set; } = null!;
     public IAsyncRelayCommand RetryCleanup { get; private set; } = null!;
     public IAsyncRelayCommand RemoveReviewedInstaller { get; private set; } = null!;
-    public bool CanCheckCleanup => SelectedOverviewGeneration is { HasUncertainCleanup: true } ||
+    public bool CanCheckCleanup => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true } ||
         SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
-    public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true }
+    public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true }
         ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
     public bool CanRetryCleanup => _removal?.CanReturn == true || _cleanupPreview?.Overview.Manifest.Document?.Removal == null &&
         (InterruptedOriginal != null || CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup) ||
@@ -196,7 +196,7 @@ public sealed partial class GogArchiveInventoryViewModel
         });
         try
         {
-            if (selected.HasUncertainCleanup)
+            if (selected.HasUncertainCleanup || selected.HasCleanupWorkspace)
             {
                 await _manifestStore.RefreshReviewedCleanupAsync(settings, ct);
                 if (!_disposed && ReferenceEquals(preview, _cleanupPreview) && settings == ConfirmedSelectionFor(Root))

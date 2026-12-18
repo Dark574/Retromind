@@ -210,16 +210,20 @@ internal sealed partial class GogArchiveManifestStore
                 VerifyWork();
                 Commit(manifest, journal with { Progress = progress });
                 journal = journal with { Progress = progress };
-            }, VerifyWork, (step, file) => checkpoint?.Invoke(step switch
+            }, VerifyWork, (step, file) =>
             {
-                RemovalEvent.Move => GogArchiveManifestCheckpoint.RemovalMove,
-                RemovalEvent.Moved => GogArchiveManifestCheckpoint.RemovalMoved,
-                RemovalEvent.Captured => GogArchiveManifestCheckpoint.RemovalCaptured,
-                RemovalEvent.Prepared => GogArchiveManifestCheckpoint.RemovalPrepared,
-                RemovalEvent.Unlink => GogArchiveManifestCheckpoint.RemovalUnlink,
-                RemovalEvent.Unlinked => GogArchiveManifestCheckpoint.RemovalUnlinked,
-                _ => GogArchiveManifestCheckpoint.RemovalRemoved
-            }, file));
+                if (step is RemovalEvent.Synced or RemovalEvent.Returned) return;
+                checkpoint?.Invoke(step switch
+                {
+                    RemovalEvent.Move => GogArchiveManifestCheckpoint.RemovalMove,
+                    RemovalEvent.Moved => GogArchiveManifestCheckpoint.RemovalMoved,
+                    RemovalEvent.Captured => GogArchiveManifestCheckpoint.RemovalCaptured,
+                    RemovalEvent.Prepared => GogArchiveManifestCheckpoint.RemovalPrepared,
+                    RemovalEvent.Unlink => GogArchiveManifestCheckpoint.RemovalUnlink,
+                    RemovalEvent.Unlinked => GogArchiveManifestCheckpoint.RemovalUnlinked,
+                    _ => GogArchiveManifestCheckpoint.RemovalRemoved
+                }, file);
+            });
             if (plan.CanReturn)
             {
                 executor.ReturnRemaining(journal.Progress);

@@ -409,6 +409,41 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
+    public async Task Removal_ChangingSelectionAndInstallingWaitsForCancelledPreviews()
+    {
+        using var f = new Fixture(enableCleanup: false);
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var old = await f.Publish("11", "1.0", "#!/bin/sh\nexit 0\n", platform: GogInstallPlatform.Linux);
+        var next = await f.Publish("11", "2.0", "#!/bin/sh\n# new\nexit 0\n", [old], GogInstallPlatform.Linux);
+        await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
+        var previews = new List<Task>();
+        var installed = new List<string>();
+        var errors = new List<string>();
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => f.Settings, () => Task.FromResult<string?>(null),
+            _ => throw new InvalidOperationException("Unexpected confirmation"), f.Store, removalQueue: q.Manager,
+            installLocal: source =>
+            {
+                Assert.All(previews, preview => Assert.True(preview.IsCompletedSuccessfully));
+                installed.Add(source.Receipt.GenerationId);
+                return Task.CompletedTask;
+            }, showInstallError: error => { errors.Add(error); return Task.CompletedTask; });
+        await vm.LoadAssignments.ExecuteAsync(null);
+        vm.SelectedOverviewGeneration = vm.SelectedInstallerSets.Single(r => r.Key == old.GenerationId);
+        for (var index = 0; index < 12; index++)
+        {
+            vm.SelectedOverviewGeneration = vm.SelectedInstallerSets.Single(r => r.Key ==
+                (index % 2 == 0 ? next.GenerationId : old.GenerationId));
+            previews.Add(vm.RemovalReady);
+        }
+        Assert.True(vm.InstallSelectedArchive.CanExecute(null), vm.ArchiveInstallProblem);
+        await vm.InstallSelectedArchive.ExecuteAsync(null);
+        Assert.Empty(errors);
+        Assert.Equal(old.GenerationId, Assert.Single(installed));
+        await vm.RemovalReady;
+        Assert.All(PartPaths(f, old).Concat(PartPaths(f, next)), path => Assert.True(File.Exists(path)));
+    }
+
+    [Fact]
     public async Task PrivateMount_RemovalResumeRejectsCopiedArchiveAndAcceptsFreshRemount()
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;

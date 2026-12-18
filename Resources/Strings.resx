@@ -5486,4 +5486,13 @@ Destination
   <data name="GogArchive.Delete.Returned" xml:space="preserve">
     <value>Removal stopped. The archive entry was kept. Check the missing files before using this installer.</value>
   </data>
+  <data name="GogArchive.Cleanup.PrivateWorkspace" xml:space="preserve">
+    <value>Remaining files are protected in the archive’s private working directory {0}.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Presence.Captured" xml:space="preserve">
+    <value>Verified in the private working directory</value>
+  </data>
+  <data name="GogArchive.Cleanup.PreparedWorkspace" xml:space="preserve">
+    <value>Installer files are prepared. Resume cleanup.</value>
+  </data>
 </root>

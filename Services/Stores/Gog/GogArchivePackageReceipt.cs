@@ -123,7 +123,7 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
 
     internal bool HasRemoval => Cleanup?.HasRemoval == true || RemovalHistory is { RemovedParts.IsEmpty: false }
         or { UncertainParts.IsDefaultOrEmpty: false };
-    internal bool IsFullyRemoved => !Files.IsDefaultOrEmpty && RemovedPartIndices.Count() == Files.Length;
+    internal bool IsFullyRemoved => Cleanup?.Workspace == null && !Files.IsDefaultOrEmpty && RemovedPartIndices.Count() == Files.Length;
 
     internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>
         Evidence == GogArchiveReceiptEvidence.Provider && previous.Evidence == GogArchiveReceiptEvidence.Provider &&

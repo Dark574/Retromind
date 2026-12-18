@@ -38,6 +38,11 @@ public sealed partial class GogArchiveInventoryViewModel
             IsPackageBusy = true;
             try
             {
+                // Setting IsPackageBusy cancels the passive removal preview. Its
+                // exclusive lease must be released before opening the installer.
+                await RemovalReady.WaitAsync(ct);
+                if (_disposed || ct.IsCancellationRequested || !ReferenceEquals(row, SelectedOverviewGeneration) ||
+                    settings != ConfirmedSelectionFor(Root)) return;
                 var source = await _manifestStore.PrepareLocalInstallerAsync(settings, receipt, product.Title, row.Version, ct);
                 if (!_disposed && !ct.IsCancellationRequested && ReferenceEquals(row, SelectedOverviewGeneration) &&
                     settings == ConfirmedSelectionFor(Root))

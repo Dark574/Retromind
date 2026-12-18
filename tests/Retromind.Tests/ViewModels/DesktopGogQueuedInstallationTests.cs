@@ -397,7 +397,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal List<bool> CancelAvailability { get; } = [];
         internal List<string> UnexpectedWindows { get; } = [];
         internal ProcessLogViewModel? LastProcessLog { get; private set; }
-        internal void ResumeQueue() => _manager.ToggleQueuePause();
+        internal void ResumeQueue()
+        {
+            if (_manager.IsQueuePaused)
+                _manager.ToggleQueuePause();
+        }
         internal Task StopQueueAsync() => UiThreadHelper.InvokeAsync(_downloads.StopAsync);
         internal bool RemoveFromHistory(Guid id) => _manager.Change(id, DownloadAction.Remove);
         internal bool DiscardRemaining(Guid id) => _manager.Change(id, DownloadAction.DiscardRepair);

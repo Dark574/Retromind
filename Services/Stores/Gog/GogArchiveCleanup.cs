@@ -102,7 +102,7 @@ internal sealed record GogArchiveManualCleanupResult(GogArchiveCleanupRun Status
 internal readonly record struct GogArchiveCleanupFile(string Directory, string Name, LinuxFileSystemHelper.FileStamp Stamp);
 
 internal enum GogArchiveCleanupStepState { Pending, Removed, Missing, Changed, Shared, Failed, Uncertain }
-internal enum GogCleanupPartPresence { Present, Missing, Changed, Unavailable }
+internal enum GogCleanupPartPresence { Present, Missing, Changed, Unavailable, Captured }
 internal enum GogArchiveCleanupBlock { None, Replacement, Source, Binding, Parts, Identical, Checksum, Unreadable }
 internal enum GogArchiveCleanupFailure { None, AccessDenied, Busy, Read, Unlink, Replacement }
 internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepState State,
@@ -110,15 +110,22 @@ internal sealed record GogArchiveCleanupStep(int Index, GogArchiveCleanupStepSta
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OriginalFile = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     LinuxFileSystemHelper.FileStamp? ReviewedStamp = null);
+// Stored only while a checked set is being moved or removed. The existing GOG
+// journal still owns the authorization and the confirmed results per receipt part.
+internal sealed record GogCleanupWorkspace(LinuxFileSystemHelper.EntryIdentity Source, string? FileSystem,
+    RemovalProgress Progress);
+
 internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement, Guid Consent, bool OriginalApproved,
     ImmutableArray<GogArchiveCleanupStep> Steps, GogArchiveCleanupBlock Block = GogArchiveCleanupBlock.None,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? OriginalRevision = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     bool ReviewedOriginal = false,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    Guid? ImportedConsent = null)
+    Guid? ImportedConsent = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    GogCleanupWorkspace? Workspace = null)
 {
-    internal bool HasRemoval => Steps.Any(step => step.State is GogArchiveCleanupStepState.Pending or
+    internal bool HasRemoval => Workspace != null || Steps.Any(step => step.State is GogArchiveCleanupStepState.Pending or
         GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Uncertain);
 }
 

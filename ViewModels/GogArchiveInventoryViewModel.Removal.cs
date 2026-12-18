@@ -72,12 +72,16 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             _planningFor = (_cleanupPreview, SelectedOverviewGeneration);
             _planning = new();
-            RemovalReady = ObserveAsync(_planning.Token);
+            // A cancelled selection can still hold its short archive lease while
+            // the worker unwinds. Keep the task chain until every probe has ended.
+            RemovalReady = ObserveAsync(RemovalReady, _planning.Token);
 
-            async Task ObserveAsync(CancellationToken ct)
+            async Task ObserveAsync(Task previous, CancellationToken ct)
             {
                 try
                 {
+                    await previous;
+                    ct.ThrowIfCancellationRequested();
                     var service = await index;
                     for (var attempt = 0; ; attempt++)
                     {

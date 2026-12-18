@@ -89,6 +89,15 @@ internal sealed partial class GogArchiveManifestStore
         Version.TryParse(previous.VersionLabel, out var previousVersion) &&
         Normalize(currentVersion) > Normalize(previousVersion);
 
+    // A documented update/installation may establish an order for opaque labels.
+    // Where both labels do have an unambiguous numeric order, never delete for a downgrade.
+    private static bool KnownNonNewerVersion(GogArchivePackageReceipt current, GogArchivePackageReceipt previous) =>
+        current.Files.Select(f => (f.Size, f.Sha256.ToUpperInvariant())).Order()
+            .SequenceEqual(previous.Files.Select(f => (f.Size, f.Sha256.ToUpperInvariant())).Order()) ||
+        Version.TryParse(current.VersionLabel, out var currentVersion) &&
+        Version.TryParse(previous.VersionLabel, out var previousVersion) &&
+        Normalize(currentVersion) <= Normalize(previousVersion);
+
     private static Version Normalize(Version version) =>
         new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
 }

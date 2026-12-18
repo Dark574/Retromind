@@ -92,46 +92,22 @@ internal sealed partial class GogArchiveManifestStore
                 var part = parts[j];
                 Require(Same(old.Current, part.Original) && old.Current != null &&
                     ArchiveFileEvidence.SameEntry(old.Recorded.Stamp.Identity, part.Original.Identity, binding));
-                var original = OnMount(part.Original);
                 var captured = work?.ObserveFile(part.Name, out _);
-                if (part.State == RemovalStep.Removed)
-                {
-                    Require(current.Current == null && captured == null && part.Captured != null);
-                }
-                else if (captured != null)
-                {
-                    Require(current.Current == null && part.State != RemovalStep.Pending &&
-                        SameAfterMove(original, captured.Value) &&
-                        (part.State == RemovalStep.Moving || Same(part.Captured, captured)));
-                    if (part.State == RemovalStep.Moving)
-                    {
-                        // Only the rename may change ctime. Exclude reuse of an inode after a crash.
-                        work!.ObserveFile(part.Name, out var birth);
-                        Require(birth.HasValue && birth.Value.CompareTo((original.ChangeSeconds, original.ChangeNanoseconds)) <= 0);
-                    }
-                    expected++;
-                    part = part with { State = RemovalStep.Captured, Captured = captured };
-                    files[i] = old with { Current = captured };
-                }
-                else if (part.State == RemovalStep.Deleting && current.Current == null &&
+                if (part.State == RemovalStep.Deleting && current.Current == null && captured == null &&
                     progress.Phase is RemovalPhase.Deleting or RemovalPhase.Returning)
                 {
-                    // ENOENT after DeletePending is NOT a successful unlink. The only
-                    // available operation will return survivors without removing a receipt.
+                    // ENOENT after DeletePending is not a successful unlink.
                     returning = true;
+                    parts[j++] = part;
+                    continue;
                 }
-                else if (progress.Phase == RemovalPhase.Returning && current.Current is { } returned &&
-                    SameAfterMove(original, returned))
+                part = ReconcilePart(part, progress.Phase, source, work, binding);
+                if (part.State == RemovalStep.Captured)
                 {
-                    part = part with { State = RemovalStep.Pending, Captured = null };
+                    expected++;
+                    files[i] = old with { Current = part.Captured };
                 }
-                else
-                {
-                    Require(progress.Phase == RemovalPhase.Confirmed && part.State is RemovalStep.Pending or RemovalStep.Moving &&
-                        current.Current == original);
-                    part = part with { State = RemovalStep.Pending };
-                }
-                parts[j++] = part with { Original = original };
+                parts[j++] = part;
             }
             Require((work?.EnumerateNames().Count() ?? 0) == expected &&
                 (progress.Phase != RemovalPhase.Metadata || parts.All(p => p.State == RemovalStep.Removed)));
@@ -141,7 +117,6 @@ internal sealed partial class GogArchiveManifestStore
                 Files = files.ToImmutable(), Removed = parts.Count(p => p.State == RemovalStep.Removed) },
                 journal with { Progress = progress });
 
-            FileStamp OnMount(FileStamp stamp) => stamp with { Identity = stamp.Identity with { MountId = source.Identity.MountId } };
             bool Same(FileStamp? saved, FileStamp? actual) => saved == null ? actual == null :
                 actual != null && new ArchiveFileEvidence(saved.Value, true).Matches(actual.Value, binding);
         }

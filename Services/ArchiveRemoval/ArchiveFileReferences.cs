@@ -35,6 +35,10 @@ internal sealed class ArchiveFileReferences
             _objects.GetValueOrDefault(identity with { MountId = 0 })?.Any(Other) == true;
     }
 
+    internal bool ClaimedByAnother(string? owner, string path, EntryIdentity identity) =>
+        _paths.GetValueOrDefault(path)?.Any(claim => claim.Owner != owner) == true ||
+        _objects.GetValueOrDefault(identity with { MountId = 0 })?.Any(claim => claim.Owner != owner) == true;
+
     // Only the exact same path AND object can safely be retained on another owner's behalf.
     internal int? OtherOwners(string owner, string path, EntryIdentity identity)
     {

@@ -142,13 +142,15 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static bool MatchesOverview(Archive archive, GogArchiveOverview overview, CancellationToken ct,
-        IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp>? scannedDirectories = null)
+        IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp>? scannedDirectories = null,
+        IReadOnlyCollection<string>? scope = null)
     {
         archive.Verify();
         if (!IsSameArchive(archive, overview.Manifest) ||
             archive.Directory.ObserveFile(GogArchiveManifest.FileName) != overview.ManifestStamp)
             return false;
-        foreach (var (path, observed) in overview.Directories)
+        foreach (var (path, observed) in scope == null ? overview.Directories : scope.Select(path =>
+            new KeyValuePair<string, GogArchiveDirectoryObservation>(path, overview.Directories[path])))
         {
             ct.ThrowIfCancellationRequested();
             using var directory = archive.OpenDirectory(path);

@@ -25,14 +25,14 @@ internal sealed partial class GogArchiveManifestStore
         var canRebind = selection.GogCleanupFileSystem != null &&
             selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
         var affected = new HashSet<string>(StringComparer.Ordinal);
-        var changed = RecordInterruptedCleanup(archive, overview.Receipts.ToArray(), canRebind, receipt =>
+        var changed = RecordInterruptedCleanup(archive, selection, overview.Receipts.ToArray(), canRebind, receipt =>
         {
             WriteCleanupReceipt(archive, overview, directories, receipt);
             affected.Add(receipt.Assignment.RelativePath);
             affected.Add(receipt.SourceDirectory);
             foreach (var original in receipt.OriginalPublications().SelectMany(publication => publication.Originals))
                 affected.Add(original.Installer.Directory);
-        }, ct);
+        }, path => TrackCleanupDirectory(archive, directories, path), ct);
         if (changed)
             RecordArchiveCheckChanges(selection, archive, affected);
         return changed;
@@ -43,10 +43,10 @@ internal sealed partial class GogArchiveManifestStore
             publication.Originals.Any(link => HasPending(link.Progress)));
 
     private static bool HasPending(GogArchiveCleanupProgress? progress) =>
-        progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
+        progress?.Workspace != null || progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
 
-    private static bool RecordInterruptedCleanup(Archive archive, GogArchivePackageReceipt[] receipts, bool canRebind,
-        Action<GogArchivePackageReceipt> save, CancellationToken ct)
+    private static bool RecordInterruptedCleanup(Archive archive, DownloadSettings settings, GogArchivePackageReceipt[] receipts, bool canRebind,
+        Action<GogArchivePackageReceipt> save, Action<string> track, CancellationToken ct)
     {
         if (!receipts.Any(HasPendingCleanup))
             return false;
@@ -62,7 +62,8 @@ internal sealed partial class GogArchiveManifestStore
                 var inspected = Inspect(recorded, receipt.SourceDirectory,
                     step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
                         ? receipt.Files[step.Index].FileIdentity : null),
-                    receipt.SourceIdentity);
+                    receipt.SourceIdentity, intermediate => save(updated = updated with { Cleanup = intermediate }),
+                    recorded.OriginalRevision is { } revision && !DecisionStillApproved(revision));
                 if (inspected != recorded)
                     updated = updated with { Cleanup = inspected };
             }
@@ -84,7 +85,11 @@ internal sealed partial class GogArchiveManifestStore
                     var parts = link.Reviewed?.Parts ?? (decision?.Revision == link.Revision && decision.HasRecordedModes
                         ? decision.Parts : []);
                     var inspected = Inspect(progress, link.Installer.Directory, step => (step.OriginalFile!,
-                        parts.FirstOrDefault(part => part.Name == step.OriginalFile)?.Stamp));
+                        parts.FirstOrDefault(part => part.Name == step.OriginalFile)?.Stamp), null, intermediate =>
+                        {
+                            originals[index] = link with { Progress = intermediate };
+                            save(updated = updated.WithOriginalPublication(publication with { Originals = originals.ToImmutable() }));
+                        }, link.Reviewed == null && !DecisionStillApproved(link.Revision));
                     if (inspected != progress)
                         originals[index] = link with { Progress = inspected };
                 }
@@ -99,11 +104,98 @@ internal sealed partial class GogArchiveManifestStore
         }
         return changed;
 
+        bool DecisionStillApproved(Guid revision)
+        {
+            if (!decisionsRead)
+            {
+                decisionsRead = true;
+                try { decisions = ReadDecisions(archive, out _); }
+                catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex) && ex is not GogArchiveVolumeException) { }
+            }
+            return decisions?.Values.Any(d => d.Revision == revision && d.CanAuthorize) == true;
+        }
+
         GogArchiveCleanupProgress Inspect(GogArchiveCleanupProgress progress, string path,
             Func<GogArchiveCleanupStep, (string Name, LinuxFileSystemHelper.FileStamp? Stamp)> expected,
-            LinuxFileSystemHelper.EntryIdentity? directory = null)
+            LinuxFileSystemHelper.EntryIdentity? directory, Action<GogArchiveCleanupProgress> persist, bool originalRevoked)
         {
             using var source = archive.OpenDirectory(path);
+            if (progress.Workspace is { } workspace)
+            {
+                using var work = archive.Directory.ReadEntry(workspace.Progress.Folder, out _) is { } location
+                    ? archive.Directory.OpenChildDirectory(workspace.Progress.Folder, location) : null;
+                var uncertain = workspace.Progress.Parts.Any(part => part.State == RemovalStep.Deleting &&
+                    source?.ReadEntry(part.Name, out _) == null && work?.ReadEntry(part.Name, out _) == null) ||
+                    progress.OriginalRevision != null && progress.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending &&
+                        expected(step).Stamp == null);
+                if (uncertain)
+                    progress = progress with { Steps = [.. progress.Steps.Select(step =>
+                        step.State == GogArchiveCleanupStepState.Pending
+                            ? step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null } : step)] };
+                var complete = workspace.Progress.Parts.All(part => part.State == RemovalStep.Removed &&
+                    progress.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed && expected(step).Name == part.Name));
+                var revoked = settings.CleanupConsentFor(archive.Id) != progress.Consent ||
+                    progress.ImportedConsent != null && settings.ConfirmedGogImportedCleanupConsent != progress.ImportedConsent ||
+                    originalRevoked;
+                if (source == null || !complete && !revoked && !uncertain && workspace.Progress.Phase != RemovalPhase.Returning)
+                    return progress;
+                // Returning known survivors does not need deletion authority. Persist
+                // the returning phase first, and keep an uncertain unlink result uncertain.
+                try
+                {
+                    var binding = workspace.FileSystem != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;
+                    ArchiveRemovalExecutor.Require(workspace.FileSystem == archive.Directory.ReadExtFileSystemBinding() &&
+                        ArchiveFileEvidence.SameEntry(workspace.Source, source.Identity, binding) &&
+                        (work == null ? workspace.Progress.Phase is RemovalPhase.Returning or RemovalPhase.Metadata :
+                            ArchiveFileEvidence.SameEntry(workspace.Progress.Workspace, work.Identity, binding)));
+                    var restored = workspace.Progress with
+                    {
+                        Workspace = work?.Identity ?? workspace.Progress.Workspace,
+                        Parts = [.. workspace.Progress.Parts.Select(part =>
+                            part.State == RemovalStep.Deleting && source.ReadEntry(part.Name, out _) == null &&
+                            work?.ReadEntry(part.Name, out _) == null ? part :
+                            ArchiveRemovalExecutor.ReconcilePart(part, workspace.Progress.Phase, source, work, binding))]
+                    };
+                    if (complete)
+                    {
+                        // Only the metadata acknowledgement remains, even if the
+                        // consent was revoked or the replacement changed meanwhile.
+                        ArchiveRemovalExecutor.Require(restored.Parts.All(p => p.State == RemovalStep.Removed) &&
+                            (work == null || !work.EnumerateNames().Any()));
+                        progress = progress with { Workspace = workspace with
+                            { Progress = restored with { Phase = RemovalPhase.Metadata } } };
+                        persist(progress);
+                    }
+                    else if (work != null)
+                    {
+                        ArchiveRemovalExecutor.Require(work.EnumerateNames().Count() ==
+                            restored.Parts.Count(p => p.State == RemovalStep.Captured));
+                        var executor = new ArchiveRemovalExecutor(source, work, next =>
+                        {
+                            progress = progress with { Workspace = workspace with { Progress = next } };
+                            persist(progress);
+                        }, () =>
+                        {
+                            archive.VerifyLease();
+                            ArchiveRemovalExecutor.Require(archive.FindDirectory(path) == source.Identity &&
+                                archive.Directory.ReadEntry(workspace.Progress.Folder, out _) == work.Identity &&
+                                work.ObserveDirectory().Mode == (UnixFileMode)448);
+                        }, (_, _) => track(path));
+                        executor.ReturnRemaining(restored);
+                    }
+                    if (work != null)
+                    {
+                        archive.VerifyLease();
+                        ArchiveRemovalExecutor.Require(archive.Directory.ReadEntry(workspace.Progress.Folder, out _) == work.Identity &&
+                            !work.EnumerateNames().Any());
+                        archive.Directory.RemoveEmptyChildDirectory(workspace.Progress.Folder, work.Identity);
+                        archive.Directory.Flush();
+                        track(".");
+                    }
+                    return progress with { Workspace = null, Steps = [.. progress.Steps.Where(s => s.State != GogArchiveCleanupStepState.Pending)] };
+                }
+                catch (InvalidDataException) { return progress; }
+            }
             var steps = progress.Steps.ToBuilder();
             for (var index = 0; index < steps.Count; index++)
             {
@@ -161,7 +253,7 @@ internal sealed partial class GogArchiveManifestStore
 
     private static IReadOnlyDictionary<string, GogCleanupPartPresence> ObserveCleanupParts(Archive archive, string path,
         IEnumerable<(string Name, LinuxFileSystemHelper.FileStamp? Expected)> files, bool canRebind,
-        IReadOnlySet<string>? missingHistoricalModes = null)
+        IReadOnlySet<string>? missingHistoricalModes = null, GogCleanupWorkspace? workspace = null)
     {
         var result = new Dictionary<string, GogCleanupPartPresence>(StringComparer.Ordinal);
         LinuxFileSystemHelper.DirectoryHandle? directory;
@@ -171,11 +263,26 @@ internal sealed partial class GogArchiveManifestStore
             return files.ToDictionary(file => file.Name, _ => GogCleanupPartPresence.Unavailable, StringComparer.Ordinal);
         }
         using var source = directory;
+        using var work = workspace != null && workspace.FileSystem == archive.Directory.ReadExtFileSystemBinding() &&
+            archive.Directory.ReadEntry(workspace.Progress.Folder, out _) is { } location &&
+            ArchiveFileEvidence.SameEntry(workspace.Progress.Workspace, location,
+                workspace.FileSystem != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact)
+            ? archive.Directory.OpenChildDirectory(workspace.Progress.Folder, location) : null;
         foreach (var (name, expected) in files)
         {
             try
             {
                 var actual = source?.ObserveFile(name);
+                if (actual == null && workspace != null && source != null && work != null &&
+                    workspace.Progress.Parts.FirstOrDefault(p => p.Name == name && p.State != RemovalStep.Removed) is { } captured &&
+                    work.ObserveFile(name) is { } saved &&
+                    ArchiveRemovalExecutor.SameAfterMove(captured.Original with
+                    { Identity = captured.Original.Identity with { MountId = saved.Identity.MountId } }, saved) &&
+                    (captured.Captured == null || new ArchiveFileEvidence(captured.Captured.Value, true).Matches(saved, ArchiveBinding.Remounted)))
+                {
+                    result[name] = GogCleanupPartPresence.Captured;
+                    continue;
+                }
                 result[name] = actual == null ? GogCleanupPartPresence.Missing :
                     expected is { } stamp && !new ArchiveFileEvidence(stamp,
                         missingHistoricalModes?.Contains(name) != true).Matches(actual.Value, CleanupBinding(canRebind)) ? GogCleanupPartPresence.Changed :

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Stores.Gog;
 
@@ -10,11 +11,16 @@ public sealed partial class DownloadManagerService
     private ArchivePackageKey? _removing;
 
     // Reserve before taking the nonblocking archive lease. No queue lock over archive I/O.
-    internal IDisposable? ReserveRemoval(ArchivePackageKey key)
+    internal IDisposable? ReserveRemoval(ArchivePackageKey key) => ReserveRemoval(key, [], [], null);
+
+    // A transfer acknowledged under the archive lease no longer needs the source.
+    // The durable receipt already carries its completion, even before the queue is saved.
+    internal IDisposable? ReserveRemoval(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
+        IReadOnlyCollection<GogArchiveLibraryCompletion> installations, GogArchivePackageReceipt? replacement)
     {
         lock (_gate)
         {
-            if (GetArchiveUse(key) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
+            if (GetArchiveUse(key, acknowledged, installations, replacement) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
                 return null;
             _removing = key;
             return access;
@@ -26,7 +32,10 @@ public sealed partial class DownloadManagerService
          job.ArchiveDownload?.Generations.Contains(key.Package) == true);
 
     // Also called under the lease. Callers holding _gate must never wait for an archive lock.
-    internal ArchiveUse GetArchiveUse(ArchivePackageKey key)
+    internal ArchiveUse GetArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], [], null);
+
+    private ArchiveUse GetArchiveUse(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
+        IReadOnlyCollection<GogArchiveLibraryCompletion> installations, GogArchivePackageReceipt? replacement)
     {
         lock (_gate)
         {
@@ -34,15 +43,15 @@ public sealed partial class DownloadManagerService
             if (key.Provider == DownloadStore.Gog)
             {
                 foreach (var proof in _pendingArchiveInstalls)
-                    if (Matches(proof.Archive.Target) && proof.Archive.Generation == key.Package)
+                    if (!installations.Contains(proof) && Matches(proof.Archive.Target) && proof.Archive.Generation == key.Package)
                         return proof.Published ? ArchiveUse.Completion : ArchiveUse.SavePending;
 
                 // A handoff acknowledges receipt metadata. Never use the active-job
                 // product fallback for a historic installation without a generation.
                 // An unfinished InstallCleanup operation is protected by the receipt itself.
-                if (_pendingArchiveJobs.Any(job => ExactReference(job) ||
+                if (_pendingArchiveJobs.Any(job => !acknowledged.Contains(job) && (ExactReference(job) ||
                     job.HasPreparedOriginalCompletion && job.PreparedOriginals?.Generation == null &&
-                    Matches(job.ArchiveTarget) && SameRevision(job.StoreGameId, job.Revision)))
+                    Matches(job.ArchiveTarget) && SameRevision(job.StoreGameId, job.Revision))))
                     return ArchiveUse.Completion;
                 if (_pendingGogStaging.Any(r => r.Archive is { } a && Matches(a.Target) &&
                     (a.RelativeReceipt == null ? SameRevision(r.GameId, r.Revision) :
@@ -97,8 +106,20 @@ public sealed partial class DownloadManagerService
                 return download.Generations.IsEmpty && SameRevision(download.Product.Id, download.ProviderRevision);
             // Without a plan a pending library save compares only the installation token.
             // Other unfinished legacy jobs may still resolve a source for the whole product.
-            return job.GogPlan == null && job.State != DownloadState.Completed && job.StoreGameId == key.Product;
+            return job.GogPlan == null && job.State != DownloadState.Completed && job.StoreGameId == key.Product &&
+                !HasPreparedReplacement(job);
         }
+
+        // An unregistered original has no package revision to compare against.
+        // A legacy pending installation with the exact replacement identity can use
+        // that separate package. Cleanup still verifies both complete sets under the
+        // archive lease before moving anything. Unresolved jobs remain protected.
+        bool HasPreparedReplacement(DownloadJob job) =>
+            replacement is { Evidence: GogArchiveReceiptEvidence.Provider, Management: GogArchiveManagement.Confirmed } &&
+            job is { State: DownloadState.InstallationPending, PayloadReady: true, HasUnconfirmedGogInstallation: false } &&
+            replacement.ArchiveId == key.Archive && replacement.Assignment.ProductId == key.Product &&
+            job.Platform == GogInstallerArchive.GetPlatformName(replacement.Platform) && job.Revision == replacement.PackageRevision &&
+            (job.PayloadRevision == replacement.PayloadRevision || job.PayloadRevision == replacement.PackageRevision);
 
         bool ExactReference(DownloadJob job) =>
             UsesPreparedSource(job, key.Archive, generation: key.Package) ||

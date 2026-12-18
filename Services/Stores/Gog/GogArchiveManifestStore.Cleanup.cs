@@ -56,6 +56,9 @@ internal sealed partial class GogArchiveManifestStore
                 var candidates = edges[previous.GenerationId].Take(2).ToArray();
                 if (candidates.Length != 1 || candidates[0].link != GogArchivePredecessor.From(previous) ||
                     !candidates[0].receipt.IsReplacementFor(previous) ||
+                    previous.Cleanup is not { ReviewedOriginal: true } &&
+                    !(previous.Cleanup is { } legacy && legacy.JobId == legacy.Consent) &&
+                    KnownNonNewerVersion(candidates[0].receipt, previous) ||
                     !visited.Add(candidates[0].receipt.GenerationId))
                 {
                     status = GogArchiveCleanupStatus.MetadataProblem;
@@ -113,7 +116,7 @@ internal sealed partial class GogArchiveManifestStore
             }
             var row = new GogArchiveCleanupRow(receipt, replacement, status, reason, bytes, canCheck)
                 { ImportedConsent = importedConsent };
-            if (canCheck && !receipt.IsFullyRemoved && edges[receipt.GenerationId].FirstOrDefault().receipt is { } direct)
+            if (canCheck && receipt.Cleanup?.Workspace == null && !receipt.IsFullyRemoved && edges[receipt.GenerationId].FirstOrDefault().receipt is { } direct)
             {
                 var reviewedOriginal = IsReviewedOriginalPair(receipt, direct);
                 if ((reviewedOriginal || IsReviewedManagedPair(receipt, direct)) &&

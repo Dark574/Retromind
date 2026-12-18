@@ -10,11 +10,13 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null,
-    GogArchiveCheckStore? checks = null, Func<string, string, bool>? installerDirectoryInUse = null)
+    GogArchiveCheckStore? checks = null, Func<string, string, bool>? installerDirectoryInUse = null,
+    Func<ArchivePackageKey, IReadOnlyCollection<DownloadJob>, IReadOnlyCollection<GogArchiveLibraryCompletion>, GogArchivePackageReceipt?, IDisposable?>? reserveCleanup = null)
 {
     private const int MaxManifestBytes = 8 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -138,6 +140,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             var current = Read(archive);
             if (!SameSnapshot(current, expected))
                 return new(GogArchiveManifestWriteStatus.Stale, current);
+            // The assignment is part of an interrupted automatic removal's
+            // authority. Do not detach it while the receipt owns captured files.
+            // Only inspect the receipt inventory when a private workspace exists.
+            if (archive.Directory.EnumerateNames().Any(name => name.StartsWith(".retromind-removal-", StringComparison.Ordinal)))
+            {
+                var active = ReadOverview(archive, ct, checkMissingReceipts: false);
+                if (active.Issues.Count != 0 || active.Receipts.Any(r => r.Cleanup?.Workspace != null ||
+                    r.OriginalPublications().Any(p => p.Originals.Any(o => o.Progress?.Workspace != null))))
+                    return new(GogArchiveManifestWriteStatus.Blocked, current);
+            }
             // An ignore-only first write uses the complete preview's receipt discovery.
             // Revalidate the chosen files and their receipt directories without rescanning the archive.
             if (current.Status == GogArchiveManifestStatus.Missing && (ignore == null

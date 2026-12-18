@@ -531,6 +531,7 @@ internal sealed partial class GogArchiveManifestStore
              cleanup.ReviewedOriginal && (!IsReviewableAdoptedReceipt(receipt) || cleanup.OriginalApproved ||
                  cleanup.OriginalRevision != null || cleanup.JobId != cleanup.Consent || cleanup.Block != GogArchiveCleanupBlock.None ||
                  cleanup.Steps.IsDefaultOrEmpty) ||
+             !ValidCleanupWorkspace(cleanup, receipt.Files.Length, i => receipt.Files[i].RelativePath) ||
              !Enum.IsDefined(cleanup.Block) || cleanup.Steps.IsDefault || cleanup.Steps.Length > receipt.Files.Length ||
              cleanup.Steps.Any(step => step == null || step.Index < 0 || step.Index >= receipt.Files.Length ||
                 !Enum.IsDefined(step.State) || !Enum.IsDefined(step.Failure) ||
@@ -660,6 +661,7 @@ internal sealed partial class GogArchiveManifestStore
                 (link.Progress == null || link.Generation == null && link.Progress.OriginalRevision == link.Revision &&
                     link.Progress.Replacement == receipt.GenerationId && link.Progress.Consent == (publication.PreparedConsent ?? receipt.CleanupConsent) &&
                     link.Progress.JobId == publication.Operation && !link.Progress.OriginalApproved && !link.Progress.Steps.IsDefault &&
+                    ValidCleanupWorkspace(link.Progress, link.FileCount, i => link.Reviewed?.Parts[i].Name) &&
                     Enum.IsDefined(link.Progress.Block) && link.Progress.Steps.All(s => s != null &&
                         s.Index >= 0 && s.Index < link.FileCount && IsReceiptPart(s.OriginalFile) && s.ReviewedStamp == null &&
                         (link.Reviewed == null || s.OriginalFile == link.Reviewed.Parts[s.Index].Name) &&

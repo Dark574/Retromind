@@ -10,7 +10,7 @@ namespace Retromind.Services.ArchiveRemoval;
 
 internal enum RemovalPhase { Confirmed, Prepared, Deleting, Metadata, Returning }
 internal enum RemovalStep { Pending, Moving, Captured, Deleting, Removed }
-internal enum RemovalEvent { Move, Moved, Captured, Prepared, Unlink, Unlinked, Removed }
+internal enum RemovalEvent { Move, Moved, Captured, Prepared, Unlink, Unlinked, Removed, Synced, Returned }
 
 internal sealed record RemovalPart(string Name, FileStamp Original, RemovalStep State = RemovalStep.Pending,
     FileStamp? Captured = null);
@@ -25,10 +25,46 @@ internal sealed record RemovalProgress(Guid Operation, EntryIdentity Workspace, 
 // The provider owns authorization, durable publication and retirement. This layer only
 // operates on an exact set of already selected single names and held parent directories.
 internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHandle work,
-    Action<RemovalProgress> persist, Action verify, Action<RemovalEvent, string> checkpoint)
+    Action<RemovalProgress> persist, Action verify, Action<RemovalEvent, string> checkpoint, bool returnOnFailure = true)
 {
     internal static bool SameAfterMove(FileStamp original, FileStamp actual) =>
         actual with { ChangeSeconds = original.ChangeSeconds, ChangeNanoseconds = original.ChangeNanoseconds } == original;
+
+    internal static RemovalPart ReconcilePart(RemovalPart part, RemovalPhase phase, DirectoryHandle source,
+        DirectoryHandle? work, ArchiveBinding binding)
+    {
+        var current = source.ObserveFile(part.Name);
+        var captured = work?.ObserveFile(part.Name, out _);
+        FileStamp OnMount(FileStamp stamp) => stamp with { Identity = stamp.Identity with { MountId = source.Identity.MountId } };
+        bool Same(FileStamp? saved, FileStamp? actual) => saved == null ? actual == null :
+            actual != null && new ArchiveFileEvidence(saved.Value, true).Matches(actual.Value, binding);
+        var original = OnMount(part.Original);
+        if (part.State == RemovalStep.Removed)
+        {
+            Require(current == null && captured == null && part.Captured != null);
+            return part with { Original = original };
+        }
+        if (captured != null)
+        {
+            Require(current == null && part.State != RemovalStep.Pending &&
+                SameAfterMove(original, captured.Value) &&
+                (part.State == RemovalStep.Moving || Same(part.Captured, captured)));
+            if (part.State == RemovalStep.Moving)
+            {
+                work!.ObserveFile(part.Name, out var birth);
+                Require(birth.HasValue && birth.Value.CompareTo((original.ChangeSeconds, original.ChangeNanoseconds)) <= 0);
+            }
+            return part with { Original = original, State = RemovalStep.Captured, Captured = captured };
+        }
+        if (phase == RemovalPhase.Returning && current is { } returned && SameAfterMove(original, returned))
+        {
+            source.ObserveFile(part.Name, out var birth);
+            Require(birth.HasValue && birth.Value.CompareTo((original.ChangeSeconds, original.ChangeNanoseconds)) <= 0);
+            return part with { Original = original, State = RemovalStep.Pending, Captured = null };
+        }
+        Require(phase == RemovalPhase.Confirmed && part.State is RemovalStep.Pending or RemovalStep.Moving && current == original);
+        return part with { Original = original, State = RemovalStep.Pending };
+    }
 
     internal static void Require(bool condition)
     {
@@ -49,6 +85,7 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
             Require(SameAfterMove(part.Captured.Value, returned) && source.ObserveFile(part.Name) == returned);
             source.Flush();
             work.Flush();
+            checkpoint(RemovalEvent.Returned, part.Name);
         }
     }
 
@@ -70,11 +107,14 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 verify();
                 Require(source.ObserveFile(name) == part.Original);
                 checkpoint(RemovalEvent.Move, name);
+                verify();
                 source.MoveEntryTo(name, work, name);
+                var verifiedMove = false;
                 try
                 {
                     var moved = work.ObservePinned(pins[name]);
                     Require(SameAfterMove(part.Original, moved) && work.ObserveFile(name) == moved);
+                    verifiedMove = true;
                     checkpoint(RemovalEvent.Moved, name);
                     SyncBoth();
                     SavePart(i, part with { State = RemovalStep.Captured, Captured = moved });
@@ -83,7 +123,7 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                 {
                     // The name might have been exchanged just before rename. Even an
                     // unexpected object can go back to its original, still empty slot.
-                    if (progress.Parts[i].State == RemovalStep.Moving)
+                    if (progress.Parts[i].State == RemovalStep.Moving && (returnOnFailure || !verifiedMove))
                         Return(name);
                     throw;
                 }
@@ -111,6 +151,7 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
                     work.WasUnlinked(pins[name], stamp.Identity));
                 checkpoint(RemovalEvent.Unlinked, name);
                 work.Flush();
+                checkpoint(RemovalEvent.Synced, name);
                 SavePart(i, part with { State = RemovalStep.Removed });
                 checkpoint(RemovalEvent.Removed, name);
             }
@@ -119,7 +160,7 @@ internal sealed class ArchiveRemovalExecutor(DirectoryHandle source, DirectoryHa
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            if (progress.Phase < RemovalPhase.Deleting)
+            if (returnOnFailure && progress.Phase < RemovalPhase.Deleting)
             {
                 // Best effort, never replace a new occupant. Leave the journal in
                 // place if even one transfer cannot be accounted for.

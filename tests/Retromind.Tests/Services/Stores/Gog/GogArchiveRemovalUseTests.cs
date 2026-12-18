@@ -17,6 +17,36 @@ public sealed partial class GogArchiveCleanupTests
             StoreGameId: next.Assignment.ProductId, PayloadRevision: next.PackageRevision,
             ArchiveTarget: GogArchiveTarget.Capture(f.Settings), ArchiveInstallConsent: f.Settings.GogCleanupConsent);
 
+    [Theory]
+    [InlineData("provider", true)]
+    [InlineData("payload", true)]
+    [InlineData("different-revision", false)]
+    [InlineData("different-payload", false)]
+    [InlineData("paused", false)]
+    public async Task Removal_UnregisteredOriginalRespectsLegacyPendingSourceIdentity(string scenario, bool allowed)
+    {
+        using var f = new Fixture();
+        var (old, next) = await Diplomacy(f, false);
+        var job = PreparedUpdate(f, next);
+        using (var queue = new DownloadQueueStore(f.Root.GetPath("queue", "queue.json")))
+        {
+            queue.Load();
+            queue.Save([scenario switch
+            {
+                "payload" => job with { PayloadRevision = next.PayloadRevision },
+                "different-revision" => job with { Revision = old.PackageRevision, PayloadRevision = old.PayloadRevision },
+                "different-payload" => job with { PayloadRevision = old.PayloadRevision },
+                "paused" => job with { State = DownloadState.Paused },
+                _ => job
+            }], isPaused: true);
+        }
+        await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
+        var original = new ArchivePackageKey(DownloadStore.Gog, next.ArchiveId, next.Assignment.ProductId, Guid.NewGuid().ToString("N"));
+        Assert.Null(q.Manager.ReserveRemoval(original));
+        using var reserved = q.Manager.ReserveRemoval(original, [], [], next);
+        Assert.Equal(allowed, reserved != null);
+    }
+
     [Fact]
     public async Task Removal_DiplomacyCompletedUpdateWithoutArchiveOperationSurvivesProcessRestart()
     {

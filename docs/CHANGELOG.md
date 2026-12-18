@@ -92,6 +92,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Automatic GOG archive cleanup preserves the entire remaining installer set if any part fails verification, and safely resumes or returns protected files after an interruption.
+- Opening a selected GOG archive installer waits for the removal preview to release the archive, avoiding a misleading busy error.
 - Completed GOG updates no longer prevent deleting unrelated or unused archived installers. The archive now explains which operation still needs an installer and how to proceed.
 
 - Completed GOG updates release eligible temporary installer downloads and keep the affected local archive status current. The Download Manager explains why protected downloads were kept, and the archive shows when removing an imported installer requires separate consent.

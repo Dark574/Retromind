@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -44,8 +45,11 @@ internal sealed partial class GogArchiveManifestStore
         if (receipt.RemovalHistory is { } history)
             return history;
         var parts = receipt.RemovedPartIndices.Order().ToImmutableArray();
-        var uncertain = receipt.Cleanup?.Steps.Where(step => MayHaveBeenRemoved(step.State))
-            .Select(step => step.Index).Order().ToImmutableArray() ?? [];
+        var uncertain = (receipt.Cleanup?.Steps.Where(step => MayHaveBeenRemoved(step.State))
+            .Select(step => step.Index) ?? []).Concat(receipt.Files.Select((file, index) => (file, index))
+                .Where(entry => receipt.Cleanup?.Workspace?.Progress.Parts.Any(part =>
+                    part.Name == entry.file.RelativePath && part.State != RemovalStep.Removed) == true)
+                .Select(entry => entry.index)).Except(parts).Order().ToImmutableArray();
         var originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
             .Where(link => link.Generation == null && link.Progress != null)
             .Select(link => new GogArchiveRemovedOriginal(link.Installer, link.FileCount, link.Progress!.Steps
@@ -60,7 +64,9 @@ internal sealed partial class GogArchiveManifestStore
         static ImmutableArray<string> UncertainNames(GogArchiveCleanupProgress progress)
         {
             var files = progress.Steps.Where(step => MayHaveBeenRemoved(step.State))
-                .Select(step => step.OriginalFile!).ToImmutableArray();
+                .Select(step => step.OriginalFile!).Concat(progress.Workspace?.Progress.Parts
+                    .Where(part => part.State != RemovalStep.Removed).Select(part => part.Name) ?? [])
+                .Distinct(StringComparer.Ordinal).ToImmutableArray();
             return files.IsEmpty ? default : files;
         }
 

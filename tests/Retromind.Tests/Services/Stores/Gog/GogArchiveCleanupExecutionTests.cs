@@ -343,7 +343,7 @@ public sealed partial class GogArchiveCleanupTests
         var firstPart = fixture.PartPath(old);
         var secondPart = Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath);
         Assert.False(File.Exists(firstPart));
-        Assert.True(File.Exists(secondPart));
+        Assert.True(await CleanupPartRetained(fixture, secondPart));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
         var reopened = new GogArchiveManifestStore();
         var visible = (await reopened.LoadOverviewAsync(fixture.Settings)).Receipts.Single(receipt => receipt.GenerationId == old.GenerationId);
@@ -354,7 +354,7 @@ public sealed partial class GogArchiveCleanupTests
         var journal = (await reopened.LoadOverviewAsync(fixture.Settings)).Receipts.Single(receipt => receipt.GenerationId == old.GenerationId).Cleanup!;
         Assert.Equal(resultVisible ? GogArchiveCleanupStepState.Removed : GogArchiveCleanupStepState.Uncertain,
             journal.Steps.Single(step => step.Index == 0).State);
-        Assert.Equal(!resultVisible, File.Exists(secondPart));
+        Assert.Equal(!resultVisible, await CleanupPartRetained(fixture, secondPart));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
     }
 
@@ -407,7 +407,7 @@ public sealed partial class GogArchiveCleanupTests
             }
             Assert.NotEqual(0, child.ExitCode);
         }
-        Assert.True(File.Exists(Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath)));
+        Assert.True(await CleanupPartRetained(fixture, Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath)));
 
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true));
         var state = (await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts
@@ -419,7 +419,7 @@ public sealed partial class GogArchiveCleanupTests
         else
         {
             Assert.DoesNotContain(state.Steps, step => step.Index == 1);
-            Assert.True(File.Exists(Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath)));
+            Assert.True(await CleanupPartRetained(fixture, Path.Combine(fixture.Archive, old.SourceDirectory, old.Files[1].RelativePath)));
             Assert.True(File.Exists(fixture.PartPath(next)));
         }
     }
@@ -529,6 +529,10 @@ public sealed partial class GogArchiveCleanupTests
         Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(root, "Retromind.AppImage"));
         if (args is [_, _, "completed-update-removal", var oldId, var newId])
             return await RunCompletedUpdateRemovalAsync(root, selection, oldId, newId);
+        if (args is [_, _, "automatic-handoff"])
+            return await RunAutomaticHandoffAsync(root, selection);
+        if (args is [_, _, "automatic-exit", var point])
+            return await RunAutomaticExitAsync(root, selection, point);
         if (args is [_, _, "manual-removal", var generation, var boundary])
             return await RunRemovalProbe(root, selection, generation, boundary);
         if (args is [_, _, "archive-identity", var action, var predecessor])

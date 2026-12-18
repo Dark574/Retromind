@@ -32,7 +32,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private bool _running;
     private AutomaticUpdateMode _automaticUpdateMode;
     private readonly GogArchiveManifestStore _cleanupArchive = new(checks: gogArchive?.CheckStore,
-        installerDirectoryInUse: (archive, directory) => manager?.IsGogArchiveSourceInUse(archive, directory) == true);
+        installerDirectoryInUse: (archive, directory) => manager?.IsGogArchiveSourceInUse(archive, directory) == true,
+        reserveCleanup: (key, completed, installations, replacement) => manager?.ReserveRemoval(key, completed, installations, replacement));
     private readonly LibraryHealthService _archiveHealth = libraryHealth ??
         new(AppPaths.DataRoot, AppPaths.LibraryRoot, gogArchive?.CheckStore);
     private event Action<GogArchiveCleanupRun>? CleanupChanged;

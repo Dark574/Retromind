@@ -1569,8 +1569,21 @@ using their own current handles, package receipts and approval documents.
   The inventory can resume after fresh confirmation or finish an already proven metadata-only step.
   A lost unlink result permits returning surviving files while keeping the registration for review.
   The final manifest retires exclusive bindings and the temporary journal. The inventory refreshes
-  affected owner directories. Automatic cleanup and retries of earlier pair-based journals retain
-  their own consent rules and content verification.
+  affected owner directories. Automatic cleanup uses the same physical executor after verifying the
+  replacement and all remaining predecessor parts. The existing GOG part journal holds the temporary
+  workspace progress until the metadata commit. Restart reconciles both names and held identity
+  evidence using the common recovery comparison. Revoked or uncertain operations can return proven
+  surviving files without renewing their deletion authority. The traditional explicitly reviewed pair
+  and original journal paths remain as compatibility paths. They retain their original consent rules
+  and content verification. The scheduler reserves the selected queue source under the archive lease
+  without waiting. Publication proofs acknowledged durably in the same handoff no longer need the
+  source. For an unregistered original, a legacy pending installation can be associated with the
+  separately verified replacement by its exact provider and payload identity. The passive removal
+  preview releases its short exclusive lease before local installation preparation begins.
+  The initial overview establishes the reference index, and receipt writes during a controlled
+  operation recheck the selected source and replacement and their possible owner directories.
+  Numeric non-increasing versions and equal-content renames cannot authorize automatic removal.
+
   The Download Manager opens one Game archive for GOG and itch.io. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
   installer details retain their existing commands. The itch.io panel uses recorded packages and

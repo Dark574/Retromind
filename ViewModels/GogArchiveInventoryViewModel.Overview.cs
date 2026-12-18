@@ -830,13 +830,14 @@ public sealed partial class GogArchiveInventoryViewModel
                 progress.Steps.Any(step => step.State is not (GogArchiveCleanupStepState.Removed or GogArchiveCleanupStepState.Pending))) ||
             Cleanup?.Reason is GogArchiveCleanupReason.InvalidRelationship or GogArchiveCleanupReason.ArchiveChanged or
                 GogArchiveCleanupReason.UncertainOutcome or GogArchiveCleanupReason.ReplacementInUse;
+        internal bool HasCleanupWorkspace => Receipt?.Cleanup?.Workspace != null || History.Any(row => row.Progress?.Workspace != null);
         public bool HasUncertainCleanup => Cleanup?.Reason == GogArchiveCleanupReason.UncertainOutcome ||
             History.Any(row => row.Reason == "Cleanup.Step.Uncertain" ||
                 row.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Uncertain) == true);
         private bool HasInterruptedCleanup => !HasCompletedRemoval &&
             (HasPendingStep(Cleanup?.Previous.Cleanup) || History.Any(row => row.State != "Cleaned" && HasPendingStep(row.Progress)));
         private static bool HasPendingStep(GogArchiveCleanupProgress? journal) =>
-            journal?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
+            journal?.Workspace != null || journal?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
         private IEnumerable<GogOriginalProtectionReason> ProtectionReasons =>
             (Original?.ProtectionReasons ?? []).Concat(Presence?.ReceiptProtection ?? []);
         public string Name => Files.FirstOrDefault(file => !file.Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))?.Name ?? Files[0].Name;
@@ -925,6 +926,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 HasManualApproval && Approval?.Set.ApprovalStatus == GogOriginalApprovalStatus.Missing ? null : Approval?.DecisionStatus,
                 CleanupInterruption, CleanupSummary
             }
+                .Concat(new[] { Receipt?.Cleanup?.Workspace }.Concat(History.Select(row => row.Progress?.Workspace))
+                    .OfType<GogCleanupWorkspace>().Select(workspace => Format("Cleanup.PrivateWorkspace",
+                        "Remaining files are protected in {0}.", workspace.Progress.Folder)))
                 .Concat(DescribeProtection(ProtectionReasons, Name))
                 .Where(line => !string.IsNullOrEmpty(line)).Distinct());
 
@@ -951,6 +955,16 @@ public sealed partial class GogArchiveInventoryViewModel
                     return null;
                 if (HasFailedManualRemoval)
                     return ManualSafetyCheckFailed;
+                if (Receipt?.Cleanup is { Block: not GogArchiveCleanupBlock.None } blocked)
+                    return GogArchiveStrings.Get("Cleanup.Block." + blocked.Block, blocked.Block.ToString());
+                if (Receipt?.Cleanup?.Steps.FirstOrDefault(step => step.State is GogArchiveCleanupStepState.Changed or
+                    GogArchiveCleanupStepState.Missing or GogArchiveCleanupStepState.Failed or GogArchiveCleanupStepState.Shared) is { } failed)
+                    return GogArchiveStrings.Get("Cleanup.Step." + failed.State, failed.State.ToString()) +
+                        (failed.Failure == GogArchiveCleanupFailure.None ? string.Empty : " · " +
+                            GogArchiveStrings.Get("Cleanup.Failure." + failed.Failure, failed.Failure.ToString()));
+                if (Receipt?.Cleanup?.Workspace?.Progress is { Phase: RemovalPhase.Prepared or RemovalPhase.Deleting } &&
+                    Cleanup?.Reason == GogArchiveCleanupReason.None)
+                    return GogArchiveStrings.Get("Cleanup.PreparedWorkspace", "Installer files are prepared. Resume cleanup.");
                 if (HasManualRemoval && History.All(row => row.State == "Waiting"))
                     return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (History.Count > 0) return string.Join(Environment.NewLine, History.Select(row =>

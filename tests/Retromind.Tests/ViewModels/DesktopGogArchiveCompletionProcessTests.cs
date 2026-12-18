@@ -95,7 +95,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
             replay = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
             desktop.ResumeQueue();
-            await WaitForOriginalRemovalAsync(originals, expected);
+            await WaitForOriginalRemovalAsync(settings.Downloads, originals, expected);
         }
         Assert.Empty(restartedTransport.Downloads);
         var store = new GogArchiveManifestStore();
@@ -142,7 +142,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await Task.Delay(TimeSpan.FromSeconds(6));
             Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
         }
-        await WaitForOriginalRemovalAsync(originals, new HashSet<string> { RealRtcw, CursedSands });
+        await WaitForOriginalRemovalAsync(settings.Downloads, originals, new HashSet<string> { RealRtcw, CursedSands });
         // The last unlink can be visible before the queue has finished publishing its receipts.
         using var timeout = new CancellationTokenSource(Timeout);
         GogArchivePackageReceipt? voicePack;
@@ -158,11 +158,36 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.Null(voicePack.OriginalPublication?.Originals.Single().Progress);
     }
 
-    private static async Task WaitForOriginalRemovalAsync(IReadOnlyDictionary<string, string> originals, IReadOnlySet<string> removed)
+    private static async Task WaitForOriginalRemovalAsync(DownloadSettings selection,
+        IReadOnlyDictionary<string, string> originals, IReadOnlySet<string> removed)
     {
         using var timeout = new CancellationTokenSource(Timeout);
-        while (removed.Any(id => File.Exists(originals[id])) && !timeout.IsCancellationRequested)
+        var store = new GogArchiveManifestStore();
+        // A missing source name can now mean that the checked file is still in
+        // the private workspace. Wait for the durable removal result before
+        // disposing the desktop session and stopping its completion worker.
+        GogArchiveOverview? last = null;
+        while (!timeout.IsCancellationRequested)
+        {
+            var overview = last = await store.LoadOverviewAsync(selection);
+            if (overview.Issues.Count == 0 && removed.All(id => !File.Exists(originals[id]) &&
+                overview.Receipts.Any(receipt => receipt.Assignment.ProductId == id &&
+                    receipt.OriginalPublications().Any(publication => publication.Originals.Any(link =>
+                        link.Progress is { Workspace: null } progress && progress.Steps.Length == link.FileCount &&
+                        progress.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed))))))
+                break;
             await Task.Delay(20);
+        }
+        Assert.False(timeout.IsCancellationRequested, JsonSerializer.Serialize(new
+        {
+            files = originals.Select(entry => new { entry.Key, Exists = File.Exists(entry.Value) }),
+            last?.Issues,
+            receipts = last?.Receipts.Select(receipt => new
+            {
+                receipt.Assignment.ProductId, receipt.InstallCleanup,
+                originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
+            })
+        }));
         foreach (var (id, path) in originals)
             Assert.Equal(!removed.Contains(id), File.Exists(path));
     }
