@@ -36,6 +36,9 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         return WindowsTarget(prefix, Path.GetFullPath(destination), preview: true);
     }
 
+    internal string ResolveCompatibilityRoot(LocalInstallRunner runner, string? prefixPath,
+        IReadOnlyDictionary<string, string>? environment) => ResolvePrefix(runner, prefixPath, environment).CompatRoot;
+
     internal string CaptureExistingPrefix(LocalInstallRunner runner, string? prefixPath,
         IReadOnlyDictionary<string, string>? environment) =>
         CaptureExistingPrefix(ResolvePrefix(runner, prefixPath, environment), out _);

@@ -22,15 +22,23 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
     {
         var fields = item.CustomFields;
         if (fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct) is not { } identity ||
-            !identity.StartsWith("gog:", StringComparison.Ordinal) || !GogInstallService.IsArchiveProductId(identity[4..]) ||
+            !(identity.StartsWith("gog:", StringComparison.Ordinal) && GogInstallService.IsArchiveProductId(identity[4..]) ||
+                identity.StartsWith("local:", StringComparison.Ordinal) && Guid.TryParseExact(identity[6..], "N", out _)) ||
             fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveInstallReceipt)?.Split(':') is not [var token, var revision, var platform] ||
             platform is not ("linux" or "windows") ||
             (fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) ??
                 fields.GetValueOrDefault(CustomFieldKeyHelper.LocalInstallDirectory)) is not { } path)
             return null;
         var receipt = new StoreInstallationReceipt(token, revision, Hash(path));
-        return receipt.IsValid ? new(item.Id, DownloadStore.Gog, identity[4..], revision, platform,
-            CanMatchUpdateRevision: false, Receipt: receipt) : null;
+        if (!receipt.IsValid)
+            return null;
+        if (identity.StartsWith("local:", StringComparison.Ordinal))
+        {
+            var package = fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchivePackage);
+            return Guid.TryParseExact(package, "N", out _) ? new(item.Id, DownloadStore.Local, identity[6..], revision,
+                platform, CanMatchUpdateRevision: false, Receipt: receipt, ArchiveGeneration: package) : null;
+        }
+        return new(item.Id, DownloadStore.Gog, identity[4..], revision, platform, CanMatchUpdateRevision: false, Receipt: receipt);
     }
 
     internal static InstalledGameVersion? ReadLocalArchiveDlc(MediaItem item, GogDlcInstallationState dlc)
@@ -39,7 +47,7 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
             dlc.InstallationReceipt == null || dlc.InstalledLocalRevision == null)
             return null;
         var path = dlc.LocalInstallPathHash;
-        if (path == null && ReadLocalArchive(item) is { Receipt: { } main } installed && dlc.Platform == installed.Platform)
+        if (path == null && ReadLocalArchive(item) is { Store: DownloadStore.Gog, Receipt: { } main } installed && dlc.Platform == installed.Platform)
             path = main.PathHash;
         if (path == null)
             return null;

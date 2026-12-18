@@ -28,7 +28,7 @@ public sealed class GameArchiveRow
 {
     internal GameArchiveRow(GameArchiveProductKey key, string title, string group, string groupId,
         ImportColumnLayout columns, ArchiveTableRow? gog = null, IReadOnlyList<ItchArchivePackageRow>? packages = null,
-        bool historical = false)
+        bool historical = false, LocalArchiveProductRow? local = null, IReadOnlyList<LocalArchivePackageRow>? localPackages = null)
     {
         Key = key;
         Title = title;
@@ -38,6 +38,8 @@ public sealed class GameArchiveRow
         GogGroup = gog;
         Packages = packages ?? [];
         Historical = historical;
+        LocalProduct = local;
+        LocalPackages = localPackages ?? [];
         if (gog != null)
         {
             Platform = gog.Platform;
@@ -64,6 +66,18 @@ public sealed class GameArchiveRow
                 ? GameArchiveStrings.Get("Incomplete", "Incomplete") : LocalAttention
                     ? GameArchiveStrings.Get("Recheck", "Check again") : "OK";
         }
+        else if (LocalPackages.Count > 0)
+        {
+            Platform = Summarize(LocalPackages.Select(package => package.Platform), out var platforms);
+            PlatformDetails = platforms;
+            Version = Summarize(LocalPackages.Select(package => package.Version), out var versions);
+            VersionDetails = versions;
+            LocalAttention = LocalPackages.Any(package => !package.IsComplete || !package.IsConfirmed);
+            Local = LocalPackages.All(package => package.IsComplete) ? LocalArchiveStrings.Get("Complete")
+                : LocalArchiveStrings.Get("Incomplete");
+            LocalDetails = string.Join(Environment.NewLine, LocalPackages.Select(package =>
+                package.Name + " · " + package.Version + " · " + package.Integrity));
+        }
         if (historical && !Context)
         {
             Local = LocalDetails = GameArchiveStrings.Get("NotConnected", "Not connected");
@@ -75,6 +89,8 @@ public sealed class GameArchiveRow
     internal string Group { get; }
     internal string GroupId { get; }
     internal bool Historical { get; }
+    internal LocalArchiveProductRow? LocalProduct { get; }
+    internal IReadOnlyList<LocalArchivePackageRow> LocalPackages { get; }
     internal IReadOnlyList<ItchArchivePackageRow> Packages { get; }
     internal ArchiveTableRow? Gog => Historical ? null : GogGroup;
     public ArchiveTableRow? GogGroup { get; }

@@ -1,0 +1,326 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Retromind.Services.LocalInstall;
+using static Retromind.Services.LocalArchive.LocalArchiveManifest;
+
+namespace Retromind.Services.LocalArchive;
+
+internal enum LocalArchiveFileState { Pending, Missing, Unavailable, Stale, Changed, Confirmed }
+internal sealed record LocalArchiveCatalog(LocalArchiveManifest Manifest, LocalArchiveIndex Index);
+internal sealed record LocalArchivePackageKey(Guid Archive, Guid Product, Guid Package);
+internal sealed record LocalArchivePackageRef(LocalArchivePackageKey Key, string Revision);
+internal sealed record LocalArchivePackageEdit(LocalArchivePackageKey Key, LocalArchiveProduct OriginalProduct,
+    LocalArchivePackage Original, Guid? Destination, string Title, string Name, LocalArchivePackageType Type,
+    string? Version, string? Language);
+internal sealed record LocalArchiveEditResult(LocalArchiveCatalog Catalog, Guid Product);
+internal sealed record LocalArchiveStock(IReadOnlyDictionary<string, LocalArchiveFileState> Files);
+internal sealed record LocalArchiveVerification(LocalArchiveCatalog Catalog, LocalArchiveStock Stock, int Opened, long Bytes);
+
+internal sealed partial class LocalArchiveStore
+{
+    internal Task<LocalArchiveCatalog?> CatalogAsync(CancellationToken ct = default) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: true);
+        using var metadata = volume == null ? null : OpenMetadata(volume, write: false);
+        return metadata?.Catalog;
+    }, ct);
+
+    internal Task<LocalArchiveStock> CheckStockAsync(LocalArchiveCatalog catalog, LocalArchivePackage? package = null,
+        CancellationToken ct = default) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        VerifyCatalog(volume, catalog.Manifest.Archive);
+        var medium = volume.Root.ReadExtFileSystemBinding();
+        var paths = package == null ? catalog.Index.Files.Keys : Members(package);
+        var results = new Dictionary<string, LocalArchiveFileState>(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = catalog.Index.Files[path];
+            try
+            {
+                var stamp = Observe(volume, path).Stamp;
+                results[path] = stamp.Size != file.Bytes || file.Damaged ? LocalArchiveFileState.Changed
+                    : file.Observation == null ? LocalArchiveFileState.Stale
+                    : file.Observation == FileObservation(medium, stamp) ? LocalArchiveFileState.Confirmed
+                    : medium == null ? LocalArchiveFileState.Stale : LocalArchiveFileState.Changed;
+            }
+            catch (LocalArchiveException ex) when (ex.Failure == LocalArchiveFailure.MissingFile)
+            {
+                results[path] = LocalArchiveFileState.Missing;
+            }
+            catch (LocalArchiveException ex) when (ex.Failure == LocalArchiveFailure.UnsafeFile)
+            {
+                results[path] = LocalArchiveFileState.Unavailable;
+            }
+        }
+        VerifyCatalog(volume, catalog.Manifest.Archive);
+        return new LocalArchiveStock(results);
+    }, ct);
+
+    internal Task<LocalArchiveEditResult> EditAsync(LocalArchivePackageEdit edit,
+        Func<LocalArchivePackageKey, bool> packageInUse, CancellationToken ct = default) => Task.Run(() =>
+    {
+        if (!IsLabel(edit.Title, 256) || !IsLabel(edit.Name, 256) || !Enum.IsDefined(edit.Type) ||
+            !OptionalLabel(edit.Version, 256) || !OptionalLabel(edit.Language, 64))
+            throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: true)!;
+        var (product, package) = Find(metadata, edit.Key);
+        if (product.Title != edit.OriginalProduct.Title || !SameMetadata(package, edit.Original))
+            throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
+        var destination = edit.Destination is { } id
+            ? metadata.Index.Products.GetValueOrDefault(id) ?? throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct)
+            : new LocalArchiveProduct(Guid.NewGuid(), edit.Title, []);
+        var updated = package with { Name = edit.Name, Type = edit.Type, Version = edit.Version, Language = edit.Language };
+        if (destination.Id != product.Id && packageInUse(edit.Key) || updated != package && packageInUse(edit.Key))
+            throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
+        var products = metadata.Manifest.Products.Select(current =>
+        {
+            if (current.Id == product.Id)
+                return current with
+                {
+                    Title = destination.Id == product.Id ? edit.Title : current.Title,
+                    Packages = destination.Id == product.Id
+                        ? current.Packages.Select(part => part.Id == package.Id ? updated : part).ToArray()
+                        : current.Packages.Where(part => part.Id != package.Id).ToArray()
+                };
+            return current.Id == destination.Id ? current with { Packages = [..current.Packages, updated] } : current;
+        }).ToArray();
+        // Keep the product identity available for existing library receipts even after its last package moves.
+        if (edit.Destination == null)
+        {
+            if (products.Length >= MaxProducts)
+                throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
+            products = [..products, destination with { Packages = [updated] }];
+        }
+        var result = metadata.Manifest with { Products = products };
+        var index = result.Index();
+        metadata.Save(result, ct.ThrowIfCancellationRequested);
+        return new LocalArchiveEditResult(new(result, index), destination.Id);
+    }, ct);
+
+    internal Task<LocalArchiveVerification> VerifyAsync(LocalArchivePackageKey key, IProgress<LocalArchiveProgress>? progress,
+        CancellationToken ct) => Task.Run(async () =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: true)!;
+        var (_, package) = Find(metadata, key);
+        var updates = new Dictionary<string, LocalArchiveFile>(StringComparer.Ordinal);
+        var results = new Dictionary<string, LocalArchiveFileState>(StringComparer.Ordinal);
+        var inspected = new List<LocalArchiveSelectionFile>();
+        var paths = Members(package).ToArray();
+        var medium = volume.Root.ReadExtFileSystemBinding();
+        var total = SumBytes(paths, metadata.Index);
+        long bytes = 0;
+        var opened = 0;
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            foreach (var path in paths)
+            {
+                ct.ThrowIfCancellationRequested();
+                var reference = metadata.Index.Files[path];
+                LocalArchiveSelectionFile observed;
+                try { observed = Observe(volume, path); }
+                catch (LocalArchiveException ex) when (ex.Failure is LocalArchiveFailure.MissingFile or LocalArchiveFailure.UnsafeFile)
+                {
+                    results[path] = ex.Failure == LocalArchiveFailure.MissingFile ? LocalArchiveFileState.Missing : LocalArchiveFileState.Unavailable;
+                    continue;
+                }
+                inspected.Add(observed);
+                progress?.Report(new(bytes, total, path));
+                var hash = await HashAsync(volume, observed, buffer, bytes, total, progress, ct).ConfigureAwait(false);
+                opened++;
+                bytes = Retromind.Services.Stores.StoreDiskSpaceHelper.SaturatingAdd(bytes, observed.Stamp.Size);
+                var matched = hash == reference.Sha256 && observed.Stamp.Size == reference.Bytes;
+                results[path] = matched ? LocalArchiveFileState.Confirmed : LocalArchiveFileState.Changed;
+                updates[path] = reference with
+                {
+                    Observation = matched ? FileObservation(medium, observed.Stamp) : null,
+                    CheckedAt = DateTimeOffset.UtcNow,
+                    Damaged = !matched
+                };
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        var result = metadata.Manifest with { Files = metadata.Manifest.Files.Select(file => updates.GetValueOrDefault(file.Path, file)).ToArray() };
+        var index = result.Index();
+        metadata.Save(result, () => VerifyFiles(volume, [..inspected], ct));
+        return new LocalArchiveVerification(new(result, index), new(results), opened, bytes);
+    }, ct);
+
+    internal Task<T> PrepareInstallAsync<T>(LocalArchivePackageKey key, Func<LocalArchiveInstallSource, T> use,
+        CancellationToken ct) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        var (product, package) = Find(metadata, key);
+        var selected = ReadMembers(volume, metadata.Index, package, ct);
+        var source = InspectEntry(volume, package, selected[0]);
+        var reference = new LocalArchivePackageRef(key, Revision(package, metadata.Index));
+        return use(new(reference, product.Title, package.Version, SumBytes(Members(package), metadata.Index), source));
+    }, ct);
+
+    internal Task<bool> EnrollAsync(LocalArchiveInstallSource source, Func<bool> enqueue, CancellationToken ct) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        var (product, package) = Find(metadata, source.Package.Key);
+        ct.ThrowIfCancellationRequested();
+        return source.Title == product.Title && source.Version == package.Version &&
+            source.Package.Revision == Revision(package, metadata.Index) && enqueue();
+    }, ct);
+
+    internal Task<VerifiedSource> OpenInstallerAsync(LocalArchivePackageRef reference, IProgress<LocalArchiveProgress>? progress,
+        CancellationToken ct) => Task.Run(async () =>
+    {
+        var volume = OpenVolume(allowMissing: false)!;
+        Metadata? metadata = null;
+        try
+        {
+            metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+            var (_, package) = Find(metadata, reference.Key);
+            if (Revision(package, metadata.Index) != reference.Revision)
+                throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage);
+            var files = ReadMembers(volume, metadata.Index, package, ct);
+            var source = InspectEntry(volume, package, files[0]);
+            var medium = volume.Root.ReadExtFileSystemBinding();
+            var total = SumBytes(Members(package), metadata.Index);
+            long bytes = 0;
+            var opens = 0;
+            var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+            try
+            {
+                foreach (var file in files)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var saved = metadata.Index.Files[file.Path];
+                    var observation = FileObservation(medium, file.Stamp);
+                    if (saved.Damaged || observation == null || saved.Observation != observation)
+                    {
+                        var hash = await HashAsync(volume, file, buffer, bytes, total, progress, ct).ConfigureAwait(false);
+                        if (hash != saved.Sha256)
+                            throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
+                        opens++;
+                    }
+                    bytes = Retromind.Services.Stores.StoreDiskSpaceHelper.SaturatingAdd(bytes, file.Stamp.Size);
+                    progress?.Report(new(bytes, total, file.Path));
+                }
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
+            VerifyFiles(volume, files, ct);
+            metadata.Verify();
+            var keep = metadata;
+            var result = new VerifiedSource(source, volume.Path, total, opens, () =>
+            {
+                keep.Verify();
+                VerifyFiles(volume, files, CancellationToken.None);
+            }, () =>
+            {
+                keep.Dispose();
+                volume.Dispose();
+            });
+            metadata = null;
+            return result;
+        }
+        catch
+        {
+            metadata?.Dispose();
+            volume.Dispose();
+            throw;
+        }
+    }, ct);
+
+    internal Task<string> PackageFolderAsync(LocalArchivePackageKey key, CancellationToken ct) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        var (_, package) = Find(metadata, key);
+        using var parent = OpenParent(volume, package.Entry, out _);
+        volume.Verify();
+        return Path.GetDirectoryName(Path.Combine(volume.Path, package.Entry))!;
+    }, ct);
+
+    internal Task CheckConnectionAsync(Guid archive) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        VerifyCatalog(volume, archive);
+    });
+
+    private static void VerifyCatalog(Volume volume, Guid expected)
+    {
+        VerifyMarker(volume);
+        if (volume.Root.ReadEntry(MetadataDirectory, out _) is not { } entry)
+            throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        using var metadata = volume.Root.OpenChildDirectory(MetadataDirectory, entry);
+        if (ReadIdentity(metadata, MarkerName) != expected)
+            throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        volume.Verify();
+    }
+
+    private static (LocalArchiveProduct Product, LocalArchivePackage Package) Find(Metadata metadata, LocalArchivePackageKey key)
+    {
+        if (metadata.Manifest.Archive != key.Archive)
+            throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        if (!metadata.Index.Products.TryGetValue(key.Product, out var product))
+            throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct);
+        return (product, product.Packages.FirstOrDefault(package => package.Id == key.Package) ??
+            throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage));
+    }
+
+    internal static IEnumerable<string> Members(LocalArchivePackage package) => package.Companions.Prepend(package.Entry);
+
+    internal static long SumBytes(IEnumerable<string> paths, LocalArchiveIndex index) =>
+        paths.Aggregate(0L, (total, path) => Retromind.Services.Stores.StoreDiskSpaceHelper.SaturatingAdd(total, index.Files[path].Bytes));
+
+    private static LocalArchiveSelectionFile[] ReadMembers(Volume volume, LocalArchiveIndex index, LocalArchivePackage package, CancellationToken ct)
+    {
+        if (package.Type != LocalArchivePackageType.MainGame)
+            throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller);
+        return Members(package).Select(path =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var selected = Observe(volume, path);
+            if (selected.Stamp.Size != index.Files[path].Bytes)
+                throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, path);
+            return selected;
+        }).ToArray();
+    }
+
+    private static LocalInstallerSource InspectEntry(Volume volume, LocalArchivePackage package, LocalArchiveSelectionFile selected) =>
+        LocalInstallerSource.Inspect(Path.Combine(volume.Path, selected.Path)) is { } source &&
+        source.Platform == package.Platform && source.Stamp == selected.Stamp
+            ? source : throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, selected.Path);
+
+    private static bool SameMetadata(LocalArchivePackage first, LocalArchivePackage second) =>
+        first with { Companions = second.Companions } == second &&
+        first.Companions.SequenceEqual(second.Companions, StringComparer.Ordinal);
+
+    private static string Revision(LocalArchivePackage package, LocalArchiveIndex index) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            package.Id, package.Platform, package.Type, package.Entry,
+            Files = Members(package).Select(path => new { Path = path, index.Files[path].Sha256, index.Files[path].Bytes }).ToArray()
+        })));
+
+    internal sealed class VerifiedSource(LocalInstallerSource source, string root, long bytes, int opened, Action verify, Action dispose)
+        : LocalInstallerLease
+    {
+        internal LocalInstallerSource Source { get; } = source;
+        internal long Bytes { get; } = bytes;
+        internal int Opened { get; } = opened;
+        internal override string Root => root;
+        internal override void Verify() => verify();
+        public override void Dispose() => dispose();
+    }
+}
+
+internal sealed record LocalArchiveInstallSource(LocalArchivePackageRef Package, string Title, string? Version, long Bytes, LocalInstallerSource Source);

@@ -162,11 +162,13 @@
                         </Button>
                     </WrapPanel>
                 </Grid>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
                     <TextBlock Text="{Binding GogArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
                                ToolTip.Tip="{Binding GogArchiveConnectionDetails}" />
                     <TextBlock Grid.Column="1" Text="{Binding ItchArchiveConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
                                IsVisible="{Binding HasItchArchiveActions}" ToolTip.Tip="{Binding ItchArchiveConnectionDetails}" />
+                    <TextBlock Grid.Column="2" Text="{Binding LocalConnection}" TextTrimming="CharacterEllipsis" Opacity="0.8"
+                               IsVisible="{Binding HasLocalConnection}" ToolTip.Tip="{Binding LocalConnection}" />
                 </Grid>
                 <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowInitialArchiveLoading}" />
                 <WrapPanel ItemSpacing="12" LineSpacing="3">
@@ -573,6 +575,79 @@
                                           HorizontalAlignment="Stretch" IsVisible="{Binding SelectedItchPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <SelectableTextBlock Text="{Binding SelectedItchPackage.Details}" TextWrapping="Wrap" />
                                 </Expander>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer Grid.Column="1" x:Name="LocalDetailsScroll" IsVisible="{Binding ShowLocalDetails}"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="8" Margin="0,0,8,0">
+                                <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" />
+                                <WrapPanel ItemSpacing="10" LineSpacing="3">
+                                    <TextBlock Text="{Binding SelectedGameArchiveRow.Source}" />
+                                    <TextBlock Text="{Binding SelectedGameArchiveRow.Local}" />
+                                    <TextBlock Text="{x:Static p:LocalArchiveStrings.ArchiveSize}" Opacity="0.75" />
+                                    <TextBlock Text="{Binding SelectedLocalSize}" />
+                                </WrapPanel>
+                                <TextBlock Text="{x:Static p:LocalArchiveStrings.Packages}" FontWeight="SemiBold" />
+                                <ListBox ItemsSource="{Binding SelectedLocalPackages}" SelectedItem="{Binding SelectedLocalPackage}"
+                                         AutomationProperties.Name="{x:Static p:LocalArchiveStrings.Packages}" MaxHeight="158">
+                                    <ListBox.Styles>
+                                        <Style Selector="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        </Style>
+                                    </ListBox.Styles>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LocalArchivePackageRow">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="7" RowDefinitions="Auto,Auto" Margin="0,1">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                           ToolTip.Tip="{Binding Name}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Platform}" />
+                                                <TextBlock Grid.Row="1" Text="{Binding Type}" TextTrimming="CharacterEllipsis" Opacity="0.75" />
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" TextTrimming="CharacterEllipsis"
+                                                           MaxWidth="125" ToolTip.Tip="{Binding Version}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <WrapPanel ItemSpacing="6" LineSpacing="5">
+                                    <Button Content="{x:Static p:LocalArchiveStrings.Install}" Command="{Binding InstallLocalPackage}"
+                                            IsVisible="{Binding ShowLocalInstall}" Classes="accent" />
+                                    <Button Content="{x:Static p:LocalArchiveStrings.Edit}" Command="{Binding EditLocalPackage}" />
+                                    <Button Content="{x:Static p:LocalArchiveStrings.Verify}" Command="{Binding VerifyLocalPackage}" />
+                                    <Button Content="{x:Static p:LocalArchiveStrings.OpenFolder}" Command="{Binding OpenLocalPackageFolder}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding LocalCheckText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                           IsVisible="{Binding LocalCheckText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <StackPanel IsVisible="{Binding VerifyLocalPackage.IsRunning}" Spacing="4">
+                                    <ProgressBar Value="{Binding LocalCheckProgress}" />
+                                    <Button Content="{x:Static p:LocalArchiveStrings.CancelVerification}" Command="{Binding CancelLocalVerification}" />
+                                </StackPanel>
+                                <StackPanel IsVisible="{Binding SelectedLocalPackage, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="7">
+                                    <WrapPanel ItemSpacing="10" LineSpacing="3">
+                                        <TextBlock Text="{Binding SelectedLocalPackage.Language}" />
+                                        <TextBlock Text="{Binding SelectedLocalPackage.Size}" />
+                                        <TextBlock Text="{Binding SelectedLocalPackage.Stock}" IsVisible="{Binding LocalArchiveConnected}" />
+                                        <TextBlock Text="{Binding SelectedLocalPackage.Integrity}" IsVisible="{Binding LocalArchiveConnected}" TextWrapping="Wrap" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{x:Static p:LocalArchiveStrings.Files}" FontWeight="SemiBold" />
+                                    <ItemsControl ItemsSource="{Binding SelectedLocalPackage.Files}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:LocalArchiveMemberRow">
+                                                <StackPanel Spacing="2" Margin="0,0,0,5">
+                                                    <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                                                    <WrapPanel ItemSpacing="9" LineSpacing="3" Opacity="0.8">
+                                                        <TextBlock Text="{Binding Role}" />
+                                                        <TextBlock Text="{Binding Size}" />
+                                                        <TextBlock Text="{Binding Status}" IsVisible="{Binding $parent[Window].((vm:GogArchiveInventoryViewModel)DataContext).LocalArchiveConnected}" />
+                                                    </WrapPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Expander Header="{x:Static p:GogArchiveStrings.TechnicalDetails}" HorizontalAlignment="Stretch">
+                                        <SelectableTextBlock Text="{Binding SelectedLocalDetails}" TextWrapping="Wrap" />
+                                    </Expander>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                         <StackPanel Grid.Column="1" IsVisible="{Binding ShowHistoricalGogDetails}" Spacing="6">

@@ -64,7 +64,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public int UnassignedInstallerCount => UnassignedArchiveFindings.Count;
     public int ArchiveProblemCount => ArchiveProblems.Count;
     public int MatchingArchiveProducts => OverviewProducts.Count(row => row.Registered);
-    public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts + ItchArchiveProducts) + " · " +
+    public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts + ItchArchiveProducts + _localProducts.Count) + " · " +
         (_overviewProducts.Any(row => row.Variants.Any(variant =>
                 variant.Status is not (GogArchiveUpdateStatus.Unchecked or GogArchiveUpdateStatus.Stale)))
             ? Format("Manager.UpdatesKnown", "Known installer variant updates {0:N0}", KnownArchiveUpdates)

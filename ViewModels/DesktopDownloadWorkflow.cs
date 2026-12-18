@@ -274,6 +274,10 @@ internal sealed partial class DesktopDownloadWorkflow(
         UiThreadHelper.InvokeAsync(async () =>
         {
             var job = execution.Job;
+            if (job.LocalArchive != null)
+                return ExecuteOfflinePackage is { } offline
+                    ? await offline(execution, ct)
+                    : new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.GameUnavailable, PayloadReady: true);
             if (job.GogPlan?.Local != null)
                 return ExecuteLocalArchiveInstall is { } install
                     ? await install(execution, ct)

@@ -5292,4 +5292,40 @@ Destination
   <data name="LocalArchive.DifferentPackage" xml:space="preserve"><value>This installer is already registered with a different set of files. The existing registration was kept.</value></data>
   <data name="LocalArchive.UnknownProduct" xml:space="preserve"><value>The selected game is no longer available. Refresh the list and choose a game.</value></data>
   <data name="LocalArchive.InvalidDetails" xml:space="preserve"><value>Check the game, package name and selected files. Each package can contain up to 256 files.</value></data>
+  <data name="LocalArchive.ActiveInstallation" xml:space="preserve"><value>This package is still needed by an installation order.</value></data>
+  <data name="LocalArchive.NewPrefixRequired" xml:space="preserve"><value>Choose a new, independent prefix directory.</value></data>
+  <data name="LocalArchive.QueueSaveFailed" xml:space="preserve"><value>The installation order could not be saved. Check the queue and try again.</value></data>
+  <data name="LocalArchive.InstallTargetChanged" xml:space="preserve"><value>The installation target or start file has changed.</value></data>
+  <data name="LocalArchive.NotRegistered" xml:space="preserve"><value>No local packages registered</value></data>
+  <data name="LocalArchive.NoPackages" xml:space="preserve"><value>No packages</value></data>
+  <data name="LocalArchive.Edit" xml:space="preserve"><value>Edit…</value></data>
+  <data name="LocalArchive.Save" xml:space="preserve"><value>Save</value></data>
+  <data name="LocalArchive.Install" xml:space="preserve"><value>Install…</value></data>
+  <data name="LocalArchive.Verify" xml:space="preserve"><value>Check installer</value></data>
+  <data name="LocalArchive.CancelVerification" xml:space="preserve"><value>Cancel check</value></data>
+  <data name="LocalArchive.Packages" xml:space="preserve"><value>Installation packages</value></data>
+  <data name="LocalArchive.ArchiveSize" xml:space="preserve"><value>Archive size</value></data>
+  <data name="LocalArchive.Files" xml:space="preserve"><value>Package files</value></data>
+  <data name="LocalArchive.Complete" xml:space="preserve"><value>Complete</value></data>
+  <data name="LocalArchive.Incomplete" xml:space="preserve"><value>Incomplete</value></data>
+  <data name="LocalArchive.Confirmed" xml:space="preserve"><value>Matches registered contents</value></data>
+  <data name="LocalArchive.Missing" xml:space="preserve"><value>File missing</value></data>
+  <data name="LocalArchive.UnavailablePart" xml:space="preserve"><value>Access unavailable</value></data>
+  <data name="LocalArchive.Changed" xml:space="preserve"><value>File changed</value></data>
+  <data name="LocalArchive.Stale" xml:space="preserve"><value>Verification out of date</value></data>
+  <data name="LocalArchive.Pending" xml:space="preserve"><value>Verification pending</value></data>
+  <data name="LocalArchive.EntryFile" xml:space="preserve"><value>Installer</value></data>
+  <data name="LocalArchive.CompanionFile" xml:space="preserve"><value>Companion file</value></data>
+  <data name="LocalArchive.CheckFindings" xml:space="preserve"><value>The contents of one or more files could not be confirmed.</value></data>
+  <data name="LocalArchive.QueueKind" xml:space="preserve"><value>Local archive installation</value></data>
+  <data name="LocalArchive.QueueChecking" xml:space="preserve"><value>Checking local installer</value></data>
+  <data name="LocalArchive.QueueContinue" xml:space="preserve"><value>Continue locally</value></data>
+  <data name="LocalArchive.QueueEnd" xml:space="preserve"><value>End order</value></data>
+  <data name="LocalArchive.QueueEndConfirm" xml:space="preserve"><value>End this order? The installer may already have changed files at the destination.</value></data>
+  <data name="LocalArchive.QueueSave" xml:space="preserve"><value>Save library entry</value></data>
+  <data name="LocalArchive.QueueSource" xml:space="preserve"><value>The selected source is missing, has changed or belongs to another archive.</value></data>
+  <data name="LocalArchive.QueueChooseStart" xml:space="preserve"><value>The installer finished. Choose a start file to finish registration.</value></data>
+  <data name="LocalArchive.QueueSavePending" xml:space="preserve"><value>The installer finished. The library entry still needs to be saved.</value></data>
+  <data name="LocalArchive.QueueUncertain" xml:space="preserve"><value>The installer outcome is unknown. Check the destination before starting another installation.</value></data>
+  <data name="LocalArchive.QueueTarget" xml:space="preserve"><value>The runner, prefix, library entry or installation target is unavailable or has changed.</value></data>
 </root>

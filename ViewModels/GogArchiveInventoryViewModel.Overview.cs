@@ -483,18 +483,24 @@ public sealed partial class GogArchiveInventoryViewModel
             .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
             .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
         _archiveFamilies = rows.ToLookup(row => row.FamilyId, StringComparer.Ordinal);
-        var language = LanguageFilter?.Key;
         RebuildLocalFindings();
-        OverviewLanguageOptions = new[] { AllFilter("AnyLanguage", "All languages") }.Concat(rows
-            .SelectMany(row => row.Variants.Select(variant => variant.Language).Concat(row.InstallerSets.Select(set => set.Language)))
-            .OfType<string>().Distinct(StringComparer.Ordinal).Order()
-            .Select(value => new OverviewFilter(value, value))).ToArray();
-        LanguageFilter = OverviewLanguageOptions.FirstOrDefault(filter => filter.Key == language) ?? OverviewLanguageOptions[0];
+        RebuildArchiveLanguages();
         FilterOverview();
         if (selectedSet != null && selectedProduct != null && selectedProduct == SelectedOverviewProduct?.Id)
             SelectReplacementAfterCleanup(selectedSet, selectedProduct);
 
         string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ?? $"GOG {id}";
+    }
+
+    private void RebuildArchiveLanguages()
+    {
+        var language = LanguageFilter?.Key;
+        OverviewLanguageOptions = new[] { AllFilter("AnyLanguage", "All languages") }.Concat(_overviewProducts
+            .SelectMany(row => row.Variants.Select(variant => variant.Language).Concat(row.InstallerSets.Select(set => set.Language)))
+            .Concat(_localProducts.Values.SelectMany(row => row.Packages.Select(package => package.RawLanguage)))
+            .OfType<string>().Distinct(StringComparer.Ordinal).Order()
+            .Select(value => new OverviewFilter(value, value))).ToArray();
+        LanguageFilter = OverviewLanguageOptions.FirstOrDefault(filter => filter.Key == language) ?? OverviewLanguageOptions[0];
     }
 
     private void SelectReplacementAfterCleanup(OverviewGenerationRow previous, string productId)

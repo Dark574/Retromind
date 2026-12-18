@@ -24,6 +24,15 @@ internal sealed partial class DesktopDownloadWorkflow
     private Window? _gameArchiveWindow;
     internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
     internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteLocalArchiveInstall { get; set; }
+    internal Func<Window, LocalArchiveStore, LocalArchivePackageKey, Task>? InstallOfflinePackage { get; set; }
+    internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteOfflinePackage { get; set; }
+
+    internal bool EnqueueOfflinePackage(Guid id, string item, string platform, LocalArchiveInstallPlan plan) =>
+        manager.EnqueueLocalArchive(id, item, platform, plan);
+
+    internal bool CheckpointOfflinePackage(Guid id, LocalArchiveInstallPhase phase, string? directory = null,
+        string? start = null, string? startIdentity = null, string? resultPrefix = null) =>
+        manager.CheckpointLocalArchive(id, phase, directory, start, startIdentity, resultPrefix);
 
     internal GogPreparedInstallPlan[] CompletedManagedGogPlans() => manager.Snapshot().Select(row => row.Job)
         .Where(job => job is { State: DownloadState.Completed, GogPlan.Local: null })
@@ -83,6 +92,7 @@ internal sealed partial class DesktopDownloadWorkflow
         if (gogArchive == null)
             return;
         var dialog = new GogArchiveInventoryView();
+        GogArchiveInventoryViewModel? overview = null;
         var model = new GogArchiveInventoryViewModel(gogArchive, () => workspace.Settings.Downloads ?? new DownloadSettings(),
             dialog.ChooseFolderAsync, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
             manifestStore: _cleanupArchive, runCleanup: RunReviewedCleanupAsync,
@@ -96,7 +106,17 @@ internal sealed partial class DesktopDownloadWorkflow
             showInstallError: message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             itchArchiveStore: itch == null ? null : new ItchArchiveStore(AppPaths.DataRoot),
             itchArchiveAction: itch == null ? null : (action, entry) => itch.RunArchiveActionAsync(dialog, action, entry),
-            importLocalArchive: () => ShowLocalArchiveImportAsync(dialog));
+            importLocalArchive: async () =>
+            {
+                if ((await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync)).Imported)
+                    await overview!.LoadLocalArchiveAsync();
+            });
+        overview = model;
+        model.ConfigureLocalArchive(CreateLocalArchiveStore, async (catalog, edit) =>
+            (await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
+                edit, catalog, manager.IsLocalArchivePackageInUse)).SavedEdit,
+            InstallOfflinePackage is { } offline ? (store, key) => offline(dialog, store, key) : null,
+            message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false));
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -110,6 +130,7 @@ internal sealed partial class DesktopDownloadWorkflow
         {
             model.LoadAssignments.Execute(null);
             _ = model.RefreshItchArchiveAsync();
+            _ = model.LoadLocalArchiveAsync();
         });
         void RefreshItch(long? gameId) => Dispatcher.UIThread.Post(() =>
         {
@@ -134,7 +155,8 @@ internal sealed partial class DesktopDownloadWorkflow
         dialog.Closing += async (_, closing) =>
         {
             if (closingAfterImport) return;
-            if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.InstallSelectedArchive.IsRunning))
+            if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.InstallSelectedArchive.IsRunning ||
+                model.InstallLocalPackage?.IsRunning == true || model.EditLocalPackage?.IsRunning == true))
             {
                 closing.Cancel = true;
                 return;
@@ -170,15 +192,19 @@ internal sealed partial class DesktopDownloadWorkflow
         }
     }
 
-    private Task ShowLocalArchiveImportAsync(GogArchiveInventoryView owner)
+    internal LocalArchiveStore CreateLocalArchiveStore()
+    {
+        return new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: OtherArchiveRoots());
+    }
+
+    internal string[] OtherArchiveRoots()
     {
         var settings = workspace.Settings.Downloads ?? new DownloadSettings();
         var roots = new List<string> { GogInstallerArchive.DefaultRoot };
         foreach (var configured in new[] { settings.GogArchiveDirectory, settings.ItchArchiveDirectory })
             if (StoreInstallPathHelper.TryResolveStoredPath(configured, out var path))
                 roots.Add(path);
-        return new LocalArchiveImportView().OpenAsync(owner, new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: roots.ToArray()),
-            owner.LaunchArchiveFolderAsync);
+        return roots.ToArray();
     }
 
     private static bool CanShowDownloadWindow(Window owner) =>

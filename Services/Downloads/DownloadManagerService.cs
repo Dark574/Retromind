@@ -1,4 +1,5 @@
 using System;
+using Retromind.Services.LocalArchive;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -285,6 +286,8 @@ public sealed partial class DownloadManagerService
 
     private DownloadJob ConfirmPendingInstallation(DownloadJob job)
     {
+        if (job.LocalArchive != null)
+            return ConfirmLocalArchive(job);
         if (job is { GogPlan: { IsCheckpointed: true } family, State: DownloadState.RepairRequired or DownloadState.Cancelled })
         {
             var confirmed = family;
@@ -377,6 +380,8 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob RecoverAppliedInstallation(DownloadJob job)
     {
+        if (job.LocalArchive != null)
+            return RecoverLocalArchive(job);
         if (job.GogPlan is { IsCheckpointed: true } family && (job.State == DownloadState.Installing ||
             family.IsStandaloneDlc && job.State == DownloadState.Downloading ||
             family.Decision != GogInstallDecision.None || family.StopAfterCurrent ||
@@ -854,6 +859,10 @@ public sealed partial class DownloadManagerService
             if (index < 0)
                 return false;
             var job = _jobs[index];
+            if (job.LocalArchive != null && action is DownloadAction.Retry or DownloadAction.Repair or DownloadAction.DiscardRepair ||
+                job.LocalArchive is { } local && (local.HasResult && action is DownloadAction.Cancel or DownloadAction.Remove ||
+                    action == DownloadAction.Cancel && local.Phase != LocalArchiveInstallPhase.Ready))
+                return false;
             if (job.ItchCommitStarted && action is DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)
                 return false;
             if ((job.GogPlan is { Version: 2, HasStarted: true } || job.GogPlan?.Local != null) &&
@@ -1414,7 +1423,7 @@ public sealed partial class DownloadManagerService
             // A completed transfer still publishes its result when pausing races with completion.
             var installationDeferred = active.InstallationDeferredForGameplay && outcome.State == DownloadState.InstallationPending;
             var current = _jobs.First(entry => entry.Id == job.Id);
-            var finished = active.InterruptedJob ?? ((job.Store == DownloadStore.Gog &&
+            var finished = active.InterruptedJob ?? ((job.LocalArchive != null || job.Store == DownloadStore.Gog &&
                 (active.Installing || current.GogPlan is { IsCheckpointed: true }) ? current : job) with
             {
                 State = installationDeferred ? DownloadState.Queued : outcome.State,
@@ -1428,6 +1437,17 @@ public sealed partial class DownloadManagerService
                 finished = finished with { GogStagingCleanupProtected = stagingProtected };
             if (job.Store == DownloadStore.Gog && outcome.GogRecoveryAttempt is { } recoveryAttempt)
                 finished = finished with { GogRecoveryAttempt = recoveryAttempt };
+
+            if (finished.LocalArchive is { Phase: LocalArchiveInstallPhase.Started } local)
+                finished = RestoreRepair(finished with { LocalArchive = local with { Phase = LocalArchiveInstallPhase.Uncertain },
+                    Reason = DownloadReason.LocalInstallationUncertain });
+            if (finished.LocalArchive is { } localPlan && !installationDeferred &&
+                finished.State is DownloadState.RepairRequired or DownloadState.Failed or DownloadState.InstallationPending or DownloadState.Completed)
+            {
+                var reason = localPlan.Phase == LocalArchiveInstallPhase.SavePending && finished.Reason != DownloadReason.LocalTargetChanged
+                    ? DownloadReason.SavePending : finished.Reason;
+                finished = RestoreRepair(finished with { Reason = reason });
+            }
 
             if (finished.GogPlan is { IsCheckpointed: true } family && (family.Local != null || family.HasStarted || family.StopAfterCurrent ||
                 family.Decision != GogInstallDecision.None))
@@ -1911,13 +1931,13 @@ public sealed partial class DownloadManagerService
             ArchiveTarget: { } queued } && queued != current;
 
     private static bool CanRunDuringQueuePause(DownloadJob job) =>
-        job.InstallRequested && !job.Automatic && (job.GogPlan?.Local != null || HasPreparedGogInstaller(job) ||
+        job.InstallRequested && !job.Automatic && (job.LocalArchive != null || job.GogPlan?.Local != null || HasPreparedGogInstaller(job) ||
             job.GogPlan?.Decision is GogInstallDecision.Continue or GogInstallDecision.Retry or GogInstallDecision.Save);
 
     private static bool IsWaiting(DownloadState state) =>
         state is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace or DownloadState.WaitingForGame;
     private static bool CanRemoveHistory(DownloadJob job) => IsHistory(job.State) && !job.KeepsPreparedGogSources &&
-        !job.HasUnconfirmedItchInstallation && !job.HasUnconfirmedGogInstallation && !job.ItchCommitStarted;
+        !job.HasUnconfirmedItchInstallation && !job.HasUnconfirmedGogInstallation && !job.ItchCommitStarted && job.LocalArchive?.HasResult != true;
 
     private static bool IsHistory(DownloadState state) =>
         state is DownloadState.Completed or DownloadState.Cancelled;

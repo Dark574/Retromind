@@ -10,7 +10,8 @@ namespace Retromind.Services.LocalArchive;
 
 public enum LocalArchivePackageType { MainGame, Expansion, Patch, Other }
 
-internal sealed record LocalArchiveFile(string Path, long Bytes, string Sha256, string? Observation = null);
+internal sealed record LocalArchiveFile(string Path, long Bytes, string Sha256, string? Observation = null, DateTimeOffset? CheckedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Damaged = false);
 internal sealed record LocalArchivePackage(Guid Id, LocalArchivePackageType Type, string Name,
     LocalInstallPlatform Platform, string Entry, string[] Companions, DateTimeOffset RegisteredAt,
     string? Version = null, string? Language = null);
@@ -57,7 +58,7 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
         foreach (var product in Products)
         {
             if (product == null || product.Id == Guid.Empty || !IsLabel(product.Title, 256) ||
-                product.Packages is not { Length: > 0 } || !products.TryAdd(product.Id, product))
+                product.Packages == null || !products.TryAdd(product.Id, product))
                 throw Corrupt();
             foreach (var package in product.Packages)
             {
@@ -139,7 +140,7 @@ internal enum LocalArchiveFailure
 {
     Unavailable, DifferentArchive, ProviderOverlap, Busy, Damaged, FormatVersion, ArchiveTooLarge, CannotSave,
     OutsideArchive, UnsafeFile, MissingFile, UnsupportedInstaller, MissingPart, UnconfirmedParts,
-    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails
+    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails, ActiveInstallation
 }
 
 internal sealed class LocalArchiveException(LocalArchiveFailure failure, string? subject = null, Exception? inner = null)

@@ -129,6 +129,9 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     {
         _disposed = true;
         _itchArchiveLoad?.Cancel();
+        _localConnectionTimer.Stop();
+        _localRead?.Cancel();
+        VerifyLocalPackage?.Cancel();
         ReviewGogCleanup.Cancel();
         ClearArchiveRefresh();
         _inventory.CatalogAccountChanged -= OnCatalogAccountChanged;

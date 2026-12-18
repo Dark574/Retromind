@@ -9,6 +9,7 @@ public static class CustomFieldKeyHelper
     internal const string LocalInstallDirectory = "Local.InstallDirectory";
     internal const string LocalArchiveProduct = "Local.ArchiveProduct";
     internal const string LocalArchiveInstallReceipt = "Local.ArchiveInstallReceipt";
+    internal const string LocalArchivePackage = "Local.ArchivePackage";
     internal const string LocalArchiveVersion = "Local.ArchiveVersion";
 
     public const string StoreProviderId = InternalStorePrefix + "ProviderId";
@@ -46,6 +47,7 @@ public static class CustomFieldKeyHelper
                 key.Trim().Equals(LocalInstallDirectory, StringComparison.OrdinalIgnoreCase) ||
                 key.Trim().Equals(LocalArchiveProduct, StringComparison.OrdinalIgnoreCase) ||
                 key.Trim().Equals(LocalArchiveInstallReceipt, StringComparison.OrdinalIgnoreCase) ||
-                key.Trim().Equals(LocalArchiveVersion, StringComparison.OrdinalIgnoreCase));
+                (key.Trim().Equals(LocalArchiveVersion, StringComparison.OrdinalIgnoreCase) ||
+                key.Trim().Equals(LocalArchivePackage, StringComparison.OrdinalIgnoreCase)));
     }
 }

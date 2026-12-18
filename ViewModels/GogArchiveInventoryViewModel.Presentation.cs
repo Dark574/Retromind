@@ -14,7 +14,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         get
         {
-            var products = CountLabel(RegisteredArchiveProducts + ItchArchiveProducts, "Products", "{0:N0} product", "{0:N0} products");
+            var products = CountLabel(RegisteredArchiveProducts + ItchArchiveProducts + _localProducts.Count, "Products", "{0:N0} product", "{0:N0} products");
             var updates = _overviewProducts.Any(row => row.Variants.Any(variant =>
                     variant.Status is GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable or
                         GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount))

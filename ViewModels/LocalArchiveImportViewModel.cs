@@ -35,6 +35,11 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     }
 
     private readonly LocalArchiveStore _store;
+    private readonly LocalArchivePackageEdit? _edit;
+    private readonly Func<LocalArchivePackageKey, bool>? _packageInUse;
+    internal LocalArchiveEditResult? SavedEdit { get; private set; }
+    internal event Action? EditSaved;
+    internal bool Imported { get; private set; }
     private readonly ProductChoice _newProduct = new(null, Get("NewProduct"));
     private LocalArchiveSelection? _selection;
     private bool _canRead;
@@ -55,9 +60,12 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     [ObservableProperty] private string? _progressText;
 
     internal LocalArchiveImportViewModel(LocalArchiveStore store, Func<bool, Task<string[]>> chooseFiles,
-        Func<string, CancellationToken, Task<bool>> openFolder)
+        Func<string, CancellationToken, Task<bool>> openFolder, LocalArchivePackageEdit? edit = null,
+        LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null)
     {
         _store = store;
+        _edit = edit;
+        _packageInUse = packageInUse;
         Products = [_newProduct];
         Product = _newProduct;
         PackageType = PackageTypes[0];
@@ -83,6 +91,16 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         Import = new AsyncRelayCommand(ImportAsync, CanImport);
         CancelImport = new RelayCommand(Import.Cancel, () => Import.CanBeCanceled);
         Import.PropertyChanged += (_, _) => CancelImport.NotifyCanExecuteChanged();
+        if (edit != null && catalog != null)
+        {
+            SetProducts(catalog.Manifest, edit.Key.Product);
+            Title = edit.Title;
+            PackageName = edit.Name;
+            Version = edit.Version;
+            Language = edit.Language;
+            PackageType = PackageTypes.First(choice => choice.Type == edit.Type);
+            _canRead = true;
+        }
     }
 
     public IReadOnlyList<TypeChoice> PackageTypes { get; } = Enum.GetValues<LocalArchivePackageType>()
@@ -95,7 +113,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public IAsyncRelayCommand Import { get; }
     public IRelayCommand CancelImport { get; }
 
-    public string DialogTitle => Get("Add");
+    public string DialogTitle => Get(IsEdit ? "Edit" : "Add");
+    public bool IsEdit => _edit != null;
+    public bool ShowTitle => IsNewProduct || Product?.Id == _edit?.Key.Product;
+    public string? EditCompanions => _edit == null ? null : string.Join(Environment.NewLine, _edit.Original.Companions);
     public string LocationHint => Get("LocationHint");
     public string ArchivePath => _store.ArchiveFolder;
     public string OpenLabel => Get("OpenFolder");
@@ -113,14 +134,14 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string PickPartsLabel => Get("PickParts");
     public string PlatformLabel => Get("Platform");
     public string ConfirmationLabel => Get("ConfirmParts");
-    public string AddLabel => Get("Register");
+    public string AddLabel => Get(IsEdit ? "Save" : "Register");
     public string CloseLabel => Get("Close");
     public string CancelLabel => Get("CancelImport");
     public string IntegrityHint => Get("IntegrityHint");
     public bool IsNewProduct => Product?.Id == null;
-    public bool HasInstaller => _selection != null;
-    public string? Installer => _selection?.Entry.Path;
-    public string? Platform => _selection?.Platform switch
+    public bool HasInstaller => _selection != null || IsEdit;
+    public string? Installer => _selection?.Entry.Path ?? _edit?.Original.Entry;
+    public string? Platform => (_selection?.Platform ?? _edit?.Original.Platform) switch
     {
         LocalInstallPlatform.Windows => "Windows",
         LocalInstallPlatform.Linux => "Linux",
@@ -132,10 +153,14 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string? TotalSize => _selection == null ? null : string.Format(Get("Size"),
         StoreDiskSpaceHelper.FormatByteSize(_selection.Entry.Stamp.Size + Parts.Where(part => part.Selected).Sum(part => part.File.Stamp.Size)));
     public string? RequiredDetails => !HasInstaller ? null :
-        IsNewProduct && string.IsNullOrWhiteSpace(Title) ? Get("NeedTitle") :
+        ShowTitle && string.IsNullOrWhiteSpace(Title) ? Get("NeedTitle") :
         string.IsNullOrWhiteSpace(PackageName) ? Get("NeedName") : null;
 
-    partial void OnProductChanged(ProductChoice? value) => FormChanged(nameof(IsNewProduct));
+    partial void OnProductChanged(ProductChoice? value)
+    {
+        OnPropertyChanged(nameof(IsNewProduct));
+        FormChanged(nameof(ShowTitle));
+    }
     partial void OnPackageTypeChanged(TypeChoice? value) => FormChanged();
     partial void OnTitleChanged(string? value) => FormChanged();
     partial void OnPackageNameChanged(string? value) => FormChanged();
@@ -174,10 +199,16 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private async Task LoadProductsAsync(Guid? selected, CancellationToken ct)
     {
         var manifest = await _store.BrowseAsync(ct);
+        SetProducts(manifest, selected);
+    }
+
+    private void SetProducts(LocalArchiveManifest? manifest, Guid? selected)
+    {
         var ordered = (manifest?.Products ?? []).OrderBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .GroupBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .SelectMany(group => group.Select(product => new ProductChoice(product.Id,
-                group.Count() > 1 ? product.Title + " · " + product.Packages[0].Entry : product.Title)));
+                group.Count() > 1 ? product.Title + " · " +
+                    (product.Packages.FirstOrDefault()?.Entry ?? Get("NoPackages")) + " · " + product.Id.ToString("N")[..8] : product.Title)));
         Products = [_newProduct, .. ordered];
         var choice = Products.FirstOrDefault(entry => entry.Id == selected) ?? _newProduct;
         if (Product == choice)
@@ -251,13 +282,23 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         RefreshCommands();
     }
 
-    private bool CanImport() => !Busy && _canRead && _selection != null && PackageType != null && Product != null &&
-        (!IsNewProduct || LocalArchiveManifest.IsLabel(Title?.Trim(), 256)) && LocalArchiveManifest.IsLabel(PackageName?.Trim(), 256) &&
+    private bool CanImport() => !Busy && _canRead && HasInstaller && PackageType != null && Product != null &&
+        (!ShowTitle || LocalArchiveManifest.IsLabel(Title?.Trim(), 256)) && LocalArchiveManifest.IsLabel(PackageName?.Trim(), 256) &&
         LocalArchiveManifest.OptionalLabel(Optional(Version), 256) && LocalArchiveManifest.OptionalLabel(Optional(Language), 64) &&
         (!NeedsConfirmation || ConfirmedParts);
 
     private Task ImportAsync(CancellationToken ct) => PerformAsync(async () =>
     {
+        if (_edit != null)
+        {
+            SavedEdit = await _store.EditAsync(_edit with
+            {
+                Destination = Product!.Id, Title = ShowTitle ? Title!.Trim() : _edit.Title,
+                Name = PackageName!.Trim(), Type = PackageType!.Type, Version = Optional(Version), Language = Optional(Language)
+            }, _packageInUse!, ct);
+            EditSaved?.Invoke();
+            return;
+        }
         ProgressPercent = 0;
         ProgressText = Get("Checking");
         var progress = new Progress<LocalArchiveProgress>(state =>
@@ -271,6 +312,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         var result = await _store.ImportAsync(new(_selection!, Parts.Where(part => part.Selected).Select(part => part.File).ToArray(),
             Product!.Id, Title?.Trim(), PackageType!.Type, PackageName!.Trim(), Optional(Version), Optional(Language), ConfirmedParts),
             progress, ct);
+        Imported = true;
         ClearSelection();
         Version = null;
         Status = Get("Registered");
@@ -290,8 +332,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         catch (OperationCanceledException) { Status = Get("Cancelled"); }
         catch (LocalArchiveException ex)
         {
-            var message = Get(ex.Failure.ToString());
-            Status = ex.Subject == null ? message : message + Environment.NewLine + ex.Subject;
+            Status = Message(ex);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

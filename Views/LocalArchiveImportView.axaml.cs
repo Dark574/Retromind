@@ -15,10 +15,13 @@ public partial class LocalArchiveImportView : Window
 {
     public LocalArchiveImportView() => InitializeComponent();
 
-    internal async Task OpenAsync(Window owner, LocalArchiveStore store,
-        Func<string, CancellationToken, Task<bool>> openFolder)
+    internal async Task<LocalArchiveImportViewModel> OpenAsync(Window owner, LocalArchiveStore store,
+        Func<string, CancellationToken, Task<bool>> openFolder, LocalArchivePackageEdit? edit = null,
+        LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null)
     {
-        var model = new LocalArchiveImportViewModel(store, PickAsync, openFolder);
+        var model = new LocalArchiveImportViewModel(store, PickAsync, openFolder, edit, catalog, packageInUse);
+        void CloseAfterEdit() => Avalonia.Threading.Dispatcher.UIThread.Post(Close);
+        model.EditSaved += CloseAfterEdit;
         DataContext = model;
         Opened += OnOpened;
         Closing += OnClosing;
@@ -31,9 +34,14 @@ public partial class LocalArchiveImportView : Window
             model.SelectInstaller.Cancel();
             model.SelectParts.Cancel();
             model.OpenFolder.Cancel();
+            model.EditSaved -= CloseAfterEdit;
         }
+        return model;
 
-        void OnOpened(object? sender, EventArgs args) => model.Refresh.Execute(null);
+        void OnOpened(object? sender, EventArgs args)
+        {
+            if (!model.IsEdit) model.Refresh.Execute(null);
+        }
         void OnClosing(object? sender, WindowClosingEventArgs args)
         {
             if (!model.Import.IsRunning)

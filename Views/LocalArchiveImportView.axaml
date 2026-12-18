@@ -6,7 +6,7 @@
         Title="{Binding DialogTitle}" Width="760" Height="680"
         MinWidth="480" MinHeight="400" WindowStartupLocation="CenterOwner">
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16">
-        <StackPanel Spacing="6">
+        <StackPanel Spacing="6" IsVisible="{Binding !IsEdit}">
             <TextBlock Text="{Binding LocationHint}" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBox Text="{Binding ArchivePath, Mode=OneWay}" IsReadOnly="True"
@@ -28,8 +28,8 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <TextBlock Grid.Row="1" Text="{Binding TitleLabel}" VerticalAlignment="Center"
-                               TextWrapping="Wrap" IsVisible="{Binding IsNewProduct}" />
-                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Title}" MaxLength="256" IsVisible="{Binding IsNewProduct}"
+                               TextWrapping="Wrap" IsVisible="{Binding ShowTitle}" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Title}" MaxLength="256" IsVisible="{Binding ShowTitle}"
                              AutomationProperties.Name="{Binding TitleLabel}" />
                     <TextBlock Grid.Row="2" Text="{Binding TypeLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding PackageTypes}" SelectedItem="{Binding PackageType}"
@@ -52,7 +52,7 @@
                 </Grid>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <TextBlock Text="{Binding InstallerLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="{Binding PickInstallerLabel}" Command="{Binding SelectInstaller}" />
+                    <Button Grid.Column="1" Content="{Binding PickInstallerLabel}" Command="{Binding SelectInstaller}" IsVisible="{Binding !IsEdit}" />
                 </Grid>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasInstaller}">
                     <TextBlock Text="{Binding Installer}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Installer}" />
@@ -62,9 +62,10 @@
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <TextBlock Text="{Binding CompanionLabel}" FontWeight="SemiBold" VerticalAlignment="Center"
                                    TextWrapping="Wrap" />
-                        <Button Grid.Column="1" Content="{Binding PickPartsLabel}" Command="{Binding SelectParts}" />
+                        <Button Grid.Column="1" Content="{Binding PickPartsLabel}" Command="{Binding SelectParts}" IsVisible="{Binding !IsEdit}" />
                     </Grid>
-                    <ItemsControl ItemsSource="{Binding Parts}">
+                    <TextBlock Text="{Binding EditCompanions}" TextWrapping="Wrap" IsVisible="{Binding IsEdit}" />
+                    <ItemsControl ItemsSource="{Binding Parts}" IsVisible="{Binding !IsEdit}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+PartChoice">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -82,7 +83,7 @@
                     <TextBlock Text="{Binding TotalSize}" />
                     <TextBlock Text="{Binding RequiredDetails}" IsVisible="{Binding RequiredDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding IntegrityHint}" TextWrapping="Wrap" Opacity="0.8" />
+                    <TextBlock Text="{Binding IntegrityHint}" TextWrapping="Wrap" Opacity="0.8" IsVisible="{Binding !IsEdit}" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -95,7 +96,7 @@
                 <ProgressBar Value="{Binding ProgressPercent}" Minimum="0" Maximum="100" />
             </StackPanel>
             <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
-                <Button Content="{Binding RefreshLabel}" Command="{Binding Refresh}" />
+                <Button Content="{Binding RefreshLabel}" Command="{Binding Refresh}" IsVisible="{Binding !IsEdit}" />
                 <Button Content="{Binding CloseLabel}" IsCancel="True" Click="CloseDialog" IsVisible="{Binding !Import.IsRunning}" />
                 <Button Content="{Binding CancelLabel}" Command="{Binding CancelImport}" IsCancel="True" IsVisible="{Binding Import.IsRunning}" />
                 <Button Content="{Binding AddLabel}" Command="{Binding Import}" IsDefault="True" Classes="accent"

@@ -530,6 +530,8 @@ public partial class MainWindowViewModel : ViewModelBase
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace, _itchWorkflow);
         _downloads.InstallArchivedGame = InstallArchivedGameAsync;
         _downloads.ExecuteLocalArchiveInstall = ExecuteLocalArchiveInstallAsync;
+        _downloads.InstallOfflinePackage = InstallOfflinePackageAsync;
+        _downloads.ExecuteOfflinePackage = ExecuteOfflinePackageAsync;
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;
         

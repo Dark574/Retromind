@@ -130,13 +130,15 @@
                 <Button Content="{x:Static p:DownloadStrings.Resume}" Command="{Binding Resume}"
                         ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
-                <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}"
+                <Button Content="{Binding LocalContinueLabel}" Command="{Binding ContinueLocal}" IsVisible="{Binding ShowLocalContinue}" />
+                <Button Content="{x:Static p:LocalArchiveStrings.QueueEnd}" Command="{Binding EndLocal}" IsVisible="{Binding ShowLocalEnd}" />
+                <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}" IsVisible="{Binding ShowStoreInstallCommands}"
                         ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.RetryGogArchive}" Command="{Binding RetryGogArchive}"
                         IsVisible="{Binding ShowGogArchiveRetry}" />
-                <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}"
+                <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}" IsVisible="{Binding ShowStoreInstallCommands}"
                         ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
-                <Button Content="{x:Static p:DownloadStrings.Repair}" Command="{Binding Repair}"
+                <Button Content="{x:Static p:DownloadStrings.Repair}" Command="{Binding Repair}" IsVisible="{Binding ShowStoreInstallCommands}"
                         ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
                 <Button Content="{x:Static p:DownloadStrings.Earlier}" Command="{Binding Earlier}" />
                 <Button Content="{x:Static p:DownloadStrings.Later}" Command="{Binding Later}" />

@@ -1,4 +1,5 @@
 using System;
+using Retromind.Services.LocalArchive;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -99,7 +100,9 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
         var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { IsCheckpointed: true })
-            .Sum(job => ReservedFamilyBytes(job.GogPlan!));
+            .Sum(job => ReservedFamilyBytes(job.GogPlan!)) +
+            jobs.Count(job => job.LocalArchive is { Phase: LocalArchiveInstallPhase.Ready or LocalArchiveInstallPhase.Started or
+                LocalArchiveInstallPhase.ChooseStart } && job.State != DownloadState.Cancelled) * 25_600L;
         if (reserved > 0 && bytes.Length + reserved > MaxQueueBytes)
             throw new GogQueueCapacityException();
         if (bytes.Length > MaxQueueBytes)
@@ -141,6 +144,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.PayloadRevision == null || job.Store == DownloadStore.Gog &&
             job.PayloadRevision.Length == 64 && job.PayloadRevision.All(Uri.IsHexDigit)) &&
         (job.GogPlan == null || job.PayloadReady && job.GogPlan.IsValidFor(job)) &&
+        (job.Store == DownloadStore.Local ? job.LocalArchive?.IsValidFor(job) == true : job.LocalArchive == null) &&
         (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
         (job.InstalledArchiveGeneration == null || job.Store == DownloadStore.Gog &&
             GogArchiveInstallCompletion.IsDigest(job.InstalledArchiveGeneration)) &&
@@ -159,7 +163,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
               (job.Itch.Archive?.Only != true || !job.InstallRequested && job.PendingInstallation == null) &&
               long.TryParse(job.StoreGameId, System.Globalization.NumberStyles.None,
                   System.Globalization.CultureInfo.InvariantCulture, out var itchId) && itchId > 0
-            : job.Itch == null && (job.Kind != DownloadKind.Installation || job.GogPlan?.Local != null)) &&
+            : job.Itch == null && (job.Kind != DownloadKind.Installation || job.GogPlan?.Local != null || job.LocalArchive != null)) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
         (!(job.GogArchivePendingAfterInstall || job.GogStagingCleanupProtected) || job.Store == DownloadStore.Gog) &&
         (job.GogRecoveryAttempt == 0 || job.GogRecoveryAttempt > 0 && job.Store == DownloadStore.Gog) &&

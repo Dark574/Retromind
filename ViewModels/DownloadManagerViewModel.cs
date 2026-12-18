@@ -1,3 +1,5 @@
+using Retromind.Services.LocalArchive;
+using Retromind.Resources;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -83,6 +85,15 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                   (selected.Job.State != DownloadState.RepairRequired ||
                       selected.Job.GogPlan is not ({ IsCheckpointed: true, HasStarted: true } or { IsStandaloneDlc: true })) &&
                   selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
+        ContinueLocal = new RelayCommand(() =>
+        {
+            if (Selected is { } entry) _manager.ContinueLocalArchive(entry.Job.Id, end: false);
+        }, () => ShowLocalContinue && !_manager.IsPausedForGameplay);
+        EndLocal = new AsyncRelayCommand(async () =>
+        {
+            if (Selected is { } entry && await (confirmGogRecovery ?? confirm)(LocalArchiveStrings.Get("QueueEndConfirm")))
+                _manager.ContinueLocalArchive(entry.Job.Id, end: true);
+        }, () => ShowLocalEnd);
         InitializeGogRecoveryCommands(confirmGogRecovery ?? confirm);
         _manager.Changed += OnQueueChanged;
         Refresh();
@@ -145,6 +156,16 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
     public IRelayCommand ToggleQueuePause { get; }
     public IRelayCommand ShowGameArchive { get; }
     public IRelayCommand ShowUpdates { get; }
+    public bool ShowStoreInstallCommands => Selected?.Job.LocalArchive == null;
+    public bool ShowLocalContinue => !QueueUnavailable && Selected is { } entry && DownloadManagerService.CanContinueLocalArchive(entry.Job);
+    public bool ShowLocalEnd => !QueueUnavailable && Selected is { } entry && DownloadManagerService.CanEndLocalArchive(entry.Job);
+    public string LocalContinueLabel => LocalArchiveStrings.Get(Selected?.Job.LocalArchive?.Phase switch
+    {
+        LocalArchiveInstallPhase.SavePending => "QueueSave",
+        _ => "QueueContinue"
+    });
+    public IRelayCommand ContinueLocal { get; }
+    public IAsyncRelayCommand EndLocal { get; }
     public IRelayCommand Start { get; }
     public IRelayCommand Pause { get; }
     public IRelayCommand Resume { get; }
@@ -227,6 +248,13 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                   allowed.Contains(selected.Job.State));
 
     private bool MayChange(DownloadJob job, DownloadAction action) =>
+        (job.LocalArchive == null || action switch
+        {
+            DownloadAction.Repair or DownloadAction.Retry or DownloadAction.Install => false,
+            DownloadAction.Remove => job.State is DownloadState.Completed or DownloadState.Cancelled,
+            DownloadAction.Cancel => job.LocalArchive.Phase == LocalArchiveInstallPhase.Ready,
+            _ => true
+        }) &&
         (action != DownloadAction.Repair || job.GogPlan is not { Version: 2, HasStarted: true } && job.GogPlan?.Local == null) &&
         (!job.ItchCommitStarted || action is not (DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)) &&
         (_manager.GetFinishingInterruption(job.Id) is not { } interruption ||
@@ -280,7 +308,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             else
             {
                 Entries.Insert(index, new Entry(job,
-                    _title(job.ItemId) ?? T("Downloads.UnavailableGame", "Unavailable game"), progress));
+                    job.LocalArchive?.Title ?? _title(job.ItemId) ?? T("Downloads.UnavailableGame", "Unavailable game"), progress));
             }
         }
 
@@ -299,6 +327,12 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         OnPropertyChanged(nameof(InstallOrRepairHint));
         OnPropertyChanged(nameof(ShowGogArchiveRetry));
         RefreshGogRecovery();
+        OnPropertyChanged(nameof(ShowStoreInstallCommands));
+        OnPropertyChanged(nameof(ShowLocalContinue));
+        OnPropertyChanged(nameof(ShowLocalEnd));
+        OnPropertyChanged(nameof(LocalContinueLabel));
+        ContinueLocal.NotifyCanExecuteChanged();
+        EndLocal.NotifyCanExecuteChanged();
         foreach (var command in new[] { Start, Pause, Resume, Cancel, Retry, RetryGogArchive, Earlier, Later, Install, Repair, Remove,
                      AddUpdate, AddWindowsInstaller, AddLinuxInstaller, ToggleQueuePause })
             command.NotifyCanExecuteChanged();
@@ -360,8 +394,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
 
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
-        public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", _ => "Epic Games" };
-        public string Kind => Job.GogPlan?.IsStandaloneDlc == true ? T("Downloads.Gog.ArchiveDlcInstall", "Local add-on installation")
+        public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", DownloadStore.Local => GameArchiveStrings.Get("Local", "Local"), _ => "Epic Games" };
+        public string Kind => Job.LocalArchive != null ? LocalArchiveStrings.Get("QueueKind") : Job.GogPlan?.IsStandaloneDlc == true ? T("Downloads.Gog.ArchiveDlcInstall", "Local add-on installation")
             : Job.GogPlan?.Local != null ? T("Downloads.Gog.ArchiveInstall", "Local archive installation")
             : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
@@ -377,6 +411,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 : T("Downloads.Update", "Update");
         public string Status => Job switch
         {
+            { State: DownloadState.Downloading, LocalArchive: not null } => LocalArchiveStrings.Get("QueueChecking"),
             { State: DownloadState.Downloading, GogPlan.Local: not null } =>
                 T("Downloads.Gog.ArchiveChecking", "Checking local installers"),
             { State: DownloadState.Completed, Reason: DownloadReason.GogInstallationLimited } =>
@@ -410,6 +445,16 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             get
             {
+                if (Job.LocalArchive != null && Job.Reason switch
+                {
+                    DownloadReason.LocalSourceUnavailable or DownloadReason.LocalSourceChanged => "QueueSource",
+                    DownloadReason.LocalInstallationUncertain => "QueueUncertain",
+                    DownloadReason.LocalTargetChanged => "QueueTarget",
+                    DownloadReason.LocalChooseStartFile => "QueueChooseStart",
+                    DownloadReason.SavePending => "QueueSavePending",
+                    _ => null
+                } is { } localReason)
+                    return LocalArchiveStrings.Get(localReason);
                 var protectedStaging = Job.GogStagingCleanupProtected && GogInstallerArchive.GetKnownStagingDirectory(Job) is { } stage
                     ? DesktopGogWorkflow.FormatProtectedStaging(stage, Job.GogStagingProtection)
                     : null;

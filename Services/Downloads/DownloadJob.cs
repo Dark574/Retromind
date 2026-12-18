@@ -3,12 +3,13 @@ using System.Threading;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Retromind.Models;
+using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
-internal enum DownloadStore { Gog, Epic, Itch }
+internal enum DownloadStore { Gog, Epic, Itch, Local }
 internal enum DownloadKind { Update, OfflineInstaller, Installation }
 internal enum GogArchiveRetryStatus { None, Confirmed, StagingProtected }
 internal enum DownloadState
@@ -34,7 +35,8 @@ internal enum DownloadReason
     GogArchiveDurabilityUnconfirmed, GogArchiveStagingProtected, GogArchiveReadOnly, GogArchiveIoError,
     GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired,
     GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial,
-    GogInstallationLimited, GogInstallationUncertain, GogDependencyBlocked, GogRecoveryConflict, GogRecoveredSourceReady
+    GogInstallationLimited, GogInstallationUncertain, GogDependencyBlocked, GogRecoveryConflict, GogRecoveredSourceReady,
+    LocalSourceUnavailable, LocalSourceChanged, LocalInstallationUncertain, LocalChooseStartFile, LocalTargetChanged
 }
 
 internal sealed record DownloadJob(
@@ -59,7 +61,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogArchiveRetryStatus GogArchiveRetry = GogArchiveRetryStatus.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocalArchiveInstallPlan? LocalArchive = null)
 {
     internal bool HasUnconfirmedGogInstallation => GogPlan?.HasPendingSave == true || PendingInstallation != null && Store == DownloadStore.Gog;
 

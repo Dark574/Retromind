@@ -77,6 +77,13 @@ public sealed partial class GogArchiveInventoryViewModel
             OnPropertyChanged(nameof(ShowItchDetails));
             OnPropertyChanged(nameof(ShowHistoricalGogDetails));
             OnPropertyChanged(nameof(SelectedItchSize));
+            OnPropertyChanged(nameof(ShowLocalDetails));
+            OnPropertyChanged(nameof(SelectedLocalPackages));
+            OnPropertyChanged(nameof(SelectedLocalSize));
+            var selected = SelectedLocalPackage?.Key;
+            SelectedLocalPackage = SelectedLocalPackages.FirstOrDefault(package => package.Key == selected) ??
+                SelectedLocalPackages.FirstOrDefault();
+            RefreshLocalCommands();
         }
     }
 
@@ -127,7 +134,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool HasItchArchiveActions => _itchArchiveStore != null;
     public string ItchArchiveConnection => "itch.io · " + (_itchLoading ? GameArchiveStrings.Get("Loading", "Loading…") : _itchStatus);
     public string ItchArchiveConnectionDetails => string.Join(Environment.NewLine, ItchArchiveConnection, _itchTarget.Path);
-    public bool GameArchiveEmpty => _archiveOverviewLoaded && !_itchLoading && GameArchiveRows.Count == 0;
+    public bool GameArchiveEmpty => _archiveOverviewLoaded && !_itchLoading && !_localLoading && GameArchiveRows.Count == 0;
     private bool CanActOnItchPackage => _itchConnected && !IsTargetLocked &&
         SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Itch, Historical: false } &&
         SelectedItchPackage is { Entry.Available: true };
@@ -172,12 +179,12 @@ public sealed partial class GogArchiveInventoryViewModel
             if (!_disposed && !ct.IsCancellationRequested && showError != null)
                 await showError(GameArchiveStrings.Get("FolderUnavailable", "The package folder could not be opened."));
         }, () => store != null && _openFolder != null && CanActOnItchPackage);
-        ReloadGameArchive = new AsyncRelayCommand(() => Task.WhenAll(LoadAssignments.ExecuteAsync(null), RefreshItchArchiveAsync()),
+        ReloadGameArchive = new AsyncRelayCommand(() => Task.WhenAll(LoadAssignments.ExecuteAsync(null), RefreshItchArchiveAsync(), LoadLocalArchiveAsync()),
             () => !IsTargetLocked);
         CheckGameArchive = new AsyncRelayCommand(() => Task.WhenAll(
             RunLocalArchiveCheck.CanExecute(null) ? RunLocalArchiveCheck.ExecuteAsync(null) : Task.CompletedTask,
-            _itchConnected ? RefreshItchArchiveAsync() : Task.CompletedTask),
-            () => !IsTargetLocked && (_itchConnected || RunLocalArchiveCheck.CanExecute(null)));
+            _itchConnected ? RefreshItchArchiveAsync() : Task.CompletedTask, LoadLocalArchiveAsync(checkStock: true)),
+            () => !IsTargetLocked && (_itchConnected || _localStore != null && !_localBusy && !_localLoading || RunLocalArchiveCheck.CanExecute(null)));
         ReviewGogCleanup = new AsyncRelayCommand(async ct =>
         {
             if (ConfirmedSelectionFor(Root) is { } settings)
@@ -295,10 +302,11 @@ public sealed partial class GogArchiveInventoryViewModel
     private int ItchArchiveProducts => _itchPackages.Select(package => package.Key.Product).Distinct().Count();
     private int ItchLocalFindings => _itchConnected ? _itchPackages.Count(package => !package.Entry.Available) : 0;
 
-    private void RebuildGameArchiveRows()
+    private void RebuildGameArchiveRows(GameArchiveProductKey? desired = null, Guid? packageId = null)
     {
-        GameArchiveProductKey? selection = _itchArchiveStore == null && SelectedArchiveRow is { } gog
-            ? new(GameArchiveSource.Gog, gog.Product.Id) : SelectedGameArchiveRow?.Key;
+        GameArchiveProductKey? selection = desired ??
+            (_itchArchiveStore == null && SelectedGameArchiveRow?.Key.Source != GameArchiveSource.Local && SelectedArchiveRow is { } gog
+                ? new(GameArchiveSource.Gog, gog.Product.Id) : SelectedGameArchiveRow?.Key);
         var rows = new List<GameArchiveRow>();
         _matchingHistoricalGogProducts = 0;
         if (ShowArchiveTable)
@@ -342,6 +350,7 @@ public sealed partial class GogArchiveInventoryViewModel
             }
         }
 
+        AddLocalGameRows(rows);
         var ordered = rows.OrderBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.Key.Source).ThenBy(row => row.GroupId, StringComparer.Ordinal).ToArray();
         _changingGameArchiveRows = true;
@@ -349,6 +358,8 @@ public sealed partial class GogArchiveInventoryViewModel
         finally { _changingGameArchiveRows = false; }
         SelectedGameArchiveRow = ordered.FirstOrDefault(row => row.Key == selection) ??
             ordered.FirstOrDefault(row => !row.Context) ?? ordered.FirstOrDefault();
+        if (packageId != null && SelectedLocalPackages.FirstOrDefault(package => package.Key.Package == packageId) is { } moved)
+            SelectedLocalPackage = moved;
         OnPropertyChanged(nameof(GameArchiveEmpty));
         OnPropertyChanged(nameof(ArchiveFilterTotal));
 

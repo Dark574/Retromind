@@ -406,6 +406,16 @@ internal sealed partial class LocalArchiveStore
     {
         internal LocalArchiveManifest Manifest => manifest;
         internal LocalArchiveIndex Index => index;
+        internal LocalArchiveCatalog Catalog => new(manifest, index);
+
+        internal void Verify()
+        {
+            volume.Verify();
+            if (volume.Root.ReadEntry(MetadataDirectory, out _) != directory.Identity ||
+                directory.ObserveFile(MarkerName) != marker || directory.ObserveFile(ManifestName) != manifestStamp)
+                throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        }
+
 
         internal void Save(LocalArchiveManifest updated, Action beforePublish)
         {
@@ -422,10 +432,7 @@ internal sealed partial class LocalArchiveStore
                     file.Flush(flushToDisk: true);
                 }
                 beforePublish();
-                volume.Verify();
-                if (volume.Root.ReadEntry(MetadataDirectory, out _) != directory.Identity ||
-                    directory.ObserveFile(MarkerName) != marker || directory.ObserveFile(ManifestName) != manifestStamp)
-                    throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+                Verify();
                 directory.Replace(temporary, identity.Value, ManifestName, manifestStamp.Identity);
                 identity = null;
                 directory.Flush();

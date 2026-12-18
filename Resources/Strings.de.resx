@@ -5294,4 +5294,40 @@ Zielordner
   <data name="LocalArchive.DifferentPackage" xml:space="preserve"><value>Dieser Installer ist bereits mit anderen zugehörigen Dateien registriert. Die bestehende Zuordnung wurde beibehalten.</value></data>
   <data name="LocalArchive.UnknownProduct" xml:space="preserve"><value>Das ausgewählte Spiel ist nicht mehr verfügbar. Aktualisiere die Liste und wähle ein Spiel.</value></data>
   <data name="LocalArchive.InvalidDetails" xml:space="preserve"><value>Prüfe Spiel, Bezeichnung und Dateiauswahl. Ein Paket kann bis zu 256 Dateien enthalten.</value></data>
+  <data name="LocalArchive.ActiveInstallation" xml:space="preserve"><value>Dieses Paket wird noch von einem Installationsauftrag benötigt.</value></data>
+  <data name="LocalArchive.NewPrefixRequired" xml:space="preserve"><value>Wähle ein neues, unabhängiges Prefix-Verzeichnis.</value></data>
+  <data name="LocalArchive.QueueSaveFailed" xml:space="preserve"><value>Der Installationsauftrag konnte nicht gespeichert werden. Prüfe die Warteschlange und versuche es erneut.</value></data>
+  <data name="LocalArchive.InstallTargetChanged" xml:space="preserve"><value>Das Installationsziel oder die Startdatei wurde verändert.</value></data>
+  <data name="LocalArchive.NotRegistered" xml:space="preserve"><value>Keine lokalen Pakete registriert</value></data>
+  <data name="LocalArchive.NoPackages" xml:space="preserve"><value>Keine Pakete</value></data>
+  <data name="LocalArchive.Edit" xml:space="preserve"><value>Bearbeiten …</value></data>
+  <data name="LocalArchive.Save" xml:space="preserve"><value>Speichern</value></data>
+  <data name="LocalArchive.Install" xml:space="preserve"><value>Installieren …</value></data>
+  <data name="LocalArchive.Verify" xml:space="preserve"><value>Installer prüfen</value></data>
+  <data name="LocalArchive.CancelVerification" xml:space="preserve"><value>Prüfung abbrechen</value></data>
+  <data name="LocalArchive.Packages" xml:space="preserve"><value>Installationspakete</value></data>
+  <data name="LocalArchive.ArchiveSize" xml:space="preserve"><value>Archivgröße</value></data>
+  <data name="LocalArchive.Files" xml:space="preserve"><value>Paketdateien</value></data>
+  <data name="LocalArchive.Complete" xml:space="preserve"><value>Vollständig</value></data>
+  <data name="LocalArchive.Incomplete" xml:space="preserve"><value>Unvollständig</value></data>
+  <data name="LocalArchive.Confirmed" xml:space="preserve"><value>Registrierter Inhalt bestätigt</value></data>
+  <data name="LocalArchive.Missing" xml:space="preserve"><value>Datei fehlt</value></data>
+  <data name="LocalArchive.UnavailablePart" xml:space="preserve"><value>Zugriff nicht möglich</value></data>
+  <data name="LocalArchive.Changed" xml:space="preserve"><value>Datei verändert</value></data>
+  <data name="LocalArchive.Stale" xml:space="preserve"><value>Prüfergebnis veraltet</value></data>
+  <data name="LocalArchive.Pending" xml:space="preserve"><value>Prüfung ausstehend</value></data>
+  <data name="LocalArchive.EntryFile" xml:space="preserve"><value>Einstiegdatei</value></data>
+  <data name="LocalArchive.CompanionFile" xml:space="preserve"><value>Begleitdatei</value></data>
+  <data name="LocalArchive.CheckFindings" xml:space="preserve"><value>Der Inhalt mindestens einer Datei konnte nicht bestätigt werden.</value></data>
+  <data name="LocalArchive.QueueKind" xml:space="preserve"><value>Lokale Archivinstallation</value></data>
+  <data name="LocalArchive.QueueChecking" xml:space="preserve"><value>Lokaler Installer wird geprüft</value></data>
+  <data name="LocalArchive.QueueContinue" xml:space="preserve"><value>Lokal fortsetzen</value></data>
+  <data name="LocalArchive.QueueEnd" xml:space="preserve"><value>Auftrag beenden</value></data>
+  <data name="LocalArchive.QueueEndConfirm" xml:space="preserve"><value>Auftrag beenden? Der Installer hat möglicherweise bereits Dateien am Ziel verändert.</value></data>
+  <data name="LocalArchive.QueueSave" xml:space="preserve"><value>Bibliothekseintrag speichern</value></data>
+  <data name="LocalArchive.QueueSource" xml:space="preserve"><value>Die gewählte Quelle fehlt, wurde verändert oder gehört zu einem anderen Archiv.</value></data>
+  <data name="LocalArchive.QueueChooseStart" xml:space="preserve"><value>Der Installer ist fertig. Wähle eine Startdatei, um die Registrierung abzuschließen.</value></data>
+  <data name="LocalArchive.QueueSavePending" xml:space="preserve"><value>Der Installer ist fertig. Der Bibliothekseintrag muss noch gespeichert werden.</value></data>
+  <data name="LocalArchive.QueueUncertain" xml:space="preserve"><value>Der Ausgang des Installers ist unklar. Prüfe das Ziel vor einer weiteren Installation.</value></data>
+  <data name="LocalArchive.QueueTarget" xml:space="preserve"><value>Runner, Prefix, Bibliothekseintrag oder Installationsziel ist nicht verfügbar oder wurde verändert.</value></data>
 </root>
