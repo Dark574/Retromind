@@ -123,6 +123,8 @@ public partial class MainWindowViewModel
     {
         var job = execution.Job;
         var plan = job.LocalArchive!;
+        if (plan.Additional)
+            return await ExecuteAdditionalSoftwareAsync(execution, ct);
         if (!CanStartLocalInstallation())
             return new(DownloadState.WaitingForGame, DownloadReason.GameActive, PayloadReady: true);
         if (CurrentWindow is not { } owner ||
@@ -170,7 +172,7 @@ public partial class MainWindowViewModel
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, ct);
                     var token = linked.Token;
                     var progress = new OfflineProgress(execution);
-                    using var sources = await store.OpenInstallerAsync(plan.Source, progress, token);
+                    using var sources = await store.OpenInstallerAsync(plan.Source!, progress, token);
                     var working = Path.GetDirectoryName(sources.Source.Path);
                     if (plan.WorkingDirectory != null && !StoreInstallPathHelper.TryResolveStoredPath(plan.WorkingDirectory, out working))
                         throw ArchiveInstallConflict();
@@ -253,8 +255,8 @@ public partial class MainWindowViewModel
                 var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal)
                 {
                     [CustomFieldKeyHelper.LocalInstallDirectory] = plan.Target,
-                    [CustomFieldKeyHelper.LocalArchiveProduct] = LocalArchiveInstallPlan.ProductKey(plan.Source.Key.Product),
-                    [CustomFieldKeyHelper.LocalArchivePackage] = plan.Source.Key.Package.ToString("N"),
+                    [CustomFieldKeyHelper.LocalArchiveProduct] = LocalArchiveInstallPlan.ProductKey(plan.Source!.Key.Product),
+                    [CustomFieldKeyHelper.LocalArchivePackage] = plan.Source!.Key.Package.ToString("N"),
                     [CustomFieldKeyHelper.LocalArchiveInstallReceipt] = string.Join(':', receipt.Token, receipt.Revision, job.Platform)
                 };
                 if (plan.InstalledVersion == null)
@@ -292,8 +294,8 @@ public partial class MainWindowViewModel
             }
 
             bool AlreadyApplied() => StoreInstallationReceipt.ReadLocalArchive(item) is { Store: DownloadStore.Local } proof &&
-                proof.Receipt == receipt && proof.ArchiveGeneration == plan.Source.Key.Package.ToString("N") &&
-                proof.StoreGameId == plan.Source.Key.Product.ToString("N") && proof.Platform == job.Platform;
+                proof.Receipt == receipt && proof.ArchiveGeneration == plan.Source!.Key.Package.ToString("N") &&
+                proof.StoreGameId == plan.Source!.Key.Product.ToString("N") && proof.Platform == job.Platform;
 
             async Task<bool> TargetBoundAsync()
             {
@@ -306,7 +308,7 @@ public partial class MainWindowViewModel
                         StoreMutationSafety.Contains(target, root)) ||
                     await _gogWorkflow.IsArchiveInstallTargetSharedAsync(target, item))
                     return false;
-                if (plan.Existing && (!IsOfflineArchiveTarget(item, plan.Source.Key.Product, platform) ||
+                if (plan.Existing && (!IsOfflineArchiveTarget(item, plan.Source!.Key.Product, platform) ||
                     !AlreadyApplied() && OfflineItemBinding(item) != plan.ExistingBinding ||
                     !FileSystemPathIdentity.Equals(ExistingLocalInstallDirectory(item, item.GetPrimaryLaunchPath()), target)))
                     return false;

@@ -612,6 +612,8 @@
                                 <WrapPanel ItemSpacing="6" LineSpacing="5">
                                     <Button Content="{x:Static p:LocalArchiveStrings.Install}" Command="{Binding InstallLocalPackage}"
                                             IsVisible="{Binding ShowLocalInstall}" Classes="accent" />
+                                    <Button Content="{Binding LocalAdditionalLabel}" Command="{Binding InstallLocalAdditional}"
+                                            IsVisible="{Binding ShowLocalAdditional}" Classes="accent" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.Edit}" Command="{Binding EditLocalPackage}" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.Verify}" Command="{Binding VerifyLocalPackage}" />
                                     <Button Content="{x:Static p:LocalArchiveStrings.OpenFolder}" Command="{Binding OpenLocalPackageFolder}" />

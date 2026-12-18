@@ -73,6 +73,24 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     public string? SourceFolder { get; private set; }
     internal LocalInstallerSource? InstallerSource { get; private set; }
     public bool IsAdditional { get; }
+    public bool IsGeneralAdditional { get; private set; }
+    public string AdditionalGameLabel => Get("AdditionalGame", "Game");
+    public bool ShowLegacyAdditionalPrefix => IsAdditional && !IsGeneralAdditional;
+    public bool ShowAdditionalPrefixDetails => IsGeneralAdditional && ShowsWindows;
+    public bool CanMakeWorkingCopy { get; private set; }
+    [ObservableProperty] private bool _makeWorkingCopy;
+    public string WorkingCopyLabel { get; private set; } = "";
+    public string WorkingCopyHint => Get("AdditionalCopyHint",
+        "Use a working copy for installers that write beside their files. Direct execution can write to the archive.");
+    internal void ConfigureAdditionalSource(LocalInstallerSource source, string info, long? archiveBytes)
+    {
+        IsGeneralAdditional = true;
+        CanMakeWorkingCopy = archiveBytes != null;
+        WorkingCopyLabel = archiveBytes is { } bytes
+            ? string.Format(Get("AdditionalCopy", "Create a temporary working copy ({0})"), StoreDiskSpaceHelper.FormatByteSize(bytes)) : "";
+        SetArchiveSource(source, Title, info);
+        RefreshPreview();
+    }
     public bool IsNew => !IsAdditional;
     public bool HasSource => SourceFile.Length != 0;
     public bool ShowsUse => IsNew && InstallerSource != null && CanChooseSource;
@@ -268,7 +286,9 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
         try
         {
             WindowsTarget = ShowsWindows && Runner != null && Path.IsPathFullyQualified(Destination)
-                ? _installer.PreviewWindowsTarget(Runner, Prefix, Destination.Trim(), _existingEnvironment) ?? "" : "";
+                ? (IsGeneralAdditional
+                    ? _installer.PreviewAdditionalWindowsTarget(Runner, Prefix, Destination.Trim(), _existingEnvironment)
+                    : _installer.PreviewWindowsTarget(Runner, Prefix, Destination.Trim(), _existingEnvironment)) ?? "" : "";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -292,5 +312,7 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     public string ArgumentsLabel => Get("Arguments", "Installer arguments");
     public string WorkingDirectoryLabel => Get("WorkingDirectory", "Installer working directory");
     public string PlatformLabel => Get("Platform", "Installer platform");
-    public string InstallerHint => Get("InstallerHint", "Choose this destination in the installer. If you use another folder, select the installed start file afterwards.");
+    public string InstallerHint => IsGeneralAdditional
+        ? Get("AdditionalTargetHint", "Choose this existing game directory in the installer. The game's launch settings are kept.")
+        : Get("InstallerHint", "Choose this destination in the installer. If you use another folder, select the installed start file afterwards.");
 }

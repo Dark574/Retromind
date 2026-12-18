@@ -25,6 +25,11 @@ internal sealed partial class DesktopDownloadWorkflow
     internal Func<Window, GogArchiveLocalInstaller, Task>? InstallArchivedGame { get; set; }
     internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteLocalArchiveInstall { get; set; }
     internal Func<Window, LocalArchiveStore, LocalArchivePackageKey, Task>? InstallOfflinePackage { get; set; }
+    internal Func<Window, LocalArchiveStore, LocalArchivePackageKey, Task>? InstallOfflineAdditional { get; set; }
+    internal bool IsLocalAdditionalReserved(string item) => manager.IsLocalAdditionalReserved(item);
+    internal bool IsPlaying(string item) => manager.IsPlaying(item);
+    internal bool CompleteLocalAdditional(Guid id, DownloadReason reason, int? exitCode = null) =>
+        manager.CompleteLocalAdditional(id, reason, exitCode);
     internal Func<DownloadExecution, CancellationToken, Task<DownloadOutcome>>? ExecuteOfflinePackage { get; set; }
 
     internal bool EnqueueOfflinePackage(Guid id, string item, string platform, LocalArchiveInstallPlan plan) =>
@@ -116,7 +121,8 @@ internal sealed partial class DesktopDownloadWorkflow
             (await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
                 edit, catalog, manager.IsLocalArchivePackageInUse)).SavedEdit,
             InstallOfflinePackage is { } offline ? (store, key) => offline(dialog, store, key) : null,
-            message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false));
+            message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
+            InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);
         ApplyLocalCheck(model, showLocalCheck);
         model.SetKnownArchiveUpdates(_knownArchiveUpdates);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
@@ -156,7 +162,7 @@ internal sealed partial class DesktopDownloadWorkflow
         {
             if (closingAfterImport) return;
             if (waitingForImport || dialog.IsVisible && (model.CanCancelApprovals || model.InstallSelectedArchive.IsRunning ||
-                model.InstallLocalPackage?.IsRunning == true || model.EditLocalPackage?.IsRunning == true))
+                model.InstallLocalPackage?.IsRunning == true || model.InstallLocalAdditional?.IsRunning == true || model.EditLocalPackage?.IsRunning == true))
             {
                 closing.Cancel = true;
                 return;

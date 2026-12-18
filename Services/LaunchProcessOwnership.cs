@@ -18,7 +18,17 @@ internal sealed class LaunchProcessOwnership
     private static readonly TimeSpan ExitObservation = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan DiscoveryInterval = TimeSpan.FromSeconds(2);
-    private readonly string _token = Guid.NewGuid().ToString("N");
+    private readonly string _token;
+
+    internal LaunchProcessOwnership(Guid? operation = null) => _token = (operation ?? Guid.NewGuid()).ToString("N");
+
+    internal static bool HasRunningSession(Guid operation)
+    {
+        var ownership = new LaunchProcessOwnership(operation);
+        ownership._marker = Encoding.ASCII.GetBytes($"{Variable}={ownership._token}");
+        ownership._marked = true;
+        return ownership.GetOwnedProcesses().Count != 0;
+    }
     private byte[]? _marker;
     private bool _marked;
     private ProcessIdentity? _root;

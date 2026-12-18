@@ -15,7 +15,11 @@
                     <Button Content="{Binding SelectFilesLabel}" Click="ChooseFiles" />
                     <Button Content="{Binding SelectFolderLabel}" Click="ChooseFolder" IsVisible="{Binding IsNew}" />
                 </WrapPanel>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding IsGeneralAdditional}">
+                    <TextBlock Text="{Binding AdditionalGameLabel}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding !IsGeneralAdditional}">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{x:Static p:Strings.Common_Title}" />
                         <TextBox Text="{Binding Title}" IsReadOnly="{Binding IsAdditional}" />
@@ -53,13 +57,19 @@
                 <StackPanel IsVisible="{Binding ShowsWindows}" Spacing="4">
                     <TextBlock Text="{Binding RunnerLabel}" />
                     <ComboBox ItemsSource="{Binding Runners}" SelectedItem="{Binding Runner}"
-                              IsEnabled="{Binding IsNew}" HorizontalAlignment="Stretch" />
-                    <StackPanel IsVisible="{Binding IsAdditional}" Spacing="4">
+                              IsEnabled="{Binding IsNew}" IsVisible="{Binding !IsGeneralAdditional}" HorizontalAlignment="Stretch" />
+                    <TextBox Text="{Binding Runner.Name}" IsReadOnly="True" IsVisible="{Binding IsGeneralAdditional}"
+                             ToolTip.Tip="{Binding Runner.Name}" />
+                    <StackPanel IsVisible="{Binding ShowLegacyAdditionalPrefix}" Spacing="4">
                         <TextBlock Text="{Binding PrefixLabel}" />
                         <TextBox Text="{Binding PrefixDisplay}" IsReadOnly="True" />
                     </StackPanel>
                 </StackPanel>
                 <TextBlock Text="{Binding InstallerHint}" IsVisible="{Binding IsInstalling}" TextWrapping="Wrap" Opacity="0.8" />
+                <StackPanel IsVisible="{Binding CanMakeWorkingCopy}" Spacing="4">
+                    <CheckBox Content="{Binding WorkingCopyLabel}" IsChecked="{Binding MakeWorkingCopy}" />
+                    <TextBlock Text="{Binding WorkingCopyHint}" TextWrapping="Wrap" Opacity="0.8" />
+                </StackPanel>
                 <Panel IsVisible="{Binding ArchiveDlcs, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
                     <StackPanel DataContext="{Binding ArchiveDlcs}" Spacing="6">
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" />
@@ -91,6 +101,10 @@
                 </Panel>
                 <Expander Header="{Binding AdvancedLabel}" IsVisible="{Binding IsInstalling}" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="6">
+                        <StackPanel IsVisible="{Binding ShowAdditionalPrefixDetails}" Spacing="4">
+                            <TextBlock Text="{Binding PrefixLabel}" />
+                            <TextBox Text="{Binding PrefixDisplay}" IsReadOnly="True" ToolTip.Tip="{Binding PrefixDisplay}" />
+                        </StackPanel>
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsNew}">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{Binding PlatformLabel}" />
@@ -106,8 +120,8 @@
                         </Grid>
                         <TextBlock Text="{Binding ArgumentsLabel}" />
                         <TextBox Text="{Binding Arguments}" />
-                        <TextBlock Text="{Binding WorkingDirectoryLabel}" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding WorkingDirectoryLabel}" IsVisible="{Binding !IsGeneralAdditional}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !IsGeneralAdditional}">
                             <TextBox Text="{Binding WorkingDirectory}" />
                             <Button Grid.Column="1" Content="{Binding ChooseLabel}" Click="ChooseWorkingDirectory" />
                         </Grid>

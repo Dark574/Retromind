@@ -17,7 +17,7 @@ internal sealed partial class DesktopGogWorkflow
 
     internal bool CanReinstallGogMedia(MediaItem? item)
     {
-        if (IsLaunchInProgress || item == null)
+        if (IsLaunchInProgress || item == null || IsAdditionalInstallerReserved(item))
             return false;
 
         return GogMediaItemStateHelper.IsInstalled(item) &&
@@ -26,7 +26,7 @@ internal sealed partial class DesktopGogWorkflow
 
     internal bool CanUpdateGogMedia(MediaItem? item)
     {
-        if (IsLaunchInProgress || item == null)
+        if (IsLaunchInProgress || item == null || IsAdditionalInstallerReserved(item))
             return false;
 
         return ShouldOfferGogUpdateForItem(item);
@@ -34,7 +34,7 @@ internal sealed partial class DesktopGogWorkflow
 
     internal bool CanUninstallGogMedia(MediaItem? item)
     {
-        if (IsLaunchInProgress || item == null)
+        if (IsLaunchInProgress || item == null || IsAdditionalInstallerReserved(item))
             return false;
 
         return GogMediaItemStateHelper.CanUninstall(item);
@@ -91,7 +91,7 @@ internal sealed partial class DesktopGogWorkflow
         Window owner,
         bool requireAvailableUpdate)
     {
-        if (IsLaunchInProgress ||
+        if (IsLaunchInProgress || IsAdditionalInstallerReserved(item) ||
             GogMediaItemStateHelper.TryGetGameId(item) == null ||
             (requireAvailableUpdate && !GogMediaItemStateHelper.HasUpdateAvailable(item)))
         {

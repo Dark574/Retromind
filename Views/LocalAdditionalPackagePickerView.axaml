@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        x:Class="Retromind.Views.LocalAdditionalPackagePickerView"
+        x:DataType="vm:LocalAdditionalPackagePickerViewModel"
+        Title="{Binding Title}" Width="780" Height="550" MinWidth="490" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="16">
+        <StackPanel Spacing="8">
+            <TextBox Text="{Binding Search}" PlaceholderText="{Binding SearchLabel}" AutomationProperties.Name="{Binding SearchLabel}" />
+            <CheckBox Content="{Binding AllLabel}" IsChecked="{Binding AllPackages}" />
+        </StackPanel>
+        <Grid Grid.Row="1">
+            <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+                </ListBox.Styles>
+                <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LocalAdditionalPackagePickerViewModel+Row">
+                        <Grid ColumnDefinitions="2*,1.2*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="2,4">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Type}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{Binding Version}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Version}" />
+                            <TextBlock Grid.Row="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" Opacity="0.8" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Platform}" Opacity="0.8" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" Opacity="0.8" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="{Binding EmptyLabel}" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+        <StackPanel Grid.Row="2" Spacing="8">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Content="{Binding CancelLabel}" IsCancel="True" Click="Cancel" />
+                <Button Content="{Binding InstallLabel}" IsEnabled="{Binding Ready}" IsDefault="True" Click="Accept" Classes="accent" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

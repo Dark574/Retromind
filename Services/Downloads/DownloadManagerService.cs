@@ -721,6 +721,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
         {
             if (!_loaded || _stopping || _persistenceFailed || store == DownloadStore.Itch && _exclusiveInstallAccess ||
+                IsLocalAdditionalReserved(itemId) ||
                 automatic && (_settings.AutomaticUpdates == AutomaticUpdateMode.Disabled || _automaticUpdateExclusions.Contains(itemId)))
                 return false;
 
@@ -1320,7 +1321,8 @@ public sealed partial class DownloadManagerService
             if (!IsWaiting(job.State) || _queuePaused && !CanRunDuringQueuePause(job) ||
                 job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.Disabled)
                 continue;
-            if (job.Itch?.Replacement != null && job.State == DownloadState.WaitingForGame && IsPlayingLocked(job.ItemId))
+            if ((job.Itch?.Replacement != null || job.LocalArchive?.Additional == true) &&
+                job.State == DownloadState.WaitingForGame && IsPlayingLocked(job.ItemId))
                 continue;
             var retry = job.RetryAt ?? _blockedUntil.GetValueOrDefault(job.Id);
             if (retry > now)
@@ -1440,8 +1442,12 @@ public sealed partial class DownloadManagerService
 
             if (finished.LocalArchive is { Phase: LocalArchiveInstallPhase.Started } local)
                 finished = RestoreRepair(finished with { LocalArchive = local with { Phase = LocalArchiveInstallPhase.Uncertain },
-                    Reason = DownloadReason.LocalInstallationUncertain });
-            if (finished.LocalArchive is { } localPlan && !installationDeferred &&
+                    Reason = local.Additional && finished.Reason == DownloadReason.LocalSourceChanged
+                        ? finished.Reason : DownloadReason.LocalInstallationUncertain });
+            if (finished.LocalArchive is { Additional: true, Phase: LocalArchiveInstallPhase.Applied })
+                finished = finished with { State = DownloadState.Completed, InstallRequested = false, OverrideWindow = false,
+                    Reason = current.Reason };
+            else if (finished.LocalArchive is { } localPlan && !installationDeferred &&
                 finished.State is DownloadState.RepairRequired or DownloadState.Failed or DownloadState.InstallationPending or DownloadState.Completed)
             {
                 var reason = localPlan.Phase == LocalArchiveInstallPhase.SavePending && finished.Reason != DownloadReason.LocalTargetChanged
@@ -1590,12 +1596,13 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
-            if (GameplayPauseApplies || active.StopForGameplay || job.Itch?.Replacement != null && IsPlayingLocked(job.ItemId))
+            if (GameplayPauseApplies || active.StopForGameplay || (job.Itch?.Replacement != null || job.LocalArchive?.Additional == true) && IsPlayingLocked(job.ItemId))
             {
                 active.InstallationDeferredForGameplay = true;
                 return false;
             }
-            if (_exclusiveInstallAccess || _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
+            if (_exclusiveInstallAccess || job.LocalArchive?.Additional != true && IsLocalAdditionalReserved(job.ItemId) ||
+                _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
                 _jobs.Find(current => current.Id == active.Id)?.GogPlan is { StopAfterCurrent: true } && job.GogPlan?.Decision != GogInstallDecision.Save ||
                 active.InstalledVersion is { } installed && CanReconcileInstallation(job, installed.Version) ||

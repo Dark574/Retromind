@@ -85,14 +85,20 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                   (selected.Job.State != DownloadState.RepairRequired ||
                       selected.Job.GogPlan is not ({ IsCheckpointed: true, HasStarted: true } or { IsStandaloneDlc: true })) &&
                   selected.Job.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.RepairRequired);
-        ContinueLocal = new RelayCommand(() =>
+        ContinueLocal = new AsyncRelayCommand(async () =>
         {
-            if (Selected is { } entry) _manager.ContinueLocalArchive(entry.Job.Id, end: false);
+            if (Selected is not { } entry) return;
+            if (entry.Job.LocalArchive is { Additional: true, Phase: LocalArchiveInstallPhase.Failed } &&
+                !await (confirmGogRecovery ?? confirm)(LocalArchiveStrings.Get("QueueAdditionalRetryConfirm")))
+                return;
+            if (!_manager.ContinueLocalArchive(entry.Job.Id, end: false))
+                LocalDecisionError = LocalArchiveStrings.Get("QueueAdditionalBusy");
         }, () => ShowLocalContinue && !_manager.IsPausedForGameplay);
         EndLocal = new AsyncRelayCommand(async () =>
         {
             if (Selected is { } entry && await (confirmGogRecovery ?? confirm)(LocalArchiveStrings.Get("QueueEndConfirm")))
-                _manager.ContinueLocalArchive(entry.Job.Id, end: true);
+                if (!_manager.ContinueLocalArchive(entry.Job.Id, end: true))
+                    LocalDecisionError = LocalArchiveStrings.Get("QueueAdditionalBusy");
         }, () => ShowLocalEnd);
         InitializeGogRecoveryCommands(confirmGogRecovery ?? confirm);
         _manager.Changed += OnQueueChanged;
@@ -143,6 +149,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             if (SetProperty(ref _selected, value))
             {
+                LocalDecisionError = null;
                 RefreshCommands();
                 if (value is { Job.CanRetryGogArchive: true })
                     _ = ReadArchivePresenceAsync(value);
@@ -162,9 +169,12 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
     public string LocalContinueLabel => LocalArchiveStrings.Get(Selected?.Job.LocalArchive?.Phase switch
     {
         LocalArchiveInstallPhase.SavePending => "QueueSave",
+        LocalArchiveInstallPhase.Failed => "QueueAdditionalRetry",
         _ => "QueueContinue"
     });
-    public IRelayCommand ContinueLocal { get; }
+    private string? _localDecisionError;
+    public string? LocalDecisionError { get => _localDecisionError; private set => SetProperty(ref _localDecisionError, value); }
+    public IAsyncRelayCommand ContinueLocal { get; }
     public IAsyncRelayCommand EndLocal { get; }
     public IRelayCommand Start { get; }
     public IRelayCommand Pause { get; }
@@ -395,7 +405,9 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         internal DownloadJob Job { get; private set; }
         public string Title { get; }
         public string Store => Job.Store switch { DownloadStore.Gog => "GOG", DownloadStore.Itch => "itch.io", DownloadStore.Local => GameArchiveStrings.Get("Local", "Local"), _ => "Epic Games" };
-        public string Kind => Job.LocalArchive != null ? LocalArchiveStrings.Get("QueueKind") : Job.GogPlan?.IsStandaloneDlc == true ? T("Downloads.Gog.ArchiveDlcInstall", "Local add-on installation")
+        public string Kind => Job.LocalArchive is { Additional: true } additional ?
+            LocalArchiveStrings.Get("QueueAdditionalKind") + " · " + additional.ComponentName
+            : Job.LocalArchive != null ? LocalArchiveStrings.Get("QueueKind") : Job.GogPlan?.IsStandaloneDlc == true ? T("Downloads.Gog.ArchiveDlcInstall", "Local add-on installation")
             : Job.GogPlan?.Local != null ? T("Downloads.Gog.ArchiveInstall", "Local archive installation")
             : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
@@ -445,6 +457,14 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             get
             {
+                if (Job.LocalArchive is { Additional: true } additional)
+                {
+                    if (additional.Phase == LocalArchiveInstallPhase.Failed)
+                        return string.Format(LocalArchiveStrings.Get("QueueAdditionalFailed"), additional.ExitCode?.ToString() ?? "–");
+                    if (additional.Phase == LocalArchiveInstallPhase.Applied)
+                        return LocalArchiveStrings.Get(Job.Reason == DownloadReason.LocalAdditionalStartMissing
+                            ? "QueueAdditionalStartMissing" : "QueueAdditionalFinished");
+                }
                 if (Job.LocalArchive != null && Job.Reason switch
                 {
                     DownloadReason.LocalSourceUnavailable or DownloadReason.LocalSourceChanged => "QueueSource",

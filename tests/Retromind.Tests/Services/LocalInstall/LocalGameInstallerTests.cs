@@ -319,7 +319,7 @@ public sealed class LocalGameInstallerTests
         return path;
     }
 
-    private static string CreateUmuProton(TemporaryDirectory root)
+    internal static string CreateUmuProton(TemporaryDirectory root)
     {
         root.CreateFile("Proton/toolmanifest.vdf", """
             "manifest"

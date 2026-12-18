@@ -15,6 +15,7 @@ internal enum LocalInstallPlatform { Linux, Windows }
 internal abstract class LocalInstallerLease : IDisposable
 {
     internal abstract string Root { get; }
+    internal virtual string? ArchiveRoot => Root;
     internal abstract void Verify();
     public abstract void Dispose();
 }

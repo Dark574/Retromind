@@ -23,7 +23,7 @@ internal sealed partial class DesktopGogWorkflow
         item.GogDlcInstallations?.Where(state => !string.IsNullOrWhiteSpace(state.ProductId)).ToArray() ?? [];
 
     internal bool CanManageGogDlcs(MediaItem? item) =>
-        !IsLaunchInProgress && GogMediaItemStateHelper.IsInstalled(item);
+        !IsLaunchInProgress && !IsAdditionalInstallerReserved(item) && GogMediaItemStateHelper.IsInstalled(item);
 
     internal async Task ShowGogDlcManagerAsync(MediaItem? item)
     {

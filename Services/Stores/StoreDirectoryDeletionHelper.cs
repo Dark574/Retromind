@@ -131,6 +131,46 @@ internal static class StoreDirectoryDeletionHelper
             throw new IOException($"The directory overlaps a mounted filesystem: '{mountedPath}'.");
     }
 
+    // Compare filesystem-relative paths as well as configured mount paths. This
+    // recognizes a bind-mounted alias of an already protected archive subtree.
+    internal static bool IsWithinMountedLocation(string root, string path)
+    {
+        if (StoreMutationSafety.Contains(root, path))
+            return true;
+        var rootEntry = LinuxFileSystemHelper.ReadEntryIdentity(root);
+        var pathEntry = LinuxFileSystemHelper.ReadEntryIdentity(path);
+        if (rootEntry == null || pathEntry == null ||
+            rootEntry.Value.DeviceMajor != pathEntry.Value.DeviceMajor ||
+            rootEntry.Value.DeviceMinor != pathEntry.Value.DeviceMinor)
+            return false;
+        var mounts = File.ReadAllLines("/proc/self/mountinfo");
+        var rootLocation = Location(root, rootEntry.Value.MountId);
+        var pathLocation = Location(path, pathEntry.Value.MountId);
+        return StoreMutationSafety.Contains(rootLocation, pathLocation);
+
+        string Location(string absolute, ulong id)
+        {
+            foreach (var line in mounts)
+            {
+                var fields = line.Split(' ');
+                if (fields.Length < 7)
+                    throw new IOException("Could not read the filesystem mount table.");
+                if (!ulong.TryParse(fields[0], out var mountId) || mountId != id)
+                    continue;
+                var point = DecodeMountPath(fields[4]);
+                if (!StoreMutationSafety.Contains(point, absolute))
+                    throw new IOException("The filesystem mount changed.");
+                return Path.GetFullPath(Path.Combine(DecodeMountPath(fields[3]), Path.GetRelativePath(point, absolute)));
+            }
+            throw new IOException("The filesystem mount changed.");
+        }
+    }
+
+    private static string DecodeMountPath(string path) => path.Replace("\\040", " ", StringComparison.Ordinal)
+        .Replace("\\011", "\t", StringComparison.Ordinal)
+        .Replace("\\012", "\n", StringComparison.Ordinal)
+        .Replace("\\134", "\\", StringComparison.Ordinal);
+
     internal static string? FindMountedEntry(string root, bool includeRoot, System.Collections.Generic.IEnumerable<string> mountInfo)
     {
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
@@ -140,10 +180,7 @@ internal static class StoreDirectoryDeletionHelper
             var fields = line.Split(' ');
             if (fields.Length < 7)
                 throw new IOException("Could not read the filesystem mount table.");
-            var mountPath = fields[4].Replace("\\040", " ", StringComparison.Ordinal)
-                .Replace("\\011", "\t", StringComparison.Ordinal)
-                .Replace("\\012", "\n", StringComparison.Ordinal)
-                .Replace("\\134", "\\", StringComparison.Ordinal);
+            var mountPath = DecodeMountPath(fields[4]);
             var matchesRoot = FileSystemPathIdentity.Equals(mountPath, root);
             if (matchesRoot ? includeRoot : mountPath.StartsWith(prefix, FileSystemPathIdentity.Comparison))
                 return mountPath;

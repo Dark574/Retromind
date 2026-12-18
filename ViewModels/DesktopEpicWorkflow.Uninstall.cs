@@ -18,7 +18,7 @@ namespace Retromind.ViewModels;
 internal sealed partial class DesktopEpicWorkflow
 {
     internal bool CanUninstallEpicMedia(MediaItem? item) =>
-        !IsLaunchInProgress && EpicMediaItemStateHelper.CanUninstall(item);
+        !IsLaunchInProgress && !IsAdditionalInstallerReserved(item) && EpicMediaItemStateHelper.CanUninstall(item);
 
     internal async Task UninstallEpicMediaAsync(MediaItem? item)
     {

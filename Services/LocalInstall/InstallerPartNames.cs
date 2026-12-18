@@ -21,6 +21,23 @@ internal static class InstallerPartNames
         return stem;
     }
 
+    internal static (string Name, bool Suggested)[] MatchCompanions(string entryPoint, IEnumerable<string> names)
+    {
+        var stem = Path.GetFileNameWithoutExtension(entryPoint);
+        var entries = names.Where(path => path != entryPoint && Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.Ordinal);
+        var candidates = names.Where(IsBin).Select(part =>
+        {
+            var exact = Path.GetFileNameWithoutExtension(part);
+            var numbered = PartStem(part);
+            return (Name: part, Matches: exact == stem || numbered == stem,
+                Suggested: !(stem != exact && entries.Contains(exact) || stem != numbered && entries.Contains(numbered)));
+        }).Where(part => part.Matches).ToArray();
+        return candidates.GroupBy(part => PartNumber(entryPoint, part.Name)).SelectMany(group =>
+            group.Select(part => (part.Name, part.Suggested && (group.Key == null || group.Count() == 1))))
+            .OrderBy(part => part.Name, StringComparer.Ordinal).ToArray();
+    }
+
     internal static string? FirstMissingNumber(string entryPoint, IEnumerable<string> parts)
     {
         var stem = Path.GetFileNameWithoutExtension(entryPoint);

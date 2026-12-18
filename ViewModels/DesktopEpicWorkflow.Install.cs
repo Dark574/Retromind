@@ -107,7 +107,7 @@ internal sealed partial class DesktopEpicWorkflow
 
     internal async Task<bool> RunEpicInstallFromEditorAsync(MediaItem item, Window owner)
     {
-        if (IsLaunchInProgress || !EpicMediaItemStateHelper.CanInstallWithRetromind(item))
+        if (IsLaunchInProgress || IsAdditionalInstallerReserved(item) || !EpicMediaItemStateHelper.CanInstallWithRetromind(item))
             return false;
 
         IsLaunchInProgress = true;

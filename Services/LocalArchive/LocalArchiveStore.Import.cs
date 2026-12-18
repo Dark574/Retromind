@@ -196,30 +196,16 @@ internal sealed partial class LocalArchiveStore
         var names = directory.EnumerateNames().Take(inspectionLimit + 1).ToArray();
         ct.ThrowIfCancellationRequested();
         var location = Path.GetDirectoryName(entry.Path);
-        var stem = Path.GetFileNameWithoutExtension(name);
-        var otherEntries = names.Where(path => path != name && Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-            .Select(path => Path.GetFileNameWithoutExtension(path)).ToHashSet(StringComparer.Ordinal);
-        var candidates = new List<LocalArchivePartCandidate>();
-        foreach (var part in names)
+        var matches = InstallerPartNames.MatchCompanions(name, names);
+        if (matches.Length >= MaxPackageFiles)
+            throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails, entry.Path);
+        var candidates = matches.Select(part =>
         {
             ct.ThrowIfCancellationRequested();
-            if (!InstallerPartNames.IsBin(part))
-                continue;
-            var exact = Path.GetFileNameWithoutExtension(part);
-            var numbered = InstallerPartNames.PartStem(part);
-            if (stem != exact && stem != numbered)
-                continue;
-            if (candidates.Count >= MaxPackageFiles - 1)
-                throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails, entry.Path);
-            var path = location == null || location.Length == 0 ? part : location + "/" + part;
-            var ambiguous = stem != exact && otherEntries.Contains(exact) || stem != numbered && otherEntries.Contains(numbered);
-            candidates.Add(new(Observe(volume, path), !ambiguous));
-        }
-        var numbers = candidates.ToLookup(part => InstallerPartNames.PartNumber(name, Path.GetFileName(part.File.Path)));
-        var ordered = numbers.SelectMany(group => group.Key != null && group.Count() > 1
-                ? group.Select(part => part with { Suggested = false }) : group)
-            .OrderBy(part => part.File.Path, StringComparer.Ordinal).ToArray();
-        return (ordered, names.Length > inspectionLimit);
+            var path = string.IsNullOrEmpty(location) ? part.Name : location + "/" + part.Name;
+            return new LocalArchivePartCandidate(Observe(volume, path), part.Suggested);
+        }).ToArray();
+        return (candidates, names.Length > inspectionLimit);
     }
 
     private static LocalArchiveSelectionFile Observe(Volume volume, string path)

@@ -525,12 +525,14 @@ public partial class MainWindowViewModel : ViewModelBase
             GetLibraryVersion: () => _libraryTracker.DirtyVersion,
             GetSettingsVersion: () => _persistence.SettingsVersion,
             SaveStoreMetadataAsync: _persistence.SaveLibraryAsync,
-            SaveSettingsOnly: SaveSettingsOnly);
+            SaveSettingsOnly: SaveSettingsOnly,
+            IsAdditionalInstallerReserved: item => _downloads?.IsLocalAdditionalReserved(item.Id) == true);
         _itchWorkflow = storeWorkflowFactory.CreateItch(storeWorkspace);
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace, _itchWorkflow);
         _downloads.InstallArchivedGame = InstallArchivedGameAsync;
         _downloads.ExecuteLocalArchiveInstall = ExecuteLocalArchiveInstallAsync;
         _downloads.InstallOfflinePackage = InstallOfflinePackageAsync;
+        _downloads.InstallOfflineAdditional = InstallOfflineAdditionalAsync;
         _downloads.ExecuteOfflinePackage = ExecuteOfflinePackageAsync;
         _libraryTracker.LibraryPublished += _downloads.OnLibraryPublished;
         _downloads.QueueChanged += OnDownloadQueueChanged;

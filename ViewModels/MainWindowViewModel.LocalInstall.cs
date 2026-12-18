@@ -194,7 +194,7 @@ public partial class MainWindowViewModel
     }
 
     private Task InstallAdditionalSoftwareAsync(MediaItem? item) =>
-        CurrentWindow is { } owner ? InstallAdditionalSoftwareAsync(owner, item) : Task.CompletedTask;
+        CurrentWindow is { } owner ? ChooseAdditionalSoftwareAsync(owner, item) : Task.CompletedTask;
 
     private async Task InstallAdditionalSoftwareAsync(Window owner, MediaItem? item, LocalInstallerSource? source = null,
         string? sourceInfo = null, GogArchiveLocalInstaller? archive = null)

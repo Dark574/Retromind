@@ -25,6 +25,11 @@ internal sealed record LocalInstallRequest(LocalInstallerSource Source, LocalIns
     string? ExpectedWindowsTarget = null, IReadOnlyDictionary<string, string>? Environment = null, bool AdditionalSoftware = false,
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null, string? ExistingPrefixIdentity = null);
 
+internal sealed class LocalInstallerExitException(string message, int exitCode) : IOException(message)
+{
+    internal int ExitCode { get; } = exitCode;
+}
+
 internal sealed class LocalGameInstaller(string libraryRoot)
 {
     private readonly GogInstallerProcessService _process = new();
@@ -43,15 +48,31 @@ internal sealed class LocalGameInstaller(string libraryRoot)
         IReadOnlyDictionary<string, string>? environment) =>
         CaptureExistingPrefix(ResolvePrefix(runner, prefixPath, environment), out _);
 
+    internal PrefixResolution ResolveAdditionalPrefix(LocalInstallRunner runner, string? prefixPath,
+        IReadOnlyDictionary<string, string>? environment)
+    {
+        var prefix = ResolvePrefix(runner, prefixPath, environment);
+        if (prefix.State != PrefixTreeState.Initialized)
+            throw new IOException(Get("AdditionalPrefixUnavailable", "The existing Windows prefix is missing or incomplete."));
+        return prefix;
+    }
+
+    internal string? PreviewAdditionalWindowsTarget(LocalInstallRunner runner, string prefixPath, string destination,
+        IReadOnlyDictionary<string, string>? environment) =>
+        WindowsTarget(ResolveAdditionalPrefix(runner, prefixPath, environment), Path.GetFullPath(destination), preview: false);
+
     internal async Task RunAsync(LocalInstallRequest request, Action<string> log, CancellationToken ct,
-        LocalInstallerLease? preparedSource = null, Action<StoreDirectoryDeletionHelper.DirectoryIdentity>? beforeLaunch = null)
+        LocalInstallerLease? preparedSource = null, Action<StoreDirectoryDeletionHelper.DirectoryIdentity>? beforeLaunch = null,
+        LaunchProcessOwnership? ownership = null)
     {
         ct.ThrowIfCancellationRequested();
         using var acquired = preparedSource == null && request.Source.AcquireLease is { } acquire
             ? await acquire(ct).ConfigureAwait(false) : null;
         var sourceLease = preparedSource ?? acquired;
-        RequireOutsideSourceArchive(sourceLease?.Root, request.Destination);
+        RequireOutsideSourceArchive(sourceLease?.ArchiveRoot, request.Destination);
         request.Source.Verify();
+        if (request.AdditionalSoftware && request.Runner != null && ownership != null && request.ExistingPrefixIdentity == null)
+            throw new IOException(Get("MissingPrefix", "Select a Windows prefix."));
         if (request.Platform != request.Source.Platform)
             throw new IOException(Get("UnsupportedInstaller", "Select an executable installer for the chosen platform."));
         if (!string.IsNullOrWhiteSpace(request.WorkingDirectory) && !Path.IsPathFullyQualified(request.WorkingDirectory))
@@ -67,20 +88,21 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             GogWineInstallerCancellation? windowsCancellation = null;
             PrefixResolution? prefix = null;
             StoreDirectoryDeletionHelper.DirectoryIdentity target;
+            if (request.Environment != null && (ownership != null || request.Platform == LocalInstallPlatform.Windows))
+                foreach (var (key, value) in request.Environment)
+                    startInfo.Environment[key] = EnvironmentPathHelper.NormalizeDataRootPathIfNeeded(key, value);
             if (request.Platform == LocalInstallPlatform.Windows)
             {
                 var runner = request.Runner ?? throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));
                 var runnerPath = ResolveTool(runner.Executable) ??
                     throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));
-                foreach (var (key, value) in request.Environment ?? new Dictionary<string, string>())
-                    startInfo.Environment[key] = EnvironmentPathHelper.NormalizeDataRootPathIfNeeded(key, value);
                 if (runner.Runtime == WinePrefixRuntime.Umu)
                     foreach (var (key, value) in LocalUmuEnvironment.Prepare(startInfo, runner.ProtonPath))
                         startInfo.Environment[key] = value;
 
                 prefix = ResolvePrefix(runner, request.Prefix!, request.Environment);
-                RequireOutsideSourceArchive(sourceLease?.Root, prefix.CompatRoot);
-                RequireOutsideSourceArchive(sourceLease?.Root, prefix.ResolvedWindowsPrefix!);
+                RequireOutsideSourceArchive(sourceLease?.ArchiveRoot, prefix.CompatRoot);
+                RequireOutsideSourceArchive(sourceLease?.ArchiveRoot, prefix.ResolvedWindowsPrefix!);
                 if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot))
                     throw new IOException(Get("UnsafeTarget", "Choose a separate, safe installation directory."));
                 target = PrepareTarget(request);
@@ -88,7 +110,8 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                 {
                     if (CaptureExistingPrefix(prefix, out var devices) != binding)
                         throw new IOException(Get("PrefixChanged", "The selected prefix changed before the installer started."));
-                    PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices.Path, libraryRoot);
+                    if (ownership == null)
+                        PrefixPathHelper.EnsurePortableGamesDriveMapping(prefix.CompatRoot, devices.Path, libraryRoot);
                     devices.Verify();
                 }
                 else
@@ -112,14 +135,17 @@ internal sealed class LocalGameInstaller(string libraryRoot)
                     startInfo.ArgumentList.Add("run");
 
                 startInfo.ArgumentList.Add(source.Path);
-                windowsCancellation = new GogWineInstallerCancellation(source.Path);
-                windowsCancellation.Mark(startInfo);
+                if (ownership == null)
+                {
+                    windowsCancellation = new GogWineInstallerCancellation(source.Path);
+                    windowsCancellation.Mark(startInfo);
+                }
                 log(windowsTarget);
             }
             else
             {
                 target = PrepareTarget(request);
-                (startInfo.FileName, temporary) = await NativeExecutableAsync(source, startInfo, sourceLease != null, ct).ConfigureAwait(false);
+                (startInfo.FileName, temporary) = await NativeExecutableAsync(source, startInfo, sourceLease?.ArchiveRoot != null, ct).ConfigureAwait(false);
             }
 
             foreach (var argument in LaunchCommandLineHelper.SplitArguments(request.Arguments))
@@ -139,14 +165,14 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             beforeLaunch?.Invoke(target);
             target.Verify();
             sourceLease?.Verify();
-            var result = await _process.ExecuteAsync(startInfo, log, ct, windowsCancellation).ConfigureAwait(false);
+            var result = await _process.ExecuteAsync(startInfo, log, ct, windowsCancellation, ownership).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (!result.Started || result.ExitCode != 0 || result.HasRuntimeCrashError)
             {
                 var hint = request.Runner?.Runtime == WinePrefixRuntime.Umu
                     ? " " + Get("UmuFailed", "If the Steam runtime could not start, check whether its Linux containers can run on this system.") : "";
-                throw new IOException(string.Format(Get("ExitFailed", "The installer did not complete successfully (exit code {0})."),
-                    result.ExitCode) + hint);
+                var message = string.Format(Get("ExitFailed", "The installer did not complete successfully (exit code {0})."), result.ExitCode) + hint;
+                throw ownership != null ? new LocalInstallerExitException(message, result.ExitCode) : new IOException(message);
             }
             target.Verify();
             sourceLease?.Verify();
@@ -159,7 +185,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
 
     }
 
-    internal void ValidateArchiveDestination(LocalInstallRequest request, string archiveRoot)
+    internal void ValidateArchiveDestination(LocalInstallRequest request, string archiveRoot, bool existingMappingOnly = false)
     {
         RequireOutsideSourceArchive(archiveRoot, request.Destination);
         if (StoreInstallPathSafety.IsDangerousInstallPath(request.Destination) ||
@@ -174,7 +200,7 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             RequireOutsideSourceArchive(archiveRoot, prefix.CompatRoot);
             RequireOutsideSourceArchive(archiveRoot, prefix.ResolvedWindowsPrefix!);
             if (StoreMutationSafety.Contains(Path.GetFullPath(request.Destination), prefix.CompatRoot) ||
-                WindowsTarget(prefix, request.Destination, preview: true) != request.ExpectedWindowsTarget)
+                WindowsTarget(prefix, request.Destination, preview: !existingMappingOnly) != request.ExpectedWindowsTarget)
                 throw new IOException(Get("MappingChanged", "The drive mapping changed. Reopen the setup to confirm the new Windows path."));
         }
     }

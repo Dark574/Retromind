@@ -5328,4 +5328,33 @@ Destination
   <data name="LocalArchive.QueueSavePending" xml:space="preserve"><value>The installer finished. The library entry still needs to be saved.</value></data>
   <data name="LocalArchive.QueueUncertain" xml:space="preserve"><value>The installer outcome is unknown. Check the destination before starting another installation.</value></data>
   <data name="LocalArchive.QueueTarget" xml:space="preserve"><value>The runner, prefix, library entry or installation target is unavailable or has changed.</value></data>
+  <data name="LocalInstall.AdditionalFromArchive" xml:space="preserve"><value>Select from game archive…</value></data>
+  <data name="LocalInstall.AdditionalFromFile" xml:space="preserve"><value>Select local installer file…</value></data>
+  <data name="LocalInstall.AdditionalGame" xml:space="preserve"><value>Game</value></data>
+  <data name="LocalInstall.AdditionalFor" xml:space="preserve"><value>Additional software for {0}</value></data>
+  <data name="LocalInstall.AdditionalAll" xml:space="preserve"><value>Show all local additional packages</value></data>
+  <data name="LocalInstall.AdditionalSearch" xml:space="preserve"><value>Find game or package</value></data>
+  <data name="LocalInstall.AdditionalNoPackages" xml:space="preserve"><value>No suitable packages.</value></data>
+  <data name="LocalInstall.AdditionalNoTarget" xml:space="preserve"><value>No installed game has a suitable installation context.</value></data>
+  <data name="LocalInstall.AdditionalTarget" xml:space="preserve"><value>Choose the game for {0}</value></data>
+  <data name="LocalInstall.AdditionalAmbiguousParts" xml:space="preserve"><value>The installer parts cannot be assigned uniquely. Register the exact package in the local archive first.</value></data>
+  <data name="LocalInstall.AdditionalPartMissing" xml:space="preserve"><value>Installer part missing: {0}</value></data>
+  <data name="LocalInstall.AdditionalPrefixUnavailable" xml:space="preserve"><value>The existing Windows prefix is missing or incomplete.</value></data>
+  <data name="LocalInstall.AdditionalSharedPrefix" xml:space="preserve"><value>The Windows prefix is also used by another game.</value></data>
+  <data name="LocalInstall.AdditionalProtectedSource" xml:space="preserve"><value>Select a registered local package from the archive. Provider archives and staging use their own installation actions.</value></data>
+  <data name="LocalInstall.AdditionalArguments" xml:space="preserve"><value>Remove credentials from the installer arguments.</value></data>
+  <data name="LocalInstall.AdditionalCopy" xml:space="preserve"><value>Create a temporary working copy ({0})</value></data>
+  <data name="LocalInstall.AdditionalCopyHint" xml:space="preserve"><value>Use a working copy for installers that write beside their files. Direct execution can write to the archive.</value></data>
+  <data name="LocalInstall.AdditionalTargetHint" xml:space="preserve"><value>Choose this existing game directory in the installer. The game’s launch settings are kept.</value></data>
+  <data name="LocalInstall.AdditionalStartMissing" xml:space="preserve"><value>The installer exited successfully. The original game start file is now missing. Check the game in the media editor.</value></data>
+  <data name="LocalInstall.AdditionalFinished" xml:space="preserve"><value>The installer exited successfully. Check the game to confirm the additional software works.</value></data>
+  <data name="LocalInstall.AdditionalPartial" xml:space="preserve"><value>The installer failed. It may already have changed game files. Review the result before retrying.</value></data>
+  <data name="LocalInstall.AdditionalCancelled" xml:space="preserve"><value>The installer was stopped. It may already have changed game files.</value></data>
+  <data name="LocalArchive.QueueAdditionalKind" xml:space="preserve"><value>Additional software</value></data>
+  <data name="LocalArchive.QueueAdditionalRetry" xml:space="preserve"><value>Retry installer</value></data>
+  <data name="LocalArchive.QueueAdditionalRetryConfirm" xml:space="preserve"><value>The previous installer may have changed game files. Run it again after checking the game?</value></data>
+  <data name="LocalArchive.QueueAdditionalBusy" xml:space="preserve"><value>The order cannot be continued or ended yet. Check for running installers and games.</value></data>
+  <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer exit code {0}. The game may already have changed.</value></data>
+  <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer exited successfully. Check the result in the game.</value></data>
+  <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer exited successfully. The previous start file is missing.</value></data>
 </root>

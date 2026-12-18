@@ -106,7 +106,7 @@ internal sealed partial class DesktopGogWorkflow
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
-        if (owner == null)
+        if (owner == null || IsAdditionalInstallerReserved(item))
             return stopped;
 
         using var foregroundOperation = TrackForegroundOperation();

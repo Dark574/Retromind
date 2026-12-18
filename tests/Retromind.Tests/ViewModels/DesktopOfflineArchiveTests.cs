@@ -345,7 +345,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var pending = Assert.Single(manager.Snapshot()).Job;
                 Assert.Equal(scenario == "resume-save" ? LocalArchiveInstallPhase.SavePending : LocalArchiveInstallPhase.ChooseStart,
                     pending.LocalArchive?.Phase);
-                Assert.True(manager.IsLocalArchivePackageInUse(pending.LocalArchive!.Source.Key));
+                Assert.True(manager.IsLocalArchivePackageInUse(pending.LocalArchive!.Source!.Key));
                 Assert.True(manager.ContinueLocalArchive(pending.Id, end: false));
             }
             else if (scenario == "resume-uncertain")
@@ -353,7 +353,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var interrupted = Assert.Single(manager.Snapshot()).Job;
                 Assert.Equal(LocalArchiveInstallPhase.Uncertain, interrupted.LocalArchive?.Phase);
                 Assert.False(manager.ContinueLocalArchive(interrupted.Id, end: false));
-                Assert.True(manager.IsLocalArchivePackageInUse(interrupted.LocalArchive!.Source.Key));
+                Assert.True(manager.IsLocalArchivePackageInUse(interrupted.LocalArchive!.Source!.Key));
                 Assert.True(manager.ContinueLocalArchive(interrupted.Id, end: true));
                 Assert.Equal(0, denied.Count);
                 return 0;

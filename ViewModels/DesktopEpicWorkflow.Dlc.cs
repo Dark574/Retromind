@@ -17,7 +17,7 @@ namespace Retromind.ViewModels;
 internal sealed partial class DesktopEpicWorkflow
 {
     internal bool CanManageEpicDlcs(MediaItem? item) =>
-        !IsLaunchInProgress && EpicMediaItemStateHelper.IsRetromindManagedInstallation(item);
+        !IsLaunchInProgress && !IsAdditionalInstallerReserved(item) && EpicMediaItemStateHelper.IsRetromindManagedInstallation(item);
 
     internal async Task ShowEpicDlcManagerAsync(MediaItem? item)
     {

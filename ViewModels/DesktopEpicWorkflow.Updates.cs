@@ -27,10 +27,10 @@ internal sealed partial class DesktopEpicWorkflow
         !EpicMediaItemStateHelper.HasUpdateAvailable(item);
 
     internal bool CanUpdateEpicMedia(MediaItem? item) =>
-        !IsLaunchInProgress && EpicMediaItemStateHelper.HasUpdateAvailable(item);
+        !IsLaunchInProgress && !IsAdditionalInstallerReserved(item) && EpicMediaItemStateHelper.HasUpdateAvailable(item);
 
     internal bool CanRepairEpicMedia(MediaItem? item) =>
-        !IsLaunchInProgress && EpicMediaItemStateHelper.IsRetromindManagedInstallation(item);
+        !IsLaunchInProgress && !IsAdditionalInstallerReserved(item) && EpicMediaItemStateHelper.IsRetromindManagedInstallation(item);
 
     internal async Task CheckEpicUpdatesNowAsync(MediaItem? item)
     {

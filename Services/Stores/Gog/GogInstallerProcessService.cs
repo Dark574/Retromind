@@ -51,7 +51,7 @@ public sealed class GogInstallerProcessService
         ProcessStartInfo startInfo,
         Action<string> appendLog,
         CancellationToken cancellationToken = default,
-        GogWineInstallerCancellation? windowsInstallerCancellation = null)
+        GogWineInstallerCancellation? windowsInstallerCancellation = null, LaunchProcessOwnership? ownership = null)
     {
         ArgumentNullException.ThrowIfNull(startInfo);
         ArgumentNullException.ThrowIfNull(appendLog);
@@ -66,6 +66,7 @@ public sealed class GogInstallerProcessService
         process.OutputDataReceived += (_, eventArgs) => InspectAndAppend(eventArgs.Data);
         process.ErrorDataReceived += (_, eventArgs) => InspectAndAppend(eventArgs.Data);
 
+        ownership?.Mark(startInfo);
         if (!process.Start())
         {
             return new GogInstallerProcessResult(
@@ -79,6 +80,7 @@ public sealed class GogInstallerProcessService
                 false);
         }
 
+        ownership?.AttachRoot(process);
         var stopwatch = Stopwatch.StartNew();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
@@ -88,10 +90,21 @@ public sealed class GogInstallerProcessService
             // This also drains stdout/stderr, but cancellation remains effective when a Wine
             // descendant keeps a pipe open after the original launcher has already exited.
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            if (ownership != null)
+                await ownership.WaitForSuccessorsAsync(stopwatch, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            if (windowsInstallerCancellation != null)
+            if (ownership != null)
+            {
+                foreach (var child in ownership.GetOwnedProcesses())
+                    ownership.TryStop(child);
+                // Keep the session and its resources until observable owned processes have stopped.
+                await ownership.WaitForSuccessorsAsync(stopwatch, CancellationToken.None).ConfigureAwait(false);
+                if (!process.HasExited)
+                    await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (windowsInstallerCancellation != null)
                 windowsInstallerCancellation.StopKnownProcesses(process, appendLog);
             else if (!process.HasExited)
             {

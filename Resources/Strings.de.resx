@@ -4849,13 +4849,13 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
     <value>Zur Bibliothek hinzufügen</value>
   </data>
   <data name="LocalInstall.Additional" xml:space="preserve">
-    <value>Zusatzsoftware installieren</value>
+    <value>Zusätzliche Software installieren</value>
   </data>
   <data name="LocalInstall.AdditionalComplete" xml:space="preserve">
     <value>Der Installer wurde erfolgreich beendet. Bibliothekseintrag und Startkonfiguration bleiben erhalten.</value>
   </data>
   <data name="LocalInstall.AdditionalMenu" xml:space="preserve">
-    <value>Zusatzsoftware installieren …</value>
+    <value>Zusätzliche Software installieren …</value>
   </data>
   <data name="LocalInstall.Advanced" xml:space="preserve">
     <value>Erweiterte Einstellungen</value>
@@ -5330,4 +5330,33 @@ Zielordner
   <data name="LocalArchive.QueueSavePending" xml:space="preserve"><value>Der Installer ist fertig. Der Bibliothekseintrag muss noch gespeichert werden.</value></data>
   <data name="LocalArchive.QueueUncertain" xml:space="preserve"><value>Der Ausgang des Installers ist unklar. Prüfe das Ziel vor einer weiteren Installation.</value></data>
   <data name="LocalArchive.QueueTarget" xml:space="preserve"><value>Runner, Prefix, Bibliothekseintrag oder Installationsziel ist nicht verfügbar oder wurde verändert.</value></data>
+  <data name="LocalInstall.AdditionalFromArchive" xml:space="preserve"><value>Aus dem Spielearchiv auswählen …</value></data>
+  <data name="LocalInstall.AdditionalFromFile" xml:space="preserve"><value>Lokale Installerdatei auswählen …</value></data>
+  <data name="LocalInstall.AdditionalGame" xml:space="preserve"><value>Spiel</value></data>
+  <data name="LocalInstall.AdditionalFor" xml:space="preserve"><value>Zusätzliche Software für {0}</value></data>
+  <data name="LocalInstall.AdditionalAll" xml:space="preserve"><value>Alle lokalen Zusatzpakete anzeigen</value></data>
+  <data name="LocalInstall.AdditionalSearch" xml:space="preserve"><value>Spiel oder Paket suchen</value></data>
+  <data name="LocalInstall.AdditionalNoPackages" xml:space="preserve"><value>Keine geeigneten Pakete verfügbar.</value></data>
+  <data name="LocalInstall.AdditionalNoTarget" xml:space="preserve"><value>Kein installiertes Spiel hat einen geeigneten Installationskontext.</value></data>
+  <data name="LocalInstall.AdditionalTarget" xml:space="preserve"><value>Spiel für {0} auswählen</value></data>
+  <data name="LocalInstall.AdditionalAmbiguousParts" xml:space="preserve"><value>Die Installerteile lassen sich nicht eindeutig zuordnen. Registriere zuerst das genaue Paket im lokalen Archiv.</value></data>
+  <data name="LocalInstall.AdditionalPartMissing" xml:space="preserve"><value>Installerteil fehlt – {0}</value></data>
+  <data name="LocalInstall.AdditionalPrefixUnavailable" xml:space="preserve"><value>Der vorhandene Windows-Prefix fehlt oder ist unvollständig.</value></data>
+  <data name="LocalInstall.AdditionalSharedPrefix" xml:space="preserve"><value>Der Windows-Prefix wird auch von einem anderen Spiel verwendet.</value></data>
+  <data name="LocalInstall.AdditionalProtectedSource" xml:space="preserve"><value>Wähle ein registriertes lokales Paket aus dem Archiv. Anbieterarchive und Staging verwenden ihre eigenen Installationsaktionen.</value></data>
+  <data name="LocalInstall.AdditionalArguments" xml:space="preserve"><value>Entferne Zugangsdaten aus den Installerargumenten.</value></data>
+  <data name="LocalInstall.AdditionalCopy" xml:space="preserve"><value>Temporäre Arbeitskopie erstellen ({0})</value></data>
+  <data name="LocalInstall.AdditionalCopyHint" xml:space="preserve"><value>Verwende eine Arbeitskopie für Installer, die neben ihren Quelldateien schreiben. Bei direkter Ausführung sind Schreibzugriffe auf das Archiv möglich.</value></data>
+  <data name="LocalInstall.AdditionalTargetHint" xml:space="preserve"><value>Wähle im Installer bei Bedarf diesen vorhandenen Spielordner. Die Startkonfiguration des Spiels bleibt erhalten.</value></data>
+  <data name="LocalInstall.AdditionalStartMissing" xml:space="preserve"><value>Der Installer wurde erfolgreich beendet. Die bisherige Startdatei des Spiels fehlt jetzt. Prüfe das Spiel im Medieneditor.</value></data>
+  <data name="LocalInstall.AdditionalFinished" xml:space="preserve"><value>Der Installer wurde erfolgreich beendet. Prüfe im Spiel, ob die Zusatzsoftware wie gewünscht funktioniert.</value></data>
+  <data name="LocalInstall.AdditionalPartial" xml:space="preserve"><value>Der Installer ist fehlgeschlagen. Er hat möglicherweise bereits Spieldateien verändert. Prüfe das Ergebnis vor einem erneuten Versuch.</value></data>
+  <data name="LocalInstall.AdditionalCancelled" xml:space="preserve"><value>Der Installer wurde abgebrochen. Er hat möglicherweise bereits Spieldateien verändert.</value></data>
+  <data name="LocalArchive.QueueAdditionalKind" xml:space="preserve"><value>Zusätzliche Software</value></data>
+  <data name="LocalArchive.QueueAdditionalRetry" xml:space="preserve"><value>Installer erneut ausführen</value></data>
+  <data name="LocalArchive.QueueAdditionalRetryConfirm" xml:space="preserve"><value>Der vorherige Installer hat möglicherweise bereits Spieldateien verändert. Nach Prüfung des Spiels erneut ausführen?</value></data>
+  <data name="LocalArchive.QueueAdditionalBusy" xml:space="preserve"><value>Der Auftrag kann noch nicht fortgesetzt oder beendet werden. Prüfe laufende Installer und Spiele.</value></data>
+  <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer-Exitcode {0}. Das Spiel wurde möglicherweise bereits verändert.</value></data>
+  <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer erfolgreich beendet. Prüfe das Ergebnis im Spiel.</value></data>
+  <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer erfolgreich beendet. Die bisherige Startdatei fehlt.</value></data>
 </root>

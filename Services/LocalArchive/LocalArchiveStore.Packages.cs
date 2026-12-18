@@ -158,15 +158,26 @@ internal sealed partial class LocalArchiveStore
     }, ct);
 
     internal Task<T> PrepareInstallAsync<T>(LocalArchivePackageKey key, Func<LocalArchiveInstallSource, T> use,
-        CancellationToken ct) => Task.Run(() =>
+        CancellationToken ct, bool additional = false) => Task.Run(() =>
     {
         using var volume = OpenVolume(allowMissing: false)!;
         using var metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
         var (product, package) = Find(metadata, key);
-        var selected = ReadMembers(volume, metadata.Index, package, ct);
+        var selected = ReadMembers(volume, metadata.Index, package, ct, additional);
         var source = InspectEntry(volume, package, selected[0]);
         var reference = new LocalArchivePackageRef(key, Revision(package, metadata.Index));
-        return use(new(reference, product.Title, package.Version, SumBytes(Members(package), metadata.Index), source));
+        return use(new(reference, product.Title, package.Version, SumBytes(Members(package), metadata.Index), source, package.Name));
+    }, ct);
+
+    internal Task<LocalArchivePackageKey> FindAdditionalEntryAsync(string path, CancellationToken ct = default) => Task.Run(() =>
+    {
+        using var volume = OpenVolume(allowMissing: false)!;
+        using var metadata = OpenMetadata(volume, write: false) ?? throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+        var relative = RelativePath(volume, path);
+        if (!metadata.Index.Entries.TryGetValue(relative, out var package) || package.Type == LocalArchivePackageType.MainGame)
+            throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
+        var product = metadata.Manifest.Products.Single(product => product.Packages.Contains(package));
+        return new LocalArchivePackageKey(metadata.Manifest.Archive, product.Id, package.Id);
     }, ct);
 
     internal Task<bool> EnrollAsync(LocalArchiveInstallSource source, Func<bool> enqueue, CancellationToken ct) => Task.Run(() =>
@@ -180,7 +191,7 @@ internal sealed partial class LocalArchiveStore
     }, ct);
 
     internal Task<VerifiedSource> OpenInstallerAsync(LocalArchivePackageRef reference, IProgress<LocalArchiveProgress>? progress,
-        CancellationToken ct) => Task.Run(async () =>
+        CancellationToken ct, bool additional = false) => Task.Run(async () =>
     {
         var volume = OpenVolume(allowMissing: false)!;
         Metadata? metadata = null;
@@ -190,7 +201,7 @@ internal sealed partial class LocalArchiveStore
             var (_, package) = Find(metadata, reference.Key);
             if (Revision(package, metadata.Index) != reference.Revision)
                 throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage);
-            var files = ReadMembers(volume, metadata.Index, package, ct);
+            var files = ReadMembers(volume, metadata.Index, package, ct, additional);
             var source = InspectEntry(volume, package, files[0]);
             var medium = volume.Root.ReadExtFileSystemBinding();
             var total = SumBytes(Members(package), metadata.Index);
@@ -219,7 +230,7 @@ internal sealed partial class LocalArchiveStore
             VerifyFiles(volume, files, ct);
             metadata.Verify();
             var keep = metadata;
-            var result = new VerifiedSource(source, volume.Path, total, opens, () =>
+            var result = new VerifiedSource(source, volume.Path, total, opens, files.Select(file => file.Path).ToArray(), () =>
             {
                 keep.Verify();
                 VerifyFiles(volume, files, CancellationToken.None);
@@ -281,9 +292,9 @@ internal sealed partial class LocalArchiveStore
     internal static long SumBytes(IEnumerable<string> paths, LocalArchiveIndex index) =>
         paths.Aggregate(0L, (total, path) => Retromind.Services.Stores.StoreDiskSpaceHelper.SaturatingAdd(total, index.Files[path].Bytes));
 
-    private static LocalArchiveSelectionFile[] ReadMembers(Volume volume, LocalArchiveIndex index, LocalArchivePackage package, CancellationToken ct)
+    private static LocalArchiveSelectionFile[] ReadMembers(Volume volume, LocalArchiveIndex index, LocalArchivePackage package, CancellationToken ct, bool additional)
     {
-        if (package.Type != LocalArchivePackageType.MainGame)
+        if ((package.Type != LocalArchivePackageType.MainGame) != additional)
             throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller);
         return Members(package).Select(path =>
         {
@@ -311,16 +322,17 @@ internal sealed partial class LocalArchiveStore
             Files = Members(package).Select(path => new { Path = path, index.Files[path].Sha256, index.Files[path].Bytes }).ToArray()
         })));
 
-    internal sealed class VerifiedSource(LocalInstallerSource source, string root, long bytes, int opened, Action verify, Action dispose)
+    internal sealed class VerifiedSource(LocalInstallerSource source, string root, long bytes, int opened, string[] paths, Action verify, Action dispose)
         : LocalInstallerLease
     {
         internal LocalInstallerSource Source { get; } = source;
         internal long Bytes { get; } = bytes;
         internal int Opened { get; } = opened;
+        internal string[] Paths { get; } = paths;
         internal override string Root => root;
         internal override void Verify() => verify();
         public override void Dispose() => dispose();
     }
 }
 
-internal sealed record LocalArchiveInstallSource(LocalArchivePackageRef Package, string Title, string? Version, long Bytes, LocalInstallerSource Source);
+internal sealed record LocalArchiveInstallSource(LocalArchivePackageRef Package, string Title, string? Version, long Bytes, LocalInstallerSource Source, string Name);

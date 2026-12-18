@@ -61,6 +61,8 @@ internal static class CometProbeProgram
                     return await Services.LocalArchive.LocalArchiveStoreTests.MeasureAsync(args[1]);
                 case "--local-archive-probe":
                     return await Services.LocalArchive.LocalArchiveStoreTests.RunProbeAsync(args[1], args[2], args[3]);
+                case "--desktop-additional-probe":
+                    return await ViewModels.DesktopGogQueuedInstallationTests.RunDesktopAdditionalProbeAsync(args[1], args[2]);
                 case "--desktop-offline-archive-probe":
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunDesktopOfflineArchiveProbeAsync(args[1], args[2]);
                 case "--gog-local-archive-family-probe":

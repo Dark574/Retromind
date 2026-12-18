@@ -408,7 +408,7 @@ public partial class MainWindowViewModel
             return false;
         if (IsLaunchInProgress || IsMultiSelectModeActive || item == null ||
             ParentalControlHelper.IsPlaybackBlocked(_currentSettings, item) ||
-            DesktopItchWorkflow.IsUninstallPending(item))
+            DesktopItchWorkflow.IsUninstallPending(item) || _downloads?.IsLocalAdditionalReserved(item.Id) == true)
             return false;
 
         if (ShouldOfferInstallForItem(item))
@@ -1171,6 +1171,11 @@ public partial class MainWindowViewModel
     private async Task DeleteMediaAsync(MediaItem? item)
     {
         if (item == null || CurrentWindow is not { } owner) return;
+        if (_downloads?.IsLocalAdditionalReserved(item.Id) == true)
+        {
+            await ShowInfoDialog(owner, Retromind.Services.LocalInstall.LocalInstallText.Get("Busy", "Wait for the current game or installation to finish."));
+            return;
+        }
         string? preservedEpicInstallDirectory = null;
         
         try

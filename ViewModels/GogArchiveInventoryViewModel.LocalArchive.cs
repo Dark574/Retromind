@@ -39,6 +39,8 @@ public sealed partial class GogArchiveInventoryViewModel
     public string SelectedLocalSize => SelectedGameArchiveRow?.LocalProduct?.Size ?? "";
     public string? SelectedLocalDetails => SelectedLocalPackage?.TechnicalDetails;
     public bool ShowLocalInstall => SelectedLocalPackage?.IsMainGame == true;
+    public bool ShowLocalAdditional => SelectedLocalPackage is { IsMainGame: false };
+    public string LocalAdditionalLabel => Retromind.Services.LocalInstall.LocalInstallText.Get("AdditionalMenu", "Install additional software…");
 
     public LocalArchivePackageRow? SelectedLocalPackage
     {
@@ -47,6 +49,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (!SetProperty(ref _selectedLocalPackage, value)) return;
             OnPropertyChanged(nameof(ShowLocalInstall));
+            OnPropertyChanged(nameof(ShowLocalAdditional));
             OnPropertyChanged(nameof(SelectedLocalDetails));
             RefreshLocalCommands();
         }
@@ -55,6 +58,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand? VerifyLocalPackage { get; private set; }
     public IAsyncRelayCommand? EditLocalPackage { get; private set; }
     public IAsyncRelayCommand? InstallLocalPackage { get; private set; }
+    public IAsyncRelayCommand? InstallLocalAdditional { get; private set; }
     public IAsyncRelayCommand? OpenLocalPackageFolder { get; private set; }
     public IRelayCommand? CancelLocalVerification { get; private set; }
     private bool CanActOnLocalPackage => _localConnected && !_localLoading && !_localBusy &&
@@ -62,7 +66,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     internal void ConfigureLocalArchive(Func<LocalArchiveStore> store,
         Func<LocalArchiveCatalog, LocalArchivePackageEdit, Task<LocalArchiveEditResult?>> edit,
-        Func<LocalArchiveStore, LocalArchivePackageKey, Task>? install, Func<string, Task> displayError)
+        Func<LocalArchiveStore, LocalArchivePackageKey, Task>? install, Func<string, Task> displayError,
+        Func<LocalArchiveStore, LocalArchivePackageKey, Task>? additional = null)
     {
         _localStore = store;
         EditLocalPackage = new AsyncRelayCommand(() => UsePackage(async (_, row, _) =>
@@ -82,6 +87,10 @@ public sealed partial class GogArchiveInventoryViewModel
         InstallLocalPackage = new AsyncRelayCommand(() => UsePackage((archive, row, _) =>
             install?.Invoke(archive, row.Key) ?? Task.CompletedTask),
             () => CanActOnLocalPackage && ShowLocalInstall && install != null &&
+                SelectedLocalPackage?.CanInstall == true);
+        InstallLocalAdditional = new AsyncRelayCommand(() => UsePackage((archive, row, _) =>
+            additional?.Invoke(archive, row.Key) ?? Task.CompletedTask),
+            () => CanActOnLocalPackage && ShowLocalAdditional && additional != null &&
                 SelectedLocalPackage?.CanInstall == true);
         OpenLocalPackageFolder = new AsyncRelayCommand(ct => UsePackage(async (archive, row, _) =>
         {
@@ -238,6 +247,7 @@ public sealed partial class GogArchiveInventoryViewModel
         VerifyLocalPackage?.NotifyCanExecuteChanged();
         EditLocalPackage?.NotifyCanExecuteChanged();
         InstallLocalPackage?.NotifyCanExecuteChanged();
+        InstallLocalAdditional?.NotifyCanExecuteChanged();
         OpenLocalPackageFolder?.NotifyCanExecuteChanged();
         CheckGameArchive?.NotifyCanExecuteChanged();
     }

@@ -355,6 +355,9 @@ public sealed partial class LocalArchiveStoreTests
         {
             Bind(original);
             var first = await AddAsync(store, Native(root, "Archive/base.sh"));
+            Assert.True(StoreDirectoryDeletionHelper.IsWithinMountedLocation(original, Path.Combine(mount, "base.sh")));
+            Assert.True(StoreDirectoryDeletionHelper.IsWithinMountedLocation(mount, Path.Combine(original, "base.sh")));
+            Assert.False(StoreDirectoryDeletionHelper.IsWithinMountedLocation(different, Path.Combine(mount, "base.sh")));
             var oldMount = LinuxFileSystemHelper.ReadEntryIdentity(mount)!.Value.MountId;
             Unbind();
             await Fails(DifferentArchive, () => store.BrowseAsync());

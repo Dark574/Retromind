@@ -224,6 +224,9 @@ internal abstract class DesktopStoreWorkflow(DesktopStoreWorkspace workspace)
     private (int? Library, int? Settings) CurrentVersion() =>
         (Workspace.GetLibraryVersion?.Invoke(), Workspace.GetSettingsVersion?.Invoke());
 
+    protected bool IsAdditionalInstallerReserved(MediaItem? item) =>
+        item != null && Workspace.IsAdditionalInstallerReserved?.Invoke(item) == true;
+
     protected IDisposable? TryBeginStoreOperation()
     {
         if (IsLaunchInProgress)

@@ -18,5 +18,5 @@ public partial class MediaItemContextMenu : ContextMenu
 internal sealed record MediaItemMenuContext(MainWindowViewModel Commands, MediaItem Item, MediaNode? Node)
 {
     public bool HasLibraryActions => Node != null;
-    public bool CanInstallAdditionalSoftware => MainWindowViewModel.IsAdditionalSoftwareTarget(Item);
+    public bool CanInstallAdditionalSoftware => Commands.CanOfferAdditionalSoftware(Item);
 }
