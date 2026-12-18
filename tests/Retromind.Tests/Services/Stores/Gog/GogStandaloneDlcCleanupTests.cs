@@ -75,7 +75,7 @@ public sealed partial class GogArchiveCleanupTests
             await WaitForAsync(DownloadState.RepairRequired);
             Assert.Equal(DownloadReason.SavePending, manager.Snapshot().Single().Job.Reason);
             var queueBytes = File.ReadAllBytes(path);
-            Assert.Equal(ArchiveUse.Completion, Preview().Use);
+            Assert.Equal(ArchiveUse.SavePending, Preview().Use);
             Assert.Null(manager.ReserveRemoval(Preview().Key));
             Assert.Equal(queueBytes, File.ReadAllBytes(path));
             Assert.True(manager.IsGogArchiveSourceInUse(part.Archive!.Archive, part.Archive.Directory));

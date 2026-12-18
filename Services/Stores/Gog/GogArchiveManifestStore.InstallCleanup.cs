@@ -49,6 +49,19 @@ internal sealed partial class GogArchiveManifestStore
                 RecordQueuePublication(job, installed);
                 received = true;
             }
+            else if (handoff != null && job.HasArchiveInstallCompletion && job.ArchiveInstallConsent == consent &&
+                job is { InstalledArchiveGeneration: null, PublishedArchiveGeneration: null, OriginalScope: null,
+                    PreparedOriginals: null, GogArchivePendingAfterInstall: false } &&
+                overview.CompleteScope && !receipts.Any(r => r.InstallCleanup?.Operation == job.Id) &&
+                FindOne(r => r.Assignment.ProductId == job.StoreGameId && r.PackageRevision == job.Revision &&
+                    GogInstallerArchive.GetPlatformName(r.Platform) == job.Platform) is
+                    { InstallCleanup: null, OriginalPublication: null, Pending: null, IsFullyRemoved: false } existing)
+            {
+                // A pre-existing package can be reused without creating a cleanup operation.
+                // Acknowledge only this redundant handoff, never invent a cleanup authorization.
+                ConfirmDurable(existing);
+                received = true;
+            }
             if (job.PublishedArchiveGeneration is { } generation &&
                 FindOne(receipt => MatchesQueuedDownload(job, receipt, generation)) is { } downloaded)
             {

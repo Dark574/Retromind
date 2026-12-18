@@ -8,8 +8,13 @@ using static Retromind.Helpers.LinuxFileSystemHelper;
 
 namespace Retromind.Services.ArchiveRemoval;
 
-internal sealed record ArchivePackageKey(DownloadStore Provider, string Archive, string Product, string Package);
-internal enum ArchiveUse { None, QueueUnavailable, Download, Installation, Completion, Staging }
+internal sealed record ArchivePackageKey(DownloadStore Provider, string Archive, string Product, string Package,
+    string? Revision = null);
+internal enum ArchiveUse
+{
+    None, QueueUnavailable, Download, Installation, Completion, Staging, Paused, SavePending,
+    Recovery, ArchiveRetry, ActiveTransfer, PendingInstallation, Reserved
+}
 internal enum ArchiveRemovalBlock
 {
     None, VolumeUnavailable, VolumeMismatch, AccessDenied, ReadFailure, DirectoryUnavailable, MissingLease, ArchiveBusy,

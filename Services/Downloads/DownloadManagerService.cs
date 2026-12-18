@@ -1236,12 +1236,18 @@ public sealed partial class DownloadManagerService
         {
             if (run.Jobs.Count != 0 || run.Installations.Count != 0)
             {
-                var remaining = _pendingArchiveJobs.Except(run.Jobs).ToArray();
+                // An outstanding combined download can still publish an installation
+                // operation for an otherwise generation-less installation proof.
+                var acknowledged = run.Jobs.Where(job => !job.HasArchiveInstallCompletion ||
+                    job.InstalledArchiveGeneration != null || !_jobs.Any(other => !IsHistory(other.State) &&
+                        (other.CombinedInstallation == job.Id || other.ArchiveDownload?.CleanupInstallation == job.Id)));
+                var remaining = _pendingArchiveJobs.Except(acknowledged).ToArray();
                 var pendingInstalls = _pendingArchiveInstalls.Except(run.Installations).ToArray();
                 if (Persist(_jobs, _queuePaused, remaining, pendingInstalls))
                 {
                     _pendingArchiveJobs = remaining;
                     _pendingArchiveInstalls = pendingInstalls;
+                    PublishChanged();
                 }
             }
             if (_archiveCleanupRequested || settings != _settings)

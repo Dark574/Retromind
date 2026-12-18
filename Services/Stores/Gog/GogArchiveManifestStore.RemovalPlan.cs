@@ -94,8 +94,8 @@ internal sealed partial class GogArchiveManifestStore
             ct.ThrowIfCancellationRequested();
             var manifest = _overview.Manifest;
             var journal = manifest.Document?.Removal;
-            var key = new ArchivePackageKey(DownloadStore.Gog, manifest.ArchiveId ?? "", product, generation);
             var receipt = _packages.GetValueOrDefault(generation);
+            var key = new ArchivePackageKey(DownloadStore.Gog, manifest.ArchiveId ?? "", product, generation, receipt?.PackageRevision);
             var assignment = _assignments.GetValueOrDefault(product);
             var plan = new ArchiveRemovalPlan(key, manifest.Root ?? "", receipt?.SourceDirectory ?? "",
                 assignment?.ProductTitle ?? product, receipt?.VersionLabel, receipt == null ? "" :
@@ -121,7 +121,12 @@ internal sealed partial class GogArchiveManifestStore
             if (receipt.IsFullyRemoved) return plan with { Block = AlreadyRemoved };
             if (_manifestBoundReview || _busy.Contains(generation)) return plan with { Block = PendingRemoval };
             if (receipt.InstallCleanup is { Completed: false } || receipt.Pending != null || _pendingPublications.Contains(generation))
+            {
+                // A library save can be the step still holding up an archive publication.
+                if (usage(key) == ArchiveUse.SavePending)
+                    return plan with { Block = InUse, Use = ArchiveUse.SavePending };
                 return plan with { Block = PendingPublication };
+            }
             if (LocalInstallEntry(receipt) is not { } entry ||
                 receipt.Files.Any(p => p.RelativePath != entry && !GogArchiveInstallerParts.IsPart(p.RelativePath) ||
                     _ignored.Contains((path, p.RelativePath)))) return plan with { Block = ConflictingAssignment };
@@ -148,8 +153,11 @@ internal sealed partial class GogArchiveManifestStore
                 // holds a shared lease. Never carry this short lock across a dialog.
                 using var lease = archive.TryExistingLease(exclusive: true, out var exists);
                 if (lease == null) return plan with { Block = exists ? ArchiveBusy : MissingLease };
-                if (execute != null && usage(key) is not ArchiveUse.None)
-                    return plan with { Block = InUse };
+                if (execute != null)
+                {
+                    var currentUse = usage(key);
+                    if (currentUse != ArchiveUse.None) return plan with { Block = InUse, Use = currentUse };
+                }
                 if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != manifestStamp)
                     return plan with { Block = StaleMetadata };
                 using var source = archive.OpenDirectory(path);

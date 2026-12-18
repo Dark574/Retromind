@@ -1593,7 +1593,11 @@ using their own current handles, package receipts and approval documents.
   binds the exact plan scope, sources and missing prerequisites and survives a restart.
   The download queue retains successful GOG archive completions in its existing atomic state file until
   their package receipts acknowledge them. Removing or evicting visible history leaves pending
-  completions intact. Direct installations and individually reapplied DLCs stage the operation,
+  completions intact. A completed installation without a generation is a publication proof,
+  not a reservation of every installer for its product. A complete archive can acknowledge
+  a redundant handoff against a unique existing revision without granting cleanup rights.
+  Open receipt operations, prepared sources and staging checks against an archive copy
+  remain protected independently. Direct installations and individually reapplied DLCs stage the operation,
   product, revision and generation before saving the library. The saved library's installation token
   confirms the exact installation, with a separate token for each DLC. The library directory is synced
   before publication is reported and when recovery loads a saved snapshot.

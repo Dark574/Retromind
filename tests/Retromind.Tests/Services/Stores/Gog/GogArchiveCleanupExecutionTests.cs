@@ -527,6 +527,8 @@ public sealed partial class GogArchiveCleanupTests
         if (selection?.GogArchiveDirectory != "Archive")
             return 2;
         Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(root, "Retromind.AppImage"));
+        if (args is [_, _, "completed-update-removal", var oldId, var newId])
+            return await RunCompletedUpdateRemovalAsync(root, selection, oldId, newId);
         if (args is [_, _, "manual-removal", var generation, var boundary])
             return await RunRemovalProbe(root, selection, generation, boundary);
         if (args is [_, _, "archive-identity", var action, var predecessor])

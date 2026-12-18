@@ -54,7 +54,7 @@ internal sealed partial class GogArchiveManifestStore
                         result = PendingRemoval;
                         return;
                     }
-                    if (changes.Any(r => queue.GetArchiveUse(plan.Key with { Package = r.GenerationId }) != ArchiveUse.None))
+                    if (changes.Any(r => queue.GetArchiveUse(plan.Key with { Package = r.GenerationId, Revision = r.PackageRevision }) != ArchiveUse.None))
                     {
                         result = InUse;
                         return;
@@ -65,7 +65,7 @@ internal sealed partial class GogArchiveManifestStore
                         Require(current() && archive.FindDirectory(plan.Directory) == source.Identity &&
                             archive.FindDirectory(folder) == metadata.Identity &&
                             queue.GetArchiveUse(plan.Key) == ArchiveUse.None &&
-                            changes.All(r => queue.GetArchiveUse(plan.Key with { Package = r.GenerationId }) == ArchiveUse.None));
+                            changes.All(r => queue.GetArchiveUse(plan.Key with { Package = r.GenerationId, Revision = r.PackageRevision }) == ArchiveUse.None));
                     }
                     void VerifyOwners()
                     {

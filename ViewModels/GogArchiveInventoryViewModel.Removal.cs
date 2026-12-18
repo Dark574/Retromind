@@ -31,6 +31,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public string RemovalHint => !ShowsInstallerRemoval || IsTargetLocked ? "" :
         _removalQueue == null ? DeleteText("Queue") : _planningFailed ? DeleteText("Changed") : _removal == null ? DeleteText("Preparing") :
+        _removal.Block == InUse ? DescribeUse(_removal, _removal.Use) :
+        _removal.Block == PendingPublication ? DescribeUse(_removal, ArchiveUse.Completion) :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
             ? Format("Delete.Uncertain", "Check {0} and {1}.", journal.Receipt.SourceDirectory, journal.Progress.Folder)
             : RemovalReason(_removal.Block);
@@ -142,10 +144,11 @@ public sealed partial class GogArchiveInventoryViewModel
             _knownUpdates = null;
             await ReadOverviewAsync(settings, Root, CancellationToken.None, changed: plan);
             if (_disposed || settings != ConfirmedSelectionFor(Root)) return;
+            var reason = result == InUse ? DescribeUse(plan, queue.GetArchiveUse(plan.Key)) : RemovalReason(result);
             if (_overview?.Manifest.Document?.Removal != null && result != None)
-                SetManualCleanupOutcome(RemovalReason(result) + " " + CleanupNotice);
+                SetManualCleanupOutcome(reason + " " + CleanupNotice);
             else if (_overview?.Manifest.Document?.Removal == null)
-                SetManualCleanupOutcome(result != None ? RemovalReason(result) : returning ? DeleteText("Returned") :
+                SetManualCleanupOutcome(result != None ? reason : returning ? DeleteText("Returned") :
                     Format("Delete.Success", "Removed {0} · {1}.", plan.Title, row.Version));
         }
         finally
@@ -160,11 +163,19 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private static string DeleteText(string key) => GogArchiveStrings.Get("Delete." + key, key);
 
+    private static string DescribeUse(ArchiveRemovalPlan plan, ArchiveUse use) => use switch
+    {
+        ArchiveUse.None => DeleteText("Busy"),
+        ArchiveUse.QueueUnavailable => DeleteText("Queue"),
+        ArchiveUse.Reserved or ArchiveUse.ActiveTransfer => DeleteText("Use." + use),
+        _ => Format("Delete.Use." + use, "{0}", string.IsNullOrWhiteSpace(plan.Version)
+            ? plan.Title : $"{plan.Title} · {plan.Version}")
+    };
+
     private static string RemovalReason(ArchiveRemovalBlock block) => block switch
     {
         None => "",
-        InUse => DeleteText("Queue"),
-        ArchiveBusy or PendingPublication => DeleteText("Busy"),
+        InUse or ArchiveBusy or PendingPublication => DeleteText("Busy"),
         VolumeUnavailable or VolumeMismatch or MissingLease or DirectoryUnavailable => DeleteText("Volume"),
         PendingRemoval => DeleteText("Other"),
         StaleMetadata => DeleteText("Changed"),

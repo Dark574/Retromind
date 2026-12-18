@@ -5417,7 +5417,40 @@ Zielordner
     <value>Eine frühere Entfernung ist offen. Bitte zuerst deren Status prüfen und den Vorgang abschließen.</value>
   </data>
   <data name="GogArchive.Delete.Queue" xml:space="preserve">
-    <value>Der Download-Manager benötigt diesen Installer oder kann die Nutzung nicht ausschließen. Bitte offene Aufträge prüfen.</value>
+    <value>Die Warteschlange ist nicht verfügbar. Retromind kann die Nutzung nicht prüfen. Speicherort und Zugriffsrechte prüfen und Retromind neu starten.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Download" xml:space="preserve">
+    <value>Der Archivdownload für „{0}“ benötigt diesen Installer. Download abschließen oder abbrechen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Installation" xml:space="preserve">
+    <value>Die Installation von „{0}“ benötigt diesen Installer. Installation abschließen oder abbrechen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.PendingInstallation" xml:space="preserve">
+    <value>„{0}“ ist zur Installation vorgemerkt. Im Download-Manager installieren oder den Auftrag abbrechen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Paused" xml:space="preserve">
+    <value>Der pausierte Auftrag für „{0}“ benötigt diesen Installer. Im Download-Manager fortsetzen oder abbrechen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Recovery" xml:space="preserve">
+    <value>Für die Wiederaufnahme von „{0}“ wird dieser Installer benötigt. Im Download-Manager erneut versuchen oder den Auftrag abbrechen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.SavePending" xml:space="preserve">
+    <value>„{0}“ wurde installiert. Der Bibliothekseintrag muss noch gespeichert werden. Schreibzugriff prüfen und die Bibliothek speichern.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Completion" xml:space="preserve">
+    <value>Der Archivabschluss für „{0}“ steht noch aus. Archiv anschließen, die Warteschlange fortsetzen und die Ansicht aktualisieren.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Staging" xml:space="preserve">
+    <value>Zur Freigabe der temporären Dateien für „{0}“ muss die Archivkopie geprüft werden. Archiv anschließen und die Bereinigung abwarten.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.ArchiveRetry" xml:space="preserve">
+    <value>„{0}“ wurde installiert. Die Archivierung im Download-Manager erneut versuchen.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.ActiveTransfer" xml:space="preserve">
+    <value>Ein laufender GOG-Download kann das Archiv noch ändern. Download pausieren oder Abschluss abwarten.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Reserved" xml:space="preserve">
+    <value>Ein anderer Vorgang hat den Installationszugriff reserviert. Abschluss abwarten und die Ansicht aktualisieren.</value>
   </data>
   <data name="GogArchive.Delete.Busy" xml:space="preserve">
     <value>Das Archiv wird verwendet. Vorgang abwarten und Ansicht aktualisieren.</value>

@@ -92,6 +92,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Completed GOG updates no longer prevent deleting unrelated or unused archived installers. The archive now explains which operation still needs an installer and how to proceed.
 
 - Completed GOG updates release eligible temporary installer downloads and keep the affected local archive status current. The Download Manager explains why protected downloads were kept, and the archive shows when removing an imported installer requires separate consent.
 - GOG archive downloads record a verified replacement from the installer picker as well as from the update search. The archive overview shows archived variants and keeps the original GOG check date when it recognizes the completed update.

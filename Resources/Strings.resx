@@ -5415,7 +5415,40 @@ Destination
     <value>A previous removal is unfinished. Check its status and finish that operation first.</value>
   </data>
   <data name="GogArchive.Delete.Queue" xml:space="preserve">
-    <value>The download manager is using this installer or cannot confirm that it is available. Check pending jobs.</value>
+    <value>The queue is unavailable. Retromind cannot check installer use. Check the storage location and permissions, then restart Retromind.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Download" xml:space="preserve">
+    <value>The archive download for “{0}” needs this installer. Finish or cancel the download.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Installation" xml:space="preserve">
+    <value>The installation of “{0}” needs this installer. Finish or cancel the installation.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.PendingInstallation" xml:space="preserve">
+    <value>“{0}” is waiting for installation. Install it or cancel the job in the Download Manager.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Paused" xml:space="preserve">
+    <value>The paused job for “{0}” needs this installer. Resume or cancel it in the Download Manager.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Recovery" xml:space="preserve">
+    <value>Resuming “{0}” requires this installer. Retry or cancel the job in the Download Manager.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.SavePending" xml:space="preserve">
+    <value>“{0}” has been installed. The library entry still needs to be saved. Check write access and save the library.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Completion" xml:space="preserve">
+    <value>Archive confirmation for “{0}” is pending. Connect the archive, resume the queue and refresh the view.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Staging" xml:space="preserve">
+    <value>The archive copy of “{0}” must be checked before temporary files can be released. Connect the archive and wait for cleanup.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.ArchiveRetry" xml:space="preserve">
+    <value>“{0}” has been installed. Retry archiving in the Download Manager.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.ActiveTransfer" xml:space="preserve">
+    <value>A GOG download in progress may still change the archive. Pause the download or wait for it to finish.</value>
+  </data>
+  <data name="GogArchive.Delete.Use.Reserved" xml:space="preserve">
+    <value>Another operation has reserved installation access. Wait for it to finish and refresh the view.</value>
   </data>
   <data name="GogArchive.Delete.Busy" xml:space="preserve">
     <value>The archive is busy. Wait for the operation to finish and refresh the view.</value>
