@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -45,7 +46,7 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static bool TryGetImportedCleanup(DownloadSettings selection, GogArchiveOverview overview, GogArchivePackageReceipt previous,
-        GogArchivePackageReceipt replacement, ImportedCleanupDecisions? decisions, out Guid granted)
+        GogArchivePackageReceipt replacement, ArchiveFileReferences references, ImportedCleanupDecisions? decisions, out Guid granted)
     {
         granted = default;
         if (decisions == null || selection.ConfirmedGogImportedCleanupConsent is not { } consent ||
@@ -55,7 +56,7 @@ internal sealed partial class GogArchiveManifestStore
             replacement.InstallCleanup is not { Completed: true } &&
                 !(replacement.DownloadCompletion?.Predecessors.Contains(previous.GenerationId) == true) ||
             !replacement.Replaces.Contains(GogArchivePredecessor.From(previous)) ||
-            ReviewedPairConflict(overview, previous, replacement) != null)
+            ReviewedPairConflict(overview, references, previous, replacement) != null)
             return false;
 
         var entry = previous.Files.Single(part => IsInstallerEntry(part.RelativePath));

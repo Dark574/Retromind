@@ -612,8 +612,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
             return !_loaded || _persistenceFailed ||
                 _active is { Job.Store: DownloadStore.Gog, Installing: false } ||
-                _jobs.Any(job => job.KeepsPreparedGogSources && job.GogPlan!.Components.Any(component =>
-                    component.Archive is { } source && source.Archive == archive && source.Directory == directory));
+                _jobs.Any(job => UsesPreparedSource(job, archive, directory));
     }
 
     internal bool EnqueueLocalArchiveInstallation(Guid id, string item, GogPreparedInstallPlan plan, GogArchiveTarget archive)

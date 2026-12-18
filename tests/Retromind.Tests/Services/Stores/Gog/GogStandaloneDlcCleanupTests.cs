@@ -1,4 +1,5 @@
 using Retromind.Services;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
@@ -56,12 +57,18 @@ public sealed partial class GogArchiveCleanupTests
             var id = Guid.NewGuid();
             Assert.True(manager.EnqueueLocalArchiveInstallation(id, "installed", plan, GogArchiveTarget.Capture(fixture.Settings)));
             await running.Task.WaitAsync(deadline.Token);
+            var index = new GogArchiveManifestStore.RemovalIndex(preview);
+            ArchiveRemovalPlan Preview() => index.Prepare(fixture.Settings, "12", old.GenerationId, manager.GetArchiveUse);
+            Assert.Equal(ArchiveUse.Installation, Preview().Use);
             Assert.Equal(GogArchiveCleanupRun.Busy,
                 (await store.RemoveCheckedGenerationAsync(fixture.Settings, preview, removal, () => true, deadline.Token)).Status);
 
             finish.TrySetResult();
             await WaitForAsync(DownloadState.RepairRequired);
             Assert.Equal(DownloadReason.SavePending, manager.Snapshot().Single().Job.Reason);
+            var queueBytes = File.ReadAllBytes(path);
+            Assert.Equal(ArchiveUse.Completion, Preview().Use);
+            Assert.Equal(queueBytes, File.ReadAllBytes(path));
             Assert.True(manager.IsGogArchiveSourceInUse(part.Archive!.Archive, part.Archive.Directory));
             Assert.Equal(GogArchiveCleanupRun.Protected,
                 (await store.RemoveCheckedGenerationAsync(fixture.Settings, preview, removal, () => true, deadline.Token)).Status);
@@ -71,6 +78,7 @@ public sealed partial class GogArchiveCleanupTests
             await WaitForAsync(DownloadState.Completed);
             Assert.False(manager.IsGogArchiveSourceInUse(part.Archive.Archive, part.Archive.Directory));
             Assert.Null(manager.Snapshot().Single().Job.ArchiveInstallAuthorization);
+            Assert.Equal(ArchiveRemovalBlock.None, Preview().Block);
             Assert.All(PartPaths(fixture, old), file => Assert.True(File.Exists(file)));
             Assert.Equal(GogArchiveCleanupRun.Finished,
                 (await store.RemoveCheckedGenerationAsync(fixture.Settings, preview, removal, () => true, deadline.Token)).Status);

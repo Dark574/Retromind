@@ -1,19 +1,16 @@
 using System;
 using System.Linq;
 using Retromind.Helpers;
-using Retromind.Services;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.LocalArchive;
 
 namespace Retromind.Services.Downloads;
 
 public sealed partial class DownloadManagerService
 {
-    internal bool IsLocalArchivePackageInUse(LocalArchivePackageKey key)
-    {
-        lock (_gate)
-            return !_loaded || _persistenceFailed || _jobs.Any(job =>
-                job.LocalArchive?.Source?.Key == key && !CanRemoveHistory(job));
-    }
+    internal bool IsLocalArchivePackageInUse(LocalArchivePackageKey key) =>
+        GetArchiveUse(new(DownloadStore.Local, key.Archive.ToString("N"), key.Product.ToString("N"),
+            key.Package.ToString("N"))) != ArchiveUse.None;
 
     internal bool EnqueueLocalArchive(Guid id, string item, string platform, LocalArchiveInstallPlan plan)
     {

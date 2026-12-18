@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Retromind.Helpers;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
@@ -67,7 +68,7 @@ internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Pre
 }
 
 internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IReadOnlyList<GogArchiveCleanupRow> Rows,
-    Guid? Consent, long PotentialBytes, TimeSpan Elapsed)
+    Guid? Consent, long PotentialBytes, TimeSpan Elapsed, ArchiveFileReferences References)
 {
     internal IReadOnlyList<GogOriginalSet> OriginalSets { get; init; } = [];
     internal IReadOnlyList<GogArchivePackageReceipt> VerifiedReplacementOptions { get; init; } = [];

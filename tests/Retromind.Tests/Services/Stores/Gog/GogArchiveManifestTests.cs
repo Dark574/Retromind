@@ -457,7 +457,7 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
         private readonly int _fd = InotifyInit(0x80000); // IN_CLOEXEC
         private readonly Dictionary<int, string> _paths = [];
 
-        internal OpenMonitor(IEnumerable<string> paths)
+        internal OpenMonitor(IEnumerable<string> paths, bool writesOnly = false)
         {
             Assert.True(_fd >= 0);
             try
@@ -465,7 +465,8 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
                 foreach (var path in paths)
                 {
                     // A close event between opens prevents inotify from coalescing repeated reads.
-                    var watch = InotifyWatch(_fd, path, 0x20 | 0x10); // IN_OPEN | IN_CLOSE_NOWRITE
+                    // For mutation checks watch both directories and files, including transient names.
+                    var watch = InotifyWatch(_fd, path, writesOnly ? 0xFCEU : 0x20 | 0x10); // IN_OPEN | IN_CLOSE_NOWRITE
                     Assert.True(watch >= 0);
                     _paths.Add(watch, path);
                 }

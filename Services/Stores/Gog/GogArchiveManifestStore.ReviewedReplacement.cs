@@ -42,7 +42,7 @@ internal sealed partial class GogArchiveManifestStore
                 offer.Status == GogArchiveUpdateStatus.Current && offer.MatchingGeneration == published.GenerationId &&
                 offer.AttemptedAt >= published.VerifiedUtc;
             var proposed = published with { Predecessors = [GogArchivePredecessor.From(previous)] };
-            if (!observedPair || !CanDocumentReviewedReplacement(overview, previous, proposed))
+            if (!observedPair || !CanDocumentReviewedReplacement(preview, previous, proposed))
                 continue;
             candidates[previous.GenerationId] = row with
             {
@@ -56,9 +56,10 @@ internal sealed partial class GogArchiveManifestStore
         return preview with { Rows = preview.Rows.Select(row => candidates.GetValueOrDefault(row.Previous.GenerationId) ?? row).ToArray() };
     }
 
-    private static bool CanDocumentReviewedReplacement(GogArchiveOverview overview, GogArchivePackageReceipt previous,
+    private static bool CanDocumentReviewedReplacement(GogArchiveCleanupPreview preview, GogArchivePackageReceipt previous,
         GogArchivePackageReceipt proposed)
     {
+        var overview = preview.Overview;
         var actual = overview.Receipts.FirstOrDefault(receipt => receipt.GenerationId == proposed.GenerationId);
         if (actual is not { Replaces.IsEmpty: true, CleanupConsent: null, InstallCleanup: null, DownloadCompletion: null,
                 OriginalPublication: null, HasRemoval: false } ||
@@ -67,7 +68,7 @@ internal sealed partial class GogArchiveManifestStore
             ByteEvidence(proposed).SequenceEqual(ByteEvidence(previous)) ||
             proposed.Replaces is not [var link] || link != GogArchivePredecessor.From(previous) ||
             proposed != (actual with { Predecessors = proposed.Predecessors }) ||
-            ReviewedPairConflict(overview, previous, proposed) != null)
+            ReviewedPairConflict(overview, preview.References, previous, proposed) != null)
             return false;
         if (previous.Origin == GogArchiveReceiptOrigin.Downloaded)
             return IsReviewedManagedPair(previous, proposed);

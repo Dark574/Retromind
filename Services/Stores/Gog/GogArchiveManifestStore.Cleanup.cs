@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
@@ -30,14 +31,8 @@ internal sealed partial class GogArchiveManifestStore
         var consent = overview.Manifest.ArchiveId is { } id ? selection.CleanupConsentFor(id) : null;
         var edges = overview.Receipts.SelectMany(receipt => receipt.Replaces.Select(link => (link, receipt)))
             .ToLookup(edge => edge.link.GenerationId, StringComparer.Ordinal);
-        var sharedPaths = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => (receipt.SourceDirectory, file.RelativePath)))
-            .GroupBy(path => path, new CleanupPathComparer()).Where(group => group.Skip(1).Any())
-            .Select(group => group.Key).ToHashSet(new CleanupPathComparer());
-        var ignored = overview.Manifest.IgnoredImports.SelectMany(item => item.Files.Select(name => (item.Directory, name)))
-            .ToHashSet(new CleanupPathComparer());
-        var sharedInodes = overview.Receipts.Where(receipt => !receipt.IsFullyRemoved)
-            .SelectMany(receipt => receipt.Files.Select(file => Inode(file.FileIdentity)))
-            .GroupBy(inode => inode).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
+        var references = IndexFiles(overview);
+        var ignored = IgnoredPaths(overview);
         var protectedReplacements = CleanupProtectedReplacements(overview.Receipts);
         var rows = new List<GogArchiveCleanupRow>(overview.Receipts.Count);
         foreach (var receipt in overview.Receipts)
@@ -97,12 +92,12 @@ internal sealed partial class GogArchiveManifestStore
             {
                 if (receipt.Files.Any(file => ignored.Contains((receipt.SourceDirectory, file.RelativePath))))
                     reason = GogArchiveCleanupReason.IgnoredFiles;
-                else if (receipt.Files.Any(file => sharedPaths.Contains((receipt.SourceDirectory, file.RelativePath)) ||
-                    sharedInodes.Contains(Inode(file.FileIdentity))))
+                else if (receipt.Files.Any(file => references.SharedForCleanup(
+                    FromDirectory(receipt.SourceDirectory, file.RelativePath), file.FileIdentity.Identity)))
                     reason = GogArchiveCleanupReason.SharedFiles;
                 else
                 {
-                    if (TryGetImportedCleanup(selection, overview, receipt, replacement, importedDecisions, out var granted))
+                    if (TryGetImportedCleanup(selection, overview, receipt, replacement, references, importedDecisions, out var granted))
                         importedConsent = granted;
                     reason = selection.GogRetention == GogInstallerRetention.KeepAll ? GogArchiveCleanupReason.RetentionDisabled :
                         !currentConsent ? GogArchiveCleanupReason.NoCurrentConsent :
@@ -129,10 +124,27 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         return new(overview, rows, consent, rows.Where(row => row.IsCandidate)
-            .Aggregate(0L, (sum, row) => StoreDiskSpaceHelper.SaturatingAdd(sum, row.DocumentedBytes)), clock.Elapsed);
+            .Aggregate(0L, (sum, row) => StoreDiskSpaceHelper.SaturatingAdd(sum, row.DocumentedBytes)), clock.Elapsed, references);
+    }
 
-        static (ulong Inode, uint Major, uint Minor) Inode(LinuxFileSystemHelper.FileStamp stamp) =>
-            (stamp.Identity.Inode, stamp.Identity.DeviceMajor, stamp.Identity.DeviceMinor);
+    private static HashSet<(string Directory, string File)> IgnoredPaths(GogArchiveOverview overview) =>
+        overview.Manifest.IgnoredImports.SelectMany(item => item.Files.Select(name => (item.Directory, name)))
+            .ToHashSet(new CleanupPathComparer());
+
+    private static ArchiveFileReferences IndexFiles(GogArchiveOverview overview)
+    {
+        var references = new ArchiveFileReferences();
+        foreach (var receipt in overview.Receipts)
+        {
+            var removed = receipt.HasRemoval ? receipt.RemovedPartIndices.ToHashSet() : null;
+            for (var i = 0; i < receipt.Files.Length; i++)
+            {
+                var file = receipt.Files[i];
+                references.Add(receipt.GenerationId, FromDirectory(receipt.SourceDirectory, file.RelativePath),
+                    file.FileIdentity.Identity, removed?.Contains(i) != true, removed?.Count == receipt.Files.Length);
+            }
+        }
+        return references;
     }
 
     internal Task<GogArchiveCleanupRow> CheckCleanupAsync(DownloadSettings selection, GogArchiveCleanupPreview preview,
@@ -194,12 +206,12 @@ internal sealed partial class GogArchiveManifestStore
                 if (selection.CleanupConsentFor(archive.Id) != preview.Consent ||
                     archive.Directory.ObserveFile(GogArchiveManifest.FileName) != preview.Overview.ManifestStamp)
                     return Result(GogArchiveCleanupStatus.MetadataProblem, GogArchiveCleanupReason.ArchiveChanged);
-                if (row.ProposedReplacementLink && !CanDocumentReviewedReplacement(preview.Overview, previous, replacement))
+                if (row.ProposedReplacementLink && !CanDocumentReviewedReplacement(preview, previous, replacement))
                     return Result(GogArchiveCleanupStatus.Protected, GogArchiveCleanupReason.InvalidRelationship);
 
                 if (reviewedPair && IsReviewedPairJournalProtected(previous, replacement, reviewedOriginal))
                     return Result(GogArchiveCleanupStatus.Protected, GogArchiveCleanupReason.UncertainOutcome);
-                if (reviewedPair && ReviewedPairConflict(preview.Overview, previous, replacement) is { } conflict)
+                if (reviewedPair && ReviewedPairConflict(preview.Overview, preview.References, previous, replacement) is { } conflict)
                     return Result(GogArchiveCleanupStatus.Protected, conflict);
 
                 var assignment = preview.Overview.Manifest.Assignments.Single(entry => entry.ProductId == previous.Assignment.ProductId);
@@ -340,7 +352,7 @@ internal sealed partial class GogArchiveManifestStore
                             (recordedStep.ReviewedStamp is { } reviewed ? observed != reviewed :
                                 part.FileIdentity.Identity.MountId != observed.Identity.MountId) ||
                             (reviewedPair ? !part.RecordedFileIdentity.MatchesArchiveObservation(observed, allowHistoricalMountChange) :
-                                !SameCleanupStamp(part.FileIdentity, observed, canRebind)))
+                                !MatchesCompleteReceipt(part, observed, canRebind)))
                             return Failure(original, GogArchiveCleanupCheckIssue.StampChanged, path);
                         files.Add(new(receipt.SourceDirectory, part.RelativePath, observed));
                     }
@@ -465,29 +477,26 @@ internal sealed partial class GogArchiveManifestStore
         archive.Directory.ObserveFile(OriginalsFile) == decisions &&
         archive.Directory.ObserveFile(OriginalAuthorityFile) == authority;
 
-    private static GogArchiveCleanupReason? ReviewedPairConflict(GogArchiveOverview overview, GogArchivePackageReceipt previous,
-        GogArchivePackageReceipt replacement)
+    private static GogArchiveCleanupReason? ReviewedPairConflict(GogArchiveOverview overview, ArchiveFileReferences references,
+        GogArchivePackageReceipt previous, GogArchivePackageReceipt replacement)
     {
-        var comparer = new CleanupPathComparer();
-        var paths = new[] { previous, replacement }.SelectMany(receipt =>
-            receipt.Files.Select(part => (receipt.SourceDirectory, part.RelativePath))).ToHashSet(comparer);
-        var identities = previous.Files.Concat(replacement.Files).Select(part => Entry(part.FileIdentity.Identity)).ToHashSet();
-        if (overview.Manifest.IgnoredImports.Any(ignore => ignore.Files.Any(name => paths.Contains((ignore.Directory, name)))))
-            return GogArchiveCleanupReason.IgnoredFiles;
-        return overview.Receipts.Any(receipt => receipt.GenerationId != previous.GenerationId &&
-                receipt.GenerationId != replacement.GenerationId && receipt.Files.Any(part =>
-                    paths.Contains((receipt.SourceDirectory, part.RelativePath)) ||
-                    (!receipt.IsFullyRemoved && identities.Contains(Entry(part.FileIdentity.Identity)))))
-            ? GogArchiveCleanupReason.SharedFiles : null;
-
-        static (ulong, uint, uint) Entry(LinuxFileSystemHelper.EntryIdentity identity) =>
-            (identity.Inode, identity.DeviceMajor, identity.DeviceMinor);
+        var ignored = IgnoredPaths(overview);
+        var shared = false;
+        foreach (var receipt in new[] { previous, replacement })
+        foreach (var part in receipt.Files)
+        {
+            if (ignored.Contains((receipt.SourceDirectory, part.RelativePath)))
+                return GogArchiveCleanupReason.IgnoredFiles;
+            shared |= references.OutsidePair(FromDirectory(receipt.SourceDirectory, part.RelativePath),
+                part.FileIdentity.Identity, previous.GenerationId, replacement.GenerationId);
+        }
+        return shared ? GogArchiveCleanupReason.SharedFiles : null;
     }
 
     private static bool MatchFiles(LinuxFileSystemHelper.DirectoryHandle directory, GogArchivePackageReceipt receipt, bool canRebind)
     {
         try { return receipt.Files.All(file => directory.ObserveFile(file.RelativePath) is { } stamp &&
-            SameCleanupStamp(file.FileIdentity, stamp, canRebind)); }
+            MatchesCompleteReceipt(file, stamp, canRebind)); }
         catch (IOException) { return false; }
     }
 

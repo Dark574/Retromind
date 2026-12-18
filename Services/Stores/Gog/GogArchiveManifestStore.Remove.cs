@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
@@ -257,7 +258,7 @@ internal sealed partial class GogArchiveManifestStore
                                 catch (IOException) { return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Changed; }
                                 if (stamp == null)
                                     return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Missing;
-                                if (!SameCleanupStamp(part.FileIdentity, stamp.Value, canRebind))
+                                if (!MatchesCompleteReceipt(part, stamp.Value, canRebind))
                                     return wasPending ? GogArchiveCleanupStepState.Uncertain : GogArchiveCleanupStepState.Changed;
 
                                 FileStream input;
@@ -574,13 +575,18 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static bool SameCleanupEntry(LinuxFileSystemHelper.EntryIdentity expected, LinuxFileSystemHelper.EntryIdentity current,
-        bool canRebind) => expected == current || canRebind && expected.Inode == current.Inode && expected.FileType == current.FileType;
+        bool canRebind) => ArchiveFileEvidence.SameEntry(expected, current, CleanupBinding(canRebind));
+
+    private static ArchiveBinding CleanupBinding(bool canRebind) =>
+        canRebind ? ArchiveBinding.ConfirmedFileSystem : ArchiveBinding.Exact;
+
+    private static bool MatchesCompleteReceipt(GogArchiveReceiptPart part, LinuxFileSystemHelper.FileStamp current,
+        bool canRebind) => part.RecordedFileIdentity.HasMode && SameCleanupStamp(part.FileIdentity, current, canRebind);
 
     // Both stamps contain a mode. Historical receipt fields use MatchesArchiveObservation
     // before verification captures the complete current stamp for the removal intent.
     internal static bool SameCleanupStamp(LinuxFileSystemHelper.FileStamp expected, LinuxFileSystemHelper.FileStamp current,
-        bool canRebind) => SameCleanupEntry(expected.Identity, current.Identity, canRebind) &&
-        expected with { Identity = current.Identity } == current;
+        bool canRebind) => new ArchiveFileEvidence(expected, HasMode: true).Matches(current, CleanupBinding(canRebind));
 
     private sealed class HeldCleanupReplacement(Archive archive, GogArchivePackageReceipt receipt, bool canRebind,
         GogArchiveManualCleanupProof? proof = null, GogArchiveCleanupProgress? imported = null) : IDisposable
@@ -638,7 +644,7 @@ internal sealed partial class GogArchiveManifestStore
             if (proof != null)
                 return proof.ReplacementFiles[index] == new GogArchiveCleanupFile(receipt.SourceDirectory, part.RelativePath, stamp);
             if (imported == null)
-                return SameCleanupStamp(part.FileIdentity, stamp, canRebind);
+                return MatchesCompleteReceipt(part, stamp, canRebind);
             var pending = imported.Steps.FirstOrDefault(step => step.Index == index)?.ReviewedStamp;
             var mode = receipt.ModeObservation?.Parts.FirstOrDefault(observed => observed.RelativePath == part.RelativePath);
             return part.RecordedFileIdentity.MatchesArchiveObservation(stamp, canRebind) &&

@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
@@ -586,14 +587,10 @@ internal sealed partial class GogArchiveManifestStore
         if (hasMode && SameCleanupStamp(expected, actual, canRebind))
             return;
 
-        // These substitutions classify the failed comparison. They never enter a receipt or a deletion proof.
+        // Classify a mount change independently of the remaining historical fields.
         var mountDiffers = !canRebind && expected.Identity.MountId != actual.Identity.MountId;
-        var comparable = expected with
-        {
-            Identity = expected.Identity with { MountId = actual.Identity.MountId },
-            Mode = hasMode ? expected.Mode : actual.Mode
-        };
-        if (!SameCleanupStamp(comparable, actual, canRebind))
+        if (!part.RecordedFileIdentity.Evidence.Matches(actual,
+                canRebind ? ArchiveBinding.ConfirmedFileSystem : ArchiveBinding.Remounted))
             protect(GogOriginalProtection.ChangedFile, part.RelativePath);
         if (mountDiffers)
             protect(GogOriginalProtection.UnconfirmedMount, null);

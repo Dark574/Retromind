@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using static Retromind.Helpers.LinuxFileSystemHelper;
+
+namespace Retromind.Services.ArchiveRemoval;
+
+// Paths and objects are separate axes. Equal contents are never a reference.
+// The old automatic policy also protects historical paths and partially retired objects.
+internal sealed class ArchiveFileReferences
+{
+    private sealed record Claim(string Owner, string Path, EntryIdentity Identity, bool Active);
+    private readonly Dictionary<string, List<Claim>> _paths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<EntryIdentity, List<Claim>> _objects = [];
+
+    internal void Add(string owner, string path, EntryIdentity identity, bool active, bool retired)
+    {
+        var claim = new Claim(owner, path, identity with { MountId = 0 }, active);
+        if (!_paths.TryGetValue(path, out var paths))
+            _paths.Add(path, paths = []);
+        paths.Add(claim);
+        if (retired) return;
+        if (!_objects.TryGetValue(claim.Identity, out var objects))
+            _objects.Add(claim.Identity, objects = []);
+        objects.Add(claim);
+    }
+
+    internal bool SharedForCleanup(string path, EntryIdentity identity) =>
+        _paths[path].Count > 1 || _objects.GetValueOrDefault(identity with { MountId = 0 })?.Count > 1;
+
+    internal bool OutsidePair(string path, EntryIdentity identity, string previous, string replacement)
+    {
+        bool Other(Claim claim) => claim.Owner != previous && claim.Owner != replacement;
+        return _paths[path].Any(Other) ||
+            _objects.GetValueOrDefault(identity with { MountId = 0 })?.Any(Other) == true;
+    }
+
+    // Only the exact same path AND object can safely be retained on another owner's behalf.
+    internal int? OtherOwners(string owner, string path, EntryIdentity identity)
+    {
+        var id = identity with { MountId = 0 };
+        if (!_paths.TryGetValue(path, out var paths) || !_objects.TryGetValue(id, out var objects) ||
+            paths.Count(c => c.Owner == owner && c.Active) != 1 ||
+            paths.Any(c => c.Active && (c.Path != path || c.Identity != id)) ||
+            objects.Any(c => c.Active && c.Path != path))
+            return null;
+        return paths.Count(c => c.Active && c.Owner != owner);
+    }
+}

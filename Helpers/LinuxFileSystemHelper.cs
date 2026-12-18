@@ -212,6 +212,8 @@ internal static partial class LinuxFileSystemHelper
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(80)] public long BirthSeconds;
+        [FieldOffset(88)] public uint BirthNanoseconds;
         [FieldOffset(96)] public long ChangeTimeSeconds;
         [FieldOffset(104)] public uint ChangeTimeNanoseconds;
         [FieldOffset(112)] public long WriteTimeSeconds;

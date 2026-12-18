@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Retromind.Helpers;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
 using Retromind.ViewModels;
@@ -48,7 +49,12 @@ public sealed partial class GogArchiveCleanupTests
             Assert.True(historical.MatchesArchiveObservation(observed, allowMountChange: true));
         }
         if (retry)
+        {
             RecordOldFailedApproval(fixture, before);
+            var pending = await ReadRemovalOverview(fixture);
+            Assert.Equal(ArchiveRemovalBlock.PendingRemoval, Plan(fixture, pending, old).Block);
+            Assert.Equal(ArchiveRemovalBlock.PendingRemoval, Plan(fixture, pending, replacement).Block);
+        }
         if (damaged)
         {
             var path = fixture.PartPath(old);
@@ -151,6 +157,9 @@ public sealed partial class GogArchiveCleanupTests
         var after = Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).Previous;
         Assert.Equal(GogArchiveCleanupStepState.Removed, Assert.Single(after.Cleanup!.Steps).State);
         Assert.True(after.Cleanup.ReviewedOriginal);
+        var completed = await ReadRemovalOverview(fixture);
+        Assert.Equal(ArchiveRemovalBlock.AlreadyRemoved, Plan(fixture, completed, old).Block);
+        Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, completed, replacement).Block);
     }
 
     private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacement(

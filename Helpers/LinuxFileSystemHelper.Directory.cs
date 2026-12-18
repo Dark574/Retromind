@@ -8,6 +8,11 @@ namespace Retromind.Helpers;
 
 internal static partial class LinuxFileSystemHelper
 {
+    // Keep the existing IOException contract for callers outside the removal planner.
+    private const string UnsafeEntryKey = "Retromind.UnsafeArchiveEntry";
+    private static IOException UnsafeEntry(string message) => new(message) { Data = { [UnsafeEntryKey] = true } };
+    internal static bool IsUnsafeEntry(IOException error) => error.Data[UnsafeEntryKey] is true;
+
     internal sealed class DirectoryHandle : IDisposable
     {
         private const int NoFollowCloseOnExec = 0x20000 | 0x80000;
@@ -57,7 +62,7 @@ internal static partial class LinuxFileSystemHelper
         {
             RequireChildName(name);
             if (!expected.IsDirectory || expected.MountId != Identity.MountId)
-                throw new IOException($"The archive directory is linked or mounted: '{name}'.");
+                throw UnsafeEntry($"The archive directory is linked or mounted: '{name}'.");
             return new DirectoryHandle(OpenAt(_handle, name, DirectoryFlags, 0), expected, name);
         }
 
@@ -153,10 +158,22 @@ internal static partial class LinuxFileSystemHelper
             return Observe(_handle, name, NoFollowNoAutomount, symbolicLink: true) == expected && UnlinkAt(_handle, name, 0) == 0;
         }
 
-        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, bool directory = false, bool symbolicLink = false)
+        internal FileStamp? ObserveFile(string name, out (long Seconds, uint Nanoseconds)? birth)
         {
+            RequireChildName(name);
+            return Observe(_handle, name, NoFollowNoAutomount, out birth, includeBirth: true);
+        }
+
+        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, bool directory = false, bool symbolicLink = false) =>
+            Observe(fd, name, flags, out _, false, directory, symbolicLink);
+
+        private FileStamp? Observe(SafeFileHandle fd, string name, int flags, out (long, uint)? birth,
+            bool includeBirth, bool directory = false, bool symbolicLink = false)
+        {
+            const uint birthTime = 0x0800; // STATX_BTIME is optional, even on a successful call.
+            birth = null;
             const uint fields = IdentityFields | 0x0200 | 0x0080 | 0x0040 | 0x0002; // size, change time, modification time, mode
-            if (Statx(fd.DangerousGetHandle().ToInt32(), name, flags, fields, out var status) != 0)
+            if (Statx(fd.DangerousGetHandle().ToInt32(), name, flags, includeBirth ? fields | birthTime : fields, out var status) != 0)
             {
                 var error = Marshal.GetLastPInvokeError();
                 if (error == 2)
@@ -166,7 +183,9 @@ internal static partial class LinuxFileSystemHelper
             var identity = ReadIdentity(status, fields, name);
             if (identity.MountId != Identity.MountId ||
                 (directory ? identity != Identity : !(symbolicLink ? identity.IsLink : identity.IsRegularFile) || status.NumberOfLinks != 1))
-                throw new IOException($"The archive entry is linked, mounted or has an unexpected type: '{name}'.");
+                throw UnsafeEntry($"The archive entry is linked, mounted or has an unexpected type: '{name}'.");
+            if (includeBirth && (status.Mask & birthTime) != 0)
+                birth = (status.BirthSeconds, status.BirthNanoseconds);
             return new FileStamp(identity, checked((long)status.Size), status.ChangeTimeSeconds, status.ChangeTimeNanoseconds,
                 status.WriteTimeSeconds, status.WriteTimeNanoseconds, (UnixFileMode)(status.Mode & 0x0fff));
         }

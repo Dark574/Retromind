@@ -433,6 +433,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await Wait(() => manager.Snapshot().SingleOrDefault().Job?.State == expected);
             var completed = Assert.Single(manager.Snapshot()).Job;
             Assert.True(completed.LocalArchive!.Additional);
+            if (completed.LocalArchive.Source is { } archivedPackage)
+                Assert.Equal(expected != DownloadState.Completed, manager.IsLocalArchivePackageInUse(archivedPackage.Key));
             Assert.Null(completed.PendingInstallation);
             Assert.Null(completed.LocalArchive.Start);
             Assert.Equal(expected != DownloadState.Completed, manager.IsLocalAdditionalReserved(item.Id));

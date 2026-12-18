@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -59,7 +60,8 @@ internal sealed partial class GogArchiveManifestStore
             if (receipt.Cleanup is { } recorded && HasPending(recorded))
             {
                 var inspected = Inspect(recorded, receipt.SourceDirectory,
-                    step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].FileIdentity),
+                    step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
+                        ? receipt.Files[step.Index].FileIdentity : null),
                     receipt.SourceIdentity);
                 if (inspected != recorded)
                     updated = updated with { Cleanup = inspected };
@@ -79,7 +81,8 @@ internal sealed partial class GogArchiveManifestStore
                         catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex) && ex is not GogArchiveVolumeException) { }
                     }
                     var decision = decisions?.GetValueOrDefault(new(receipt.Assignment.ProductId, link.Installer));
-                    var parts = link.Reviewed?.Parts ?? (decision?.Revision == link.Revision ? decision.Parts : []);
+                    var parts = link.Reviewed?.Parts ?? (decision?.Revision == link.Revision && decision.HasRecordedModes
+                        ? decision.Parts : []);
                     var inspected = Inspect(progress, link.Installer.Directory, step => (step.OriginalFile!,
                         parts.FirstOrDefault(part => part.Name == step.OriginalFile)?.Stamp));
                     if (inspected != progress)
@@ -174,8 +177,8 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var actual = source?.ObserveFile(name);
                 result[name] = actual == null ? GogCleanupPartPresence.Missing :
-                    expected is { } stamp && !SameCleanupStamp(missingHistoricalModes?.Contains(name) == true
-                        ? stamp with { Mode = actual.Value.Mode } : stamp, actual.Value, canRebind) ? GogCleanupPartPresence.Changed :
+                    expected is { } stamp && !new ArchiveFileEvidence(stamp,
+                        missingHistoricalModes?.Contains(name) != true).Matches(actual.Value, CleanupBinding(canRebind)) ? GogCleanupPartPresence.Changed :
                     GogCleanupPartPresence.Present;
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)

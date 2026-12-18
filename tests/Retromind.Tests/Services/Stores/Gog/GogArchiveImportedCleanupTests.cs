@@ -89,6 +89,13 @@ public sealed partial class GogArchiveCleanupTests
         if (scenario != "legacy-local-evidence")
             Assert.True(await fixture.Store.CompleteInstallCleanupAsync(settings, auth, "11", next.PackageRevision));
         Assert.All(oldPaths, path => Assert.True(File.Exists(path)));
+        if (scenario is "external-change" or "revoked-original" or "excluded-original" or "ordinary")
+        {
+            using var watch = new GogArchiveManifestTests.OpenMonitor(oldPaths);
+            var manual = Plan(fixture, await ReadRemovalOverview(fixture), old);
+            Assert.True(manual.CanPlan);
+            Assert.False(watch.HasActivity());
+        }
         var run = await fixture.Store.RunCompletionCleanupAsync(settings, [completed], [], () => true);
         Assert.Equal(GogArchiveCleanupRun.Finished, run.Status);
         Assert.True(File.Exists(fixture.PartPath(next)));

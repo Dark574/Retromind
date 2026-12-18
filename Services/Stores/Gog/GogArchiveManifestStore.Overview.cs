@@ -17,6 +17,7 @@ internal sealed record GogArchiveOverview(GogArchiveManifestSnapshot Manifest,
     IReadOnlyDictionary<string, GogArchiveDirectoryObservation> Directories,
     LinuxFileSystemHelper.FileStamp? ManifestStamp = null, bool RequiresRecovery = false)
 {
+    internal bool CompleteScope { get; init; }
     internal GogArchiveCheckBinding? CheckBinding { get; init; }
     internal bool CanCompare => !RequiresRecovery &&
         Manifest.Status is GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing;
@@ -66,6 +67,7 @@ internal sealed partial class GogArchiveManifestStore
         var result = new GogArchiveOverview(manifest, receipts, issues, directories, stamp,
             checkMissingReceipts && manifest.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
         {
+            CompleteScope = integrityProducts == null && localDirectories == null,
             CheckBinding = manifest.ArchiveId != null ? ObserveCheckBinding(archive) : null
         };
         if (!result.CanCompare)

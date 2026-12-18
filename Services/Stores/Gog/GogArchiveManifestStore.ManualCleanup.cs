@@ -108,9 +108,7 @@ internal sealed partial class GogArchiveManifestStore
             if (!MatchesOverview(archive, overview, ct))
                 return [];
             var rows = new List<GogArchiveManualCleanupRow>();
-            var comparer = new CleanupPathComparer();
-            var ignored = overview.Manifest.IgnoredImports.SelectMany(item => item.Files.Select(name => (item.Directory, name)))
-                .ToHashSet(comparer);
+            var ignored = IgnoredPaths(overview);
             var assignments = overview.Manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
 
             foreach (var row in preview.Rows.Where(row => row.CanCheck &&
@@ -318,7 +316,7 @@ internal sealed partial class GogArchiveManifestStore
                     return Result(GogArchiveCleanupRun.Protected);
                 if (proof is { RecordReplacementLink: true })
                 {
-                    if (!CanDocumentReviewedReplacement(overview, previous, candidate.Replacement))
+                    if (!CanDocumentReviewedReplacement(preview, previous, candidate.Replacement))
                         return Result(GogArchiveCleanupRun.Protected);
                     // This receipt update follows full verification of both sets. The
                     // existing journal still has to record a durable intent before deletion.

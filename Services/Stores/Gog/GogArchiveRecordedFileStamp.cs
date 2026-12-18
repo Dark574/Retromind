@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using static Retromind.Helpers.LinuxFileSystemHelper;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -10,19 +11,19 @@ namespace Retromind.Services.Stores.Gog;
 [JsonConverter(typeof(GogArchiveRecordedFileStampConverter))]
 internal readonly record struct GogArchiveRecordedFileStamp(FileStamp Stamp, bool HasMode)
 {
+    internal ArchiveFileEvidence Evidence => new(Stamp, HasMode);
+
     internal bool MatchesLocalObservation(FileStamp current) =>
         MatchesArchiveObservation(current, allowMountChange: true);
 
     internal bool MatchesArchiveObservation(FileStamp current, bool allowMountChange) =>
-        MatchesArchiveIdentity(Stamp.Identity, current.Identity, allowMountChange) &&
-        (!HasMode || Stamp.Mode == current.Mode) &&
-        (current with { Identity = Stamp.Identity, Mode = Stamp.Mode }) == Stamp;
+        Evidence.Matches(current, allowMountChange ? ArchiveBinding.Remounted : ArchiveBinding.Exact);
 
     internal static bool MatchesArchiveIdentity(EntryIdentity recorded, EntryIdentity current, bool allowMountChange) =>
-        recorded == current || allowMountChange && SameLocalIdentity(recorded, current);
+        ArchiveFileEvidence.SameEntry(recorded, current, allowMountChange ? ArchiveBinding.Remounted : ArchiveBinding.Exact);
 
     internal static bool SameLocalIdentity(EntryIdentity recorded, EntryIdentity current) =>
-        (recorded with { MountId = current.MountId }) == current;
+        ArchiveFileEvidence.SameEntry(recorded, current, ArchiveBinding.Remounted);
 }
 
 internal sealed class GogArchiveRecordedFileStampConverter : JsonConverter<GogArchiveRecordedFileStamp>
