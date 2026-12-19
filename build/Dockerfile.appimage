@@ -142,7 +142,7 @@ RUN set -eu; \
     printf '%s\n' "$output"; \
     printf '%s\n' "$output" | grep -F "legendary version \"${LEGENDARY_VERSION}\""
 
-FROM ${DEBIAN_BOOKWORM_IMAGE}
+FROM ${DEBIAN_BOOKWORM_IMAGE} AS appimage-toolchain
 
 ARG DEBIAN_SNAPSHOT_MAIN
 ARG DEBIAN_SNAPSHOT_SECURITY
@@ -205,7 +205,20 @@ RUN curl --fail --location --retry 5 --retry-delay 2 --retry-connrefused \
     && dotnet --info \
     && rm -f /tmp/dotnet-sdk.tar.gz
 
+# Restore dependencies independently of ordinary source and credential changes.
+# Keep the restored packages and assets in the layer so publishing never depends
+# on an independently prunable cache mount.
+FROM appimage-toolchain AS application-builder
+
 WORKDIR /src
+COPY Retromind.csproj global.json ./
+RUN dotnet restore Retromind.csproj -r linux-x64 \
+      -p:Configuration=Release \
+      -p:SelfContained=true \
+      -p:PublishSingleFile=true \
+      -p:IncludeNativeLibrariesForSelfExtract=true \
+      -p:PublishTrimmed=false
+
 COPY . /src
 
 ARG RETROMIND_SCREENSCRAPER_BUILD_REVISION=none
@@ -216,13 +229,19 @@ RUN --mount=type=secret,id=retromind_screenscraper_developer_id,required=false \
     test -n "$RETROMIND_SCREENSCRAPER_BUILD_REVISION"; \
     dotnet publish Retromind.csproj -c Release -r linux-x64 \
       --self-contained true \
+      --no-restore \
       -p:PublishSingleFile=true \
       -p:IncludeNativeLibrariesForSelfExtract=true \
-      -p:PublishTrimmed=false
+      -p:PublishTrimmed=false \
+      --output /out/publish
+
+# Export the native runtime bundles from the pinned toolchain independently of
+# the application. Changes in Retromind must not invalidate package installation,
+# helper downloads or VLC dependency collection.
+FROM appimage-toolchain AS final-appimage-builder
 
 RUN set -eu; \
-    mkdir -p /out/publish /out/vlc/lib /out/tools/bin /out/tools/lib /out/runtime-libs; \
-    cp -a /src/bin/Release/net10.0/linux-x64/publish/. /out/publish/; \
+    mkdir -p /out/vlc/lib /out/tools/bin /out/tools/lib /out/runtime-libs; \
     \
     # VLC plugins + LibVLC core
     cp -a /usr/lib/x86_64-linux-gnu/vlc /out/vlc/; \
@@ -438,7 +457,7 @@ COPY --from=legendary-builder /out/licenses /out/legendary-licenses
 COPY --from=comet-builder /out/comet /out/tools/bin/comet
 COPY --from=comet-builder /out/licenses /out/comet-licenses
 
-# Keep archive readers in a separate layer so package changes can reuse the application build.
+# Archive readers and Butler depend on the pinned runtime environment, not on application sources.
 COPY build/bundle-gog-archive-tools.sh /usr/local/bin/bundle-gog-archive-tools
 RUN apt-get update \
     && apt-get install -y --no-install-recommends innoextract \
@@ -463,5 +482,9 @@ RUN set -eu; \
       dotnet --list-runtimes | sed 's/^/dotnet-runtime\t/'; \
     } > /out/build-environment/facts.tsv; \
     test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.36'
+
+# Only the published application enters the loaded image. This leaves the source,
+# intermediate build output and NuGet package cache in the application stage.
+COPY --from=application-builder /out/publish /out/publish
 
 CMD ["bash", "-lc", "echo 'Retromind bookworm builder image ready.'"]

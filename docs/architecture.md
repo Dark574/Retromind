@@ -2340,6 +2340,14 @@ third-party notices and licenses are included in packaging. Failed tool preparat
 the preceding work directory and Docker cache untouched. The packaging-tool pins and BuildKit size limits
 remain unchanged; the final prune override is independent of the builder's automatic GC configuration.
 
+The pinned Debian/.NET toolchain is shared by independent application and runtime-bundle stages.
+The application stage restores the self-contained Linux x64 packages using the project file and SDK
+selection before copying the remaining sources. Publishing reuses that restore, including when
+embedded ScreenScraper credentials force the assembly to be regenerated. The final AppImage builder
+prepares VLC, archive readers, Butler and other runtime libraries without depending on application
+sources. It copies only the completed publish directory from the application stage. This keeps
+NuGet downloads, intermediate build files and application sources out of the loaded final image.
+
 `build/appimage-environment.env` pins the Debian Bookworm OCI digest, signed Debian/security snapshot timestamps,
 and the SHA-512-verified .NET SDK/runtime artifact. Normal builds reuse these values; only the explicit
 `update-appimage-environment.sh` maintenance operation resolves and atomically publishes validated replacements.

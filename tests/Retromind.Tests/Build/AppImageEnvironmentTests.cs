@@ -9,6 +9,32 @@ public sealed class AppImageEnvironmentTests : IDisposable
 {
     private readonly AppImageScriptFixture _fixture = new();
 
+    [Fact]
+    public void ApplicationSourceChangesPreserveRestoreAndRuntimeStages()
+    {
+        var dockerfile = File.ReadAllText(AppImageScriptFixture.ScriptPath("Dockerfile.appimage"));
+        var application = dockerfile.IndexOf("FROM appimage-toolchain AS application-builder", StringComparison.Ordinal);
+        var runtime = dockerfile.IndexOf("FROM appimage-toolchain AS final-appimage-builder", StringComparison.Ordinal);
+        Assert.True(application >= 0 && runtime > application);
+        var appStage = dockerfile[application..runtime];
+        var restore = appStage.IndexOf("RUN dotnet restore Retromind.csproj", StringComparison.Ordinal);
+        var source = appStage.IndexOf("COPY . /src", StringComparison.Ordinal);
+        var secretRevision = appStage.IndexOf("ARG RETROMIND_SCREENSCRAPER_BUILD_REVISION", StringComparison.Ordinal);
+        Assert.True(restore >= 0 && source > restore && secretRevision > source);
+        Assert.Contains("COPY Retromind.csproj global.json ./", appStage[..restore]);
+        Assert.Contains("--no-restore", appStage[secretRevision..]);
+
+        var runtimeStage = dockerfile[runtime..];
+        var publishCopy = runtimeStage.IndexOf("COPY --from=application-builder /out/publish /out/publish", StringComparison.Ordinal);
+        Assert.True(publishCopy > 0);
+        Assert.DoesNotContain("COPY . /src", runtimeStage);
+        Assert.DoesNotContain("dotnet publish", runtimeStage);
+        Assert.Contains("apt-get install -y --no-install-recommends innoextract", runtimeStage[..publishCopy]);
+        Assert.Contains("bundle-itch-butler.sh", runtimeStage[..publishCopy]);
+        Assert.Contains("copy_vlc_deps", runtimeStage[..publishCopy]);
+        Assert.DoesNotContain("RUN ", runtimeStage[publishCopy..]);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("noninteractive")]

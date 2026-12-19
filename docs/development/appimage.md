@@ -161,6 +161,15 @@ when the builder was created from `build/buildkitd.appimage.toml`; increasing th
 raise that automatic limit. The current 30 GiB limit is unchanged. Nested `bin`/`obj` directories, including
 local test outputs, are excluded from the Docker context to avoid filling it with generated files.
 
+The Dockerfile restores the Linux x64 self-contained .NET dependencies in a dedicated layer using
+`Retromind.csproj` and `global.json`. Changes to application sources or embedded build credentials reuse
+that layer, and publishing uses `--no-restore`. The native bundles, archive readers, Butler, and builder
+environment facts are prepared independently from the application build. The final image receives only
+the application publish output from its build stage. Its source tree, intermediate files, and NuGet
+packages remain in the BuildKit cache, reducing the image transferred by `--load`. Changing dependency
+inputs or the pinned SDK invalidates the restore layer. Changing the native tool or package pins
+invalidates the affected runtime layers.
+
 Docker caching is only an optimization. The committed OCI digest, snapshot timestamps and verified download
 hashes are the persistent environment definition when caches are empty or moved to another machine. The
 Dockerfile frontend is likewise pinned by OCI digest; Docker Engine and Buildx remain host tools and are part of
