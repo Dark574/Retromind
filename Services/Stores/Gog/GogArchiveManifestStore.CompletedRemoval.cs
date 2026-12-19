@@ -326,14 +326,8 @@ internal sealed partial class GogArchiveManifestStore
                     GogOriginalCompletion.PreparedInstallation && !p.QueueCompleted))) continue;
             var previous = decision.Generation == null ? null : receipts.GetValueOrDefault(decision.Generation);
             if (decision.Generation != null && (previous == null || !CompletedRemoval(previous))) continue;
-            var names = group.Select(c => CompletedFiles(c.Link)).ToArray();
-            if (names.Any(n => n == null) || names[0] is not { } files ||
-                names.Any(n => !files.ToHashSet(StringComparer.Ordinal).SetEquals(n!)) ||
-                files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length ||
-                !files.Contains(original.Installer.FileName, StringComparer.Ordinal)) continue;
-            if (decision.Kind == GogOriginalDecisionKind.Consumed ?
-                !files.ToHashSet(StringComparer.Ordinal).SetEquals(decision.CompletedFiles) :
-                decision.Generation == null && !files.ToHashSet(StringComparer.Ordinal).SetEquals(decision.LocalParts.Select(p => p.Name)))
+            if (CompletedOriginalNames(original, group.Select(c => CompletedOriginalFiles(c.Link, previous, decision))) is not { } files ||
+                !MatchesCompletedOriginalDecision(decision, files))
                 continue;
             var affected = previous == null ? owners : owners.Append(previous).DistinctBy(r => r.GenerationId).ToArray();
             var keys = affected.Select(r => new ArchivePackageKey(DownloadStore.Gog, archive.Id, r.Assignment.ProductId,
@@ -346,7 +340,7 @@ internal sealed partial class GogArchiveManifestStore
             Verify();
             if (!RemovedFilesStillAbsent(archive, original.Installer.Directory, files)) continue;
             if (decision.Kind == GogOriginalDecisionKind.Consumed &&
-                ResynchronizeConsumedDecision(archive, original.ProductId, decisionStamp, authorityStamp, VerifyMetadataWrite))
+                ResynchronizeRetiredDecision(archive, original.ProductId, decisionStamp, authorityStamp, VerifyMetadataWrite))
             {
                 decisions = ReadDecisions(archive, out decisionStamp, out authorityStamp);
                 TrackCleanupDirectory(archive, observations, ".");
@@ -358,8 +352,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 if (decisions.Values.Any(d => d.AuthorityProtected)) continue;
                 if (!SameDecisionFiles(archive, decisionStamp, authorityStamp)) throw new CleanupStateException();
-                decisions[original] = decision with { Kind = GogOriginalDecisionKind.Consumed, LocalParts = [],
-                    CompletedFiles = files.ToImmutableArray(), DirectPlans = default, AuthorityProtected = false };
+                decisions[original] = ConsumeOriginalDecision(decision, files);
                 WriteDecisions(archive, decisions, decisionStamp, VerifyMetadataWrite, establishAuthority: true);
                 decisionStamp = archive.Directory.ObserveFile(OriginalsFile);
                 authorityStamp = archive.Directory.ObserveFile(OriginalAuthorityFile);
@@ -408,17 +401,6 @@ internal sealed partial class GogArchiveManifestStore
                 changedFolders.Add(owner.Assignment.RelativePath);
             }
 
-            string[]? CompletedFiles(GogOriginalReplacement link)
-            {
-                if (previous?.RemovalHistory != null && decision.Kind == GogOriginalDecisionKind.Consumed)
-                    return previous.Files.Select(f => f.RelativePath).ToArray();
-                var progress = previous?.Cleanup ?? link.Progress;
-                if (!IsCompletedOriginalRemoval(progress, link) || progress!.Block != GogArchiveCleanupBlock.None ||
-                    progress.Steps.Any(s => s.Failure != GogArchiveCleanupFailure.None)) return null;
-                return previous != null ? previous.Files.Select(f => f.RelativePath).ToArray() :
-                    progress.Steps.Select(s => s.OriginalFile!).ToArray();
-            }
-
             GogOriginalPublication? Trim(GogOriginalPublication? publication, GogArchivePackageReceipt owner)
             {
                 if (publication == null) return null;
@@ -447,11 +429,41 @@ internal sealed partial class GogArchiveManifestStore
         return overview with { Receipts = receipts.Values.ToArray() };
     }
 
+    private static string[]? CompletedOriginalFiles(GogOriginalReplacement link,
+        GogArchivePackageReceipt? previous, GogOriginalDecision? decision)
+    {
+        if (previous?.RemovalHistory != null && decision?.Kind == GogOriginalDecisionKind.Consumed)
+            return previous.Files.Select(f => f.RelativePath).ToArray();
+        var progress = previous?.Cleanup ?? link.Progress;
+        if (!IsCompletedOriginalRemoval(progress, link) || progress!.Block != GogArchiveCleanupBlock.None ||
+            progress.Steps.Any(s => s.Failure != GogArchiveCleanupFailure.None)) return null;
+        return previous != null ? previous.Files.Select(f => f.RelativePath).ToArray() :
+            progress.Steps.Select(s => s.OriginalFile!).ToArray();
+    }
+
+    private static string[]? CompletedOriginalNames(GogOriginalKey original, IEnumerable<string[]?> observations)
+    {
+        var names = observations.ToArray();
+        if (names.Length == 0 || names[0] is not { } files || names.Any(n => n == null ||
+            !files.ToHashSet(StringComparer.Ordinal).SetEquals(n)) ||
+            files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length ||
+            !files.Contains(original.Installer.FileName, StringComparer.Ordinal)) return null;
+        return files;
+    }
+
+    private static bool MatchesCompletedOriginalDecision(GogOriginalDecision decision, string[] files) =>
+        decision.Kind == GogOriginalDecisionKind.Consumed ? files.ToHashSet(StringComparer.Ordinal).SetEquals(decision.CompletedFiles) :
+        decision.Generation != null || files.ToHashSet(StringComparer.Ordinal).SetEquals(decision.LocalParts.Select(p => p.Name));
+
+    private static GogOriginalDecision ConsumeOriginalDecision(GogOriginalDecision decision, IEnumerable<string> files) =>
+        decision with { Kind = GogOriginalDecisionKind.Consumed, LocalParts = [],
+            CompletedFiles = files.ToImmutableArray(), DirectPlans = default, AuthorityProtected = false };
+
     // The existing authority-first write can be interrupted between the two
-    // documents. Confirm only a provable consumed-approval transition; every
-    // unrelated entry must still be identical. No old approval is restored.
-    private bool ResynchronizeConsumedDecision(Archive archive, string product, FileStamp? decisionStamp,
-        FileStamp? authorityStamp, Action verify)
+    // documents. Confirm a provable consumed-approval transition or the exact
+    // explicit withdrawal being resumed. Every unrelated entry must still agree.
+    private bool ResynchronizeRetiredDecision(Archive archive, string product, FileStamp? decisionStamp,
+        FileStamp? authorityStamp, Action verify, GogOriginalKey? explicitlyRevoked = null)
     {
         if (decisionStamp == null || authorityStamp == null) return false;
         var primary = ReadDecisionDocument(archive.Directory, archive.Id, OriginalsFile, out var current, out var primaryChecksum);
@@ -462,6 +474,10 @@ internal sealed partial class GogArchiveManifestStore
         {
             if (!primary.TryGetValue(item.Key, out var old)) return false;
             if (DecisionHash(item) == DecisionHash(old)) continue;
+            if (item.Key == explicitlyRevoked && item.Kind == GogOriginalDecisionKind.Revoked &&
+                old.Kind == GogOriginalDecisionKind.Approved && old.DirectPlans.IsDefaultOrEmpty &&
+                DecisionHash(item with { Revision = old.Revision, Kind = old.Kind, Variant = old.Variant }) == DecisionHash(old))
+                continue;
             if (item.Key.ProductId != product || item.Kind != GogOriginalDecisionKind.Consumed || old.Kind != GogOriginalDecisionKind.Approved ||
                 !old.DirectPlans.IsDefaultOrEmpty || DecisionHash(item with { Kind = old.Kind, LocalParts = old.LocalParts,
                     CompletedFiles = default, DirectPlans = old.DirectPlans }) != DecisionHash(old)) return false;

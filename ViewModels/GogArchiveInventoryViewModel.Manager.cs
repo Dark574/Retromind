@@ -37,6 +37,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand CancelLocalArchiveCheck { get; private set; } = null!;
     public IAsyncRelayCommand VerifySelectedInstaller { get; private set; } = null!;
     public IAsyncRelayCommand InvestigateInstaller { get; private set; } = null!;
+    public IAsyncRelayCommand ForgetMissingOriginal { get; private set; } = null!;
     public IRelayCommand ReviewArchiveFinding { get; private set; } = null!;
     public IRelayCommand ReviewProductFinding { get; private set; } = null!;
     public ImportColumnLayout ArchiveColumns { get; } = new() { Status = new(1.6, GridUnitType.Star) };
@@ -152,6 +153,17 @@ public sealed partial class GogArchiveInventoryViewModel
     public bool SelectedCanVerify => SelectedProductFinding?.Finding is { Kind: GogArchiveLocalFindingKind.InstallerCandidate,
         NeedsAssignment: false, Installer: not { HasNumberingGap: true } };
     public bool SelectedCanInvestigate => ReceiptForFinding() != null;
+    private GogOriginalSet? MissingOriginalForFinding =>
+        SelectedProductFinding?.Finding is { Kind: GogArchiveLocalFindingKind.MissingInstaller, Assignment: { } assignment } finding &&
+        _manifest?.Assignments.Any(a => a.ProductId == assignment.ProductId && a.BoundInstallers.Length > 1 &&
+            a.BoundInstallers.Contains(ReferenceForFinding(finding))) == true && ReceiptForFinding() == null &&
+        _cleanupPreview?.Overview.Manifest.Document?.Removal == null ?
+            _cleanupPreview?.OriginalSets.FirstOrDefault(set => set.Key == new GogOriginalKey(assignment.ProductId, ReferenceForFinding(finding)) &&
+                set.Decision is { Generation: null, Kind: GogOriginalDecisionKind.Approved or GogOriginalDecisionKind.Revoked or GogOriginalDecisionKind.Consumed,
+                    DirectPlans.IsDefaultOrEmpty: true } && set.Parts.IsEmpty &&
+                    set.ProtectionReasons.Any(p => p.Kind == GogOriginalProtection.IncompleteSet)) : null;
+    public bool SelectedCanForgetMissingOriginal => MissingOriginalForFinding != null && _removalQueue != null;
+
 
     private GogArchiveComparison? DisplayedComparison =>
         _lastComparison is { } comparison && ReferenceEquals(comparison.AccountGeneration, _inventory.ComparisonAccountGeneration)
@@ -180,6 +192,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 await CheckInstallerIntegrity.ExecuteAsync(null);
             }
         }, () => SelectedCanInvestigate && CanCheckIntegrity());
+        ForgetMissingOriginal = new AsyncRelayCommand(ForgetMissingOriginalAsync,
+            () => SelectedCanForgetMissingOriginal && CanEditCleanup());
         ReviewArchiveFinding = new RelayCommand(() => OpenImportFromOverview(SelectedArchiveFinding?.Path));
         ReviewProductFinding = new RelayCommand(() => OpenImportFromOverview(SelectedProductFinding?.Path));
         BackToArchive = new AsyncRelayCommand(async () =>
@@ -217,6 +231,20 @@ public sealed partial class GogArchiveInventoryViewModel
 
         bool CanDownloadProduct(ArchiveTableRow? row) => download != null && row is { IsContext: false } && ArchiveRows.Contains(row) &&
             CanCheckArchive();
+    }
+
+    private Task ForgetMissingOriginalAsync(CancellationToken ct)
+    {
+        if (!CanEditCleanup() || MissingOriginalForFinding is not { Decision: { } decision } set || _removalQueue is not { } queue)
+            return Task.CompletedTask;
+        var confirmation = Format("Manager.ForgetMissingConfirm",
+            "Remove the registration of the missing installer {0} for {1}? Any remaining approval for these files will be withdrawn. This does not delete files or confirm a past removal.",
+            set.Key.Installer.FileName, set.Title);
+        return WriteAsync(async (settings, snapshot) =>
+        {
+            await RemovalReady;
+            return await _manifestStore.ForgetMissingOriginalAsync(settings, snapshot, set.Key, decision.Revision, queue, ct);
+        }, confirmation, outcome => OverviewStatus = outcome);
     }
 
     private async Task RunLocalArchiveCheckAsync(CancellationToken ct)
@@ -394,9 +422,11 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(SelectedNeedsImport));
         OnPropertyChanged(nameof(SelectedCanVerify));
         OnPropertyChanged(nameof(SelectedCanInvestigate));
+        OnPropertyChanged(nameof(SelectedCanForgetMissingOriginal));
         OnPropertyChanged(nameof(ShowFindingInvestigation));
         VerifySelectedInstaller?.NotifyCanExecuteChanged();
         InvestigateInstaller?.NotifyCanExecuteChanged();
+        ForgetMissingOriginal?.NotifyCanExecuteChanged();
     }
 
     private void RefreshLocalProduct()

@@ -175,7 +175,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.All(opens.CountOpens(), file => Assert.Equal(0, file.Value));
     }
 
-    private static async Task InterruptRemoval(Fixture f, GogArchivePackageReceipt receipt, string step)
+    private static async Task InterruptRemoval(Fixture f, GogArchivePackageReceipt receipt, string step, int expectedExit = 73)
     {
         f.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(f.Settings));
         var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -185,23 +185,24 @@ public sealed partial class GogArchiveCleanupTests
         var stdout = child.StandardOutput.ReadToEndAsync();
         var stderr = child.StandardError.ReadToEndAsync();
         await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
-        Assert.True(child.ExitCode == 73, $"{step} {child.ExitCode} " + await stdout + await stderr);
+        Assert.True(child.ExitCode == expectedExit, $"{step} {child.ExitCode} " + await stdout + await stderr);
     }
 
     private static async Task<int> RunRemovalProbe(string root, DownloadSettings selection, string generation, string step)
     {
         await using var queue = new RemovalQueue(root, selection);
-        var store = new GogArchiveManifestStore((eventName, _) =>
+        var store = new GogArchiveManifestStore((eventName, file) =>
         {
-            if (eventName.ToString() == step) Environment.Exit(73);
+            if (eventName.ToString() == step || eventName + "|" + file == step) Environment.Exit(73);
         });
-        var overview = await store.LoadOverviewAsync(selection);
+        var overview = step == "finish" ? (await store.InventoryAsync(selection, default)).Overview :
+            await store.LoadOverviewAsync(selection);
         var receipt = overview.Receipts.Single(r => r.GenerationId == generation);
         var index = new GogArchiveManifestStore.RemovalIndex(overview);
         var plan = index.Prepare(selection, receipt.Assignment.ProductId, generation, queue.Manager.GetArchiveUse);
         var result = await index.RemoveAsync(store, selection, plan, queue.Manager, () => true);
         Console.Error.WriteLine(result);
-        return 2;
+        return step == "finish" && result == None ? 0 : 2;
     }
 
     [Fact]

@@ -188,7 +188,7 @@ internal sealed partial class GogArchiveManifestStore
 
         private ArchiveRemovalPlan Inspect(DownloadSettings selection, string product, string generation,
             Func<ArchivePackageKey, ArchiveUse> usage, CancellationToken ct,
-            Action<Archive, DirectoryHandle, ArchiveRemovalPlan, GogRemovalJournal?>? execute)
+            Action<Archive, DirectoryHandle, ArchiveRemovalPlan, GogRemovalJournal?, HistoricalOriginalClosure[]>? execute)
         {
             ct.ThrowIfCancellationRequested();
             var manifest = _overview.Manifest;
@@ -332,7 +332,12 @@ internal sealed partial class GogArchiveManifestStore
                     if (block is not (None or Orphaned)) return plan with { Block = Uncertain };
                     (plan, journal) = Resume(archive, source, plan, receipt, journal);
                 }
-                if (plan.CanPlan || plan.CanReturn) execute?.Invoke(archive, source, plan, journal);
+                if (plan.CanPlan || plan.CanReturn)
+                {
+                    var history = plan.CanReturn ? [] : PlanHistoricalOriginalClosure(archive, _overview, receipt, decisions, usage);
+                    if (history == null) return Protect(plan, PendingRemoval, receipt);
+                    execute?.Invoke(archive, source, plan, journal, history);
+                }
                 return plan;
             }
             catch (GogArchiveVolumeException ex)

@@ -96,6 +96,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Removing an intermediate GOG installer version keeps earlier completed originals retired. If an old missing original registration remains, review and remove that individual registration from its local finding.
 - Release completed GOG installer registrations and obsolete archive bindings when no longer needed, while retaining unfinished removals and individual approval decisions.
 - Remove older GOG installers after an abandoned update or a failed cleanup when their files can still be verified. Separately installed DLCs can settle unused archive operations, while interrupted removals and pending installations remain protected.
 - Completed GOG archive transfers can finish after automatic cleanup approval changes or is disabled. Superseded installers remain protected until a valid removal authorization exists.

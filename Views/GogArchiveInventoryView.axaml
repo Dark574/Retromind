@@ -380,6 +380,8 @@
                                                     IsVisible="{Binding SelectedCanVerify}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}" Command="{Binding InvestigateInstaller}"
                                                     IsVisible="{Binding ShowFindingInvestigation}" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.ForgetMissingOriginal}" Command="{Binding ForgetMissingOriginal}"
+                                                    IsVisible="{Binding SelectedCanForgetMissingOriginal}" />
                                         </WrapPanel>
                                     </StackPanel>
                                     <StackPanel Spacing="3" IsVisible="{Binding SelectedOverviewProduct.HasVerificationFindings, FallbackValue=False}">

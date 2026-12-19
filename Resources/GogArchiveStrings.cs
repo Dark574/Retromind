@@ -144,6 +144,7 @@ public static class GogArchiveStrings
     public static string ImportMoreActions => Get("Import.MoreActions", "More import actions");
     public static string LocalCheck => Get("Local.Title", "Local archive check");
     public static string RunLocalCheck => Get("Manager.CheckLocal", "Check local archive");
+    public static string ForgetMissingOriginal => Get("Manager.ForgetMissingOriginal", "Remove missing installer registration …");
     public static string VerifySelectedSet => Get("Manager.VerifySelected", "Verify selected installer set");
     public static string AnyLocalStatus => Get("Manager.AnyLocal", "All local statuses");
     public static string AnyOfferStatus => Get("Manager.AnyOffer", "All GOG statuses");

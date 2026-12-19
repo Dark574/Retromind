@@ -5552,4 +5552,10 @@ Destination
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>The earlier installation intent was retired without confirming its execution.</value></data>
   <data name="GogArchive.Delete.PreviousVerificationFailed" xml:space="preserve"><value>The previous cleanup evidence could not be verified. No new removal was performed. Check the predecessor and replacement.</value></data>
   <data name="GogArchive.Cleanup.ConfirmedInstallation" xml:space="preserve"><value>The installation was durably confirmed.</value></data>
+  <data name="GogArchive.Manager.ForgetMissingOriginal" xml:space="preserve">
+    <value>Remove missing installer registration …</value>
+  </data>
+  <data name="GogArchive.Manager.ForgetMissingConfirm" xml:space="preserve">
+    <value>Remove the registration of the missing installer {0} for {1}? Any remaining approval for these files will be withdrawn. This action affects only this registration and does not delete files or confirm a past removal.</value>
+  </data>
 </root>

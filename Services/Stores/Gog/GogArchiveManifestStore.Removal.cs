@@ -52,7 +52,7 @@ internal sealed partial class GogArchiveManifestStore
             if (reservation == null) return InUse;
             var result = StaleMetadata;
             var inspected = Inspect(settings, confirmed.Key.Product, confirmed.Key.Package, queue.GetArchiveUse,
-                CancellationToken.None, (archive, source, plan, pending) =>
+                CancellationToken.None, (archive, source, plan, pending, historical) =>
                 {
                     if (!plan.SamePreview(confirmed) || !current()) return;
                     var receipt = _packages[plan.Key.Package];
@@ -126,7 +126,7 @@ internal sealed partial class GogArchiveManifestStore
                             VerifyOwners();
                         }
                         store.ExecuteRemoval(settings, archive, source, metadata, _overview, plan, receipt, pending,
-                            next, changes, VerifyOwners, VerifySources);
+                            next, changes, historical, VerifyOwners, VerifySources);
                         result = None;
                     }
                     catch (InvalidDataException) { result = StaleMetadata; }
@@ -247,7 +247,8 @@ internal sealed partial class GogArchiveManifestStore
 
     private void ExecuteRemoval(DownloadSettings settings, Archive archive, DirectoryHandle source, DirectoryHandle metadata,
         GogArchiveOverview overview, ArchiveRemovalPlan plan, GogArchivePackageReceipt receipt, GogRemovalJournal? pending,
-        GogArchiveManifest next, GogArchivePackageReceipt[] changes, Action verifyOwners, Action verifySources)
+        GogArchiveManifest next, GogArchivePackageReceipt[] changes, HistoricalOriginalClosure[] historical,
+        Action verifyOwners, Action verifySources)
     {
         var root = archive.Directory;
         GogArchivePublication.RequirePersistentFileSystem(root);
@@ -329,6 +330,7 @@ internal sealed partial class GogArchiveManifestStore
         Check(GogArchiveManifestCheckpoint.RemovalMetadata);
         VerifyManifest();
         verifyOwners();
+        next = FinishHistoricalOriginalClosure(archive, next, overview, receipt, historical, VerifyManifest);
         foreach (var updated in changes)
         {
             var expected = ReceiptStamp(overview, updated)!.Value;
@@ -347,13 +349,22 @@ internal sealed partial class GogArchiveManifestStore
             decisions.Remove(key);
             WriteDecisions(archive, decisions, decisionsStamp, VerifyManifest);
         }
+        VerifyHistorical();
         RemoveRetiredReceipt(archive, metadata, receipt, plan.Snapshot.Receipt, VerifyManifest);
         CloseWorkspace();
         Require(metadata.ReadEntry(receipt.FileName, out _) == null);
+        VerifyHistorical();
         Commit(next, null);
         Check(GogArchiveManifestCheckpoint.RemovalFinished);
         checks?.RemoveGeneration(GogArchiveTarget.Capture(settings), plan.Key.Product, plan.Key.Package);
-        RecordArchiveCheckChanges(settings, archive, [receipt.Assignment.RelativePath, plan.Directory]);
+        RecordArchiveCheckChanges(settings, archive, historical.Select(c => c.Key.Installer.Directory)
+            .Append(receipt.Assignment.RelativePath).Append(plan.Directory));
+
+        void VerifyHistorical()
+        {
+            VerifyManifest();
+            Require(historical.All(c => HistoricalFilesAbsent(archive, c.Key.Installer, c.Files, c.Directory)));
+        }
 
         void Check(GogArchiveManifestCheckpoint step) => checkpoint?.Invoke(step, receipt.FileName);
 

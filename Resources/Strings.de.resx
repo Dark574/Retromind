@@ -5554,4 +5554,10 @@ Zielordner
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>Der frühere Installationsvorgang wurde ohne Bestätigung seiner Ausführung beendet.</value></data>
   <data name="GogArchive.Delete.PreviousVerificationFailed" xml:space="preserve"><value>Die Nachweise der früheren Bereinigung konnten nicht verifiziert werden. Es wurde keine neue Entfernung ausgeführt. Bitte Vorgänger und Ersatz prüfen.</value></data>
   <data name="GogArchive.Cleanup.ConfirmedInstallation" xml:space="preserve"><value>Die Installation wurde dauerhaft bestätigt.</value></data>
+  <data name="GogArchive.Manager.ForgetMissingOriginal" xml:space="preserve">
+    <value>Fehlende Installer-Zuordnung entfernen …</value>
+  </data>
+  <data name="GogArchive.Manager.ForgetMissingConfirm" xml:space="preserve">
+    <value>Die Zuordnung des fehlenden Installers {0} für {1} entfernen? Eine verbliebene Freigabe für diese Dateien wird widerrufen. Die Aktion betrifft ausschließlich diese Zuordnung. Es werden keine Dateien gelöscht und keine frühere Entfernung bestätigt.</value>
+  </data>
 </root>
