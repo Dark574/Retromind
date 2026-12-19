@@ -181,9 +181,12 @@ public sealed partial class DesktopGogQueuedInstallationTests
         {
             var current = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
             replacement = current.Receipts.SingleOrDefault();
-            if (replacement != null && (!accept || !replacement.PreparedPublications.IsDefaultOrEmpty &&
-                replacement.PreparedPublications is [var publication] &&
-                publication.Originals.Single().Progress?.Steps is [{ State: GogArchiveCleanupStepState.Removed }]))
+            // Cleanup can compact the completed original before the next overview read.
+            if (current.Issues.Count == 0 && replacement != null && (!accept ||
+                !replacement.PreparedPublications.IsDefaultOrEmpty &&
+                replacement.PreparedPublications is [{ QueueCompleted: true } publication] &&
+                publication.Operation == result.PreparedOriginals?.Scope.Operation &&
+                HasCompletedOriginalRemoval(current, replacement, old)))
                 break;
             await Task.Delay(20, timeout.Token);
         } while (true);
