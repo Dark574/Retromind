@@ -149,11 +149,12 @@ public sealed partial class GogArchiveCleanupTests
                 var installed = new InstalledGameVersion(job.ItemId, job.Store, "11", next.PackageRevision, "linux",
                     Receipt: InstalledProof(next.PackageRevision), ArchiveGeneration: next.GenerationId);
                 manager.SetPublishedInstallations([installed]);
+                manager.RequestArchiveCleanup();
                 return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision, Installation: installed);
             }, archiveHandoff: async (settings, jobs, proofs, current, prepare) =>
             {
                 var run = await fixture.Store.RunCompletionCleanupAsync(settings, jobs, proofs, current, stagingReceiptReplacing: prepare);
-                if (jobs.Count != 0)
+                if (manager.Snapshot().Any(row => row.Job.State == DownloadState.Completed))
                     completed.TrySetResult(run);
                 return run;
             });
@@ -414,6 +415,7 @@ public sealed partial class GogArchiveCleanupTests
         var path = ReceiptPath(fixture, receipt);
         var json = JsonNode.Parse(File.ReadAllBytes(path))!;
         json["schemaVersion"] = schema;
+        json.AsObject().Remove("importCleanupConsent");
         foreach (var part in json["files"]!.AsArray())
             part!["fileIdentity"]!.AsObject().Remove("mode");
         File.WriteAllText(path, json.ToJsonString());

@@ -44,7 +44,9 @@ public sealed partial class GogInstallerWorkflowService
                 job.StoreGameId!, ct, install.Path, allowProviderLookup: false).ConfigureAwait(false);
             await archive.PublishDownloadAsync(destination, source.Package, source.Files, null, CurrentArchiveSelection, ct,
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
-                stagingReceiptReplacing: _installService.StagingReceiptReplacing).ConfigureAwait(false);
+                stagingReceiptReplacing: _installService.StagingReceiptReplacing,
+                publicationBased: job.PublicationBased, installAuthorization: job.PublicationBased ? job.ArchiveInstallAuthorization : null).ConfigureAwait(false);
+            _installService.NotifyArchivePublished();
             source.Lease.Verify();
             install.Verify();
             if (proof == null)
@@ -121,7 +123,9 @@ public sealed partial class GogInstallerWorkflowService
                 install.Path).ConfigureAwait(false);
             await archive.PublishDownloadAsync(destination, package, downloaded, null, CurrentArchiveSelection, ct,
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
-                stagingReceiptReplacing: _installService.StagingReceiptReplacing).ConfigureAwait(false);
+                stagingReceiptReplacing: _installService.StagingReceiptReplacing,
+                publicationBased: job.PublicationBased, installAuthorization: job.PublicationBased ? job.ArchiveInstallAuthorization : null).ConfigureAwait(false);
+            _installService.NotifyArchivePublished();
         }
         if (proof == null)
             throw new IOException("The GOG installer archive was not confirmed.");

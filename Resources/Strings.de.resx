@@ -3627,7 +3627,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Cleanup.ConsentInactive" xml:space="preserve"><value>Die Zustimmung zur Bereinigung ist gespeichert. Sie gilt für den aktuell eingebundenen Archivdatenträger nicht.</value></data>
   <data name="GogArchive.Cleanup.VolumeUnavailable" xml:space="preserve"><value>Der Archivdatenträger ist nicht verfügbar oder lässt sich nicht prüfen. Die automatische Bereinigung pausiert.</value></data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
-    <value>Veraltete Installer nach erfolgreichem Ersatz automatisch entfernen</value>
+    <value>Ersetzte Installer nach erfolgreicher Archivierung automatisch entfernen</value>
   </data>
   <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
     <value>Installer löschen …</value>
@@ -3678,9 +3678,9 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>Vorgesehener Ersatz</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>Bei künftigen Aufträgen kann Retromind ersetzte Installer entfernen, sobald der geprüfte Ersatz im Archiv liegt und der erforderliche Download oder die Installation erfolgreich abgeschlossen ist.
+    <value>Bei künftigen Aufträgen kann Retromind ersetzte Installer entfernen, sobald der eindeutig zugeordnete Ersatz geprüft und dauerhaft im Archiv gespeichert ist.
 
-Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Original-Installer benötigen weiterhin eine gesonderte Freigabe.
+Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für künftig importierte, gegen GOG verifizierte Installer gilt die gesonderte Importoption.
 
 „Alle Installer-Versionen behalten“ deaktiviert die automatische Bereinigung.</value>
   </data>
@@ -3688,7 +3688,7 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Origina
     <value>Automatische Archivbereinigung aktivieren?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
-    <value>Der erfolgreiche Abschluss der Installation ist noch nicht erfasst.</value>
+    <value>Beim historischen Vorgang fehlt noch der Nachweis des Installationsabschlusses.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>{0} für die ausgewählten Installer-Sätze gelesen.</value>
@@ -4055,7 +4055,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Eine Sicherheitsprüfung hat die Entfernung gestoppt.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Auch importierte, gegen GOG verifizierte Installer einbeziehen</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Importierte Original-Installer automatisch entfernen?</value></data>
-  <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind darf künftig auch ursprünglich von dir hinzugefügte und gegen GOG verifizierte Installer dauerhaft entfernen, sobald eine neuere Version erfolgreich archiviert und geprüft wurde.&#xA;&#xA;Die Einstellung gilt für zukünftige Aktualisierungen dieses Archivs und kann jederzeit deaktiviert werden.</value></data>
+  <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind darf künftig auch ursprünglich von dir hinzugefügte und gegen GOG verifizierte Installer dauerhaft entfernen, sobald eine neuere Version erfolgreich archiviert und geprüft wurde.&#xA;&#xA;Die Einstellung gilt für künftig verifizierte Importe dieses Archivs. Bestehende individuelle Widerrufe bleiben wirksam. Die Einstellung kann jederzeit deaktiviert werden.</value></data>
   <data name="GogArchive.Cleanup.Activate" xml:space="preserve"><value>Aktivieren</value></data>
   <data name="GogArchive.Cleanup.Cancel" xml:space="preserve"><value>Abbrechen</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind entfernt ausschließlich eindeutig zugeordnete Installer nach erfolgreicher Prüfung ihres Ersatzes. Unbekannte oder veränderte Dateien bleiben erhalten.</value></data>

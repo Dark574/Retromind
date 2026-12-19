@@ -3625,7 +3625,7 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Cleanup.ConsentInactive" xml:space="preserve"><value>Cleanup approval is saved. It does not apply to the currently connected archive drive.</value></data>
   <data name="GogArchive.Cleanup.VolumeUnavailable" xml:space="preserve"><value>The archive drive is unavailable or could not be verified. Automatic cleanup is paused.</value></data>
   <data name="GogArchive.Cleanup.Remove" xml:space="preserve">
-    <value>Remove superseded installers automatically after successful replacement</value>
+    <value>Remove superseded installers automatically after successful archiving</value>
   </data>
   <data name="GogArchive.Cleanup.ManualRemove" xml:space="preserve">
     <value>Delete installer…</value>
@@ -3676,9 +3676,9 @@ Newly configured archives keep all installer versions. Automatic cleanup require
     <value>Proposed replacement</value>
   </data>
   <data name="GogArchive.Cleanup.Confirm" xml:space="preserve">
-    <value>For future jobs, Retromind can remove superseded installers once a verified replacement is saved in the archive and the required download or installation has completed.
+    <value>For future jobs, Retromind can remove superseded installers once the verified and uniquely identified replacement is durably saved in the archive.
 
-Removal is permanent and cannot be undone. Original installers still require separate approval.
+Removal is permanent and cannot be undone. Future imported installers verified against GOG are covered by the separate import option.
 
 Keep all installer versions turns off automatic cleanup.</value>
   </data>
@@ -3686,7 +3686,7 @@ Keep all installer versions turns off automatic cleanup.</value>
     <value>Enable automatic archive cleanup?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AwaitingInstallation" xml:space="preserve">
-    <value>Successful installation has not yet been recorded.</value>
+    <value>This historical operation is still awaiting proof of installation completion.</value>
   </data>
   <data name="GogArchive.Cleanup.Progress" xml:space="preserve">
     <value>Read {0} for the selected installer sets.</value>
@@ -4053,7 +4053,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Removal was stopped by a safety check.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Also include imported installers verified against GOG</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Automatically remove imported original installers?</value></data>
-  <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind may permanently remove installers you originally added and verified against GOG once a newer version has been archived and verified.&#xA;&#xA;This setting applies to future updates for this archive and can be turned off at any time.</value></data>
+  <data name="GogArchive.Cleanup.ImportedConfirm" xml:space="preserve"><value>Retromind may permanently remove installers you originally added and verified against GOG once a newer version has been archived and verified.&#xA;&#xA;This setting applies to future verified imports in this archive. Existing individual revocations remain in effect. It can be turned off at any time.</value></data>
   <data name="GogArchive.Cleanup.Activate" xml:space="preserve"><value>Enable</value></data>
   <data name="GogArchive.Cleanup.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind removes only clearly assigned installers after verifying their replacement. Unknown or modified files are kept.</value></data>

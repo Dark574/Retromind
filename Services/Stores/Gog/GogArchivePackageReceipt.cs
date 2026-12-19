@@ -99,13 +99,17 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Guid? ImportedCleanupConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool CleanupAuthorityRetired = false)
+    bool CleanupAuthorityRetired = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? ImportCleanupConsent = null)
 {
     internal const int PreviousSchema = 2;
     internal const int CurrentSchema = 3;
     internal const int PublicationSchema = 4;
+    internal const int ArchiveLifecycleSchema = 5;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
+    internal bool UsesPublicationCleanup => SchemaVersion == ArchiveLifecycleSchema;
     // Keep the historical consent as part of the exact completion proof. A neutral
     // handoff cannot turn it back into an executable deletion permission.
     internal Guid? EffectiveCleanupConsent => CleanupAuthorityRetired ? null : CleanupConsent;
@@ -123,7 +127,7 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
             OriginalPublication = OriginalPublication == null ? null : OriginalPublication with { CleanupAuthorityRetired = true }
         };
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
-    internal static bool SupportsSchema(int version) => version is PreviousSchema or CurrentSchema or PublicationSchema;
+    internal static bool SupportsSchema(int version) => version is PreviousSchema or CurrentSchema or PublicationSchema or ArchiveLifecycleSchema;
     internal IEnumerable<GogOriginalPublication> OriginalPublications()
     {
         if (OriginalPublication != null) yield return OriginalPublication;

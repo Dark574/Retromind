@@ -209,15 +209,15 @@ public partial class SettingsViewModel
             {
                 await ConfirmImportedCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.ImportedConfirm",
                         "Retromind may permanently remove installers you originally added and verified against GOG once a newer version has been archived and verified.\n\n" +
-                        "This setting applies to future updates for this archive and can be turned off at any time."),
+                        "This setting applies to future verified imports in this archive. Existing individual revocations remain in effect. It can be turned off at any time."),
                     GogArchiveStrings.Get("Cleanup.ImportedConfirmTitle", "Automatically remove imported original installers?"),
                     preferCancel: true, confirmLabel: GogArchiveStrings.Get("Cleanup.Activate", "Enable"),
                     cancelLabel: GogArchiveStrings.Get("Cleanup.Cancel", "Cancel")));
             }
             else
                 await ConfirmAutomaticCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner, GogArchiveStrings.Get("Cleanup.Confirm",
-                    "For future jobs, Retromind can remove superseded installers once a verified replacement is saved and the required download or installation has completed.\n\n" +
-                    "Removal is permanent and cannot be undone. Original installers still require separate approval.\n\n" +
+                    "For future jobs, Retromind can remove superseded installers once the verified and uniquely identified replacement is durably saved in the archive.\n\n" +
+                    "Removal is permanent and cannot be undone. Future imported installers verified against GOG are covered by the separate import option.\n\n" +
                     "Keep all installer versions turns off automatic cleanup."),
                     GogArchiveStrings.Get("Cleanup.ConfirmTitle", "Enable automatic archive cleanup?"), preferCancel: true));
         }

@@ -718,7 +718,7 @@ public sealed partial class GogInstallService
         GogArchiveDownload? order = null, Func<bool>? accountCurrent = null, Action<GogArchivePackageReceipt>? publishedReceipt = null,
         string? installedRevision = null, GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
         Action<GogStagingArchiveProof>? confirmedStaging = null, Action<GogStagingCleanup>? stagingCleanup = null,
-        Guid? queueJobId = null, int recoveryAttempt = 0)
+        Guid? queueJobId = null, int recoveryAttempt = 0, bool? publicationBased = null)
     {
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
         string directory;
@@ -732,7 +732,8 @@ public sealed partial class GogInstallService
                     ArchivePublicationCheckpoint, confirm).ConfigureAwait(false)
                 : await new GogArchiveManifestStore(checks: ArchiveChecks).PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
                     publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm,
-                    checkpoint: ArchivePublicationCheckpoint, stagingReceiptReplacing: StagingReceiptReplacing)
+                    checkpoint: ArchivePublicationCheckpoint, stagingReceiptReplacing: StagingReceiptReplacing,
+                    publicationBased: order?.PublicationBased ?? installAuthorization?.PublicationBased ?? publicationBased ?? true)
                     .ConfigureAwait(false);
             if (releaseQueueStaging && downloaded.StagingDirectory ==
                 GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt) && archive != null)
@@ -746,7 +747,7 @@ public sealed partial class GogInstallService
             _transfer.Release();
         }
         if (registeredArchive != null)
-            ArchivePublished?.Invoke();
+            NotifyArchivePublished();
         return directory;
     }
 
@@ -773,6 +774,7 @@ public sealed partial class GogInstallService
     }
 
     internal event Action? ArchivePublished;
+    internal void NotifyArchivePublished() => ArchivePublished?.Invoke();
     internal Action<GogStagingReceiptWrite>? StagingReceiptReplacing { get; set; }
     internal Func<string, GogStagingArchiveProof, DownloadSettings, bool?>? StagingArchiveConfirmed { get; set; }
 

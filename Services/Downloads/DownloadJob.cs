@@ -63,7 +63,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocalArchiveInstallPlan? LocalArchive = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ArchiveInstallAbandoned = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ArchiveInstallAbandoned = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PublicationBased = false)
 {
     internal bool HasUnconfirmedGogInstallation => GogPlan?.HasPendingSave == true || PendingInstallation != null && Store == DownloadStore.Gog;
 
@@ -81,7 +82,7 @@ internal sealed record DownloadJob(
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
         ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
             ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?
-                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation, ArchiveImportedCleanupConsent) : null;
+                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation, ArchiveImportedCleanupConsent, PublicationBased) : null;
 
     internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
         State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;
@@ -95,18 +96,18 @@ internal sealed record DownloadJob(
 
     internal bool HasArchiveAbandonment => this is
     {
-        ArchiveInstallAbandoned: true, Store: DownloadStore.Gog, State: DownloadState.Cancelled,
+        PublicationBased: false, ArchiveInstallAbandoned: true, Store: DownloadStore.Gog, State: DownloadState.Cancelled,
         ArchiveInstallConsent: not null, ArchiveTarget.IsConfirmed: true, Revision.Length: 64,
         PayloadRevision.Length: 64, StoreGameId: not null, Platform: "windows" or "linux",
         ArchiveInstallApplied: false, GogPlan: null, PendingInstallation: null
     };
 
     internal bool HasCleanupCompletion => HasArchiveAbandonment ||
-        State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
+        !PublicationBased && State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
         (ArchiveDownload?.CleanupConsent != null || ArchiveInstallConsent != null && OriginalScope != null) ||
         HasArchiveInstallCompletion || HasPreparedOriginalCompletion;
 
-    internal bool HasArchiveInstallCompletion => this is
+    internal bool HasArchiveInstallCompletion => (!PublicationBased || GogArchivePendingAfterInstall) && this is
     {
         Store: DownloadStore.Gog, State: DownloadState.Completed, Reason: DownloadReason.None,
         ArchiveInstallApplied: true, ArchiveDownload: null, ArchiveInstallConsent: not null,

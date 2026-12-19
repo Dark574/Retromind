@@ -179,6 +179,10 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&
+        (!job.PublicationBased || job.Store == DownloadStore.Gog && !job.AwaitingFirstStart &&
+            job.CombinedInstallation == null && job.ArchiveFirstStartConsent == null && job.OriginalScope == null &&
+            job.PreparedOriginals == null && job.PreparedDlcs == null && !job.ArchiveInstallAbandoned &&
+            (job.ArchiveDownload == null || job.ArchiveDownload.PublicationBased)) &&
         (job.OriginalScope == null || job.ArchiveInstallConsent != null && job.OriginalScope.IsValid && job.OriginalScope.Operation == job.Id) &&
         (!job.AwaitingFirstStart || job.Store == DownloadStore.Gog && !job.PayloadReady && job.PayloadRevision == null &&
             !job.InstallRequested && job.PendingInstallation == null && job.State is

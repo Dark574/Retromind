@@ -269,7 +269,7 @@ internal sealed partial class GogArchiveManifestStore
             // ReadSource has already checked the complete recorded observations. Only a managed
             // durable publication with complete stamps (or a current content check) can release staging.
             if (!IsManagedPublishedGeneration(package) || !ContentConfirmed &&
-                (package.SchemaVersion != GogArchivePackageReceipt.PublicationSchema ||
+                (package.SchemaVersion < GogArchivePackageReceipt.PublicationSchema ||
                     package.Files.Any(part => !part.RecordedFileIdentity.HasMode)))
                 throw SourceChanged();
             Verify();

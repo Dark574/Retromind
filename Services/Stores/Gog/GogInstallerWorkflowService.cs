@@ -367,7 +367,7 @@ public sealed partial class GogInstallerWorkflowService
                     var archivedDirectory = existing ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
                         cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive,
                         installedRevision: request.InstalledArchiveRevision,
-                        installAuthorization: request.ArchiveInstallAuthorization,
+                        installAuthorization: request.ArchiveInstallAuthorization, publicationBased: request.PreparedOriginalOperation != null ? false : null,
                         preparedOperation: request.RequireCachedPayload ? request.PreparedOriginalOperation : null,
                         publishedReceipt: receipt => archiveCompletion =
                             GogArchiveInstallCompletion.ForUse(receipt, request.ArchiveInstallAuthorization, settings),

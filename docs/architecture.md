@@ -1555,9 +1555,18 @@ using their own current handles, package receipts and approval documents.
   does not require library items. One action queues the
   selected updates through the existing queue. Archive orders have no installation request. For the
   same verifiable package, GOG jobs reuse the existing download staging or the verified archive copy.
-  The installer picker and update search can document the same verified predecessor. Picker downloads
-  retain the existing cleanup rules for individually approved originals. They do not authorize
-  automatic removal of a predecessor just because the download recorded its relationship.
+  The installer picker, update search, and managed game downloads use the same publication lifecycle.
+  New queue entries identify this policy with `PublicationBased`. An explicit variant update pins
+  its observed predecessor, and an implicit download requires an unambiguous active variant tip.
+  The product, parent, platform, language, installer group, provider digests and ordered version
+  evidence must agree. Rollbacks, identical bytes and ambiguous relationships retain both packages.
+  Known settled generation links keep intentionally retained older versions distinct from the active tip.
+  An independently queued download can reuse the exact package already published by the game update,
+  even after the original pinned predecessor has been retired.
+  The pending package receipt captures the exact predecessor and current consent. Its final schema-5
+  publication records the same operation in `DownloadCompletion` after verification and durable
+  metadata publication. No installation result or library entry is required. Reopening an existing
+  publication cannot add permission. Older queue entries and receipts retain their historical rules.
   Manual deletion of an assigned GOG installer uses a selection-specific local removal plan,
   including installers without a package receipt. The inventory shares a reference index across
   selections. The plan records the current file and parent identities, mount evidence, exact
@@ -1577,8 +1586,12 @@ using their own current handles, package receipts and approval documents.
   For an unregistered installer the journal stores its exact manifest assignment and confirmed
   file observations. It does not create an installer receipt. The final manifest retires exclusive
   bindings and the temporary journal. The inventory refreshes
-  affected owner directories. Automatic cleanup uses the same physical executor after verifying the
-  replacement and all remaining predecessor parts. The existing GOG part journal holds the temporary
+  affected owner directories. Automatic cleanup uses the same physical executor after establishing the
+  complete replacement and predecessor identities. A matching complete provider verification stamp
+  on the confirmed medium reuses its recorded digests. Historical incomplete stamps require a
+  full content check before the executor pins the current entries. The replacement's receipt directory
+  is synchronized under the archive lease before deletion, including after interrupted publication.
+  The existing GOG part journal holds the temporary
   workspace progress until the metadata commit. Restart reconciles both names and held identity
   evidence using the common recovery comparison. Revoked or uncertain operations can return proven
   surviving files without renewing their deletion authority. The traditional explicitly reviewed pair
@@ -1586,7 +1599,11 @@ using their own current handles, package receipts and approval documents.
   and content verification, and now use the same checked-set executor and workspace reconciliation.
   An older single-file intent is interpreted conservatively. A fresh explicit review is required
   before resuming the remaining parts of a historical manual operation. The scheduler reserves the selected queue source under the archive lease
-  without waiting. Publication proofs acknowledged durably in the same handoff no longer need the
+  without waiting. The schema-5 path uses the same current usage checks as manual removal, including
+  external local sources. Administrative completion acknowledgements do not keep an otherwise unused
+  installer on disk. A direct replacement remains protected while it supplies evidence for an eligible
+  earlier removal. The existing scheduler retries after the actual source is released or on restart.
+  Publication proofs acknowledged durably in the same handoff no longer need the
   source. For an unregistered original, a legacy pending installation can be associated with the
   separately verified replacement by its exact provider and payload identity. The passive removal
   preview releases its short exclusive lease before local installation preparation begins.
@@ -1657,8 +1674,9 @@ using their own current handles, package receipts and approval documents.
   and start-file setup. Separate library receipts restore local progress without reconciling
   managed updates or granting archive cleanup. A decision to proceed after a skipped add-on
   binds the exact plan scope, sources and missing prerequisites and survives a restart.
-  The download queue retains successful GOG archive completions in its existing atomic state file until
-  their package receipts acknowledge them. Removing or evicting visible history leaves pending
+  The download queue retains historical GOG archive completions and actual pending staging
+  handoffs in its existing atomic state file until their package receipts acknowledge them.
+  New publications carry the automatic removal authorization directly in the package receipt. Removing or evicting visible history leaves pending
   completions intact. A completed installation without a generation is a publication proof,
   not a reservation of every installer for its product. A complete archive can acknowledge
   a redundant handoff against a unique existing revision without granting cleanup rights.
@@ -1697,7 +1715,7 @@ using their own current handles, package receipts and approval documents.
   An active replacement can retain its neutral installation or publication completion for queue
   replay. The queue requests targeted finalization after acknowledging archive handoffs and releasing
   staging. The existing archive overview remains a reader of the persisted state.
-  A terminal family decision transfers the exact unused installation intents through the
+  A terminal historical family decision transfers the exact unused installation intents through the
   existing pending archive jobs, separately from any successful component completion. An
   independently installed and saved DLC can settle the same verified package's older
   installation intent through a neutral library handoff. A retired intent preserves its
@@ -1709,13 +1727,15 @@ using their own current handles, package receipts and approval documents.
   reservation. The manual plan uses the presently observed files even when their earlier
   content, mode or identity differs. The existing
   manifest removal journal covers the resulting relationship changes and receipt retirement.
-  The optional imported-installer consent is captured separately when the update is queued or a direct
-  installation is prepared. A new provider-verified package can record it with its ordinary cleanup
-  authority. Only the completed, directly linked, newer replacement of its own product and variant
-  can use it. Each installation and DLC confirms its own result. Expanded cleanup respects individual
-  decisions and uses the existing checked removal journal. The journal binds pending file stamps and
-  the imported consent for recovery. Turning the option off or re-enabling it invalidates earlier
-  expanded permissions. The settings flow leaves archival files untouched.
+  The optional imported-installer consent is captured on future provider-verified imports in the
+  schema-5 receipt as `ImportCleanupConsent`. The current global and import consent must also have
+  been captured by the replacement publication. Only the directly linked, newer verified replacement
+  of its own product and variant can use this permission. Individual protected, revoked and consumed
+  decisions remain binding; imports with existing individual decisions retain their historical route.
+  Unverified or unregistered originals remain available for explicit manual selection. Expanded cleanup
+  uses the existing checked removal journal, which binds pending file stamps and the imported consent
+  for recovery. Turning the option off or re-enabling it invalidates earlier expanded permissions.
+  Enabling a setting does not grant earlier imports or publications new permission.
   Confirmed base-game installation/update/reinstall results from both store workflows also reconcile matching
   update jobs through the download workflow. Matching uses item/store identity, platform and installed revision;
   offline-installer jobs and different target versions remain untouched. In-flight preflights cannot install

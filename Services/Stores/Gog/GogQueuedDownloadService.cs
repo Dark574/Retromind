@@ -222,7 +222,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
                     publishedReceipt: RecordReceipt, installedRevision: installedRevision,
-                    installAuthorization: request.Job.ArchiveInstallAuthorization,
+                    installAuthorization: request.Job.ArchiveInstallAuthorization, publicationBased: request.Job.PublicationBased,
                     stagingCleanup: cleanup => stagingCleanup = cleanup, queueJobId: request.Job.Id,
                     recoveryAttempt: attempt, confirmedStaging: request.QueueManagesGogStaging
                         ? proof => PrepareRelease(proof, downloaded.StagingEvidenceId ?? Guid.Empty)
@@ -326,7 +326,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                         registeredArchive: registeredArchive, order: order,
                         accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
                         publishedReceipt: RecordReceipt, installedRevision: installedRevision,
-                        installAuthorization: request.Job.ArchiveInstallAuthorization, confirmedStaging: proof => confirmed = proof)
+                        installAuthorization: request.Job.ArchiveInstallAuthorization, publicationBased: request.Job.PublicationBased, confirmedStaging: proof => confirmed = proof)
                         .ConfigureAwait(false);
                 }
                 if (confirmed != null)

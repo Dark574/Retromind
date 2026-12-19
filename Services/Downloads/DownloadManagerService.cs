@@ -50,6 +50,7 @@ public sealed partial class DownloadManagerService
     private ILookup<string, InstalledGameVersion>? _publishedDlcs;
     private bool _hasPublishedLibrary;
     private bool _archiveCleanupRequested;
+    private bool _archiveCleanupDeferred;
     private int _archiveLeaseAttempts;
     private DateTimeOffset _archiveRetryAt;
     private bool _probeArchiveVolume;
@@ -98,8 +99,10 @@ public sealed partial class DownloadManagerService
         {
             lock (owner._gate)
             {
+                var wasRemoval = owner._removing != null;
                 owner._removing = null;
                 owner._exclusiveInstallAccess = false;
+                if (!wasRemoval && owner._archiveCleanupDeferred) owner.ScheduleArchiveCleanup();
                 owner.Notify();
             }
         }
@@ -531,7 +534,8 @@ public sealed partial class DownloadManagerService
             AwaitingFirstStart = false,
             PreparedOriginals = matchesProvider ? job.PreparedOriginals?.Confirm(installed) : null,
             PreparedDlcs = null,
-            ArchiveInstallApplied = job.ArchiveInstallConsent != null && matchesProvider && installed.Receipt != null,
+            ArchiveInstallApplied = (!job.PublicationBased || job.GogArchivePendingAfterInstall) &&
+                job.ArchiveInstallConsent != null && matchesProvider && installed.Receipt != null,
             InstalledArchiveGeneration = sameRevision ? installed.ArchiveGeneration : null,
             PendingInstallation = librarySaved ? null : installed.Receipt,
             State = updateRemains ? DownloadState.Paused : DownloadState.Completed,
@@ -771,15 +775,8 @@ public sealed partial class DownloadManagerService
     }
 
     internal Task<bool> EnqueueAsync(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
-        bool automatic = false, string? platform = null, string? storeGameId = null)
-    {
-        lock (_gate)
-        {
-            if (store != DownloadStore.Gog || storeGameId == null || _settings.ConfirmedGogCleanupConsent == null)
-                return Task.FromResult(Enqueue(itemId, store, kind, revision, automatic, platform, storeGameId));
-        }
-        return Task.Run(() => Enqueue(itemId, store, kind, revision, automatic, platform, storeGameId));
-    }
+        bool automatic = false, string? platform = null, string? storeGameId = null) =>
+        Task.FromResult(Enqueue(itemId, store, kind, revision, automatic, platform, storeGameId));
 
     internal bool Enqueue(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
         bool automatic = false, string? platform = null, string? storeGameId = null, ItchDownloadPlan? itch = null)
@@ -787,9 +784,7 @@ public sealed partial class DownloadManagerService
         DownloadSettings settings;
         lock (_gate) settings = _settings;
         var id = Guid.NewGuid();
-        var authorization = store == DownloadStore.Gog ? GogArchiveInstallAuthorization.Capture(settings, id) : null;
-        var scope = authorization != null && storeGameId != null
-            ? GogArchiveManifestStore.CaptureOriginalScope(settings, id, [storeGameId]) : null;
+        var authorization = store == DownloadStore.Gog ? GogArchiveInstallAuthorization.Capture(settings, id, publicationBased: true) : null;
         lock (_gate)
         {
             if (!_loaded || _stopping || _persistenceFailed || store == DownloadStore.Itch && _exclusiveInstallAccess ||
@@ -802,9 +797,9 @@ public sealed partial class DownloadManagerService
                 ? authorization?.Consent : null;
             var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
-                ArchiveTarget: target, ArchiveInstallConsent: consent, OriginalScope: consent == null ? null : scope,
-                AwaitingFirstStart: store == DownloadStore.Gog, Itch: itch,
-                ArchiveImportedCleanupConsent: consent != null && kind == DownloadKind.Update &&
+                ArchiveTarget: target, ArchiveInstallConsent: consent, Itch: itch,
+                PublicationBased: store == DownloadStore.Gog,
+                ArchiveImportedCleanupConsent: consent != null &&
                     authorization?.ImportedCleanupConsent == _settings.ConfirmedGogImportedCleanupConsent
                     ? authorization?.ImportedCleanupConsent : null);
             if (!DownloadQueueStore.IsValid(job))
@@ -858,7 +853,7 @@ public sealed partial class DownloadManagerService
                 var combined = selectedGameUpdates?.Any(update =>
                     update.ProductId == requested.Product.Id && update.Revision == requested.ProviderRevision) == true;
                 Guid? combinedInstallation = null;
-                if (combined)
+                if (combined && !plan.PublicationBased)
                 {
                     var installation = next.FirstOrDefault(job => job is { Store: DownloadStore.Gog, Kind: DownloadKind.Update } &&
                         job.StoreGameId == requested.Product.Id && job.Revision == requested.ProviderRevision &&
@@ -889,9 +884,11 @@ public sealed partial class DownloadManagerService
                 var job = new DownloadJob(Guid.NewGuid(), "archive-" + plan.Product.Id, DownloadStore.Gog,
                     DownloadKind.OfflineInstaller, plan.ProviderRevision, false, false, false, DownloadState.Queued,
                     Platform: GogInstallerArchive.GetPlatformName(plan.Platform), StoreGameId: plan.Product.Id,
-                    ArchiveTarget: plan.Target, ArchiveDownload: plan, AwaitingFirstStart: !combined || combinedInstallation != null,
+                    ArchiveTarget: plan.Target, ArchiveDownload: plan,
+                    PublicationBased: plan.PublicationBased,
+                    AwaitingFirstStart: !plan.PublicationBased && (!combined || combinedInstallation != null),
                     CombinedInstallation: plan.CleanupInstallation == null ? combinedInstallation : null,
-                    ArchiveFirstStartConsent: !combined || combinedInstallation != null ? consent : null);
+                    ArchiveFirstStartConsent: !plan.PublicationBased && (!combined || combinedInstallation != null) ? consent : null);
                 next.RemoveAll(job => job.ArchiveDownload?.SameVariant(plan) == true && IsHistory(job.State));
                 if (next.Count == DownloadQueueStore.Capacity)
                 {
@@ -1049,7 +1046,7 @@ public sealed partial class DownloadManagerService
             settings = _settings;
         }
 
-        var prepared = job.State == DownloadState.InstallationPending && HasPreparedGogInstaller(job)
+        var prepared = !job.PublicationBased && job.State == DownloadState.InstallationPending && HasPreparedGogInstaller(job)
             ? GogArchiveManifestStore.CapturePreparedInstallation(settings, job, reapplyProducts ?? []) : default;
         lock (_gate)
         {
@@ -1091,7 +1088,7 @@ public sealed partial class DownloadManagerService
     // A first start can see new individual approvals only under the policy already confirmed at enqueue.
     private static DownloadJob CaptureFirstStart(DownloadJob job, DownloadSettings settings)
     {
-        if (!job.AwaitingFirstStart) return job;
+        if (!job.AwaitingFirstStart || job.PublicationBased) return job;
         var consent = job.ArchiveFirstStartConsent ?? job.ArchiveDownload?.CleanupConsent ?? job.ArchiveInstallConsent;
         job = job with { AwaitingFirstStart = false, ArchiveFirstStartConsent = null };
         if (job.StoreGameId is not { } product || job.ArchiveTarget != GogArchiveTarget.Capture(settings) ||
@@ -1319,6 +1316,7 @@ public sealed partial class DownloadManagerService
             if (Persist(jobs, _queuePaused, gogStaging: pending))
             {
                 _pendingGogStaging = pending;
+                if (!protectedStaging && _archiveCleanupDeferred) ScheduleArchiveCleanup();
                 SetJobs(jobs);
                 PublishChanged();
                 return !protectedStaging;
@@ -1414,6 +1412,7 @@ public sealed partial class DownloadManagerService
                         .Concat(run.Installations.Select(proof => proof.Archive.ProductId)).Distinct(StringComparer.Ordinal).ToArray();
                 }
             }
+            if (settings == _settings) _archiveCleanupDeferred = run.Status == GogArchiveCleanupRun.Busy;
             if (!_archiveCleanupRequested && settings == _settings)
             {
                 _probeArchiveVolume = run.Status == GogArchiveCleanupRun.VolumeUnavailable;
@@ -1615,6 +1614,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
         {
             _active = null;
+            if (_archiveCleanupDeferred) ScheduleArchiveCleanup();
             // A completed transfer still publishes its result when pausing races with completion.
             var installationDeferred = active.InstallationDeferredForGameplay && outcome.State == DownloadState.InstallationPending;
             var current = _jobs.First(entry => entry.Id == job.Id);
@@ -1979,7 +1979,7 @@ public sealed partial class DownloadManagerService
         if (newItch.Length != 0)
             _itchCleanupRetryAt = default;
         if (additions.Length > 0 || installs?.Any(proof => proof.Published && !_pendingArchiveInstalls.Contains(proof)) == true ||
-            SourcesReleased(_jobs, next))
+            SourcesReleased(_jobs, next, _archiveCleanupDeferred))
             ScheduleArchiveCleanup();
         _pendingArchiveJobs = pending;
         _pendingArchiveInstalls = installs ?? _pendingArchiveInstalls;
@@ -2028,7 +2028,7 @@ public sealed partial class DownloadManagerService
 
     private static IEnumerable<DownloadJob> ArchiveAbandonments(DownloadJob job, DownloadJob? previous)
     {
-        if (previous == null || previous.State is DownloadState.Cancelled or DownloadState.Completed || job is not { State: DownloadState.Cancelled or DownloadState.Completed,
+        if (job.PublicationBased || previous == null || previous.State is DownloadState.Cancelled or DownloadState.Completed || job is not { State: DownloadState.Cancelled or DownloadState.Completed,
                 ArchiveTarget.IsConfirmed: true,
                 GogPlan: { IsCheckpointed: true, Local: null, HasPendingSave: false } plan } ||
                 job.ArchiveInstallConsent == null && previous.PreparedDlcs == null)
@@ -2059,20 +2059,24 @@ public sealed partial class DownloadManagerService
         // handoff needs only the base receipt, so it does not duplicate the family plan.
         return job with { GogPlan = null, State = DownloadState.Completed, Reason = DownloadReason.None,
             PendingInstallation = null, PreparedDlcs = null, InstallRequested = false, OverrideWindow = false,
-            ArchiveInstallApplied = job.InstalledArchiveGeneration != null && job.ArchiveInstallConsent != null };
+            ArchiveInstallApplied = (!job.PublicationBased || job.GogArchivePendingAfterInstall) &&
+                job.InstalledArchiveGeneration != null && job.ArchiveInstallConsent != null };
     }
 
-    private static bool SourcesReleased(IReadOnlyCollection<DownloadJob> before, IReadOnlyCollection<DownloadJob> after)
+    private static bool SourcesReleased(IReadOnlyCollection<DownloadJob> before, IReadOnlyCollection<DownloadJob> after,
+        bool checkOtherSources)
     {
         var old = BoundArchiveSources(before);
         if (old.Count != 0 && !old.IsSubsetOf(BoundArchiveSources(after)))
             return true;
-        var remaining = after.Where(job => job.KeepsPreparedGogSources).Select(job => job.Id).ToHashSet();
-        return before.Any(job => job.KeepsPreparedGogSources && !remaining.Contains(job.Id));
+        var remaining = after.Where(NeedsSource).Select(job => job.Id).ToHashSet();
+        return before.Any(job => NeedsSource(job) && !remaining.Contains(job.Id));
+
+        bool NeedsSource(DownloadJob job) => job.KeepsPreparedGogSources || checkOtherSources && !CanRemoveHistory(job);
 
         static HashSet<GogPreparedArchiveSource> BoundArchiveSources(IEnumerable<DownloadJob> jobs) =>
             jobs.Where(job => job.KeepsPreparedGogSources).SelectMany(job => job.GogPlan!.Components)
-                .Select(part => part.Archive).OfType<GogPreparedArchiveSource>().ToHashSet();
+                .Where(NeedsComponentSource).Select(part => part.Archive).OfType<GogPreparedArchiveSource>().ToHashSet();
     }
 
     private bool Persist(List<DownloadJob> jobs, bool isPaused, IReadOnlyList<DownloadJob>? completions = null,

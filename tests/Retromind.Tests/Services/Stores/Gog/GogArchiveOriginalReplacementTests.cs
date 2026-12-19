@@ -129,6 +129,13 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var original = await ApproveParts(f);
         var queuePath = f.Root.GetPath("queue", "downloads.json");
+        using (var seed = new DownloadQueueStore(queuePath))
+        {
+            seed.Load();
+            seed.Save([new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.OfflineInstaller, "", false, false, false,
+                DownloadState.Queued, Platform: "windows", StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(f.Settings),
+                ArchiveInstallConsent: f.Settings.GogCleanupConsent, AwaitingFirstStart: true)]);
+        }
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
         manager.Start(f.Settings, async (execution, _) =>
@@ -144,7 +151,6 @@ public sealed partial class GogArchiveCleanupTests
         });
         try
         {
-            Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.OfflineInstaller, platform: "windows", storeGameId: "11"));
             await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally { await manager.StopAsync(); manager.Release(); }
@@ -164,13 +170,16 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         await ApproveParts(f);
         var path = f.Root.GetPath("queue", "downloads.json");
-        if (capacity)
+        using (var seed = new DownloadQueueStore(path))
         {
-            using var seed = new DownloadQueueStore(path);
             seed.Load();
-            seed.Save(Enumerable.Range(1, DownloadQueueStore.Capacity - 1).Select(index => new DownloadJob(
+            var jobs = capacity ? Enumerable.Range(1, DownloadQueueStore.Capacity - 1).Select(index => new DownloadJob(
                 Guid.NewGuid(), "paused-" + index, DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
-                DownloadState.Paused)).ToArray());
+                DownloadState.Paused)).ToList() : [];
+            jobs.Add(new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.OfflineInstaller, "", false, false, false,
+                DownloadState.Queued, Platform: "windows", StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(f.Settings),
+                ArchiveInstallConsent: f.Settings.GogCleanupConsent, AwaitingFirstStart: true));
+            seed.Save(jobs);
         }
         var blocked = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         FileStream? lease = null;
@@ -192,7 +201,6 @@ public sealed partial class GogArchiveCleanupTests
         var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
         try
         {
-            Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.OfflineInstaller, platform: "windows", storeGameId: "11"));
             var completed = await blocked.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (capacity)
             {

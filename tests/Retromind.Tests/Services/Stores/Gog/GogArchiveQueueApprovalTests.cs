@@ -21,10 +21,14 @@ public sealed partial class GogArchiveCleanupTests
         var path = f.Root.GetPath("queue", "downloads.json");
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A persisted pre-E8.6c job still follows its original first-start policy.
+        var legacy = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
+            DownloadState.Queued, StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(f.Settings),
+            ArchiveInstallConsent: f.Settings.GogCleanupConsent, AwaitingFirstStart: true);
         using (var store = new DownloadQueueStore(path))
         {
             store.Load();
-            store.Save([], isPaused: true);
+            store.Save([legacy], isPaused: true);
         }
         manager.Start(f.Settings, async (_, ct) =>
         {
@@ -35,7 +39,6 @@ public sealed partial class GogArchiveCleanupTests
         Guid id;
         try
         {
-            Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.Update, storeGameId: "11"));
             var queued = Assert.Single(manager.Snapshot()).Job;
             id = queued.Id;
             Assert.True(queued.AwaitingFirstStart);
@@ -95,12 +98,15 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var f = new Fixture();
         var path = f.Root.GetPath("queue", "downloads.json");
+        var revision = new string('B', 64);
+        var legacy = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, revision, false, false, false,
+            DownloadState.Queued, StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(f.Settings),
+            ArchiveInstallConsent: f.Settings.GogCleanupConsent, AwaitingFirstStart: true);
         using (var store = new DownloadQueueStore(path))
         {
             store.Load();
-            store.Save([], isPaused: true);
+            store.Save(combined ? [legacy] : [], isPaused: true);
         }
-        var revision = new string('B', 64);
         var plan = new GogArchiveDownload(GogArchiveTarget.Capture(f.Settings), new string('A', 64),
             new("11", "Game 11", null), null, "Game", OriginalVariant.Platform, OriginalVariant.Language!,
             OriginalVariant.Group!, revision, [], GogArchiveDownloadReason.ArchiveOffer);
@@ -117,7 +123,6 @@ public sealed partial class GogArchiveCleanupTests
             Guid? partner = null;
             if (combined)
             {
-                Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.Update, revision, storeGameId: "11"));
                 partner = manager.Snapshot().Single().Job.Id;
             }
             Assert.Equal(1, manager.EnqueueArchives([plan], combined ? new HashSet<(string, string, string)> { ("game", "11", revision) } : null));
@@ -164,7 +169,7 @@ public sealed partial class GogArchiveCleanupTests
                 Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.Update, storeGameId: "11"));
             var job = Assert.Single(manager.Snapshot()).Job;
             id = job.Id;
-            Assert.True(job.AwaitingFirstStart);
+            Assert.Equal(archive, job.AwaitingFirstStart);
             Assert.Null(job.ArchiveFirstStartConsent);
             if (pauseJob)
                 Assert.True(manager.Change(id, DownloadAction.Pause));

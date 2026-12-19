@@ -141,7 +141,7 @@ public sealed class GogArchiveManagerTests
     }
 
     [Fact]
-    public async Task CentralUpdateListQueuesSelectedPackagesAndPairsTheMatchingGameUpdate()
+    public async Task CentralUpdateListQueuesSelectedPackagesWithIndependentPublicationPolicy()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "22"], ["11"]);
@@ -227,7 +227,10 @@ public sealed class GogArchiveManagerTests
             var game = Assert.Single(jobs, job => job.Kind == DownloadKind.Update);
             var archive = Assert.Single(jobs, job => job.Kind == DownloadKind.OfflineInstaller && job.StoreGameId == "11");
             Assert.Equal(game.Revision, archive.Revision);
-            Assert.Equal(game.Id, archive.CombinedInstallation);
+            Assert.True(game.PublicationBased);
+            Assert.True(archive.PublicationBased);
+            Assert.Null(archive.CombinedInstallation);
+            Assert.Null(archive.ArchiveDownload!.CleanupInstallation);
             Assert.All(jobs.Where(job => job.Kind == DownloadKind.OfflineInstaller), job =>
                 Assert.Equal(GogArchiveDownloadReason.UpdateVariant, job.ArchiveDownload!.Reason));
             Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));

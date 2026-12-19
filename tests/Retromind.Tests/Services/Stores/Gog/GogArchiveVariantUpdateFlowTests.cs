@@ -20,7 +20,7 @@ public sealed partial class GogArchiveDownloadTests
     [InlineData(false, true, 4, false)]
     [InlineData(false, false, 4, false)]
     [InlineData(true, true, 2, true)]
-    public async Task VariantUpdateFlow_PickerAndUpdateSearchShareTheOfferButKeepTheirCleanupPolicy(
+    public async Task VariantUpdateFlow_PickerAndUpdateSearchSharePublicationCleanupPolicy(
         bool manual, bool automaticCleanup, int previousSchema, bool historicalPickerJob)
     {
         using var root = new TemporaryDirectory();
@@ -82,8 +82,7 @@ public sealed partial class GogArchiveDownloadTests
                     catalog, id, ct),
                 async (snapshot, plan, ct) =>
                 {
-                    var jobs = await GogArchiveDownloadPlanning.PrepareAsync(inventory, store, snapshot, [plan], ct,
-                        manualDownload: true);
+                    var jobs = await GogArchiveDownloadPlanning.PrepareAsync(inventory, store, snapshot, [plan], ct);
                     sent.AddRange(jobs.Select(job => job.Download));
                     return jobs.Count;
                 }, (snapshot, ct) => GogArchiveDownloadPlanning.IsCurrentAsync(inventory, store, snapshot, settings, ct));
@@ -93,7 +92,7 @@ public sealed partial class GogArchiveDownloadTests
             picker.SelectedVariant = Assert.Single(picker.Variants, option => option.Plan?.Offer.Platform == GogInstallPlatform.Linux);
             await picker.Queue.ExecuteAsync(null);
             planned = Assert.Single(sent);
-            Assert.Equal(GogArchiveDownloadReason.ManualVariantUpdate, planned.Reason);
+            Assert.Equal(GogArchiveDownloadReason.UpdateVariant, planned.Reason);
         }
         else
         {
@@ -102,12 +101,10 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Equal(GogArchiveDownloadReason.UpdateVariant, planned.Reason);
         }
         Assert.Equal(previous.GenerationId, Assert.Single(planned.Generations));
-        if (manual)
-            Assert.Null(planned.CleanupConsent);
-        else
-            Assert.Equal(settings.GogCleanupConsent, planned.CleanupConsent);
+        Assert.True(planned.PublicationBased);
+        Assert.Equal(settings.GogCleanupConsent, planned.CleanupConsent);
         if (historicalPickerJob)
-            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer };
+            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer, PublicationBased = false, CleanupConsent = null };
 
         var execution = Execution(settings, planned);
         var result = await downloader.DownloadAsync(execution, product, GogInstallPlatform.Linux, null, null, default);
@@ -118,9 +115,9 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Empty(current.Replaces);
         else
             Assert.Equal(previous.GenerationId, Assert.Single(current.Replaces).GenerationId);
-        Assert.Equal(GogArchivePackageReceipt.PublicationSchema, current.SchemaVersion);
+        Assert.Equal(historicalPickerJob ? GogArchivePackageReceipt.PublicationSchema : GogArchivePackageReceipt.ArchiveLifecycleSchema, current.SchemaVersion);
         Assert.Null(current.InstallCleanup);
-        Assert.Equal(manual ? null : settings.GogCleanupConsent, current.CleanupConsent);
+        Assert.Equal(!historicalPickerJob && previousSchema == 4 ? settings.GogCleanupConsent : null, current.CleanupConsent);
         var currentPath = Path.Combine(archive, current.SourceDirectory, newName);
         var oldPath = Path.Combine(archive, previous.SourceDirectory, oldName);
         var requests = api.RequestPaths.Count;
@@ -129,8 +126,8 @@ public sealed partial class GogArchiveDownloadTests
         {
             State = DownloadState.Completed, PublishedArchiveGeneration = current.GenerationId
         };
-        await store.RunCleanupAsync(settings, [completed], () => true);
-        Assert.Equal(!manual && automaticCleanup && previousSchema == 4, !File.Exists(oldPath));
+        await store.RunCleanupAsync(settings, historicalPickerJob ? [completed] : [], () => true);
+        Assert.Equal(!historicalPickerJob && automaticCleanup && previousSchema == 4, !File.Exists(oldPath));
 
         if (historicalPickerJob)
         {
@@ -185,13 +182,13 @@ public sealed partial class GogArchiveDownloadTests
         AssertCurrent(reopened);
         var final = await restartedStore.LoadOverviewAsync(settings);
         var replacement = Assert.Single(final.Receipts, receipt => receipt.GenerationId == current.GenerationId);
-        if (manuallyRemoved) Assert.Empty(replacement.Replaces);
-        else Assert.Equal(previous.GenerationId, Assert.Single(replacement.Replaces).GenerationId);
-        if (manual)
+        if (manuallyRemoved || !final.Receipts.Any(receipt => receipt.GenerationId == previous.GenerationId))
         {
+            Assert.Empty(replacement.Replaces);
             Assert.Null(replacement.CleanupConsent);
             Assert.Null(replacement.DownloadCompletion);
         }
+        else Assert.Equal(previous.GenerationId, Assert.Single(replacement.Replaces).GenerationId);
         Assert.True(File.Exists(currentPath));
         Assert.Equal(requests, api.RequestPaths.Count);
 
@@ -265,8 +262,7 @@ public sealed partial class GogArchiveDownloadTests
         var offers = await DesktopDownloadWorkflow.ReadInstallerPickerAsync(inventory, store, () => settings,
             null, product, default);
         var proposed = Assert.Single(offers!.Comparison.Variants).Plan!;
-        var plan = Assert.Single(await GogArchiveDownloadPlanning.PrepareAsync(inventory, store, offers, [proposed], default,
-            manualDownload: true)).Download;
+        var plan = Assert.Single(await GogArchiveDownloadPlanning.PrepareAsync(inventory, store, offers, [proposed], default)).Download;
         if (scenario == "unrelated-saved-offer")
         {
             var oldOffer = Assert.Single(cache.ReadOffers(GogArchiveTarget.Capture(settings), new HashSet<string> { product }));

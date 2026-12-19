@@ -94,7 +94,16 @@ internal sealed partial class GogArchiveManifestStore
             var received = false;
             var awaiting = false;
             var historicalConsent = job.ArchiveDownload?.CleanupConsent ?? job.ArchiveInstallConsent;
-            if (job.HasArchiveInstallCompletion && (handoff != null || historicalConsent == consent) &&
+            if (job.PublicationBased && job.GogArchivePendingAfterInstall && handoff != null &&
+                FindOne(job.StoreGameId!, receipt => receipt.UsesPublicationCleanup &&
+                    receipt.PackageRevision == job.Revision && GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform &&
+                    MatchesCompletionPayload(job, receipt) &&
+                    (job.InstalledArchiveGeneration == null || job.InstalledArchiveGeneration == receipt.GenerationId)) is { } published)
+            {
+                ConfirmDurable(published);
+                received = true;
+            }
+            else if (job.HasArchiveInstallCompletion && (handoff != null || historicalConsent == consent) &&
                 FindOne(job.StoreGameId!, receipt => JobMatchesInstallation(job, receipt)) is { } installed)
             {
                 received = RecordQueuePublication(job, installed, CompleteInstallation(installed, historicalConsent!.Value));
@@ -119,7 +128,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (historicalConsent != null && downloaded.CleanupConsent == historicalConsent &&
                     historicalConsent != consent && handoff != null)
                     updated = updated with { CleanupAuthorityRetired = true };
-                if (job.ArchiveDownload is { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupInstallation: null } plan &&
+                if (!updated.UsesPublicationCleanup && job.ArchiveDownload is { Reason: GogArchiveDownloadReason.UpdateVariant, CleanupInstallation: null } plan &&
                     plan.CleanupConsent == consent && updated.EffectiveCleanupConsent == consent && updated.InstallCleanup == null &&
                     updated.DownloadCompletion == null && !updated.Replaces.IsEmpty &&
                     updated.Replaces.All(link => plan.Generations.Contains(link.GenerationId)))
@@ -133,8 +142,12 @@ internal sealed partial class GogArchiveManifestStore
                     GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform && MatchesCompletionPayload(job, receipt) &&
                     (prepared.Generation != null ? receipt.GenerationId == prepared.Generation && receipt.VerifiedUtc == prepared.VerifiedUtc
                         : receipt.PreparedByInstallation == prepared.Scope.Operation));
-                var preparedResolved = false;
-                if (match != null)
+                if (match == null && handoff != null && prepared.Generation == null)
+                    match = FindOne(job.StoreGameId!, receipt => receipt.UsesPublicationCleanup &&
+                        receipt.PackageRevision == job.Revision && GogInstallerArchive.GetPlatformName(receipt.Platform) == job.Platform &&
+                        MatchesCompletionPayload(job, receipt));
+                var preparedResolved = match?.UsesPublicationCleanup == true;
+                if (match != null && !preparedResolved)
                 {
                     var existing = match.OriginalPublications().FirstOrDefault(p => p.Operation == prepared.Scope.Operation);
                     if (existing != null)
@@ -148,7 +161,7 @@ internal sealed partial class GogArchiveManifestStore
                             save(match = match.WithOriginalPublication(existing with { CleanupAuthorityRetired = true }));
                         }
                     }
-                    else if (RecordPreparedOriginals(archive, overview, receipts, match, job, prepared.Consent,
+                    else if (!match.UsesPublicationCleanup && RecordPreparedOriginals(archive, overview, receipts, match, job, prepared.Consent,
                         out preparedResolved, retireAuthority: prepared.Consent != consent) is { } recorded)
                         save(match = recorded);
                 }

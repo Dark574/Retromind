@@ -15,7 +15,7 @@ internal static class GogArchiveDownloadPlanning
 {
     internal static async Task<IReadOnlyList<GogArchivePlannedDownload>> PrepareAsync(
         GogArchiveInventory inventory, GogArchiveManifestStore store, GogArchiveOfferSnapshot snapshot,
-        IEnumerable<GogArchiveUpdatePlan> selected, CancellationToken ct, bool updateOnly = false, bool manualDownload = false)
+        IEnumerable<GogArchiveUpdatePlan> selected, CancellationToken ct, bool updateOnly = false)
     {
         var (settings, overview, comparison) = snapshot;
         if (!await IsCurrentAsync(inventory, store, snapshot, settings, ct).ConfigureAwait(false) ||
@@ -26,8 +26,6 @@ internal static class GogArchiveDownloadPlanning
         var target = GogArchiveTarget.Capture(settings);
         var result = new List<GogArchivePlannedDownload>();
         var plans = selected.ToArray();
-        var captured = await Task.Run(() => GogArchiveManifestStore.CaptureOriginalScope(settings, Guid.NewGuid(),
-            plans.Select(p => p.ProductId).Distinct().ToArray()), ct).ConfigureAwait(false);
         foreach (var plan in plans)
         {
             ct.ThrowIfCancellationRequested();
@@ -44,21 +42,17 @@ internal static class GogArchiveDownloadPlanning
             var revision = GogArchivePackageReceipt.CurrentRevision(product.Id, new(offer.Platform, offer.Language,
                 group, offer.VersionLabel, offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)).ToArray()));
             var reason = plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage
-                ? (manualDownload ? GogArchiveDownloadReason.ManualVariantUpdate : GogArchiveDownloadReason.UpdateVariant) :
+                ? GogArchiveDownloadReason.UpdateVariant :
                 plan.GenerationIds.Length != 0 ? GogArchiveDownloadReason.ArchiveOffer :
                 plan.RelativeDirectory == null ? GogArchiveDownloadReason.FirstArchive :
                 overview.Receipts.Any(receipt => receipt.Assignment.ProductId == product.Id &&
                     receipt.Evidence == GogArchiveReceiptEvidence.Provider) ? GogArchiveDownloadReason.AdditionalVariant :
                     GogArchiveDownloadReason.ArchiveOffer;
-            var scope = captured?.For(product.Id, new(offer.Platform, offer.Language, group));
             var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
                 group, revision, plan.GenerationIds, reason,
-                reason == GogArchiveDownloadReason.UpdateVariant || scope != null ? settings.CleanupConsentFor(plan.ArchiveId) : null,
-                OriginalScope: scope == null ? null : scope with
-                {
-                    Operation = Guid.NewGuid(),
-                    OriginalsOnly = reason == GogArchiveDownloadReason.ManualVariantUpdate || scope.OriginalsOnly
-                });
+                reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null,
+                ImportedCleanupConsent: reason == GogArchiveDownloadReason.UpdateVariant ? settings.ConfirmedGogImportedCleanupConsent : null,
+                PublicationBased: true);
             if (job.IsValid)
                 result.Add(new(job, directory.Kind == GogArchiveDirectoryPlanKind.New));
         }

@@ -21,7 +21,7 @@ internal sealed partial class GogArchiveManifestStore
             return file.Bytes;
         var plain = receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null,
             InstallCleanup: null, OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null,
-            DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true };
+            DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true, ImportCleanupConsent: null };
         if (plain && receipt.SchemaVersion >= GogArchivePackageReceipt.CurrentSchema)
             return file.Bytes;
         var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } :
@@ -35,7 +35,7 @@ internal sealed partial class GogArchiveManifestStore
     private static GogArchivePackageReceipt WithoutCleanupAuthority(GogArchivePackageReceipt receipt) => receipt with
     {
         SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema), Origin = GogArchiveReceiptOrigin.Restored,
-        Predecessors = default, CleanupConsent = null, ImportedCleanupConsent = null, Cleanup = null, InstallCleanup = null,
+        Predecessors = default, CleanupConsent = null, ImportedCleanupConsent = null, ImportCleanupConsent = null, Cleanup = null, InstallCleanup = null,
         OriginalPublication = null, PreparedPublications = default, PreparedByInstallation = null,
         DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
     };

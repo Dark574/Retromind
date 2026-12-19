@@ -295,8 +295,7 @@ internal sealed partial class DesktopDownloadWorkflow
         {
             if (workspace.Settings.Downloads != snapshot.Settings)
                 return 0;
-            var prepared = await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot, [plan], ct,
-                manualDownload: true);
+            var prepared = await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot, [plan], ct);
             if (prepared.Count != 1)
                 return 0;
             var selected = prepared[0];

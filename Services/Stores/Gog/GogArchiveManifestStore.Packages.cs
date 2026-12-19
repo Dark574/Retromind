@@ -206,6 +206,10 @@ internal sealed partial class GogArchiveManifestStore
             {
                 Origin = GogArchiveReceiptOrigin.Adopted, SourceIdentity = sourceIdentity
             };
+            if (receipt.Evidence == GogArchiveReceiptEvidence.Provider &&
+                selection.ConfirmedGogImportedCleanupConsent is { } importConsent &&
+                selection.CleanupConsentFor(archive.Id) != null)
+                receipt = receipt with { SchemaVersion = GogArchivePackageReceipt.ArchiveLifecycleSchema, ImportCleanupConsent = importConsent };
             if (!ValidateReceipt(receipt, archive.Id, assignment.RelativePath, receipt.FileName))
                 return Outcome(GogArchiveAdoptionStatus.Rejected);
 
@@ -482,9 +486,16 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
             receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null &&
                 receipt is not { CleanupAuthorityRetired: true, InstallCleanup.IsOpen: false } ||
+            receipt.ImportCleanupConsent is { } importedAt && (importedAt == Guid.Empty || !receipt.UsesPublicationCleanup ||
+                receipt.Origin != GogArchiveReceiptOrigin.Adopted || receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
             receipt.ImportedCleanupConsent is { } imported && (imported == Guid.Empty || receipt.CleanupConsent == null ||
-                receipt.Replaces.IsEmpty || receipt.Pending != null || receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
+                receipt.Replaces.IsEmpty || receipt.Pending != null && !receipt.UsesPublicationCleanup || receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
+            receipt.UsesPublicationCleanup && (receipt.InstallCleanup != null || receipt.OriginalPublication != null ||
+                receipt.PreparedByInstallation != null || receipt.CleanupConsent != null && receipt.DownloadCompletion == null ||
+                receipt.DownloadCompletion is { } publication &&
+                (receipt.Replaces.Length != 1 || !publication.Predecessors.SequenceEqual(receipt.Replaces.Select(link => link.GenerationId)) ||
+                    receipt.Pending is { } pendingPublication && pendingPublication.DirectoryName != ".incoming-" + publication.Operation.ToString("N"))) ||
             receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null ||
                 installation.Abandoned && (installation.Completed || !receipt.CleanupAuthorityRetired) ||
                 installation.SupersededBy is { } successor && (successor == Guid.Empty || !installation.Abandoned)) ||
@@ -604,15 +615,19 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (receipt.SchemaVersion < GogArchivePackageReceipt.PublicationSchema)
             return receipt.Layout == GogArchivePublicationLayout.Unspecified && receipt.Pending == null;
+        if (receipt.UsesPublicationCleanup && receipt.Origin is GogArchiveReceiptOrigin.Adopted or GogArchiveReceiptOrigin.Restored &&
+            receipt.Layout == GogArchivePublicationLayout.Unspecified)
+            return receipt.Pending == null;
         if (receipt.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Restored) ||
             receipt.Layout is not (GogArchivePublicationLayout.Flat or GogArchivePublicationLayout.SeparateDirectory) ||
             receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.SourceIdentity == null ||
             !IsPublishedGenerationPath(receipt))
             return false;
         return receipt.Pending is not { } pending ||
-            receipt is { Origin: GogArchiveReceiptOrigin.Downloaded, Cleanup: null, CleanupConsent: null, InstallCleanup: null,
-                OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, Replaces.IsEmpty: true,
-                PreparedByInstallation: null, DownloadCompletion: null, RemovalHistory: null, ModeObservation: null } &&
+            receipt is { Origin: GogArchiveReceiptOrigin.Downloaded, Cleanup: null, InstallCleanup: null,
+                OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true,
+                PreparedByInstallation: null, RemovalHistory: null, ModeObservation: null } &&
+            (receipt.UsesPublicationCleanup || receipt is { CleanupConsent: null, Replaces.IsEmpty: true, DownloadCompletion: null }) &&
             receipt.SourceIdentity != null && pending.DirectoryIdentity is { IsDirectory: true, Inode: > 0 } &&
             pending.DirectoryName is { } name && name.StartsWith(".incoming-", StringComparison.Ordinal) &&
             Guid.TryParseExact(name.AsSpan(".incoming-".Length), "N", out _) &&

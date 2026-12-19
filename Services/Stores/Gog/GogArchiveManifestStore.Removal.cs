@@ -129,7 +129,7 @@ internal sealed partial class GogArchiveManifestStore
                     try
                     {
                         store.ExecuteRemoval(settings, archive, source, metadata, _overview, plan, receipt, binding, pending,
-                            next, changes, historical, VerifyOwners, VerifySources, () => queue.FinishManualArchiveRemoval(plan));
+                            next, changes, historical, VerifyOwners, VerifySources, () => queue.FinishArchiveRemoval(plan));
                         result = None;
                     }
                     catch (InvalidDataException) { result = StaleMetadata; }
@@ -213,7 +213,7 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private GogArchiveManifestStore WithRemovalQueue(DownloadManagerService queue) =>
-        new(checkpoint, checks, queue.IsGogArchiveSourceInUse, queue.ReserveRemoval, queue.GetArchiveUse);
+        new(checkpoint, checks, queue.IsGogArchiveSourceInUse, queue.ReserveRemoval, queue.GetArchiveUse, queue.FinishArchiveRemoval);
 
     private static GogArchiveManifest ReleaseBindings(GogArchiveManifest manifest, string product,
         IReadOnlyCollection<GogArchiveInstallerReference> released)

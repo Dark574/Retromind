@@ -59,6 +59,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Changed
+
+- Automatically remove superseded GOG installers after their verified replacements are saved in the archive, including archive-only downloads and DLCs. The optional imported-installer setting applies to future verified imports.
 - Register local Linux and Windows installers, including multipart packages and patches, in the game archive from their existing folders.
 - Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
 - Prepare and install GOG games and their installed add-ons together from the Download Manager. Resume partial updates from their confirmed components after a restart, retry individual installers offline and review skipped or cancelled add-ons in the download history.
@@ -80,7 +82,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - See which GOG archive recovery options are available, with dates for the previous archive state and the latest complete backup.
 - Approve explicitly assigned GOG originals even when their version, language or installer group is unknown. A verified replacement must match the product, platform and any documented variant details.
 - Review cleanup candidates, installer history and automatic removal approvals directly in the GOG archive overview.
-- GOG downloads pick up original installer approvals on their first start. Starting a prepared update can use later approvals and its verified archived installer without downloading it again.
+- Prepared GOG updates reuse verified archived installers. Historical installer approvals and interrupted removals remain available for review.
 - GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.
 - Review open GOG import suggestions together in the import assistant.
 - Browse GOG installers and owned DLCs as soon as you select a game, including when you open the dialog from an archive entry.

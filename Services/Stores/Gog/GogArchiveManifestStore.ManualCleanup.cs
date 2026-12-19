@@ -281,7 +281,7 @@ internal sealed partial class GogArchiveManifestStore
                 var overview = preview.Overview with { Directories = directories };
                 var folder = candidate.Installer.Directory;
                 using var reservation = reserveCleanup?.Invoke(new(DownloadStore.Gog, archive.Id, previous.Assignment.ProductId,
-                    previous.GenerationId, previous.PackageRevision), [], [], null);
+                    previous.GenerationId, previous.PackageRevision), [], [], null, null);
                 if (reserveCleanup != null ? reservation == null : installerDirectoryInUse?.Invoke(archive.Id, folder) == true)
                     return Result(GogArchiveCleanupRun.Protected);
                 using var source = archive.OpenDirectory(folder);

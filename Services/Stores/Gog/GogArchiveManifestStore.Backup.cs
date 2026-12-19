@@ -169,7 +169,7 @@ internal sealed partial class GogArchiveManifestStore
                                     archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
                                 if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload &&
-                                    receipt.SchemaVersion == GogArchivePackageReceipt.PublicationSchema)
+                                    receipt.SchemaVersion >= GogArchivePackageReceipt.PublicationSchema)
                                 {
                                     var key = (receipt.SourceDirectory, receipt.PackageRevision);
                                     if (!localPackages.TryGetValue(key, out var packages))
@@ -314,7 +314,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var receipt = DecodeLegacy(bytes, TryLegacyRevision(parts.Name)!);
                 var localBindings = sourceScopes[relative].Where(binding => binding.Receipt is
-                    { SchemaVersion: GogArchivePackageReceipt.PublicationSchema, Evidence: GogArchiveReceiptEvidence.LocalDownload } active &&
+                    { SchemaVersion: >= GogArchivePackageReceipt.PublicationSchema, Evidence: GogArchiveReceiptEvidence.LocalDownload } active &&
                     MatchesLocalPackage(active, receipt)).Take(2).ToArray();
                 if (localBindings is [var local])
                 {

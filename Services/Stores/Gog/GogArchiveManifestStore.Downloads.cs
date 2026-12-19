@@ -156,12 +156,19 @@ internal sealed partial class GogArchiveManifestStore
     private static void RequireUpdateBaseline(GogArchiveDownload? order, GogArchiveManifestSnapshot snapshot,
         GogArchiveAssignment assignment, List<GogArchivePackageReceipt> receipts)
     {
-        if (order is { PinsPredecessors: true } && !order.Generations.All(id =>
-                receipts.Any(receipt => receipt.GenerationId == id && SameBinding(receipt.Assignment, assignment) &&
-                    receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == order.Platform &&
-                    receipt.Language == order.Language && IncludesInstaller(snapshot.Assignments, assignment,
-                        receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)))))
-            throw new GogArchiveOfferChanged();
+        if (order is not { PinsPredecessors: true }) return;
+        var variant = receipts.Where(receipt => SameBinding(receipt.Assignment, assignment) &&
+            receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == order.Platform &&
+            receipt.Language == order.Language && IncludesInstaller(snapshot.Assignments, assignment,
+                receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath))).ToArray();
+        if (order.Generations.All(id => variant.Any(receipt => receipt.GenerationId == id))) return;
+        // A selected game update may have already published this exact offer and
+        // retired the predecessor before the independent archive order starts.
+        // The normal publication/reuse path still verifies that package; a stale
+        // baseline cannot supply new deletion authority.
+        if (order.PublicationBased && variant.Count(receipt => !receipt.HasRemoval &&
+            receipt.GroupId == order.GroupId && receipt.PackageRevision == order.ProviderRevision) == 1) return;
+        throw new GogArchiveOfferChanged();
     }
 
     internal string[] DownloadedGenerationDirectories(GogArchiveDestination destination, GogInstallerPackage package,
@@ -189,7 +196,8 @@ internal sealed partial class GogArchiveManifestStore
         Action<GogArchivePackageReceipt>? publishedReceipt = null, string? installedRevision = null,
         GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
         Action<GogStagingArchiveProof>? confirmed = null, GogArchivePackageReceipt? confirmation = null,
-        Action<GogArchivePublicationStep, string>? checkpoint = null, Action<GogStagingReceiptWrite>? stagingReceiptReplacing = null)
+        Action<GogArchivePublicationStep, string>? checkpoint = null, Action<GogStagingReceiptWrite>? stagingReceiptReplacing = null,
+        bool publicationBased = false)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -273,6 +281,8 @@ internal sealed partial class GogArchiveManifestStore
         var localPayloadName = Path.GetFileName(GogInstallerPayload.ReceiptPath(".", revision));
         var storedNames = provider ? names : [.. names, localPayloadName];
         var selected = prior ?? pendingReceipt;
+        var publicationLifecycle = selected?.UsesPublicationCleanup ??
+            (publicationBased || order?.PublicationBased == true || installAuthorization?.PublicationBased == true);
         var source = selected?.SourceDirectory ?? SelectPublicationDirectory(snapshot, assignment, directory,
             package, payload.Revision, storedNames, receipts, pendingReceipts);
         var layout = selected?.Layout ?? (source == assignment.RelativePath
@@ -343,7 +353,9 @@ internal sealed partial class GogArchiveManifestStore
             SaveAssignment(next, RequireFiles);
 
         var receipt = prior == null
-            ? MakeReceipt(files, final.Identity, pending: null) with { PreparedByInstallation = freshPublication && provider ? preparedOperation : null }
+            ? publicationLifecycle
+                ? pendingReceipt! with { Files = [.. files], SourceIdentity = final.Identity, Pending = null, Assignment = assignment, VerifiedUtc = checkedAt }
+                : MakeReceipt(files, final.Identity, pending: null) with { PreparedByInstallation = freshPublication && provider ? preparedOperation : null }
             : prior with { Files = [.. files], SourceIdentity = final.Identity };
         var registered = Read(archive);
         RequireFiles();
@@ -361,11 +373,12 @@ internal sealed partial class GogArchiveManifestStore
         else
         {
             RequirePending();
-            SaveReceipt(WithApprovedOriginals(order == null ? WithReplacement(receipt, allowConsent: freshPublication) : receipt),
+            SaveReceipt(publicationLifecycle ? receipt :
+                WithApprovedOriginals(order == null ? WithReplacement(receipt, allowConsent: freshPublication) : receipt),
                 expected: pendingStamp);
             RemoveEmptyStaging();
         }
-        if (order is { PinsPredecessors: true } &&
+        if (!publicationLifecycle && !publicationBased && order is { PinsPredecessors: true } &&
             directory.ObserveFile(receipt.FileName) is { } expected &&
             FindReceipt(archive, assignment.RelativePath, receipt.FileName) is
                 { Origin: GogArchiveReceiptOrigin.Downloaded, Replaces.IsEmpty: true } stored &&
@@ -394,7 +407,7 @@ internal sealed partial class GogArchiveManifestStore
                 files.ToDictionary(file => file.RelativePath, file => file.FileIdentity, StringComparer.Ordinal),
                 destination.Volume, Path.Combine(archive.Root, assignment.RelativePath, receipt.FileName), marker));
         }
-        if (provider && (order is { Reason: GogArchiveDownloadReason.UpdateVariant } ||
+        if (!publicationLifecycle && provider && (order is { Reason: GogArchiveDownloadReason.UpdateVariant } ||
                 order == null && (installedRevision != null || installAuthorization != null)) &&
             receipts.Any(previous => previous.Files.Any(part => !part.RecordedFileIdentity.HasMode) && receipt.IsReplacementFor(previous)))
         {
@@ -419,7 +432,8 @@ internal sealed partial class GogArchiveManifestStore
         GogArchivePackageReceipt MakeReceipt(IReadOnlyCollection<GogArchiveReceiptPart> parts,
             LinuxFileSystemHelper.EntryIdentity identity, GogArchivePendingPublication? pending)
         {
-            var receipt = new GogArchivePackageReceipt(GogArchivePackageReceipt.PublicationSchema, archive.Id, string.Empty,
+            var receipt = new GogArchivePackageReceipt(publicationLifecycle ? GogArchivePackageReceipt.ArchiveLifecycleSchema :
+                GogArchivePackageReceipt.PublicationSchema, archive.Id, string.Empty,
                 assignment, source, package.Platform, provider ? GogInstallerFingerprint.NormalizeLanguage(package.Language) : package.Language,
                 package.GroupId, package.Version, revision, payload.Revision, [.. parts],
                 provider ? GogArchiveReceiptEvidence.Provider : GogArchiveReceiptEvidence.LocalDownload, DateTimeOffset.UtcNow,
@@ -479,6 +493,8 @@ internal sealed partial class GogArchiveManifestStore
                 directory.Flush();
                 var pending = MakeReceipt(parts, layout == GogArchivePublicationLayout.Flat ? directory.Identity : staging.Identity,
                     new(temporary, staging.Identity, local));
+                if (publicationLifecycle)
+                    pending = WithPublicationReplacement(pending);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(pending, JsonOptions);
                 if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(pending, archive.Id, assignment.RelativePath, pending.FileName))
                     throw new IOException("The installer publication receipt is invalid or exceeds the archive limit.");
@@ -654,6 +670,54 @@ internal sealed partial class GogArchiveManifestStore
                 CleanupConsent = consent,
                 InstallCleanup = completion == GogOriginalCompletion.QueuedDownload ? published.InstallCleanup :
                     operation is { } op ? new(op) : null
+            };
+        }
+
+        GogArchivePackageReceipt WithPublicationReplacement(GogArchivePackageReceipt published)
+        {
+            if (!provider || order != null && order.Reason != GogArchiveDownloadReason.UpdateVariant)
+                return published;
+            // Only a unique active tip of the same provider variant can be
+            // replaced. An explicit provider update pins that tip; otherwise
+            // require a provably newer version of the same variant.
+            var variant = receipts.Where(candidate => SameBinding(candidate.Assignment, assignment) &&
+                candidate.Platform == published.Platform && candidate.Language == published.Language &&
+                candidate.GroupId == published.GroupId && candidate.Evidence == GogArchiveReceiptEvidence.Provider).ToArray();
+            // An older retained version with the same bytes is evidence of a
+            // possible provider rollback even if the offer's display label changed.
+            if (variant.Any(candidate => ByteEvidence(candidate).SequenceEqual(ByteEvidence(published))))
+                return published;
+            var byGeneration = variant.ToDictionary(candidate => candidate.GenerationId, StringComparer.Ordinal);
+            var replaced = variant.SelectMany(candidate => candidate.Replaces.Where(link =>
+                byGeneration.TryGetValue(link.GenerationId, out var previous) &&
+                link == GogArchivePredecessor.From(previous) && candidate.IsReplacementFor(previous)))
+                .Select(link => link.GenerationId).ToHashSet(StringComparer.Ordinal);
+            var tips = variant.Where(candidate => !candidate.IsFullyRemoved && !replaced.Contains(candidate.GenerationId)).Take(2).ToArray();
+            if (tips is not [var previous] || previous.HasRemoval || previous.Pending != null ||
+                previous.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted) ||
+                !published.IsReplacementFor(previous) || KnownNonNewerVersion(published, previous) ||
+                !HasNewerVersion(published, previous) ||
+                order != null && !order.Generations.Contains(previous.GenerationId) ||
+                !IncludesInstaller(snapshot.Assignments, assignment, previous.SourceDirectory,
+                    previous.Files.Select(part => part.RelativePath)))
+                return published;
+
+            var linked = published with { Predecessors = [GogArchivePredecessor.From(previous)] };
+            var captured = order != null ? order.CleanupConsent :
+                installAuthorization?.Matches(destination.Settings, archive.Id) == true ? installAuthorization.Consent : null;
+            if (captured == null || captured != destination.Settings.CleanupConsentFor(archive.Id))
+                return linked;
+            var imported = order != null ? order.ImportedCleanupConsent : installAuthorization?.ImportedCleanupConsent;
+            var approvedImport = previous.Origin == GogArchiveReceiptOrigin.Adopted ?
+                CaptureImportedCleanup(archive, destination.Settings, published, [previous], imported) : null;
+            if (previous.Origin == GogArchiveReceiptOrigin.Adopted && approvedImport == null)
+                return linked;
+            return linked with
+            {
+                CleanupConsent = captured,
+                ImportedCleanupConsent = approvedImport,
+                DownloadCompletion = new(Guid.ParseExact(published.Pending!.DirectoryName.AsSpan(".incoming-".Length), "N"),
+                    [previous.GenerationId])
             };
         }
 

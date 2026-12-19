@@ -66,9 +66,16 @@ internal sealed partial class GogArchiveManifestStore
                     reason = GogArchiveCleanupReason.InvalidRelationship;
                     break;
                 }
+                if (candidates[0].receipt.UsesPublicationCleanup && !ReferenceEquals(previous, receipt))
+                    break;
                 previous = candidates[0].receipt;
                 currentConsent &= previous.EffectiveCleanupConsent == consent && previous.OriginalPublication?.OriginalsOnly != true;
                 awaitingInstallation |= previous.InstallCleanup is { IsOpen: true };
+                if (previous.UsesPublicationCleanup)
+                {
+                    currentConsent &= previous.DownloadCompletion?.Predecessors.Contains(receipt.GenerationId) == true;
+                    break;
+                }
             }
 
             var replacement = ReferenceEquals(previous, receipt) ? null : previous;
@@ -127,6 +134,15 @@ internal sealed partial class GogArchiveManifestStore
             }
             rows.Add(row);
         }
+
+        // A direct successor remains the evidence for its own pending predecessor
+        // until that removal settles. This also covers a source reservation failure
+        // before any removal journal had to be opened.
+        var needed = rows.Where(row => row.IsCandidate && !row.Previous.IsFullyRemoved &&
+            row.Replacement != null).Select(row => row.Replacement!.GenerationId).ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < rows.Count; index++)
+            if (rows[index].IsCandidate && rows[index].Replacement?.UsesPublicationCleanup == true && needed.Contains(rows[index].Previous.GenerationId))
+                rows[index] = rows[index] with { Status = GogArchiveCleanupStatus.Protected, Reason = GogArchiveCleanupReason.ReplacementInUse, CanCheck = false };
 
         return new(overview, rows, consent, rows.Where(row => row.IsCandidate)
             .Aggregate(0L, (sum, row) => StoreDiskSpaceHelper.SaturatingAdd(sum, row.DocumentedBytes)), clock.Elapsed, references);

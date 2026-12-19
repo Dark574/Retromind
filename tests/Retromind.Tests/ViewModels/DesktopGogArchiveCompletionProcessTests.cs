@@ -55,7 +55,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await process.WaitForExitAsync().WaitAsync(Timeout);
         }
 
-        var expected = new HashSet<string> { RealRtcw };
+        // New direct installations never extend historical, unverified original approvals.
+        var expected = direct ? new HashSet<string>() : new HashSet<string> { RealRtcw };
         if (firstDlcSaved) expected.Add(CursedSands);
         if (secondDlcSaved) expected.Add(GermanVoicePack);
         using var restartedTransport = new RealRtcwResponses(false);

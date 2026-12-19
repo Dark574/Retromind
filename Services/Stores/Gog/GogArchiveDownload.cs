@@ -41,7 +41,8 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
     string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason, Guid? CleanupConsent = null,
     Guid? CleanupInstallation = null, GogOriginalScope? OriginalScope = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ImportedCleanupConsent = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ImportedCleanupConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PublicationBased = false)
 {
     internal bool IsValid => Target is { IsConfirmed: true, IsValid: true } && IsDigest(Account) &&
         Product != null && GogInstallService.IsArchiveProductId(Product.Id) && ValidTitle(Product.Title) &&
@@ -60,6 +61,7 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         (OriginalScope == null || OriginalScope.IsValid && CleanupConsent != null && OriginalScope.Claims.All(c =>
             c.ProductId == Product.Id && c.Variant.Allows(new(Platform, Language, GroupId)))) &&
         (CleanupInstallation == null || CleanupInstallation != Guid.Empty && CleanupConsent != null) &&
+        (!PublicationBased || CleanupInstallation == null && OriginalScope == null) &&
         (ImportedCleanupConsent == null || ImportedCleanupConsent != Guid.Empty && CleanupConsent != null &&
             Reason == GogArchiveDownloadReason.UpdateVariant);
 
@@ -78,17 +80,18 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
 
 internal sealed record GogArchiveInstallAuthorization(Guid Operation, GogArchiveTarget Target, Guid Consent,
     GogOriginalScope? OriginalScope = null, GogOriginalCompletion Completion = GogOriginalCompletion.DirectInstallation,
-    Guid? ImportedCleanupConsent = null) : IAsyncDisposable
+    Guid? ImportedCleanupConsent = null, bool PublicationBased = false) : IAsyncDisposable
 {
     public System.Threading.Tasks.ValueTask DisposeAsync() => OriginalScope != null && Completion == GogOriginalCompletion.DirectInstallation
         ? new(new GogArchiveManifestStore().FinishDirectPlanAsync(this)) : default;
 
-    internal static GogArchiveInstallAuthorization? Capture(DownloadSettings settings, Guid operation)
+    internal static GogArchiveInstallAuthorization? Capture(DownloadSettings settings, Guid operation, bool publicationBased = false)
     {
         var target = GogArchiveTarget.Capture(settings);
         return target.IsConfirmed && settings.GogCleanupArchiveId is { } id &&
             settings.CleanupConsentFor(id) is { } consent
-            ? new(operation, target, consent, ImportedCleanupConsent: settings.ConfirmedGogImportedCleanupConsent) : null;
+            ? new(operation, target, consent, ImportedCleanupConsent: settings.ConfirmedGogImportedCleanupConsent,
+                PublicationBased: publicationBased) : null;
     }
 
     internal static async System.Threading.Tasks.Task<GogArchiveInstallAuthorization?> CaptureAsync(DownloadSettings settings,
