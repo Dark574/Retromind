@@ -10,7 +10,7 @@ internal static class DesktopDialogs
 {
     internal static async Task<bool> ShowConfirmAsync(Window owner, string message, string? title = null,
         IReadOnlyList<string>? details = null, bool preferCancel = false, bool constrainDetailsWidth = false, string? detailsHeading = null,
-        string? confirmLabel = null, string? cancelLabel = null)
+        string? confirmLabel = null, string? cancelLabel = null, bool expandDetails = false)
     {
         if (!await WaitForVisibleOwnerAsync(owner))
             return false;
@@ -19,7 +19,7 @@ internal static class DesktopDialogs
             dialog.Title = title;
         dialog.SetButtonLabels(confirmLabel, cancelLabel);
         if (details is { Count: > 0 })
-            dialog.ShowDetails(details, constrainDetailsWidth, detailsHeading);
+            dialog.ShowDetails(details, constrainDetailsWidth, detailsHeading, expandDetails);
         if (preferCancel)
             dialog.PreferCancel();
         var result = await dialog.ShowDialog<bool>(owner);

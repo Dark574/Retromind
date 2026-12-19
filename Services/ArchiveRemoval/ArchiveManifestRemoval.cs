@@ -20,7 +20,7 @@ internal sealed record ArchiveManifestRemoval(ArchiveRemovalPlan Selection, Remo
     internal bool IsValid(DownloadStore provider, string archive) => Selection is { Snapshot: not null, Key: not null } plan &&
         plan.Key.Provider == provider && plan.Key.Archive == archive && plan.CanPlan &&
         !plan.Files.IsDefaultOrEmpty && plan.Files.Length <= 256 &&
-        plan.Files.All(file => file != null && SafePath(file.Name) && file.Parent?.IsDirectory == true &&
+        plan.Files.All(file => file != null && SafePath(file.Name) && (file.Parent?.IsDirectory == true || file.Parent == null && file.Current == null && file.State == ArchiveFileState.Missing) &&
             Enum.IsDefined(file.State) && file.OtherOwners >= 0 && (!file.Exclusive || file.Current is { Identity.IsRegularFile: true })) &&
         plan.Files.DistinctBy(file => file.Name, StringComparer.OrdinalIgnoreCase).Count() == plan.Files.Length &&
         Progress is { Operation: var id, Workspace.IsDirectory: true } progress && id != Guid.Empty &&
@@ -78,45 +78,35 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
             root.ObserveDirectory(), manifest, receipt, null, null);
 
     internal ArchiveRemovalFile Observe(string path, ArchiveFileEvidence? recorded, EntryIdentity? recordedParent,
-        Func<FileStamp, (long, uint)?, bool>? historical, ArchiveFileReferences references, string owner, bool entryPoint)
+        Func<FileStamp, bool>? historical, ArchiveFileReferences references, string owner, bool entryPoint)
     {
-        var (parent, name) = Source(path);
-        var binding = root.ReadExtFileSystemBinding() != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;
-        FileStamp? actual = null;
-        ArchiveFileState state;
-        try
+        Require(ArchiveManifestRemoval.SafePath(path));
+        DirectoryHandle parent;
+        string name;
+        try { (parent, name) = Source(path); }
+        catch (DirectoryNotFoundException)
         {
-            actual = parent.ObserveFile(name, out var birth);
-            if (actual == null) state = ArchiveFileState.Missing;
-            else if (recorded is { } evidence)
-            {
-                state = evidence.Compare(actual.Value, binding, birth);
-                if (recordedParent is { } expected && !ArchiveFileEvidence.SameEntry(expected, parent.Identity, binding))
-                    state = ArchiveFileState.Replaced;
-                else if (state == ArchiveFileState.Changed && (recordedParent == null || binding == ArchiveBinding.Exact))
-                    state = ArchiveFileState.Unproven;
-            }
-            else if (historical?.Invoke(actual.Value, birth) == true)
-            {
-                recorded = new(actual.Value, true);
-                state = ArchiveFileState.Present;
-            }
-            else state = ArchiveFileState.Unproven;
+            var missingOwners = references.OtherOwners(owner, path, null);
+            return new(path, recorded ?? new(default, false), null,
+                missingOwners == null ? ArchiveFileState.Unproven : ArchiveFileState.Missing, missingOwners ?? 0, entryPoint);
         }
-        catch (IOException ex) when (IsUnsafeEntry(ex)) { state = ArchiveFileState.Unsafe; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { state = ArchiveFileState.Inaccessible; }
-        var owners = references.OtherOwners(owner, path, actual?.Identity ?? recorded?.Stamp.Identity ?? default);
-        if (owners == null && state != ArchiveFileState.Missing) state = ArchiveFileState.Unproven;
-        return new(path, recorded ?? new(default, false), actual, state, owners ?? 0, entryPoint, parent.Identity);
+        var binding = root.ReadExtFileSystemBinding() != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;
+        var file = ArchiveRemovalFile.Observe(parent, name, recorded, binding, 0, entryPoint);
+        if (file.Current is { } actual &&
+            (recordedParent is { } expected && !ArchiveFileEvidence.SameEntry(expected, parent.Identity, binding) ||
+                recorded == null && historical?.Invoke(actual) != true))
+            file = file with { State = ArchiveFileState.Changed };
+        var owners = references.OtherOwners(owner, path, file.Current?.Identity);
+        return file with { Name = path, OtherOwners = owners ?? 0, Parent = parent.Identity,
+            State = owners == null ? ArchiveFileState.Unproven : file.State };
     }
 
     internal static ArchiveRemovalBlock BlockFor(ImmutableArray<ArchiveRemovalFile> files)
     {
         if (files.Any(file => file.State == ArchiveFileState.Unsafe)) return UnsafePath;
         if (files.Any(file => file.State == ArchiveFileState.Inaccessible)) return ReadFailure;
-        if (files.Any(file => file.State == ArchiveFileState.Replaced)) return ReplacedFile;
-        if (files.Any(file => file.State == ArchiveFileState.Unproven)) return UnprovenIdentity;
-        return files.All(file => file.Current == null) ? Orphaned : None;
+        if (files.Any(file => file.State == ArchiveFileState.Unproven)) return ConflictingAssignment;
+        return None;
     }
 
     internal (ArchiveRemovalPlan Plan, ArchiveManifestRemoval Journal) Resume(ArchiveRemovalPlan plan,
@@ -145,11 +135,17 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
         for (var i = 0; i < files.Count; i++)
         {
             var file = files[i];
+            if (file.Parent == null)
+            {
+                Require(file.Current == null && file.State == ArchiveFileState.Missing && ParentAbsent(file.Name) &&
+                    references.OtherOwners(plan.Key.Package, file.Name, null) == file.OtherOwners);
+                continue;
+            }
             var (parent, name) = Source(file.Name);
-            Require(ArchiveFileEvidence.SameEntry(file.Parent!.Value, parent.Identity, binding));
+            Require(ArchiveFileEvidence.SameEntry(file.Parent.Value, parent.Identity, binding));
             var observed = parent.ObserveFile(name);
             var owners = references.OtherOwners(plan.Key.Package, file.Name,
-                file.Current?.Identity ?? file.Recorded.Stamp.Identity);
+                file.Current?.Identity);
             Require(owners == file.OtherOwners || file.Current == null && owners == null && file.OtherOwners == 0);
             if (!file.Exclusive)
             {
@@ -233,6 +229,11 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
             verify();
             foreach (var group in parentGroups)
             {
+                if (group.All(file => file.Parent == null))
+                {
+                    Require(group.All(file => file.Current == null && file.State == ArchiveFileState.Missing && ParentAbsent(file.Name)));
+                    continue;
+                }
                 var (parent, _) = Source(group.First().Name);
                 using var current = OpenParent(group.First().Name);
                 Require(parent.Identity == current.Identity);
@@ -266,6 +267,12 @@ internal sealed class ArchiveManifestRemovalSession(DirectoryHandle root) : IDis
         if (!_parents.TryGetValue(directory, out var parent))
             _parents.Add(directory, parent = OpenParent(path));
         return (parent, Path.GetFileName(path));
+    }
+
+    private bool ParentAbsent(string path)
+    {
+        try { using var parent = OpenParent(path); return false; }
+        catch (DirectoryNotFoundException) { return true; }
     }
 
     private DirectoryHandle OpenParent(string path)

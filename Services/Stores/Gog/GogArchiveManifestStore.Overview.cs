@@ -101,9 +101,9 @@ internal sealed partial class GogArchiveManifestStore
             return true;
         });
         // Keep a selectable recovery row even across the receipt-unlink / final-manifest gap.
-        if (manifest.Document?.Removal is { Progress.Phase: ArchiveRemoval.RemovalPhase.Metadata } pending &&
-            receipts.All(r => r.GenerationId != pending.Receipt.GenerationId))
-            receipts.Add(pending.Receipt);
+        if (manifest.Document?.Removal is { Progress.Phase: ArchiveRemoval.RemovalPhase.Metadata, Receipt: { } pending } &&
+            receipts.All(r => r.GenerationId != pending.GenerationId))
+            receipts.Add(pending);
         if (!MatchesOverview(archive, result, ct))
             throw new IOException("The archive metadata changed while the overview was read.");
         return result;

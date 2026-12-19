@@ -44,15 +44,15 @@ internal sealed class ArchiveFileReferences
     internal bool ActivePathClaimedByAnother(string owner, string path) =>
         _paths.GetValueOrDefault(path)?.Any(claim => claim.Active && claim.Owner != owner) == true;
 
-    // Only the exact same path AND object can safely be retained on another owner's behalf.
-    internal int? OtherOwners(string owner, string path, EntryIdentity identity)
+    // Manual retirement keeps every exact path claimed by another active package.
+    // Historical stamps can disagree after an external replacement at that path.
+    // Case aliases and another active path to the observed object remain ambiguous.
+    internal int? OtherOwners(string owner, string path, EntryIdentity? identity, bool unregistered = false)
     {
-        var id = identity with { MountId = 0 };
-        if (!_paths.TryGetValue(path, out var paths) ||
-            paths.Count(c => c.Owner == owner && c.Active) != 1 ||
-            paths.Any(c => c.Active && (c.Path != path || c.Identity != null && c.Identity != id)) ||
-            paths.Any(c => c.Owner == owner && c.Active && c.Identity != null) && !_objects.ContainsKey(id) ||
-            _objects.GetValueOrDefault(id)?.Any(c => c.Active && c.Path != path) == true)
+        var paths = _paths.GetValueOrDefault(path) ?? [];
+        if ((!unregistered && paths.Count(c => c.Owner == owner && c.Active) != 1) ||
+            paths.Any(c => c.Active && c.Path != path) ||
+            identity is { } current && _objects.GetValueOrDefault(current with { MountId = 0 })?.Any(c => c.Active && c.Path != path) == true)
             return null;
         return paths.Count(c => c.Active && c.Owner != owner);
     }

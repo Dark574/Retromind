@@ -19,30 +19,31 @@ internal enum ArchiveUse
 internal enum ArchiveRemovalBlock
 {
     None, VolumeUnavailable, VolumeMismatch, AccessDenied, ReadFailure, DirectoryUnavailable, MissingLease, ArchiveBusy,
-    UnsafePath, UnknownPackage, ConflictingAssignment, StaleMetadata, UnprovenIdentity, ReplacedFile,
-    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Orphaned, Uncertain, StorageFailure, UnsupportedFileSystem
+    UnsafePath, UnknownPackage, ConflictingAssignment, StaleMetadata,
+    PendingRemoval, AlreadyRemoved, PendingPublication, InUse, Uncertain, StorageFailure, UnsupportedFileSystem
 }
 
 internal sealed record ArchiveRemovalFile(string Name, ArchiveFileEvidence Recorded, FileStamp? Current,
     ArchiveFileState State, int OtherOwners, bool EntryPoint,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryIdentity? Parent = null)
 {
-    internal static ArchiveRemovalFile Observe(DirectoryHandle parent, string name, ArchiveFileEvidence recorded,
-        ArchiveBinding binding, bool knownParent, int otherOwners, bool entryPoint)
+    // A manual selection authorizes the presently observed regular entry. Earlier
+    // evidence describes a change for the dialog; it is not the removal authority.
+    internal static ArchiveRemovalFile Observe(DirectoryHandle parent, string name, ArchiveFileEvidence? recorded,
+        ArchiveBinding binding, int otherOwners, bool entryPoint)
     {
         FileStamp? current = null;
         ArchiveFileState state;
         try
         {
             current = parent.ObserveFile(name, out var birth);
-            state = current is { } actual ? recorded.Compare(actual, binding, birth) : ArchiveFileState.Missing;
-            // Do not infer continuity from synthetic modes or changeable creation times
-            // on filesystems for which there is no trusted file/parent binding.
-            if (state == ArchiveFileState.Changed && !knownParent) state = ArchiveFileState.Unproven;
+            state = current is not { } actual ? ArchiveFileState.Missing :
+                recorded is not { } evidence || evidence.Compare(actual, binding, birth) == ArchiveFileState.Present
+                    ? ArchiveFileState.Present : ArchiveFileState.Changed;
         }
         catch (IOException ex) when (IsUnsafeEntry(ex)) { state = ArchiveFileState.Unsafe; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { state = ArchiveFileState.Inaccessible; }
-        return new(name, recorded, current, state, otherOwners, entryPoint);
+        return new(name, recorded ?? new(default, false), current, state, otherOwners, entryPoint);
     }
 
     internal bool Shared => OtherOwners > 0;
@@ -57,7 +58,8 @@ internal enum ArchiveMetadataWork
 }
 
 internal sealed record ArchiveRemovalSnapshot(EntryIdentity Root, ulong Mount, string? FileSystem,
-    FileStamp Parent, FileStamp Manifest, FileStamp Receipt, FileStamp? Decisions, FileStamp? Authority);
+    FileStamp Parent, FileStamp Manifest, FileStamp Receipt, FileStamp? Decisions, FileStamp? Authority,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SourceMissing = false);
 
 // A discarded preview owns no handles and grants no permission to mutate the archive.
 internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, string Directory, string Title,
@@ -75,6 +77,7 @@ internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, st
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? PackageType { get; init; }
     internal bool MetadataOnly => Operation != null && CanPlan && !Files.Any(file => file.Exclusive);
+    internal bool RegistrationOnly => CanPlan && !Files.Any(file => file.Exclusive);
     internal bool CanPlan => Block == ArchiveRemovalBlock.None && Snapshot != null;
     internal long ExpectedBytes => CanPlan ? Files.Where(file => file.Exclusive)
         .Aggregate(0L, (total, file) => StoreDiskSpaceHelper.SaturatingAdd(total, file.Current!.Value.Size)) : 0;

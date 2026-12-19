@@ -136,22 +136,22 @@ public sealed partial class GogArchiveCleanupTests
             model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
             model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == cursedSands);
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == Path.GetFileName(sandsExe));
-            Assert.False(model.ShowsInstallerRemoval);
+            Assert.True(model.ShowsInstallerRemoval);
             Assert.True(model.RetryCleanup.CanExecute(null));
             await model.RetryCleanup.ExecuteAsync(null);
             Assert.Equal(1, confirmations);
         }
         else
         {
-            // No package receipt exists for this original. Its historic approval
-            // can still be reconciled by the legacy service, never by Delete installer.
+            // The current manual action is visible without a receipt. This test
+            // still verifies compatibility of the older original-approval service.
             using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
                 () => Task.FromResult<string?>(null), _ => throw new Exception(), f.Store);
             await model.LoadAssignments.ExecuteAsync(null);
             model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
             model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == cursedSands);
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == Path.GetFileName(sandsExe));
-            Assert.False(model.ShowsInstallerRemoval);
+            Assert.True(model.ShowsInstallerRemoval);
             Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
             Assert.True(File.Exists(sandsExe));
             Assert.Equal(GogArchiveCleanupRun.Finished, (await f.Store.RemoveReviewedInstallerAsync(

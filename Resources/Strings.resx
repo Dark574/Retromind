@@ -5338,15 +5338,6 @@ Destination
   <data name="LocalArchive.QueueAdditionalFailed" xml:space="preserve"><value>Installer exit code {0}. The game may already have changed.</value></data>
   <data name="LocalArchive.QueueAdditionalFinished" xml:space="preserve"><value>Installer exited successfully. Check the result in the game.</value></data>
   <data name="LocalArchive.QueueAdditionalStartMissing" xml:space="preserve"><value>Installer exited successfully. The previous start file is missing.</value></data>
-  <data name="GogArchive.Delete.LocalIdentity" xml:space="preserve">
-    <value>The file identity is unconfirmed. Verify the selected installer again before deleting it.</value>
-  </data>
-  <data name="GogArchive.Delete.ItchIdentity" xml:space="preserve">
-    <value>The saved local file identity is unconfirmed. Use the archive import and assignment action to confirm this package again.</value>
-  </data>
-  <data name="GogArchive.Delete.ItchAction" xml:space="preserve">
-    <value>Delete package…</value>
-  </data>
   <data name="GogArchive.Delete.ItchTitle" xml:space="preserve">
     <value>Permanently delete package?</value>
   </data>
@@ -5393,7 +5384,7 @@ Destination
     <value>{0} files are needed by other installers and will be kept.</value>
   </data>
   <data name="GogArchive.Delete.Modified" xml:space="preserve">
-    <value>Some files have changed since archiving. Those changes will also be lost.</value>
+    <value>Current file observations differ from earlier records. The selected files will be deleted in their present state.</value>
   </data>
   <data name="GogArchive.Delete.Absent" xml:space="preserve">
     <value>Missing files are excluded from the total.</value>
@@ -5473,17 +5464,11 @@ Destination
   <data name="GogArchive.Delete.Busy" xml:space="preserve">
     <value>The archive is busy. Wait for the operation to finish and refresh the view.</value>
   </data>
-  <data name="GogArchive.Delete.Volume" xml:space="preserve">
-    <value>Connect the confirmed archive and refresh the view.</value>
-  </data>
   <data name="GogArchive.Delete.Changed" xml:space="preserve">
     <value>The archive changed. Review the current selection before confirming again.</value>
   </data>
   <data name="GogArchive.Delete.Storage" xml:space="preserve">
     <value>Removal stopped. Check write permissions, available space and the archive drive, then refresh the view.</value>
-  </data>
-  <data name="GogArchive.Delete.Missing" xml:space="preserve">
-    <value>All files are missing. Review the local archive findings.</value>
   </data>
   <data name="GogArchive.Delete.Identity" xml:space="preserve">
     <value>Files cannot be matched safely to this installer. Check the archive folder and refresh the view.</value>
@@ -5541,8 +5526,7 @@ Destination
   <data name="GameArchive.Configuration.LegacyStatus" xml:space="preserve"><value>Existing archive locations are retained.</value></data>
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>The archive configuration changed in another settings window. Reopen settings before continuing.</value></data>
   <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: an installation or its archive handoff is still open. Check the download manager.</value></data>
-  <data name="GogArchive.Delete.PreviousIdentity" xml:space="preserve"><value>{0} · {1}: the old operation cannot be retired until its recorded files are verified.</value></data>
-  <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>The earlier cleanup stopped before removal. Its recorded installer contents will be checked before this removal can proceed.</value></data>
+  <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>The earlier automatic cleanup stopped before any files were removed. Your current confirmed selection replaces that attempt.</value></data>
   <data name="GogArchive.Delete.AbandonInstallation" xml:space="preserve"><value>The unused installation intent will be retired. No earlier installation success or deletion permission will be inferred.</value></data>
   <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.</value></data>
   <data name="GogArchive.Presentation.InstallOperation" xml:space="preserve"><value>Installation operation · {0}</value></data>
@@ -5550,12 +5534,14 @@ Destination
   <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Cleanup operation · {0}</value></data>
   <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>A later separate installation settled the earlier operation. Its deletion permission is retired.</value></data>
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>The earlier installation intent was retired without confirming its execution.</value></data>
-  <data name="GogArchive.Delete.PreviousVerificationFailed" xml:space="preserve"><value>The previous cleanup evidence could not be verified. No new removal was performed. Check the predecessor and replacement.</value></data>
   <data name="GogArchive.Cleanup.ConfirmedInstallation" xml:space="preserve"><value>The installation was durably confirmed.</value></data>
-  <data name="GogArchive.Manager.ForgetMissingOriginal" xml:space="preserve">
-    <value>Remove missing installer registration …</value>
-  </data>
-  <data name="GogArchive.Manager.ForgetMissingConfirm" xml:space="preserve">
-    <value>Remove the registration of the missing installer {0} for {1}? Any remaining approval for these files will be withdrawn. This action affects only this registration and does not delete files or confirm a past removal.</value>
-  </data>
+  <data name="GogArchive.Delete.EntryAction" xml:space="preserve"><value>Remove archive entry…</value></data>
+  <data name="GogArchive.Delete.MediumMissing" xml:space="preserve"><value>The archive medium is not available. Reconnect it to delete the installer.</value></data>
+  <data name="GogArchive.Delete.MediumChanged" xml:space="preserve"><value>The selected archive medium has changed. Reconnect and confirm the correct archive.</value></data>
+  <data name="GogArchive.Delete.LeaseMissing" xml:space="preserve"><value>The archive lock is unavailable. Reopen the archive and check its configuration.</value></data>
+  <data name="GogArchive.Delete.DirectoryMissing" xml:space="preserve"><value>The installer folder is not accessible. Refresh the archive selection.</value></data>
+  <data name="GogArchive.Delete.NoAccess" xml:space="preserve"><value>Access was denied. Check the permissions of the selected files and archive folder.</value></data>
+  <data name="GogArchive.Delete.ReadFailure" xml:space="preserve"><value>The current file information could not be read. Check the archive medium and retry.</value></data>
+  <data name="GogArchive.Delete.Ambiguous" xml:space="preserve"><value>The file ownership is ambiguous. Check the selected file assignments before deleting.</value></data>
+  <data name="GogArchive.Delete.UnsafeEntry" xml:space="preserve"><value>The selection contains a link or unsafe archive entry. Select a regular file in the archive.</value></data>
 </root>

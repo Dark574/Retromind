@@ -233,21 +233,22 @@ public sealed partial class GogArchiveCleanupTests
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false, checkStore: f.Checks);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => f.Settings, () => Task.FromResult<string?>(null),
-            _ => Task.FromResult(true), f.Store, removalQueue: q.Manager);
+            _ => Task.FromResult(true), f.Store, removalQueue: q.Manager,
+            confirmDeletion: _ => Task.FromResult(true));
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedArchiveRow = Assert.Single(model.ArchiveRows);
-        model.SelectedProductFinding = model.SelectedLocalFindings.Single(r => r.Path.EndsWith(OriginalExe));
-        Assert.True(model.SelectedCanForgetMissingOriginal);
-        Assert.True(model.ForgetMissingOriginal.CanExecute(null), model.OverviewStatus);
-        await model.ForgetMissingOriginal.ExecuteAsync(null);
+        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(r => r.Reference == key.Installer);
+        await model.RemovalReady;
+        Assert.True(model.RemoveReviewedInstaller.CanExecute(null), model.RemovalHint);
+        await model.RemoveReviewedInstaller.ExecuteAsync(null);
         var manifest = await f.Store.LoadAsync(f.Settings);
-        Assert.True(presentCompanion == manifest.Assignments.Single().BoundInstallers.Contains(key.Installer),
+        Assert.True(!manifest.Assignments.Single().BoundInstallers.Contains(key.Installer),
             model.OverviewStatus + " / " + model.ManifestStatus);
         Assert.True(File.Exists(f.PartPath(c)));
-        Assert.Equal(presentCompanion, File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
+        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
         await model.RemovalReady;
         var decision = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Key == key).Decision;
-        Assert.Equal(presentCompanion ? GogOriginalDecisionKind.Approved : GogOriginalDecisionKind.Revoked, decision!.Kind);
+        Assert.Equal(GogOriginalDecisionKind.Revoked, decision!.Kind);
         if (!presentCompanion)
         {
             Assert.Equal(c.GenerationId, Assert.Single(model.SelectedInstallerSets).Receipt!.GenerationId);

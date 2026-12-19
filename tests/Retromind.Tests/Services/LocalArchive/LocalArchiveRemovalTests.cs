@@ -16,6 +16,24 @@ namespace Retromind.Tests.Services.LocalArchive;
 
 public sealed partial class LocalArchiveStoreTests
 {
+    [Fact]
+    public async Task Removal_LocalMissingDirectoryRetiresOnlyRegistration()
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        var path = Native(root, "Archive/obsolete/old.sh");
+        var added = await AddAsync(store, path);
+        Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        var catalog = (await store.CatalogAsync())!;
+        await using var q = new RemovalQueue(root.RootPath, new());
+        var key = Key(catalog, added);
+        var plan = await store.PrepareRemovalAsync(catalog, key, q.Manager);
+        Assert.True(plan.RegistrationOnly, plan.Block.ToString());
+        Assert.Equal(None, (await store.RemoveAsync(catalog, key, plan, q.Manager, () => true)).Block);
+        Assert.Empty((await store.BrowseAsync())!.Products);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(path)));
+    }
+
     private static LocalArchivePackageKey Key(LocalArchiveCatalog catalog, LocalArchiveImportResult added) =>
         new(catalog.Manifest.Archive, added.Product, added.Package);
 

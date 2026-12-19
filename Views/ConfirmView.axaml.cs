@@ -11,7 +11,7 @@ public partial class ConfirmView : Window
         InitializeComponent();
     }
 
-    internal void ShowDetails(IReadOnlyList<string> details, bool constrainWidth, string? heading = null)
+    internal void ShowDetails(IReadOnlyList<string> details, bool constrainWidth, string? heading = null, bool expand = false)
     {
         Width = 620;
         if (constrainWidth)
@@ -27,6 +27,7 @@ public partial class ConfirmView : Window
             CollapsibleDetails.Header = heading;
             CollapsibleDetailsList.ItemsSource = details;
             CollapsibleDetails.IsVisible = true;
+            CollapsibleDetails.IsExpanded = expand;
         }
     }
 

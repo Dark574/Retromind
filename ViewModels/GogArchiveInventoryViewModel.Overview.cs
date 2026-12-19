@@ -273,7 +273,8 @@ public sealed partial class GogArchiveInventoryViewModel
         _removalIndex = preview == null ? null : Task.Run(() => new GogArchiveManifestStore.RemovalIndex(preview));
         if (manifest.Document?.Removal is { } interrupted)
             SetManualCleanupOutcome(Format("Delete.Pending", "Unfinished removal of {0} · {1}. Select this installer to continue.",
-                interrupted.Receipt.Assignment.ProductTitle, interrupted.Receipt.VersionLabel,
+                interrupted.Receipt?.Assignment.ProductTitle ?? manifest.Assignments.FirstOrDefault(a => a.ProductId == interrupted.Product)?.ProductTitle ?? interrupted.Product,
+                interrupted.Receipt?.VersionLabel ?? interrupted.Binding?.Installer.FileName,
                 interrupted.Progress.Parts.Count(p => p.State == RemovalStep.Removed), interrupted.Progress.Parts.Length));
         if (_overview is { } previous && (preview == null || !previous.SameObservedMetadata(preview.Overview, includeDirectoryStamps: false)))
             _lastComparison = null;
@@ -728,7 +729,11 @@ public sealed partial class GogArchiveInventoryViewModel
         }
         var documentedFiles = documented.SelectMany(row => row.Receipt!.Files.Select(file =>
             new GogArchiveInstallerReference(row.Receipt.SourceDirectory, file.RelativePath))).ToHashSet();
-        var local = originalByGeneration[null].ToLookup(row => row.Key.Installer);
+        // Retired or withdrawn decisions without a live binding are still visible
+        // to the original-approval view, but are not an active installer row.
+        var local = originalByGeneration[null].Where(row =>
+            row.Protection?.Kind != GogOriginalProtection.MissingBinding || assignment?.BoundInstallers.Contains(row.Key.Installer) == true)
+            .ToLookup(row => row.Key.Installer);
         var journals = historyByGeneration[null].ToLookup(row => row.Key!.Installer);
         return documented.Concat((assignment?.BoundInstallers ?? []).Concat(local.Select(group => group.Key))
             .Concat(journals.Select(group => group.Key)).Distinct().Where(reference => !documentedFiles.Contains(reference))

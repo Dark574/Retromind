@@ -34,8 +34,9 @@ public sealed partial class GogArchiveInventoryViewModel
     public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true }
         ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
     public bool CanRetryCleanup => _removal?.CanReturn == true || _cleanupPreview?.Overview.Manifest.Document?.Removal == null &&
-        (InterruptedOriginal != null || CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup, LegacyReviewedRetry) ||
-            _runCleanup != null && RetryTarget != null);
+        (InterruptedOriginal != null || _removal?.SupersedesCleanup != true &&
+            (CanRetryReviewedRemoval(SelectedOverviewGeneration?.Cleanup, LegacyReviewedRetry) ||
+                _runCleanup != null && RetryTarget != null));
     private GogArchiveManualCleanupRow? LegacyReviewedRetry => SelectedOverviewGeneration?.Receipt is { } receipt
         ? _cleanupPreview?.ManualRows.FirstOrDefault(candidate => candidate.OriginalRevision == null &&
             candidate.Previous?.GenerationId == receipt.GenerationId)

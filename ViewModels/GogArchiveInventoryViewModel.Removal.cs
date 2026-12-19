@@ -17,7 +17,7 @@ namespace Retromind.ViewModels;
 
 public sealed partial class GogArchiveInventoryViewModel
 {
-    internal sealed record RemovalPrompt(string Title, string Message, string Heading, string[] Files, string Confirm);
+    internal sealed record RemovalPrompt(string Title, string Message, string Heading, string[] Files, string Confirm, bool ExpandFiles = false);
     private readonly DownloadManagerService? _removalQueue;
     private readonly Func<RemovalPrompt, Task<bool>> _confirmDeletion;
     private Task<GogArchiveManifestStore.RemovalIndex>? _removalIndex;
@@ -39,10 +39,11 @@ public sealed partial class GogArchiveInventoryViewModel
         (ShowLocalDetails ? _localConnected && !_localLoading && !_localBusy : _itchConnected && !_itchLoading);
 
     public bool ShowsInstallerRemoval => ExternalRemoval ? RemovalSelection.Row != null :
-        SelectedOverviewGeneration?.Receipt is { IsFullyRemoved: false };
+        SelectedOverviewGeneration is { } selected && (selected.Receipt is { IsFullyRemoved: false } || selected.Reference != null);
     public string RemovalLabel => _removal?.CanReturn == true && ExternalRemoval ? DeleteText("Return") :
         _removal?.MetadataOnly == true ? DeleteText("Finish") : _removal?.Operation != null ? DeleteText("Resume") :
-        ShowItchDetails ? DeleteText("ItchAction") : GogArchiveStrings.CleanupManualRemove;
+        _removal?.RegistrationOnly == true ? DeleteText("EntryAction") :
+        GogArchiveStrings.CleanupManualRemove;
 
     public string RemovalHint => !ShowsInstallerRemoval || IsTargetLocked ? "" :
         _removalQueue == null ? DeleteText("Queue") : _planningFailed ? DeleteText("Changed") : _removal == null ? DeleteText("Preparing") :
@@ -57,13 +58,9 @@ public sealed partial class GogArchiveInventoryViewModel
         _removal.Block == PendingRemoval && _removal.ProtectionTitle != null
             ? Format("Delete.CleanupProtected", "{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.",
                 _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
-        _removal.Block == UnprovenIdentity && _removal.ProtectionTitle != null
-            ? Format("Delete.PreviousIdentity", "{0} · {1}: the old operation cannot be retired until its recorded files are verified.",
-                _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
         _removal.Block == None && _removal.Operation != null ? DeleteText(_removal.MetadataOnly ? "PendingMetadata" : "PendingReview") :
-        _removal.Block == UnprovenIdentity && ExternalRemoval ? DeleteText(ShowLocalDetails ? "LocalIdentity" : "ItchIdentity") :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
-            ? Format("Delete.Uncertain", "Check {0} and {1}.", journal.Receipt.SourceDirectory, journal.Progress.Folder)
+            ? Format("Delete.Uncertain", "Check {0} and {1}.", journal.Directory, journal.Progress.Folder)
             : _removal.Block == Uncertain && ExternalRemoval && _removal.Operation is { } operation
                 ? Format("Delete.Uncertain", "Check {0} and {1}.", _removal.Root, Services.ArchiveRemoval.RemovalProgress.WorkspaceName(operation))
                 : RemovalReason(_removal.Block);
@@ -109,10 +106,15 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             else if (ShowItchDetails && _itchArchiveStore is { } itch && SelectedItchPackage is { } package)
                 prepare = ct => itch.PrepareRemovalAsync(settings, package.Entry, manager, ct);
-            else if (!ExternalRemoval && _removalIndex is { } index && SelectedOverviewGeneration?.Receipt is { } receipt &&
+            else if (!ExternalRemoval && _removalIndex is { } index && SelectedOverviewGeneration is { } selected &&
                 ConfirmedSelectionFor(Root) is { } gogSettings)
-                prepare = async ct => await (await index).PrepareAsync(gogSettings, receipt.Assignment.ProductId,
-                    receipt.GenerationId, manager.GetArchiveUse, ct);
+                prepare = async ct =>
+                {
+                    var plan = await (await index).PrepareAsync(gogSettings, selected.ArchiveKey.Product.Id,
+                        selected.Key, manager.GetManualArchiveUse, ct);
+                    var use = manager.GetRemovalUse(plan);
+                    return plan.CanPlan && use != ArchiveUse.None ? plan with { Block = InUse, Use = use } : plan;
+                };
             if (prepare != null)
             {
                 _planningFor = selection;
@@ -195,8 +197,7 @@ public sealed partial class GogArchiveInventoryViewModel
             _knownUpdates = null;
             await ReadOverviewAsync(settings, Root, CancellationToken.None, changed: plan);
             if (_disposed || settings != ConfirmedSelectionFor(Root)) return;
-            var reason = result == InUse ? DescribeUse(plan, queue.GetArchiveUse(plan.Key)) :
-                result == UnprovenIdentity && plan.SupersedesCleanup ? DeleteText("PreviousVerificationFailed") : RemovalReason(result);
+            var reason = result == InUse ? DescribeUse(plan, queue.GetRemovalUse(plan)) : RemovalReason(result);
             if (_overview?.Manifest.Document?.Removal != null && result != None)
                 SetManualCleanupOutcome(reason + " " + CleanupNotice);
             else if (_overview?.Manifest.Document?.Removal == null)
@@ -301,12 +302,18 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         None => "",
         InUse or ArchiveBusy or PendingPublication => DeleteText("Busy"),
-        VolumeUnavailable or VolumeMismatch or MissingLease or DirectoryUnavailable => DeleteText("Volume"),
+        VolumeUnavailable => DeleteText("MediumMissing"),
+        VolumeMismatch => DeleteText("MediumChanged"),
+        MissingLease => DeleteText("LeaseMissing"),
+        DirectoryUnavailable => DeleteText("DirectoryMissing"),
         PendingRemoval => DeleteText("Other"),
         StaleMetadata => DeleteText("Changed"),
-        StorageFailure or AccessDenied or ReadFailure => DeleteText("Storage"),
+        StorageFailure => DeleteText("Storage"),
+        AccessDenied => DeleteText("NoAccess"),
+        ReadFailure => DeleteText("ReadFailure"),
+        ConflictingAssignment => DeleteText("Ambiguous"),
+        UnsafePath => DeleteText("UnsafeEntry"),
         UnsupportedFileSystem => DeleteText("UnsupportedFileSystem"),
-        Orphaned => DeleteText("Missing"),
         _ => DeleteText("Identity")
     };
 
@@ -317,7 +324,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var last = overview != null && !overview.Receipts.Any(r => !r.IsFullyRemoved && r.Assignment.ProductId == plan.Key.Product &&
             r.GenerationId != plan.Key.Package && r.Language == plan.Language &&
             GogInstallerArchive.GetPlatformName(r.Platform) == plan.Platform);
-        var platform = plan.Platform == "windows" ? "Windows" : "Linux";
+        var platform = plan.Platform switch { "windows" => "Windows", "linux" => "Linux", _ => GameArchiveStrings.Get("Unknown", "Unknown") };
         var variant = string.IsNullOrEmpty(plan.Language) ? platform :
             platform + " · " + OriginalApprovalRow.LanguageLabel(plan.Language);
         var lines = new List<string>
@@ -341,7 +348,8 @@ public sealed partial class GogArchiveInventoryViewModel
         var files = plan.Files.Select(f => f.Name + " · " + (f.Current is not { } stamp ? DeleteText("NotPresent") :
             Size(stamp.Size) + " · " + DeleteText(f.Shared ? "Keep" : f.State == ArchiveFileState.Changed ? "ChangedFile" : "Remove"))).ToArray();
         return new(DeleteText(count == 0 ? "EntryTitle" : plan.Key.Provider == DownloadStore.Itch ? "ItchTitle" : "Title"), string.Join(Environment.NewLine, lines),
-            DeleteText("Files"), files, DeleteText(count == 0 ? "EntryConfirm" : "Confirm"));
+            DeleteText("Files"), files, DeleteText(count == 0 ? "EntryConfirm" : "Confirm"),
+            plan.Files.Any(f => f.Exclusive && f.State == ArchiveFileState.Changed));
 
         static string Size(long bytes)
         {

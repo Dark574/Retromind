@@ -14,6 +14,29 @@ namespace Retromind.Tests.Services.Stores.Itch;
 
 public sealed partial class ItchArchiveStoreTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Removal_ItchMissingPackageDirectoryRetiresOnlyManifestRegistration(bool inPlace)
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var source = CreateZip(root.CreateDirectory(inPlace ? "archive/manual" : "outside"), "old", "old.zip");
+        await ImportAsync(store, root, Order(ImportPlan(root, target, source)), settings);
+        var selected = Assert.Single(store.List(settings));
+        var folder = Path.GetDirectoryName(root.GetPath("archive", selected.Receipt.PackagePath))!;
+        var foreign = root.CreateFile("archive/keep.txt", "keep");
+        Directory.Delete(folder, recursive: true);
+        selected = Assert.Single(store.List(settings));
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        var plan = await store.PrepareRemovalAsync(settings, selected, q.Manager);
+        Assert.True(plan.RegistrationOnly, plan.Block.ToString());
+        Assert.Equal(None, (await store.RemoveAsync(settings, selected, plan, q.Manager, () => true)).Block);
+        Assert.Empty(store.List(settings));
+        Assert.False(Directory.Exists(folder));
+        Assert.Equal("keep", File.ReadAllText(foreign));
+    }
+
     [Fact]
     public async Task SharedRootItchPackageCanBeImportedInstalledAndRemovedOffline()
     {
@@ -93,7 +116,7 @@ public sealed partial class ItchArchiveStoreTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Removal_ItchLegacyReceiptsCanEstablishBindingThroughExistingImport(bool inPlace)
+    public async Task Removal_ItchLegacyReceiptsUseCurrentSelectionWithoutReimport(bool inPlace)
     {
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
@@ -105,15 +128,6 @@ public sealed partial class ItchArchiveStoreTests
         var selected = Assert.Single(store.List(settings));
         await using var q = new RemovalQueue(root.RootPath, settings);
         var plan = await store.PrepareRemovalAsync(settings, selected, q.Manager);
-        if (plan.Block != None)
-        {
-            Assert.Equal(UnprovenIdentity, plan.Block);
-            // Explicit existing re-import verifies the same package and records the local object binding.
-            var archived = Path.Combine(root.GetPath("archive"), selected.Receipt.PackagePath);
-            await ImportAsync(store, root, Order(ImportPlan(root, target, archived)), settings);
-            selected = Assert.Single(store.List(settings));
-            plan = await store.PrepareRemovalAsync(settings, selected, q.Manager);
-        }
         Assert.Equal(None, plan.Block);
         Assert.Null(selected.Receipt.Evidence.Validator);
         Assert.Equal(None, (await store.RemoveAsync(settings, selected, plan, q.Manager, () => true)).Block);

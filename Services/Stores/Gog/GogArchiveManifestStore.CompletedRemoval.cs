@@ -33,7 +33,7 @@ internal sealed partial class GogArchiveManifestStore
                 return GogArchiveCleanupRun.Protected;
             if (manifest.Document?.Removal is { } journal)
             {
-                if (!IsCompletedRetirement(journal) || !products.Contains(journal.Receipt.Assignment.ProductId))
+                if (!IsCompletedRetirement(journal) || !products.Contains(journal.Product))
                     return GogArchiveCleanupRun.Protected;
                 if (!ResumeCompletedRetirement(selection, archive, journal, current, ct)) return GogArchiveCleanupRun.Busy;
                 manifest = Read(archive, verifyDirectories: false);
@@ -502,7 +502,7 @@ internal sealed partial class GogArchiveManifestStore
     private bool ResumeCompletedRetirement(DownloadSettings settings, Archive archive, GogRemovalJournal journal,
         Func<bool> current, CancellationToken ct)
     {
-        var receipt = journal.Receipt;
+        var receipt = journal.Receipt!;
         var key = new ArchivePackageKey(DownloadStore.Gog, archive.Id, receipt.Assignment.ProductId,
             receipt.GenerationId, receipt.PackageRevision);
         using var reservation = reserveCleanup!(key, [], [], null);
@@ -556,7 +556,7 @@ internal sealed partial class GogArchiveManifestStore
     private void FinishCompletedRetirement(DownloadSettings settings, Archive archive, GogRemovalJournal journal,
         GogArchiveManifest manifest, FileStamp manifestStamp, DirectoryHandle metadata, Func<bool> current)
     {
-        var receipt = journal.Receipt;
+        var receipt = journal.Receipt!;
         var binding = ObserveCheckBinding(archive);
         var snapshot = journal.Snapshot;
         var comparison = binding.FileSystem != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;

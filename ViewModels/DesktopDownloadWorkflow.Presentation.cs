@@ -134,7 +134,7 @@ internal sealed partial class DesktopDownloadWorkflow
             removalQueue: manager,
             confirmDeletion: prompt => DesktopDialogs.ShowConfirmAsync(dialog, prompt.Message, prompt.Title,
                 prompt.Files, preferCancel: true, constrainDetailsWidth: true, detailsHeading: prompt.Heading,
-                confirmLabel: prompt.Confirm, cancelLabel: Resources.Strings.Button_Cancel),
+                confirmLabel: prompt.Confirm, cancelLabel: Resources.Strings.Button_Cancel, expandDetails: prompt.ExpandFiles),
             confirmRemoval: (message, files) => DesktopDialogs.ShowConfirmAsync(dialog, message, details: files,
                 preferCancel: true, constrainDetailsWidth: true),
             installLocal: InstallArchivedGame is { } install ? source => install(dialog, source) : null,

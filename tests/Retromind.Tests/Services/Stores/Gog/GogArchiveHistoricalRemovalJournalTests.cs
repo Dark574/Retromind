@@ -15,7 +15,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData(3, true, false, false)]
     [InlineData(3, true, true, false)]
     [InlineData(3, true, true, true)]
-    public async Task OddRealmHistoricalRemovalRechecksTheCompletedInstallationJournal(
+    public async Task OddRealmHistoricalRemovalUsesCurrentSelection(
         int schema, bool remounted, bool retry, bool damaged)
     {
         using var fixture = new Fixture();
@@ -52,8 +52,8 @@ public sealed partial class GogArchiveCleanupTests
         {
             RecordOldFailedApproval(fixture, before);
             var pending = await ReadRemovalOverview(fixture);
-            Assert.Equal(ArchiveRemovalBlock.PendingRemoval, Plan(fixture, pending, old).Block);
-            Assert.Equal(ArchiveRemovalBlock.PendingRemoval, Plan(fixture, pending, replacement).Block);
+            Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, pending, old).Block);
+            Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, pending, replacement).Block);
         }
         if (damaged)
         {
@@ -79,7 +79,6 @@ public sealed partial class GogArchiveCleanupTests
         await store.RunCleanupAsync(fixture.Settings, [], () => true);
         Assert.Empty(fileChecks);
         Assert.True(File.Exists(fixture.PartPath(old)));
-        var replacementRecord = File.ReadAllBytes(ReceiptPath(fixture, replacement));
         await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         var prompts = 0;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
@@ -100,50 +99,22 @@ public sealed partial class GogArchiveCleanupTests
             });
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.Equal(retry, model.CanRetryCleanup);
         await model.RemovalReady;
-        Assert.Equal(!retry, model.RemoveReviewedInstaller.CanExecute(null));
-        if (retry)
+        Assert.False(model.CanRetryCleanup);
+        Assert.True(model.RemoveReviewedInstaller.CanExecute(null), model.RemovalHint);
+        using (var opens = new GogArchiveManifestTests.OpenMonitor([fixture.PartPath(old), fixture.PartPath(replacement)]))
         {
-            Assert.Contains(GogArchiveStrings.Get("Cleanup.ManualApproval", "Manual removal was confirmed."), model.SelectedCleanupDetails);
-            Assert.DoesNotContain(GogArchiveStrings.Get("Original.NoAuthority", "No deletion approval has been granted."), model.SelectedCleanupDetails);
-            await model.RetryCleanup.ExecuteAsync(null);
-        }
-        else
             await model.RemoveReviewedInstaller.ExecuteAsync(null);
-
+            Assert.All(opens.CountOpens(), file => Assert.Equal(0, file.Value));
+        }
         Assert.Equal(1, prompts);
-        Assert.Equal(damaged, File.Exists(fixture.PartPath(old)));
+        Assert.False(File.Exists(fixture.PartPath(old)));
         Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
         Assert.Equal("user file", File.ReadAllText(manual));
         Assert.Equal("user installer", File.ReadAllText(mod));
-        if (retry) Assert.Equal(replacementRecord, File.ReadAllBytes(ReceiptPath(fixture, replacement)));
-        if (!retry)
-        {
-            Assert.Empty(fileChecks);
-            Assert.False(File.Exists(ReceiptPath(fixture, old)));
-            Assert.Empty(Assert.Single((await ReadRemovalOverview(fixture)).Receipts).Replaces);
-            return;
-        }
-        Assert.Single(fileChecks, path => path.EndsWith(replacement.Files[0].RelativePath, StringComparison.Ordinal));
-        var after = Find(await new GogArchiveManifestStore().PreviewCleanupAsync(fixture.Settings), old).Previous;
-        Assert.Equal(damaged ? GogArchiveCleanupStepState.Changed : GogArchiveCleanupStepState.Removed,
-            Assert.Single(after.Cleanup!.Steps).State);
-        Assert.False(after.Files[0].RecordedFileIdentity.HasMode);
-        if (damaged)
-        {
-            Assert.True(after.Cleanup.OriginalApproved);
-            Assert.Contains(GogArchiveStrings.Get("Cleanup.ManualSafetyCheckFailed",
-                "Removal was stopped by a safety check."), model.CleanupNotice);
-        }
-        else
-        {
-            Assert.Single(fileChecks, path => path.EndsWith(old.Files[0].RelativePath, StringComparison.Ordinal));
-            Assert.True(after.Cleanup.ReviewedOriginal);
-            Assert.Equal(after.Cleanup.JobId, after.Cleanup.Consent);
-            Assert.Contains(string.Format(GogArchiveStrings.Get("Cleanup.CheckedRemovalSingle",
-                "1 file was removed from {0}. Replacement {1} was kept."), "1.2.1", "1.2.3"), model.CleanupNotice);
-        }
+        Assert.Empty(fileChecks);
+        Assert.False(File.Exists(ReceiptPath(fixture, old)));
+        Assert.Empty(Assert.Single((await ReadRemovalOverview(fixture)).Receipts).Replaces);
     }
 
     [Fact]

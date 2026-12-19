@@ -123,7 +123,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("symlink")]
     [InlineData("hardlink")]
     [InlineData("missing")]
-    public async Task RemovalPlan_OnlyContinuousObjectsMayChange(string change)
+    public async Task RemovalPlan_CurrentSelectionCanIncludeHistoricallyDifferentObjects(string change)
     {
         using var fixture = new Fixture(enableCleanup: false);
         var old = await fixture.AdoptInPlace(version: "", explicitBinding: true);
@@ -163,12 +163,12 @@ public sealed partial class GogArchiveCleanupTests
         Assert.False((watch ?? chmodMonitor)?.HasActivity() ?? false);
         Assert.Equal(change switch
         {
-            "replace" => ReplacedFile, "symlink" or "hardlink" => UnsafePath, "missing" => Orphaned, _ => None
+            "symlink" or "hardlink" => UnsafePath, _ => None
         }, after.Block);
         if (after.CanPlan)
         {
-            Assert.Equal(ArchiveFileState.Changed, Assert.Single(after.Files).State);
-            Assert.Equal(new FileInfo(path).Length, after.ExpectedBytes);
+            Assert.Equal(change == "missing" ? ArchiveFileState.Missing : ArchiveFileState.Changed, Assert.Single(after.Files).State);
+            Assert.Equal(change == "missing" ? 0 : new FileInfo(path).Length, after.ExpectedBytes);
         }
     }
 
@@ -236,7 +236,8 @@ public sealed partial class GogArchiveCleanupTests
         try { Assert.Equal(AccessDenied, Plan(fixture, overview, old).Block); }
         finally { File.SetUnixFileMode(directory, mode); }
         Directory.Move(directory, directory + ".moved");
-        Assert.Equal(DirectoryUnavailable, Plan(fixture, overview, old).Block);
+        Assert.Equal(StaleMetadata, Plan(fixture, overview, old).Block);
+        Assert.True(Plan(fixture, await ReadRemovalOverview(fixture), old).RegistrationOnly);
         Directory.CreateSymbolicLink(directory, directory + ".moved");
         Assert.Equal(UnsafePath, Plan(fixture, overview, old).Block);
         Directory.Delete(directory);
@@ -282,7 +283,7 @@ public sealed partial class GogArchiveCleanupTests
         var overview = await ReadRemovalOverview(fixture);
         Assert.Equal(None, Plan(fixture, overview, old).Block);
         File.AppendAllText(fixture.PartPath(old), "changed");
-        Assert.Equal(UnprovenIdentity, Plan(fixture, overview, old).Block);
+        Assert.Equal(None, Plan(fixture, overview, old).Block);
     }
 
     [Theory]

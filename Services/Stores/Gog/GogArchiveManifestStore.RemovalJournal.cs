@@ -3,14 +3,30 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Services.ArchiveRemoval;
 using static Retromind.Helpers.LinuxFileSystemHelper;
 using static Retromind.Services.ArchiveRemoval.ArchiveRemovalExecutor;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed record GogRemovalJournal(GogArchivePackageReceipt Receipt, ArchiveRemovalSnapshot Snapshot,
-    ImmutableArray<ArchiveRemovalFile> Selection, RemovalProgress Progress);
+// An explicit local choice can exist without a provider receipt. Keep only the
+// manifest binding and the confirmed file observations in the existing journal.
+internal sealed record GogRemovalBinding(string Product, GogArchiveInstallerReference Installer,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DamagedReceipt = null)
+{
+    internal string Key => Product + "/" + Path.Combine(Installer.Directory, Installer.FileName);
+}
+
+internal sealed record GogRemovalJournal(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchivePackageReceipt? Receipt,
+    ArchiveRemovalSnapshot Snapshot, ImmutableArray<ArchiveRemovalFile> Selection, RemovalProgress Progress,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogRemovalBinding? Binding = null)
+{
+    internal string Product => Receipt?.Assignment.ProductId ?? Binding!.Product;
+    internal string Package => Receipt?.GenerationId ?? Binding!.Key;
+    internal string Directory => Receipt?.SourceDirectory ?? Binding!.Installer.Directory;
+}
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -38,12 +54,12 @@ internal sealed partial class GogArchiveManifestStore
             var envelope = JsonSerializer.Deserialize<RemovingManifest>(bytes, RemovalJson);
             if (envelope is not { SchemaVersion: GogArchiveManifest.RemovingSchema,
                     Manifest: { SchemaVersion: GogArchiveManifest.CurrentSchema, Assignments.IsDefault: false } manifest,
-                    Journal: { Snapshot: not null, Receipt: { Assignment: not null } receipt,
+                    Journal: { Snapshot: not null,
                         Progress: { Parts.IsDefault: false } progress, Selection.IsDefaultOrEmpty: false } journal } ||
                 manifest.ArchiveId != archive.Id || progress.Operation == Guid.Empty || !Enum.IsDefined(progress.Phase) ||
-                !ValidateReceipt(receipt, archive.Id, receipt.Assignment.RelativePath, receipt.FileName) ||
+                !ValidRemovalSelection(manifest, journal, archive.Id) ||
                 Validate(verifyDirectories ? archive : null, manifest) != GogArchiveManifestStatus.Ready ||
-                journal.Selection.Length != receipt.Files.Length || journal.Selection.Any(f => f == null) ||
+                journal.Selection.Any(f => f == null) ||
                 progress.Parts.Any(p => p == null || !Enum.IsDefined(p.State)) ||
                 !journal.Selection.Where(f => f.Exclusive).Select(f => f.Name).SequenceEqual(progress.Parts.Select(p => p.Name)) ||
                 envelope.Checksum != DecisionHash(new { manifest, journal })) return null;
@@ -52,19 +68,47 @@ internal sealed partial class GogArchiveManifestStore
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return null; }
     }
 
+    private static bool ValidRemovalSelection(GogArchiveManifest manifest, GogRemovalJournal journal, string archiveId)
+    {
+        if (journal.Receipt is { } receipt)
+            return journal.Binding == null && receipt.Assignment != null &&
+                ValidateReceipt(receipt, archiveId, receipt.Assignment.RelativePath, receipt.FileName) &&
+                journal.Selection.Length == receipt.Files.Length &&
+                journal.Selection.Select(file => file?.Name).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(receipt.Files.Select(part => part.RelativePath));
+        if (journal.Binding is not { Installer: { } installer } binding ||
+            !IsRelativeDirectory(installer.Directory) || !IsInstallerEntry(installer.FileName) ||
+            !IsReceiptPart(installer.FileName) ||
+            manifest.Assignments.SingleOrDefault(a => a.ProductId == binding.Product) is not { } assignment ||
+            !ContainsDirectory(assignment.RelativePath, installer.Directory) ||
+            binding.DamagedReceipt is { } damaged && (!IsReceiptName(damaged) ||
+                damaged.Length != GogArchivePackageReceipt.Prefix.Length + 64 + 5 ||
+                !IsHex(damaged.Substring(GogArchivePackageReceipt.Prefix.Length, 64), 64)) ||
+            !assignment.HasDirectoryScope && !assignment.BoundInstallers.Contains(installer)) return false;
+        var entries = GogArchiveInstallerParts.IndexEntryPoints([installer.FileName]);
+        return journal.Selection.All(file => file != null && IsReceiptPart(file.Name) &&
+                (file.EntryPoint ? file.Name == installer.FileName :
+                    GogArchiveInstallerParts.IsWindowsEntry(installer.FileName) && GogArchiveInstallerParts.IsPart(file.Name) &&
+                    GogArchiveInstallerParts.NameOwners(entries, file.Name).Length == 1)) &&
+            journal.Selection.Count(file => file.EntryPoint) == 1 &&
+            journal.Selection.Select(file => file.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == journal.Selection.Length;
+    }
+
     internal sealed partial class RemovalIndex
     {
         private static (ArchiveRemovalPlan, GogRemovalJournal) Resume(Archive archive, DirectoryHandle source,
-            ArchiveRemovalPlan plan, GogArchivePackageReceipt receipt, GogRemovalJournal journal)
+            ArchiveRemovalPlan plan, GogArchivePackageReceipt? receipt, GogRemovalJournal journal)
         {
             var now = plan.Snapshot!;
             var then = journal.Snapshot;
             var progress = journal.Progress;
             var binding = now.FileSystem != null ? ArchiveBinding.Remounted : ArchiveBinding.Exact;
-            Require(now.FileSystem == then.FileSystem && (binding == ArchiveBinding.Remounted || now.Mount == then.Mount) &&
+            Require(now.SourceMissing == then.SourceMissing && now.FileSystem == then.FileSystem && (binding == ArchiveBinding.Remounted || now.Mount == then.Mount) &&
                 ArchiveFileEvidence.SameEntry(then.Root, now.Root, binding) &&
                 ArchiveFileEvidence.SameEntry(then.Parent.Identity, source.Identity, binding) &&
-                Same(then.Receipt, now.Receipt) && DecisionHash(receipt) == DecisionHash(journal.Receipt) &&
+                Same(then.Receipt, now.Receipt) && journal.Package == plan.Key.Package &&
+                journal.Product == plan.Key.Product && (receipt == null ? journal.Receipt == null :
+                    journal.Receipt != null && DecisionHash(receipt) == DecisionHash(journal.Receipt)) &&
                 (progress.Phase == RemovalPhase.Metadata ||
                     Same(then.Decisions, now.Decisions) && Same(then.Authority, now.Authority)));
 
@@ -81,7 +125,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var old = journal.Selection[i];
                 var current = files[i];
-                Require(old.Name == current.Name && old.Recorded == current.Recorded &&
+                Require(old.Name == current.Name &&
                     old.EntryPoint == current.EntryPoint && old.OtherOwners == current.OtherOwners);
                 if (!old.Exclusive)
                 {
@@ -90,8 +134,7 @@ internal sealed partial class GogArchiveManifestStore
                 }
 
                 var part = parts[j];
-                Require(Same(old.Current, part.Original) && old.Current != null &&
-                    ArchiveFileEvidence.SameEntry(old.Recorded.Stamp.Identity, part.Original.Identity, binding));
+                Require(Same(old.Current, part.Original) && old.Current != null);
                 var captured = work?.ObserveFile(part.Name, out _);
                 if (part.State == RemovalStep.Deleting && current.Current == null && captured == null &&
                     progress.Phase is RemovalPhase.Deleting or RemovalPhase.Returning)
@@ -102,11 +145,9 @@ internal sealed partial class GogArchiveManifestStore
                     continue;
                 }
                 part = ReconcilePart(part, progress.Phase, source, work, binding);
-                if (part.State == RemovalStep.Captured)
-                {
-                    expected++;
-                    files[i] = old with { Current = part.Captured };
-                }
+                if (part.State == RemovalStep.Captured) expected++;
+                var remaining = part.State == RemovalStep.Removed ? null : part.Captured ?? (FileStamp?)part.Original;
+                files[i] = old with { Current = remaining, State = remaining == null ? ArchiveFileState.Missing : old.State };
                 parts[j++] = part;
             }
             Require((work?.EnumerateNames().Count() ?? 0) == expected &&

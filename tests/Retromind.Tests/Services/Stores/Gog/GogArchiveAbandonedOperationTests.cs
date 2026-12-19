@@ -75,7 +75,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("unknown-workspace")]
     [InlineData("uncertain")]
     [InlineData("removed")]
-    public async Task AbandonedOperation_PreservesAmbiguousOrPhysicallyChangedSources(string problem)
+    public async Task AbandonedOperation_ProtectsActualOrUncertainPhysicalProgress(string problem)
     {
         using var f = new Fixture();
         var previous = await f.Publish("11", "1", "previous", legacyLayout: true);
@@ -95,8 +95,9 @@ public sealed partial class GogArchiveCleanupTests
             case "unknown-workspace": Directory.CreateDirectory(Path.Combine(f.Archive, ".retromind-removal-" + Guid.NewGuid().ToString("N"))); break;
         }
         var overview = await ReadRemovalOverview(f);
-        Assert.False(Plan(f, overview, previous).CanPlan);
-        Assert.False(Plan(f, overview, next).CanPlan);
+        var safePreflight = problem is "changed" or "missing" or "mode";
+        Assert.Equal(safePreflight, Plan(f, overview, previous).CanPlan);
+        Assert.Equal(safePreflight, Plan(f, overview, next).CanPlan);
     }
 
     [Theory]
@@ -217,7 +218,7 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
-    public async Task AbandonedOperation_ManualTakeoverChecksAmbiguousHistoricalContentBeforeFirstMove()
+    public async Task AbandonedOperation_ManualTakeoverUsesCurrentSelectionWithoutHistoricalHash()
     {
         using var f = new Fixture();
         var previous = await f.Publish("11", "1", "previous", legacyLayout: true);
@@ -239,8 +240,11 @@ public sealed partial class GogArchiveCleanupTests
             part["fileIdentity"] = stamp;
         });
         Assert.True(Plan(f, await ReadRemovalOverview(f), previous).CanPlan);
-        Assert.Equal(UnprovenIdentity, await Delete(f, previous));
-        Assert.All(PartPaths(f, previous).Concat(PartPaths(f, next)), file => Assert.True(File.Exists(file)));
+        using var opens = new GogArchiveManifestTests.OpenMonitor(PartPaths(f, previous).Concat(PartPaths(f, next)));
+        Assert.Equal(None, await Delete(f, previous));
+        Assert.All(PartPaths(f, previous), file => Assert.False(File.Exists(file)));
+        Assert.All(PartPaths(f, next), file => Assert.True(File.Exists(file)));
+        Assert.All(opens.CountOpens(), file => Assert.Equal(0, file.Value));
         Assert.Empty(Directory.GetDirectories(f.Archive, ".retromind-removal-*"));
     }
 

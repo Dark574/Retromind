@@ -1558,9 +1558,15 @@ using their own current handles, package receipts and approval documents.
   The installer picker and update search can document the same verified predecessor. Picker downloads
   retain the existing cleanup rules for individually approved originals. They do not authorize
   automatic removal of a predecessor just because the download recorded its relationship.
-  Manual deletion of a registered GOG installer uses a selection-specific local removal plan.
-  The inventory shares a reference index across selections. It compares file and directory identities,
-  mount evidence, receipt observations and queue usage without opening installer contents. No lease
+  Manual deletion of an assigned GOG installer uses a selection-specific local removal plan,
+  including installers without a package receipt. The inventory shares a reference index across
+  selections. The plan records the current file and parent identities, mount evidence, exact
+  membership and actual queue usage without opening installer contents. Earlier file evidence
+  describes differences in the confirmation. The current selection supplies the manual authority.
+  An incomplete selection lists its missing parts; a wholly absent selection on the confirmed
+  medium can retire its metadata. The shared archive root has its own confirmed directory and
+  volume identity. For older marker-only GOG configurations, an available recorded source
+  directory identity still guards against a copied archive marker. No lease
   spans the confirmation dialog. After confirmation the store reserves queue access, acquires the
   archive lease without waiting and recomputes the exact scope. Shared files stay in place.
   The provider-neutral removal executor pins each exclusive object, moves all parts into a private
@@ -1568,7 +1574,9 @@ using their own current handles, package receipts and approval documents.
   store journals each intent and result in a temporary manifest schema. Ordinary readers reject it.
   The inventory can resume after fresh confirmation or finish an already proven metadata-only step.
   A lost unlink result permits returning surviving files while keeping the registration for review.
-  The final manifest retires exclusive bindings and the temporary journal. The inventory refreshes
+  For an unregistered installer the journal stores its exact manifest assignment and confirmed
+  file observations. It does not create an installer receipt. The final manifest retires exclusive
+  bindings and the temporary journal. The inventory refreshes
   affected owner directories. Automatic cleanup uses the same physical executor after verifying the
   replacement and all remaining predecessor parts. The existing GOG part journal holds the temporary
   workspace progress until the metadata commit. Restart reconciles both names and held identity
@@ -1607,8 +1615,9 @@ using their own current handles, package receipts and approval documents.
   earlier exact ext filesystem observations can still identify an unchanged file.
   itch.io publication and explicit duplicate import retain the verified local package
   identity in the existing manifest, independently of HTTP validators. Older packages
-  without adequate local evidence require explicit re-association before removal. Timestamps
-  alone no longer establish historical in-place package identity. The managed and in-place
+  without adequate historical evidence are removable with the same current selection and
+  confirmation. Historical evidence remains available for verification and installation.
+  The managed and in-place
   receipt layouts use one manifest version without changing installation receipts.
   Offline itch.io readers share the existing volume marker lease. The removal also
   holds the writer lock. The preview and execution read administrative metadata only.
@@ -1695,10 +1704,10 @@ using their own current handles, package receipts and approval documents.
   original operation, has no executable cleanup consent and never claims the original
   installer completed. Active sources, pending library saves and physical removal journals
   retain their protection. The E7d manual plan may explicitly supersede an earlier
-  preflight-only GOG cleanup after confirming all recorded file identities and the absence
-  of an unresolved workspace. A historical Changed result can also indicate a checksum
-  failure. Therefore the confirmed exceptional removal verifies the recorded digests before
-  its first physical step. Ordinary removal planning remains metadata-only. The existing
+  preflight-only GOG cleanup after confirming that no unresolved physical operation
+  exists. Administrative publication acknowledgements can be retired under the queue
+  reservation. The manual plan uses the presently observed files even when their earlier
+  content, mode or identity differs. The existing
   manifest removal journal covers the resulting relationship changes and receipt retirement.
   The optional imported-installer consent is captured separately when the update is queued or a direct
   installation is prepared. A new provider-verified package can record it with its ordinary cleanup

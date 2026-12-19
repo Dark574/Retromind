@@ -108,7 +108,7 @@ public sealed partial class GogArchiveCleanupTests
         store ??= f.Store;
         var preview = await store.InventoryAsync(f.Settings, default);
         var index = new GogArchiveManifestStore.RemovalIndex(preview);
-        var plan = index.Prepare(f.Settings, receipt.Assignment.ProductId, receipt.GenerationId, queue.Manager.GetArchiveUse);
+        var plan = index.Prepare(f.Settings, receipt.Assignment.ProductId, receipt.GenerationId, queue.Manager.GetManualArchiveUse);
         if (!plan.CanPlan) return plan.Block;
         return await index.RemoveAsync(store, f.Settings, plan, queue.Manager, () => true);
     }
@@ -197,9 +197,10 @@ public sealed partial class GogArchiveCleanupTests
         });
         var overview = step == "finish" ? (await store.InventoryAsync(selection, default)).Overview :
             await store.LoadOverviewAsync(selection);
-        var receipt = overview.Receipts.Single(r => r.GenerationId == generation);
+        var receipt = overview.Receipts.SingleOrDefault(r => r.GenerationId == generation);
         var index = new GogArchiveManifestStore.RemovalIndex(overview);
-        var plan = index.Prepare(selection, receipt.Assignment.ProductId, generation, queue.Manager.GetArchiveUse);
+        var product = receipt?.Assignment.ProductId ?? generation.Split('/')[0];
+        var plan = index.Prepare(selection, product, generation, queue.Manager.GetManualArchiveUse);
         var result = await index.RemoveAsync(store, selection, plan, queue.Manager, () => true);
         Console.Error.WriteLine(result);
         return step == "finish" && result == None ? 0 : 2;
@@ -336,12 +337,11 @@ public sealed partial class GogArchiveCleanupTests
         Assert.False(File.Exists(f.PartPath(original)));
         Assert.False(File.Exists(ReceiptPath(f, original)));
         if (revoked) Assert.Equal(before, File.ReadAllBytes(path));
-        else Assert.Empty(JsonDocument.Parse(File.ReadAllBytes(path)).RootElement.GetProperty("entries").EnumerateArray());
+        else Assert.Equal((int)GogOriginalDecisionKind.Revoked, JsonDocument.Parse(File.ReadAllBytes(path)).RootElement.GetProperty("entries")[0].GetProperty("kind").GetInt32());
         var preview = await f.Store.InventoryAsync(f.Settings, default);
         Assert.Empty(preview.Overview.Issues);
         Assert.Empty(preview.Overview.Receipts);
-        Assert.Empty(preview.OriginalSets);
-        Assert.Empty(preview.Originals);
+        Assert.All(preview.OriginalSets, set => Assert.False(set.Approved));
         Assert.All(opens.CountOpens(), file => Assert.Equal(0, file.Value));
     }
 

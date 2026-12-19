@@ -119,9 +119,10 @@ internal sealed partial class ItchArchiveStore
             var updated = catalog.Manifest with { Version = ManifestVersion,
                 Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null };
             var receiptDirectory = Path.GetDirectoryName(Path.Combine(directory.Path, receipt.PackagePath))!;
-            var parentIdentity = plan.Files.Single().Parent!.Value;
-            using var parent = new DirectoryHandle(receiptDirectory, parentIdentity);
+            var parentIdentity = plan.Files.Single().Parent;
+            using var parent = parentIdentity is { } location ? new DirectoryHandle(receiptDirectory, location) : null;
             var receiptStamp = plan.Snapshot!.Receipt;
+            var receiptMissing = receiptStamp == plan.Snapshot.Manifest;
             var marker = root.ObserveOpenedFile(readers);
             var lockStamp = root.ObserveOpenedFile(writer);
             var progressStore = new ArchiveManifestJournal(root, JournalJson);
@@ -139,7 +140,7 @@ internal sealed partial class ItchArchiveStore
                 if (first) checkpoint?.Invoke(RemovalEvent.JournalPublished, progress.Progress.Folder);
             }, returning =>
             {
-                if (!returning && !receipt.InPlace && parent.ObserveFile(ReceiptName) is { } stamp)
+                if (!returning && !receipt.InPlace && parent?.ObserveFile(ReceiptName) is { } stamp)
                 {
                     Verify();
                     Require(stamp == receiptStamp && parent.RemoveVerifiedFile(ReceiptName, stamp) == VerifiedFileRemoval.Removed);
@@ -149,7 +150,7 @@ internal sealed partial class ItchArchiveStore
                 Save(result with { CompletedRemoval = progressStore.Pending?.Progress.Operation ?? result.CompletedRemoval });
                 checkpoint?.Invoke(RemovalEvent.ManifestCommitted, ManifestName);
                 progressStore.ClearCompleted(catalog.Manifest.CompletedRemoval, Verify);
-                if (!returning && !receipt.InPlace && !parent.EnumerateNames().Any())
+                if (!returning && !receipt.InPlace && parent != null && !parent.EnumerateNames().Any())
                 {
                     // This is only the empty owned generation directory. A
                     // directory cleanup failure must not undo the committed retirement.
@@ -159,7 +160,7 @@ internal sealed partial class ItchArchiveStore
                         using var owner = new DirectoryHandle(game.Path, game.Entry);
                         if (owner.ReadEntry(Path.GetFileName(receiptDirectory), out _) == parentIdentity)
                         {
-                            owner.RemoveEmptyChildDirectory(Path.GetFileName(receiptDirectory), parentIdentity);
+                            owner.RemoveEmptyChildDirectory(Path.GetFileName(receiptDirectory), parent.Identity);
                             owner.Flush();
                         }
                     }
@@ -174,10 +175,13 @@ internal sealed partial class ItchArchiveStore
                 progressStore.Verify();
                 Require(current() && root.ObserveFile(ManifestName) == catalog.Stamp && root.ObserveFile(MarkerName) == marker &&
                     root.ObserveFile(LockName) == lockStamp && queue.GetRemovalUse(plan) == ArchiveUse.None);
+                if (parent == null) StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(directory, receiptDirectory);
+                Require(Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(receiptDirectory) == parentIdentity);
                 if (!receipt.InPlace)
                 {
-                    var observed = parent.ObserveFile(ReceiptName);
-                    Require(observed == receiptStamp || observed == null && progressStore.Pending?.Progress.Phase == RemovalPhase.Metadata);
+                    var observed = parent?.ObserveFile(ReceiptName);
+                    Require(observed == receiptStamp || observed == null &&
+                        (receiptMissing || progressStore.Pending?.Progress.Phase == RemovalPhase.Metadata));
                 }
             }
 
@@ -237,19 +241,27 @@ internal sealed partial class ItchArchiveStore
         var dataPath = Path.Combine(directory.Path, receipt.PackagePath);
         var parentPath = Path.GetDirectoryName(dataPath)!;
         StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(directory, parentPath);
-        var parentIdentity = StoreDirectoryDeletionHelper.CaptureDirectory(parentPath);
-        using var parent = new DirectoryHandle(parentPath, parentIdentity.Entry);
-        Require(parent.Identity.MountId == root.Identity.MountId);
+        var parentIdentity = Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(parentPath) == null
+            ? (StoreDirectoryDeletionHelper.DirectoryIdentity?)null : StoreDirectoryDeletionHelper.CaptureDirectory(parentPath);
+        using var parent = parentIdentity is { } location ? new DirectoryHandle(parentPath, location.Entry) : null;
+        Require(parent == null || parent.Identity.MountId == root.Identity.MountId);
         var metadata = catalog.Stamp;
         if (!receipt.InPlace)
         {
-            var stamp = parent.ObserveFile(ReceiptName);
-            if (stamp == null && journal?.Progress.Phase == RemovalPhase.Metadata)
-                metadata = journal.Selection.Snapshot!.Receipt;
+            var stamp = parent?.ObserveFile(ReceiptName);
+            if (stamp == null)
+            {
+                if (journal != null)
+                {
+                    var previous = journal.Selection.Snapshot!;
+                    Require(previous.Receipt == previous.Manifest || journal.Progress.Phase == RemovalPhase.Metadata);
+                    metadata = previous.Receipt;
+                }
+            }
             else
             {
-                Require(stamp != null && Read<ItchArchiveReceipt>(parentIdentity, ReceiptName, 1024 * 1024) == receipt &&
-                    parent.ObserveFile(ReceiptName) == stamp);
+                Require(parentIdentity != null && Read<ItchArchiveReceipt>(parentIdentity.Value, ReceiptName, 1024 * 1024) == receipt &&
+                    parent!.ObserveFile(ReceiptName) == stamp);
                 metadata = stamp!.Value;
                 if (journal != null)
                     Require(new ArchiveFileEvidence(journal.Selection.Snapshot!.Receipt, true).Matches(metadata,

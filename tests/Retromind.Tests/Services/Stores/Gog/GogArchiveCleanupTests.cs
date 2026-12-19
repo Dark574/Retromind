@@ -66,10 +66,12 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
 
         Assert.Empty(api.RequestPaths);
         Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments).BoundInstallers);
-        // A filename-only binding has no receipt. Keep the old diagnostic,
-        // but never turn it into a new deletion authorization.
+        // The automatic diagnostic filter is independent of manual deletion.
         Assert.Empty(vm.SelectedInstallerSets);
         Assert.False(vm.ShowsInstallerRemoval);
+        vm.CleanupFilter = vm.OverviewCleanupOptions[0];
+        vm.SelectedOverviewGeneration = Assert.Single(vm.SelectedInstallerSets, row => row.Reference == reference);
+        Assert.True(vm.ShowsInstallerRemoval);
         var diagnostic = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
         Assert.Equal(candidateExpected, diagnostic.ManualRows.Any(row => row.Installer == reference));
         Assert.True(File.Exists(old));

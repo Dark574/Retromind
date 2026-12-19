@@ -29,7 +29,7 @@ internal sealed partial class GogArchiveManifestStore
         var product = owner.Assignment.ProductId;
         var assignment = overview.Manifest.Assignments.Single(a => a.ProductId == product);
         var result = new List<HistoricalOriginalClosure>();
-        var candidates = links.Where(link => link.Progress != null || link.Generation != null &&
+        var candidates = links.Where(link => link.Progress != null && !IsPreflightOnly(link.Progress) || link.Generation != null &&
             overview.Receipts.Any(r => r.GenerationId == link.Generation && r.IsFullyRemoved))
             .Select(link => link.Installer).Concat(history.Select(o => o.Installer)).Distinct();
         foreach (var original in candidates)
@@ -149,98 +149,5 @@ internal sealed partial class GogArchiveManifestStore
                 throw new CleanupStateException();
         }
     }
-
-    // Explicitly withdraw a missing unreceipted registration. This does not
-    // manufacture a historical completion from a missing file and old consent.
-    internal Task<GogArchiveManifestWriteResult> ForgetMissingOriginalAsync(DownloadSettings selection,
-        GogArchiveManifestSnapshot expected, GogOriginalKey original, Guid reviewedRevision, DownloadManagerService queue,
-        CancellationToken ct) => Task.Run(() =>
-    {
-        try
-        {
-            using var reservation = queue.ReserveRemoval(new(DownloadStore.Gog, expected.ArchiveId ?? "",
-                original.ProductId, reviewedRevision.ToString("N")));
-            if (reservation == null) return new GogArchiveManifestWriteResult(GogArchiveManifestWriteStatus.Busy);
-            using var archive = Open(selection);
-            if (!IsSameArchive(archive, expected) || selection.GogCleanupFileSystem is { } fs &&
-                archive.Directory.ReadExtFileSystemBinding() != fs)
-                return new(GogArchiveManifestWriteStatus.Stale);
-            using var lease = archive.TryExistingLease(true, out var exists);
-            if (lease == null) return new(exists ? GogArchiveManifestWriteStatus.Busy : GogArchiveManifestWriteStatus.Blocked);
-            var overview = ReadOverview(archive, ct, false);
-            var assignment = overview.Manifest.Assignments.SingleOrDefault(a => a.ProductId == original.ProductId);
-            if (!SameSnapshot(overview.Manifest, expected) || overview.Manifest.Status != GogArchiveManifestStatus.Ready ||
-                assignment == null || !assignment.BoundInstallers.Contains(original.Installer) ||
-                assignment.BoundInstallers.Length < 2 || !IsInstallerEntry(original.Installer.FileName))
-                return new(GogArchiveManifestWriteStatus.Stale);
-            var decisions = ReadDecisions(archive, out var stamp, out var authority);
-            if (!decisions.TryGetValue(original, out var decision) || decision.Revision != reviewedRevision ||
-                decision.Kind is not (GogOriginalDecisionKind.Approved or GogOriginalDecisionKind.Revoked or GogOriginalDecisionKind.Consumed) ||
-                decision.Generation != null || !decision.DirectPlans.IsDefaultOrEmpty ||
-                decision.Kind != GogOriginalDecisionKind.Consumed && !decision.LocalParts.Any(p => p.Name == original.Installer.FileName) ||
-                HasRelevantCleanupIssue(overview, original.Installer.Directory, assignment.RelativePath) ||
-                archive.Directory.EnumerateNames().Any(n => n.StartsWith(".retromind-removal-", StringComparison.Ordinal)))
-                return new(GogArchiveManifestWriteStatus.Blocked);
-            var files = decision.Kind == GogOriginalDecisionKind.Consumed ? decision.CompletedFiles.ToArray() :
-                decision.LocalParts.Select(p => p.Name).ToArray();
-            if (overview.Receipts.Any(r =>
-                    r.SourceDirectory.Equals(original.Installer.Directory, StringComparison.OrdinalIgnoreCase) &&
-                    r.Files.Any(f => files.Contains(f.RelativePath, StringComparer.OrdinalIgnoreCase)) ||
-                    r.OriginalPublications().Any(p => p.Originals.Any(o => o.Installer == original.Installer ||
-                        o.Revision == decision.Revision)) ||
-                    r.RemovalHistory?.Originals.Any(o => o.Installer == original.Installer) == true ||
-                    r.Assignment.ProductId == original.ProductId && (r.Pending != null ||
-                        r.InstallCleanup is { IsOpen: true } || UnsettledRemoval(r) ||
-                        queue.GetArchiveUse(new(DownloadStore.Gog, archive.Id, original.ProductId, r.GenerationId, r.PackageRevision)) != ArchiveUse.None)) ||
-                overview.Manifest.Assignments.Any(a => a.ProductId != original.ProductId && a.BoundInstallers.Any(r =>
-                    r.Directory.Equals(original.Installer.Directory, StringComparison.OrdinalIgnoreCase) &&
-                    files.Contains(r.FileName, StringComparer.OrdinalIgnoreCase))) ||
-                overview.Manifest.IgnoredImports.Any(i => i.Directory == original.Installer.Directory &&
-                    i.Files.Any(n => files.Contains(n, StringComparer.OrdinalIgnoreCase))) ||
-                archive.FindDirectory(original.Installer.Directory) is not { } directory ||
-                !HistoricalFilesAbsent(archive, original.Installer, files, directory))
-                return new(GogArchiveManifestWriteStatus.Blocked);
-
-            // If a former withdrawal was interrupted between the two files,
-            // finish precisely that transition before releasing the binding.
-            if (decision.Kind is GogOriginalDecisionKind.Revoked or GogOriginalDecisionKind.Consumed &&
-                ResynchronizeRetiredDecision(archive, original.ProductId, stamp, authority, Verify, original))
-                decisions = ReadDecisions(archive, out stamp, out authority);
-            if (decisions.Values.Any(d => d.AuthorityProtected))
-                return new(GogArchiveManifestWriteStatus.Blocked);
-            if (decision.Kind == GogOriginalDecisionKind.Approved)
-            {
-                decisions[original] = Withdraw(decision);
-                WriteDecisions(archive, decisions, stamp, Verify, establishAuthority: true);
-                stamp = archive.Directory.ObserveFile(OriginalsFile);
-                authority = archive.Directory.ObserveFile(OriginalAuthorityFile);
-            }
-            ConfirmOriginalDecisionStorage(archive, stamp, authority);
-            var next = ReleaseBindings(overview.Manifest.Document!, original.ProductId, [original.Installer]);
-            if (Validate(null, next) != GogArchiveManifestStatus.Ready)
-                return new(GogArchiveManifestWriteStatus.InvalidAssignment);
-            PublishRetirementManifest(archive, next, null, overview.ManifestStamp!.Value, () =>
-            {
-                Verify();
-                if (!SameDecisionFiles(archive, stamp, authority)) throw new CleanupStateException();
-            });
-            RecordArchiveCheckChanges(selection, archive, [assignment.RelativePath, original.Installer.Directory]);
-            return new(GogArchiveManifestWriteStatus.Saved, Read(archive));
-
-            void Verify()
-            {
-                ct.ThrowIfCancellationRequested();
-                archive.VerifyLease();
-                if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != overview.ManifestStamp ||
-                    !HistoricalOwnersCurrent(archive, overview, original.Installer) ||
-                    !HistoricalFilesAbsent(archive, original.Installer, files, directory))
-                    throw new CleanupStateException();
-            }
-        }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
-        {
-            return new(GogArchiveManifestWriteStatus.Uncertain);
-        }
-    }, ct);
 
 }

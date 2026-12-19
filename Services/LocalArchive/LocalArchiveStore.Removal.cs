@@ -138,10 +138,10 @@ internal sealed partial class LocalArchiveStore
         foreach (var member in members)
         {
             var file = metadata.Index.Files[member];
-            // V1 recorded the SHA-256 of exact metadata (not of the current payload)
-            // on a confirmed ext filesystem. A matching observation establishes continuity.
+            // V1 recorded a digest of file metadata. It describes the earlier
+            // observation in the dialog and requires no payload access.
             files.Add(session.Observe(member, file.RecordedStamp is { } stamp ? new(stamp, true) : null, file.ParentIdentity,
-                (actual, _) => file.Observation != null && actual.Size == file.Bytes &&
+                actual => file.Observation != null && actual.Size == file.Bytes &&
                     file.Observation == FileObservation(medium, actual),
                 metadata.Index.References, plan.Key.Package, member == package.Entry));
         }
