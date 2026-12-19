@@ -74,7 +74,9 @@ internal sealed partial class GogArchiveManifestStore
                         changes.Any(r => !ValidateReceipt(r, archive.Id, folder, r.FileName) ||
                             JsonSerializer.SerializeToUtf8Bytes(r, JsonOptions).Length > MaxReceiptBytes)) return;
                     if (changes.Any(r => _busy.Contains(r.GenerationId) || r.Pending != null ||
-                        _packages[r.GenerationId].InstallCleanup is { Completed: false }))
+                        _packages[r.GenerationId].InstallCleanup is { IsOpen: true } &&
+                        (!PendingInstallations(plan.Key.Package).Any(owner => owner.GenerationId == r.GenerationId) ||
+                            !_packages[r.GenerationId].CanRetireInstallationIntent)))
                     {
                         result = PendingRemoval;
                         return;
@@ -106,6 +108,23 @@ internal sealed partial class GogArchiveManifestStore
                     VerifyOwners();
                     try
                     {
+                        // Changed also represented a checksum failure in historical journals.
+                        // Resolve that ambiguity once, at explicit removal, before moving any
+                        // file. The ordinary E7d path and every preview remain metadata-only.
+                        if (pending == null && plan.SupersedesCleanup)
+                        {
+                            if (!VerifySupersededCleanupContents(archive, plan.Key.Package, current))
+                            {
+                                result = UnprovenIdentity;
+                                return;
+                            }
+                            if (CheckSupersession(archive, plan, null, queue.GetArchiveUse, CancellationToken.None) is { } blocked)
+                            {
+                                result = blocked.Block;
+                                return;
+                            }
+                            VerifyOwners();
+                        }
                         store.ExecuteRemoval(settings, archive, source, metadata, _overview, plan, receipt, pending,
                             next, changes, VerifyOwners, VerifySources);
                         result = None;
@@ -120,6 +139,30 @@ internal sealed partial class GogArchiveManifestStore
                 });
             return inspected.CanPlan || inspected.CanReturn ? result : inspected.Block;
         });
+
+        private bool VerifySupersededCleanupContents(Archive archive, string generation, Func<bool> current)
+        {
+            byte[]? buffer = null;
+            foreach (var owner in UnstartedCleanups(generation))
+            {
+                if (owner.Cleanup!.Steps.IsEmpty && owner.Cleanup.Block == GogArchiveCleanupBlock.None) continue;
+                using var source = archive.OpenDirectory(owner.SourceDirectory);
+                if (source == null || !MatchesFiles(archive, source, owner, historicalReceipt: true)) return false;
+                foreach (var part in owner.Files)
+                {
+                    Require(current());
+                    if (source.ObserveFile(part.RelativePath) is not { } stamp) return false;
+                    using var input = source.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
+                    if (source.ObserveOpenedFile(input) != stamp ||
+                        !VerifyCleanupDigestsAsync(input, part, buffer ??= new byte[128 * 1024],
+                            _ => Require(current()), CancellationToken.None).GetAwaiter().GetResult() ||
+                        source.ObserveOpenedFile(input) != stamp || source.ObserveFile(part.RelativePath) != stamp)
+                        return false;
+                }
+                if (!MatchesFiles(archive, source, owner, historicalReceipt: true)) return false;
+            }
+            return true;
+        }
 
         private static GogArchiveManifest ReleaseBinding(GogArchiveManifest manifest, ArchiveRemovalPlan plan)
         {
@@ -157,12 +200,20 @@ internal sealed partial class GogArchiveManifestStore
                     completion = rest.IsEmpty || links.IsEmpty ? null : completion with { Predecessors = rest };
                 }
                 var regular = Trim(receipt.OriginalPublication);
-                var consent = (links.IsEmpty || revived) && regular == null ? null : receipt.CleanupConsent;
+                var abandon = receipt.CanRetireInstallationIntent && receipt.Replaces.Any(p => p.GenerationId == id);
+                var retiredReceipt = abandon ? receipt.RetireInstallationIntent() : receipt;
+                var installation = retiredReceipt.InstallCleanup;
+                var retired = retiredReceipt.CleanupAuthorityRetired || installation is { Completed: true } &&
+                    (links.IsEmpty || revived) && regular == null;
+                if (abandon && regular != null) regular = regular with { CleanupAuthorityRetired = true };
+                var consent = (links.IsEmpty || revived) && regular == null &&
+                    !(retired && installation != null) ? null : receipt.CleanupConsent;
                 yield return receipt with
                 {
                     Predecessors = links.IsEmpty ? default : links,
                     CleanupConsent = consent, ImportedCleanupConsent = links.IsEmpty || consent == null ? null : receipt.ImportedCleanupConsent,
-                    InstallCleanup = consent == null ? null : receipt.InstallCleanup, DownloadCompletion = consent == null ? null : completion,
+                    InstallCleanup = consent == null ? null : installation, CleanupAuthorityRetired = retired,
+                    DownloadCompletion = consent == null ? null : completion,
                     OriginalPublication = regular, PreparedPublications = receipt.PreparedPublications.IsDefault ? default :
                         [.. receipt.PreparedPublications.Select(Trim).OfType<GogOriginalPublication>()],
                     ModeObservation = modes?.ReplacementGeneration == id ? null : modes,

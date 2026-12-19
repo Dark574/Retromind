@@ -1954,9 +1954,11 @@ public sealed partial class DownloadManagerService
     {
         for (var index = 0; index < next.Count; index++)
             next[index] = CompactGogHistory(next[index]);
-        var old = _jobs.Select(ArchiveCompletionJob).Where(job => job.HasCleanupCompletion).ToDictionary(job => job.Id);
-        var additions = next.Select(ArchiveCompletionJob).Where(job => job.HasCleanupCompletion &&
-            old.GetValueOrDefault(job.Id) != job && !_pendingArchiveJobs.Contains(job)).ToArray();
+        var before = _jobs.ToDictionary(job => job.Id);
+        var old = _jobs.Select(ArchiveCompletionJob).Where(job => job.HasCleanupCompletion).ToHashSet();
+        var additions = next.Select(ArchiveCompletionJob)
+            .Concat(next.SelectMany(job => ArchiveAbandonments(job, before.GetValueOrDefault(job.Id))))
+            .Where(job => job.HasCleanupCompletion && !old.Contains(job) && !_pendingArchiveJobs.Contains(job)).ToArray();
         var pending = additions.Length == 0 ? _pendingArchiveJobs : [.. _pendingArchiveJobs, .. additions];
         var oldItch = _jobs.Where(job => job.HasItchStagingCleanup).Select(job => job.Id).ToHashSet();
         var pendingItchIds = _pendingItchCleanup.Select(job => job.Id).ToHashSet();
@@ -2022,6 +2024,31 @@ public sealed partial class DownloadManagerService
                 compact = compact.WithComponent(applied);
         }
         return plan == compact ? job : job with { GogPlan = compact };
+    }
+
+    private static IEnumerable<DownloadJob> ArchiveAbandonments(DownloadJob job, DownloadJob? previous)
+    {
+        if (previous == null || previous.State is DownloadState.Cancelled or DownloadState.Completed || job is not { State: DownloadState.Cancelled or DownloadState.Completed,
+                ArchiveTarget.IsConfirmed: true,
+                GogPlan: { IsCheckpointed: true, Local: null, HasPendingSave: false } plan } ||
+                job.ArchiveInstallConsent == null && previous.PreparedDlcs == null)
+            yield break;
+        // A terminal decision is persisted in the existing archive handoff
+        // alongside the queue update. One small record per component survives
+        // history removal, without copying the complete prepared plan.
+        foreach (var part in plan.Components.Where(part => part.Operation == null &&
+            part.State is GogInstallComponentState.Cancelled or GogInstallComponentState.Skipped &&
+            GogArchiveInstallCompletion.IsDigest(part.Revision) && GogArchiveInstallCompletion.IsDigest(part.Payload)))
+        {
+            var proof = new DownloadJob(job.Id, job.ItemId, DownloadStore.Gog, DownloadKind.Update, part.Revision,
+                false, false, false, DownloadState.Cancelled, PayloadReady: true, Platform: part.Platform,
+                StoreGameId: part.Product, PayloadRevision: part.Payload, ArchiveTarget: job.ArchiveTarget,
+                ArchiveInstallConsent: job.ArchiveInstallConsent, InstalledArchiveGeneration: part.Archive?.Generation,
+                ArchiveInstallAbandoned: true);
+            if (proof.HasArchiveAbandonment) yield return proof;
+            if (previous.PreparedDlcs is { } approvals && approvals.Scope.Claims.Any(c => c.ProductId == part.Product))
+                yield return proof with { Id = approvals.Scope.Operation, ArchiveInstallConsent = approvals.Consent };
+        }
     }
 
     private static DownloadJob ArchiveCompletionJob(DownloadJob job)

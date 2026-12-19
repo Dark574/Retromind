@@ -449,6 +449,9 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         install.CleanInstall = clean;
                         install.ConfirmCommand.Execute(window);
                         break;
+                    case GogDlcDialogViewModel menu when _dlcMenuSelection != null:
+                        _ = SelectDlcMenuAsync(window, menu);
+                        break;
                     case ProcessLogViewModel progress:
                         LastProcessLog = progress;
                         CancelAvailability.Add(progress.CanCancel);
@@ -512,6 +515,46 @@ public sealed partial class DesktopGogQueuedInstallationTests
             gog.InstallationCompleted += (_, saved) => PersistenceEvents.Add(saved ? "confirmed" : "save pending");
             _downloads.OnLibraryPublished(tracker.DirtyVersion, roots);
             _downloads.Start();
+        }
+
+        private HashSet<string>? _dlcMenuSelection;
+        private TaskCompletionSource? _dlcMenuCompleted;
+
+        internal async Task InstallDlcsFromMenuAsync(params string[] products)
+        {
+            _dlcMenuSelection = products.ToHashSet(StringComparer.Ordinal);
+            _dlcMenuCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await UiThreadHelper.InvokeAsync(() => _gog.ShowGogDlcManagerAsync(item, _windows.Owner));
+                await _dlcMenuCompleted.Task.WaitAsync(Timeout);
+            }
+            finally
+            {
+                _dlcMenuSelection = null;
+                _dlcMenuCompleted = null;
+            }
+        }
+
+        private async Task SelectDlcMenuAsync(Window window, GogDlcDialogViewModel menu)
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(Timeout);
+                while (menu.IsLoading || menu.FilteredDlcs.Count == 0)
+                    await Task.Delay(20, timeout.Token);
+                foreach (var product in _dlcMenuSelection!)
+                {
+                    var entry = Assert.Single(menu.FilteredDlcs, entry => entry.ProductId == product);
+                    Assert.True(entry.IsSelectionEnabled, entry.StatusText);
+                    entry.IsSelected = true;
+                }
+                Assert.True(menu.InstallSelectedCommand.CanExecute(null));
+                await menu.InstallSelectedCommand.ExecuteAsync(null);
+                _dlcMenuCompleted!.TrySetResult();
+            }
+            catch (Exception ex) { _dlcMenuCompleted!.TrySetException(ex); }
+            finally { window.Close(); }
         }
 
         internal Task<DesktopGogWorkflow.GogInstallationResult> InstallDirectlyAsync() =>

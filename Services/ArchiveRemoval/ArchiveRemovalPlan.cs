@@ -66,6 +66,10 @@ internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, st
     string? Registration = null, ArchiveMetadataWork Metadata = ArchiveMetadataWork.None, string? BaseProduct = null)
 {
     internal Guid? Operation { get; init; }
+    internal bool SupersedesCleanup { get; init; }
+    internal bool AbandonsInstallation { get; init; }
+    internal string? ProtectionTitle { get; init; }
+    internal string? ProtectionVersion { get; init; }
     internal int Removed { get; init; }
     internal bool CanReturn { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

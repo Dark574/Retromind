@@ -847,12 +847,15 @@ public sealed partial class GogArchiveInventoryViewModel
         public string SizeLabel { get; }
         public string LanguageLabel => Language?.ToUpperInvariant() ?? "—";
         public string ReceiptIdentity => Receipt is { } receipt ? string.Join(Environment.NewLine,
-            Format("Presentation.ReceiptSchema", "Package receipt · version {0}", receipt.SchemaVersion),
+            new[] { Format("Presentation.ReceiptSchema", "Package receipt · version {0}", receipt.SchemaVersion),
             Format("Presentation.Generation", "Generation · {0}", receipt.GenerationId),
             Format("Presentation.Package", "Package revision · {0}", receipt.PackageRevision),
             Format("Presentation.Payload", "Payload revision · {0}", receipt.PayloadRevision),
-            Format("Presentation.Origin", "Origin · {0}", GogArchiveStrings.Get("Presentation.Origin." + receipt.Origin, "Unknown")))
-            : string.Empty;
+            Format("Presentation.Origin", "Origin · {0}", GogArchiveStrings.Get("Presentation.Origin." + receipt.Origin, "Unknown")),
+            receipt.InstallCleanup is { } installation ? Format("Presentation.InstallOperation", "Installation operation · {0}", installation.Operation) : null,
+            receipt.InstallCleanup?.SupersededBy is { } successor ? Format("Presentation.SeparateInstallation", "Separate installation · {0}", successor) : null,
+            receipt.Cleanup is { } cleanup ? Format("Presentation.CleanupOperation", "Cleanup operation · {0}", cleanup.JobId) : null }
+            .Where(line => !string.IsNullOrEmpty(line))) : string.Empty;
         internal bool HasChangedMetadata => ProtectionReasons.Any(reason => reason.Kind is
             GogOriginalProtection.ChangedFile or GogOriginalProtection.ChangedDirectory);
         public bool InstallerNeedsAttention => ShortInstallerIssue.Length != 0;
@@ -864,7 +867,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public string ShortInstallerPresence => ShortInstallerIssue.Length != 0 ? ShortInstallerIssue :
             Presence?.State == GogArchivePresenceState.Complete ? Label("Complete", "Complete") : Label("OfferUnknown", "Unknown");
         public bool HasCleanupDetails => Approval != null || History.Count != 0 || Cleanup?.Replacement != null ||
-            CleanupNeedsAttention || ProtectionReasons.Any();
+            CleanupNeedsAttention || ProtectionReasons.Any() || Receipt?.InstallCleanup != null;
         internal string BlockedCleanupMessage
         {
             get
@@ -922,6 +925,14 @@ public sealed partial class GogArchiveInventoryViewModel
         public string CleanupDetails => string.Join(Environment.NewLine,
             new[]
             {
+                Receipt?.InstallCleanup is { Abandoned: true, SupersededBy: not null }
+                    ? GogArchiveStrings.Get("Cleanup.SeparateCompletion", "A later separate installation settled the earlier operation. Its deletion permission is retired.")
+                    : Receipt?.InstallCleanup is { Abandoned: true }
+                        ? GogArchiveStrings.Get("Cleanup.AbandonedInstallation", "The earlier installation intent was retired without confirming its execution.")
+                        : Receipt?.InstallCleanup is { IsOpen: true }
+                            ? GogArchiveStrings.Get("Cleanup.Reason.AwaitingInstallation", "Awaiting installation")
+                            : Receipt?.InstallCleanup is { Completed: true }
+                                ? GogArchiveStrings.Get("Cleanup.ConfirmedInstallation", "The installation was durably confirmed.") : null,
                 HasManualApproval ? GogArchiveStrings.Get("Cleanup.ManualApproval", "Manual removal was confirmed.") : null,
                 HasManualApproval && Approval?.Set.ApprovalStatus == GogOriginalApprovalStatus.Missing ? null : Approval?.DecisionStatus,
                 CleanupInterruption, CleanupSummary

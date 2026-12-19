@@ -1688,6 +1688,18 @@ using their own current handles, package receipts and approval documents.
   An active replacement can retain its neutral installation or publication completion for queue
   replay. The queue requests targeted finalization after acknowledging archive handoffs and releasing
   staging. The existing archive overview remains a reader of the persisted state.
+  A terminal family decision transfers the exact unused installation intents through the
+  existing pending archive jobs, separately from any successful component completion. An
+  independently installed and saved DLC can settle the same verified package's older
+  installation intent through a neutral library handoff. A retired intent preserves its
+  original operation, has no executable cleanup consent and never claims the original
+  installer completed. Active sources, pending library saves and physical removal journals
+  retain their protection. The E7d manual plan may explicitly supersede an earlier
+  preflight-only GOG cleanup after confirming all recorded file identities and the absence
+  of an unresolved workspace. A historical Changed result can also indicate a checksum
+  failure. Therefore the confirmed exceptional removal verifies the recorded digests before
+  its first physical step. Ordinary removal planning remains metadata-only. The existing
+  manifest removal journal covers the resulting relationship changes and receipt retirement.
   The optional imported-installer consent is captured separately when the update is queued or a direct
   installation is prepared. A new provider-verified package can record it with its ordinary cleanup
   authority. Only the completed, directly linked, newer replacement of its own product and variant

@@ -311,7 +311,7 @@ public sealed partial class GogInstallerWorkflowService
                 downloadedPackage = preparedSource.Files;
                 queuedEvidenceId = downloadedPackage.StagingEvidenceId ?? Guid.Empty;
                 if (preparedSource.Receipt is { } receipt)
-                    archiveCompletion = GogArchiveInstallCompletion.From(receipt, request.ArchiveInstallAuthorization);
+                    archiveCompletion = GogArchiveInstallCompletion.ForUse(receipt, request.ArchiveInstallAuthorization, settings);
             }
             else
             {
@@ -370,7 +370,7 @@ public sealed partial class GogInstallerWorkflowService
                         installAuthorization: request.ArchiveInstallAuthorization,
                         preparedOperation: request.RequireCachedPayload ? request.PreparedOriginalOperation : null,
                         publishedReceipt: receipt => archiveCompletion =
-                            GogArchiveInstallCompletion.From(receipt, request.ArchiveInstallAuthorization),
+                            GogArchiveInstallCompletion.ForUse(receipt, request.ArchiveInstallAuthorization, settings),
                         confirmedStaging: proof => confirmedArchive = proof).ConfigureAwait(false);
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }

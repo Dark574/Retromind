@@ -481,11 +481,13 @@ internal sealed partial class GogArchiveManifestStore
                 link.GenerationId == receipt.GenerationId || !IsHex(link.PackageRevision, 64) || !IsHex(link.PayloadRevision, 64)) ||
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
             receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null &&
-                receipt is not { CleanupAuthorityRetired: true, InstallCleanup.Completed: true } ||
+                receipt is not { CleanupAuthorityRetired: true, InstallCleanup.IsOpen: false } ||
             receipt.ImportedCleanupConsent is { } imported && (imported == Guid.Empty || receipt.CleanupConsent == null ||
                 receipt.Replaces.IsEmpty || receipt.Pending != null || receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
-            receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null) ||
+            receipt.InstallCleanup is { } installation && (installation.Operation == Guid.Empty || receipt.CleanupConsent == null ||
+                installation.Abandoned && (installation.Completed || !receipt.CleanupAuthorityRetired) ||
+                installation.SupersededBy is { } successor && (successor == Guid.Empty || !installation.Abandoned)) ||
             receipt.DownloadCompletion is { } completed && (completed.Operation == Guid.Empty || receipt.CleanupConsent == null ||
                 receipt.InstallCleanup != null || receipt.Replaces.IsEmpty || completed.Predecessors.IsDefaultOrEmpty ||
                 completed.Predecessors.Length > 128 || completed.Predecessors.Any(id => !IsHex(id, 64) || id == receipt.GenerationId)) ||
@@ -647,7 +649,7 @@ internal sealed partial class GogArchiveManifestStore
             }) &&
             (!publication.Originals.IsDefaultOrEmpty || publication is { CleanupAuthorityRetired: true, Originals.IsEmpty: true } &&
                 publication.Completion != GogOriginalCompletion.ReviewedRemoval &&
-                (publication.QueueCompleted || receipt.InstallCleanup?.Completed == true)) &&
+                (publication.QueueCompleted || receipt.InstallCleanup is { IsOpen: false })) &&
             publication.Originals.All(link => link?.Installer != null && link.Revision != Guid.Empty && link.FileCount > 0 &&
                 IsRelativeDirectory(link.Installer.Directory) && IsReceiptPart(link.Installer.FileName) &&
                 ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&

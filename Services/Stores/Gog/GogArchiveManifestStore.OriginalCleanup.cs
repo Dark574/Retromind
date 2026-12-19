@@ -54,7 +54,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (publication.Completion == GogOriginalCompletion.ReviewedRemoval ||
                     !publication.AuthorizesCleanup(receipt, consent)) continue;
                 if (publication.Completion is not (GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation) &&
-                    receipt.InstallCleanup is { Completed: false }) continue;
+                    receipt.InstallCleanup is { IsOpen: true }) continue;
                 if (publication.Completion == GogOriginalCompletion.ReappliedDlc && receipt.InstallCleanup?.Completed != true) continue;
                 if (publication.Completion is not (GogOriginalCompletion.DirectInstallation or GogOriginalCompletion.ReappliedDlc) &&
                     !publication.QueueCompleted)
@@ -644,7 +644,7 @@ internal sealed partial class GogArchiveManifestStore
                     overview.Receipts.Count(r => r.OriginalPublications().Any(p => p.Originals.Any(l => l.Revision == link.Revision))) > 1 &&
                     progress == null) reason = "Cleanup.Reason.InvalidRelationship";
                 else if (!manual && publication.Completion is not (GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation) &&
-                    receipt.InstallCleanup is { Completed: false }) reason = "Cleanup.Reason.AwaitingInstallation";
+                    receipt.InstallCleanup is { IsOpen: true }) reason = "Cleanup.Reason.AwaitingInstallation";
                 // Failed checks can be retried under the same authorization. An uncertain unlink or
                 // a different journal must stay protected even when the approval is still present.
                 Guid? retry = !manual && state != "Cleaned" && active.ContainsKey(link.Revision) &&

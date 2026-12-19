@@ -5540,4 +5540,16 @@ Destination
   <data name="GameArchive.Configuration.Unsupported" xml:space="preserve"><value>This filesystem does not support the safe operation needed to create archive metadata. Use a supported drive for a new archive. Existing files are preserved.</value></data>
   <data name="GameArchive.Configuration.LegacyStatus" xml:space="preserve"><value>Existing archive locations are retained.</value></data>
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>The archive configuration changed in another settings window. Reopen settings before continuing.</value></data>
+  <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: an installation or its archive handoff is still open. Check the download manager.</value></data>
+  <data name="GogArchive.Delete.PreviousIdentity" xml:space="preserve"><value>{0} · {1}: the old operation cannot be retired until its recorded files are verified.</value></data>
+  <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>The earlier cleanup stopped before removal. Its recorded installer contents will be checked before this removal can proceed.</value></data>
+  <data name="GogArchive.Delete.AbandonInstallation" xml:space="preserve"><value>The unused installation intent will be retired. No earlier installation success or deletion permission will be inferred.</value></data>
+  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.</value></data>
+  <data name="GogArchive.Presentation.InstallOperation" xml:space="preserve"><value>Installation operation · {0}</value></data>
+  <data name="GogArchive.Presentation.SeparateInstallation" xml:space="preserve"><value>Separate installation · {0}</value></data>
+  <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Cleanup operation · {0}</value></data>
+  <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>A later separate installation settled the earlier operation. Its deletion permission is retired.</value></data>
+  <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>The earlier installation intent was retired without confirming its execution.</value></data>
+  <data name="GogArchive.Delete.PreviousVerificationFailed" xml:space="preserve"><value>The previous cleanup evidence could not be verified. No new removal was performed. Check the predecessor and replacement.</value></data>
+  <data name="GogArchive.Cleanup.ConfirmedInstallation" xml:space="preserve"><value>The installation was durably confirmed.</value></data>
 </root>

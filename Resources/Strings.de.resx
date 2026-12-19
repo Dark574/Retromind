@@ -5542,4 +5542,16 @@ Zielordner
   <data name="GameArchive.Configuration.Unsupported" xml:space="preserve"><value>Dieses Dateisystem unterstützt den sicheren Vorgang zum Anlegen der Archivverwaltung nicht. Verwende für ein neues Archiv einen geeigneten Datenträger. Vorhandene Dateien bleiben erhalten.</value></data>
   <data name="GameArchive.Configuration.LegacyStatus" xml:space="preserve"><value>Bisherige Archivordner werden weiterverwendet.</value></data>
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>Die Archivkonfiguration wurde in einem anderen Einstellungsfenster geändert. Öffne die Einstellungen erneut.</value></data>
+  <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: Eine Installation oder ihre Archivnachbearbeitung ist noch offen. Bitte den Download-Manager prüfen.</value></data>
+  <data name="GogArchive.Delete.PreviousIdentity" xml:space="preserve"><value>{0} · {1}: Der frühere Vorgang kann erst nach Prüfung seiner belegten Dateien beendet werden.</value></data>
+  <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>Die frühere Bereinigung wurde vor der Entfernung gestoppt. Vor dieser Entfernung werden die belegten Installerinhalte geprüft.</value></data>
+  <data name="GogArchive.Delete.AbandonInstallation" xml:space="preserve"><value>Der nicht mehr benötigte Installationsvorgang wird beendet. Dabei werden weder ein früherer Installationserfolg noch eine Löschfreigabe abgeleitet.</value></data>
+  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: Eine frühere Bereinigung erfordert Wiederherstellung. Bitte die Bereinigungsdetails und eine gegebenenfalls verfügbare Wiederholung prüfen.</value></data>
+  <data name="GogArchive.Presentation.InstallOperation" xml:space="preserve"><value>Installationsvorgang · {0}</value></data>
+  <data name="GogArchive.Presentation.SeparateInstallation" xml:space="preserve"><value>Separate Installation · {0}</value></data>
+  <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Bereinigungsvorgang · {0}</value></data>
+  <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>Eine spätere separate Installation hat den früheren Vorgang erledigt. Seine Löschfreigabe ist aufgehoben.</value></data>
+  <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>Der frühere Installationsvorgang wurde ohne Bestätigung seiner Ausführung beendet.</value></data>
+  <data name="GogArchive.Delete.PreviousVerificationFailed" xml:space="preserve"><value>Die Nachweise der früheren Bereinigung konnten nicht verifiziert werden. Es wurde keine neue Entfernung ausgeführt. Bitte Vorgänger und Ersatz prüfen.</value></data>
+  <data name="GogArchive.Cleanup.ConfirmedInstallation" xml:space="preserve"><value>Die Installation wurde dauerhaft bestätigt.</value></data>
 </root>

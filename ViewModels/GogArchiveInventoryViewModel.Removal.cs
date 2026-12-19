@@ -47,7 +47,19 @@ public sealed partial class GogArchiveInventoryViewModel
     public string RemovalHint => !ShowsInstallerRemoval || IsTargetLocked ? "" :
         _removalQueue == null ? DeleteText("Queue") : _planningFailed ? DeleteText("Changed") : _removal == null ? DeleteText("Preparing") :
         _removal.Block == InUse ? DescribeUse(_removal, _removal.Use) :
+        _removal.Block is PendingPublication or PendingRemoval && _removal.Use != ArchiveUse.None
+            ? DescribeUse(_removal with { Title = _removal.ProtectionTitle ?? _removal.Title,
+                Version = _removal.ProtectionVersion ?? _removal.Version }, _removal.Use) :
+        _removal.Block == PendingPublication && _removal.ProtectionTitle != null
+            ? Format("Delete.InstallationProtected", "{0} · {1}: an installation or its archive handoff is still open. Check the download manager.",
+                _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
         _removal.Block == PendingPublication ? DescribeUse(_removal, ArchiveUse.Completion) :
+        _removal.Block == PendingRemoval && _removal.ProtectionTitle != null
+            ? Format("Delete.CleanupProtected", "{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.",
+                _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
+        _removal.Block == UnprovenIdentity && _removal.ProtectionTitle != null
+            ? Format("Delete.PreviousIdentity", "{0} · {1}: the old operation cannot be retired until its recorded files are verified.",
+                _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
         _removal.Block == None && _removal.Operation != null ? DeleteText(_removal.MetadataOnly ? "PendingMetadata" : "PendingReview") :
         _removal.Block == UnprovenIdentity && ExternalRemoval ? DeleteText(ShowLocalDetails ? "LocalIdentity" : "ItchIdentity") :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
@@ -183,7 +195,8 @@ public sealed partial class GogArchiveInventoryViewModel
             _knownUpdates = null;
             await ReadOverviewAsync(settings, Root, CancellationToken.None, changed: plan);
             if (_disposed || settings != ConfirmedSelectionFor(Root)) return;
-            var reason = result == InUse ? DescribeUse(plan, queue.GetArchiveUse(plan.Key)) : RemovalReason(result);
+            var reason = result == InUse ? DescribeUse(plan, queue.GetArchiveUse(plan.Key)) :
+                result == UnprovenIdentity && plan.SupersedesCleanup ? DeleteText("PreviousVerificationFailed") : RemovalReason(result);
             if (_overview?.Manifest.Document?.Removal != null && result != None)
                 SetManualCleanupOutcome(reason + " " + CleanupNotice);
             else if (_overview?.Manifest.Document?.Removal == null)
@@ -318,6 +331,8 @@ public sealed partial class GogArchiveInventoryViewModel
             "",
             DeleteText(count == 0 ? "EntryOnly" : plan.Key.Provider == DownloadStore.Itch ? "ItchWarning" : "Warning")
         };
+        if (plan.SupersedesCleanup) lines.Add(DeleteText("SupersedeCleanup"));
+        if (plan.AbandonsInstallation) lines.Add(DeleteText("AbandonInstallation"));
         if (last) lines.Add(DeleteText(plan.Language == null ? "LastUnknown" : "Last"));
         if (shared > 0) lines.Add(Format(shared == 1 ? "Delete.OneShared" : "Delete.Shared", "{0} shared", shared));
         if (plan.Files.Any(f => f.Exclusive && f.State == ArchiveFileState.Changed)) lines.Add(DeleteText("Modified"));

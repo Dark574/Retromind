@@ -27,13 +27,38 @@ internal sealed partial class GogArchiveManifestStore
         var byProduct = receipts.Select((receipt, index) => (receipt.Assignment.ProductId, index))
             .ToLookup(entry => entry.ProductId, entry => entry.index, StringComparer.Ordinal);
         var installationOperations = receipts.Select(r => r.InstallCleanup?.Operation).OfType<Guid>().ToHashSet();
+        // An installation intent must not be retired while another receipt
+        // still needs its replacement to recover actual physical removal.
+        var protectedReplacements = new Lazy<HashSet<string>>(() => CleanupProtectedReplacements(receipts));
         foreach (var proof in handoff?.PendingInstalls ?? [])
         {
             if (!proof.Published || !proof.IsValid || proof.Archive.Target != target ||
                 FindOne(proof.Archive.ProductId, receipt => proof.Archive.Matches(receipt) && proof.IsDlc == (receipt.Assignment.BaseProductId != null)) is not { } receipt)
                 continue;
             requireCurrent();
-            var updated = CompleteInstallation(receipt, proof.Archive.Consent);
+            GogArchivePackageReceipt updated;
+            if (proof.Archive.Supersedes)
+            {
+                if (receipt.InstallCleanup is { IsOpen: true })
+                {
+                    if (!receipt.CanRetireInstallationIntent || protectedReplacements.Value.Contains(receipt.GenerationId)) continue;
+                    // Like a normal installation confirmation, this changes
+                    // only the archive's metadata. A source reservation or a
+                    // staging handoff can coexist with the neutral completion;
+                    // both continue to protect the exact generation from removal.
+                    updated = receipt.RetireInstallationIntent(Guid.ParseExact(proof.Installation.Token, "N"));
+                    save(updated);
+                    ConfirmDurable(updated);
+                    handoff!.Installations.Add(proof);
+                    continue;
+                }
+                // Another durable handoff may already have settled this exact
+                // operation. A later successful use is then redundant. Preserve
+                // the first settlement and acknowledge the verified publication.
+                if (receipt.InstallCleanup is not { IsOpen: false }) continue;
+                updated = receipt;
+            }
+            else updated = CompleteInstallation(receipt, proof.Archive.Consent);
             if (updated != receipt) save(updated);
             ConfirmDurable(updated);
             handoff!.Installations.Add(proof);
@@ -42,6 +67,30 @@ internal sealed partial class GogArchiveManifestStore
         foreach (var job in jobs.Where(job => job.HasCleanupCompletion && job.ArchiveTarget == target && job.StoreGameId != null))
         {
             requireCurrent();
+            if (job.HasArchiveAbandonment)
+            {
+                if (handoff == null) continue;
+                bool MatchesAbandonment(GogArchivePackageReceipt r) =>
+                    r.InstallCleanup?.Operation == job.Id && r.CleanupConsent == job.ArchiveInstallConsent &&
+                    r.PackageRevision == job.Revision && GogInstallerArchive.GetPlatformName(r.Platform) == job.Platform &&
+                    MatchesCompletionPayload(job, r) &&
+                    (job.InstalledArchiveGeneration == null || job.InstalledArchiveGeneration == r.GenerationId);
+                if (FindOne(job.StoreGameId!, MatchesAbandonment) is { } abandoned)
+                {
+                    if (abandoned.InstallCleanup is { IsOpen: true })
+                    {
+                        if (!abandoned.CanRetireInstallationIntent || protectedReplacements.Value.Contains(abandoned.GenerationId)) continue;
+                        abandoned = abandoned.RetireInstallationIntent();
+                        save(abandoned);
+                        ConfirmDurable(abandoned);
+                    }
+                    else ConfirmDurable(abandoned);
+                    handoff.Jobs.Add(job);
+                }
+                else if (overview.CompleteScope && !byProduct[job.StoreGameId!].Any(index => MatchesAbandonment(receipts[index])))
+                    handoff.Jobs.Add(job);
+                continue;
+            }
             var received = false;
             var awaiting = false;
             var historicalConsent = job.ArchiveDownload?.CleanupConsent ?? job.ArchiveInstallConsent;
@@ -115,7 +164,7 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         GogArchivePackageReceipt CompleteInstallation(GogArchivePackageReceipt receipt, Guid historicalConsent) =>
-            receipt with
+            receipt.InstallCleanup is { Abandoned: true } ? receipt : receipt with
             {
                 InstallCleanup = receipt.InstallCleanup! with { Completed = true },
                 CleanupAuthorityRetired = receipt.CleanupAuthorityRetired || historicalConsent != consent

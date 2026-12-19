@@ -138,6 +138,165 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Path.Combine(volume.Root, receipt.SourceDirectory, receipt.Files[0].RelativePath))));
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public async Task AbandonedOperation_SeparateDlcMenuAfterFamilyAbort(int stopAfter, bool onlyOne)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new RealRtcwResponses(false);
+        using var http = new HttpClient(transport);
+        var (settings, job, _) = await SeedRealRtcwArchiveAsync(root, http, "success");
+        DesktopSession? first = null;
+        first = await DesktopSession.StartAsync(root, settings, http, accept: true, clean: true, libraryPublished: number =>
+        {
+            if (number == stopAfter) Assert.True(first!.DecideRecovery(GogInstallDecision.Abandon));
+        });
+        DownloadJob stopped;
+        await using (first)
+        {
+            stopped = await first.RequestAsync(job, repair: false, viaDownloadManager: true);
+            Assert.Equal(DownloadState.Cancelled, stopped.State);
+            Assert.Equal(GogInstallComponentState.Applied, stopped.GogPlan!.Base.State);
+        }
+
+        var remaining = stopped.GogPlan!.Dlcs!.Where(part => !part.IsSatisfied).Select(part => part.Product).ToArray();
+        Assert.NotEmpty(remaining);
+        var chosen = onlyOne ? remaining.Take(1).ToArray() : remaining;
+        var store = new GogArchiveManifestStore();
+        var prepared = (await store.LoadOverviewAsync(settings.Downloads)).Receipts
+            .Where(r => chosen.Contains(r.Assignment.ProductId) && r.InstallCleanup is { IsOpen: true }).ToArray();
+        await using (var second = await DesktopSession.StartAsync(root, settings, http, accept: true))
+        {
+            await second.InstallDlcsFromMenuAsync(chosen);
+            Assert.All(chosen, product =>
+            {
+                var state = Assert.Single(second.Item.GogDlcInstallations!, state => state.ProductId == product);
+                Assert.Equal("2.0", state.InstalledVersion);
+                Assert.False(state.Incomplete);
+            });
+            second.ResumeQueue();
+            using var timeout = new CancellationTokenSource(Timeout);
+            GogArchiveOverview confirmed;
+            while (true)
+            {
+                var overview = await store.LoadOverviewAsync(settings.Downloads);
+                if (overview.Manifest.Status == GogArchiveManifestStatus.Ready && overview.CompleteScope &&
+                    chosen.All(product => overview.Receipts.Any(r => r.Assignment.ProductId == product)) &&
+                    prepared.All(previous => overview.Receipts.Any(r => r.GenerationId == previous.GenerationId)) &&
+                    overview.Receipts.Where(r => chosen.Contains(r.Assignment.ProductId)).All(r => r.InstallCleanup is not { IsOpen: true }))
+                {
+                    confirmed = overview;
+                    break;
+                }
+                if (timeout.IsCancellationRequested)
+                {
+                    var outstanding = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
+                    Assert.Fail("Unsettled DLC archive operations: " + JsonSerializer.Serialize(overview.Receipts
+                        .Where(r => chosen.Contains(r.Assignment.ProductId)).Select(r => new { r.Assignment.ProductId, r.InstallCleanup })) +
+                        " pending jobs=" + JsonSerializer.Serialize(outstanding.PendingArchiveJobs) +
+                        " pending installs=" + JsonSerializer.Serialize(outstanding.PendingArchiveInstalls));
+                }
+                await Task.Delay(20);
+            }
+            foreach (var receipt in prepared)
+            {
+                var latest = Assert.Single(confirmed.Receipts, r => r.GenerationId == receipt.GenerationId);
+                Assert.Equal(receipt.InstallCleanup!.Operation, latest.InstallCleanup!.Operation);
+                if (latest.InstallCleanup.SupersededBy != null)
+                {
+                    Assert.True(latest.InstallCleanup.Abandoned);
+                    Assert.False(latest.InstallCleanup.Completed);
+                    Assert.True(latest.CleanupAuthorityRetired);
+                }
+            }
+        }
+        await using (var restarted = await DesktopSession.StartAsync(root, settings, http, accept: true))
+        {
+            Assert.All(chosen, product => Assert.Contains(restarted.Item.GogDlcInstallations!, state =>
+                state.ProductId == product && state.InstalledVersion == "2.0" && !state.Incomplete));
+            Assert.All(remaining.Except(chosen), product => Assert.DoesNotContain(restarted.Item.GogDlcInstallations!, state =>
+                state.ProductId == product && state.InstalledVersion == "2.0" && !state.Incomplete));
+        }
+        Assert.Empty(transport.UnexpectedRequests);
+    }
+
+    [Theory]
+    [InlineData("same")]
+    [InlineData("newer")]
+    [InlineData("fail")]
+    public async Task AbandonedOperation_FailedFamilyDlcIsSettledOnlyByItsSeparateDurableInstallation(string scenario)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var marker = root.CreateFile("fail-dlc", "fail");
+        using var transport = new RealRtcwResponses(false) { FailureMarker = marker };
+        using var http = new HttpClient(transport);
+        var (settings, job, originals) = await SeedRealRtcwArchiveAsync(root, http, "success");
+        var store = new GogArchiveManifestStore();
+        GogArchivePackageReceipt previous;
+        await using (var first = await DesktopSession.StartAsync(root, settings, http, accept: true))
+        {
+            var failed = await first.RequestAsync(job, repair: false, viaDownloadManager: true);
+            Assert.Equal(DownloadState.RepairRequired, failed.State);
+            Assert.Equal(GogInstallComponentState.Applied, failed.GogPlan!.Base.State);
+            Assert.Equal(GogInstallComponentState.Failed, failed.GogPlan.Dlcs!.Single(part => part.Product == GermanVoicePack).State);
+            previous = Assert.Single((await store.LoadOverviewAsync(settings.Downloads)).Receipts,
+                r => r.Assignment.ProductId == GermanVoicePack);
+            Assert.True(previous.InstallCleanup!.IsOpen);
+            Assert.True(first.DiscardRemaining(job.Id));
+        }
+        if (scenario != "fail") File.Delete(marker);
+        if (scenario == "newer") transport.SecondDlcVersion = "3.0";
+        await using (var later = await DesktopSession.StartAsync(root, settings, http, accept: true))
+        {
+            await later.InstallDlcsFromMenuAsync(GermanVoicePack);
+            var installed = Assert.Single(later.Item.GogDlcInstallations!, state => state.ProductId == GermanVoicePack);
+            Assert.Equal(scenario == "fail", installed.Incomplete);
+            if (scenario != "fail") Assert.Equal(transport.SecondDlcVersion, installed.InstalledVersion);
+            using var timeout = new CancellationTokenSource(Timeout);
+            if (scenario == "same")
+            {
+                later.ResumeQueue();
+                while (true)
+                {
+                    var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
+                    if (overview.CompleteScope && overview.Receipts.SingleOrDefault(r => r.GenerationId == previous.GenerationId) is
+                        { InstallCleanup: { Abandoned: true, SupersededBy: not null } retired } current)
+                    {
+                        Assert.False(retired.Completed);
+                        Assert.Equal(previous.InstallCleanup!.Operation, retired.Operation);
+                        Assert.True(current.CleanupAuthorityRetired);
+                        Assert.True(current.OriginalPublication?.CleanupAuthorityRetired);
+                        break;
+                    }
+                    await Task.Delay(20, timeout.Token);
+                }
+                Assert.True(File.Exists(originals[GermanVoicePack]));
+            }
+            else
+            {
+                var current = Assert.Single((await store.LoadOverviewAsync(settings.Downloads)).Receipts,
+                    r => r.GenerationId == previous.GenerationId);
+                Assert.True(current.InstallCleanup!.IsOpen);
+                if (scenario == "newer")
+                {
+                    var overview = await store.LoadOverviewAsync(settings.Downloads);
+                    Assert.Contains(overview.Receipts, r => r.Assignment.ProductId == GermanVoicePack &&
+                        r.VersionLabel == "3.0" && r.GenerationId != previous.GenerationId);
+                }
+            }
+        }
+        await using (var restarted = await DesktopSession.StartAsync(root, settings, http, accept: true))
+        {
+            var installed = Assert.Single(restarted.Item.GogDlcInstallations!, state => state.ProductId == GermanVoicePack);
+            Assert.Equal(scenario == "fail", installed.Incomplete);
+        }
+        Assert.Empty(transport.UnexpectedRequests);
+    }
+
     private static async Task<(AppSettings Settings, DownloadJob Job, Dictionary<string, string> Originals)> SeedRealRtcwArchiveAsync(
         TemporaryDirectory root, HttpClient http, string scenario, bool direct = false)
     {
@@ -201,6 +360,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal ConcurrentQueue<Uri> UnexpectedRequests { get; } = new();
         internal Func<Task>? BeforeDlcCatalog { get; set; }
         internal Action? BeforeSecondDlcPayload { get; set; }
+        internal string? FailureMarker { get; init; }
+        internal string SecondDlcVersion { get; set; } = "2.0";
         private int _catalogCalls;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -259,7 +420,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 base_product = id == RealRtcw ? null : new { id = RealRtcw },
                 downloads = new { installers = new[] { new
                 {
-                    id = RealRtcwVariant.Group, os = "linux", language = "en", version = "2.0",
+                    id = RealRtcwVariant.Group, os = "linux", language = "en", version = id == GermanVoicePack ? SecondDlcVersion : "2.0",
                     files = new[] { new { size = Payload(id).Length, downlink = "https://api.gog.com/installer/" + id } }
                 } } }
             };
@@ -268,7 +429,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
         private byte[] Payload(string id) => Encoding.UTF8.GetBytes($$"""
             #!/bin/sh
-            {{(failDlc && id == GermanVoicePack ? "exit 17" : "")}}
+            {{(id == GermanVoicePack && FailureMarker != null ? "[ ! -f '" + FailureMarker + "' ] || exit 17" :
+                failDlc && id == GermanVoicePack ? "exit 17" : "")}}
             destination=
             while [ "$#" -gt 0 ]; do
                 if [ "$1" = "--destination" ]; then

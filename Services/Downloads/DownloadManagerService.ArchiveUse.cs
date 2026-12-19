@@ -106,7 +106,8 @@ public sealed partial class DownloadManagerService
                 // product fallback for a historic installation without a generation.
                 // An unfinished InstallCleanup operation is protected by the receipt itself.
                 if (_pendingArchiveJobs.Any(job => !acknowledged.Contains(job) && (ExactReference(job) ||
-                    job.HasPreparedOriginalCompletion && job.PreparedOriginals?.Generation == null &&
+                    (job.HasPreparedOriginalCompletion && job.PreparedOriginals?.Generation == null ||
+                        job.HasArchiveAbandonment && job.InstalledArchiveGeneration == null) &&
                     Matches(job.ArchiveTarget) && SameRevision(job.StoreGameId, job.Revision))))
                     return ArchiveUse.Completion;
                 if (_pendingGogStaging.Any(r => r.Archive is { } a && Matches(a.Target) &&

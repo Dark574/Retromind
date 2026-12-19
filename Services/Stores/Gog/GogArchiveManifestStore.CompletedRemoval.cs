@@ -61,13 +61,13 @@ internal sealed partial class GogArchiveManifestStore
     // The full journal is authoritative until every part and the workspace have
     // been durably settled. A missing file by itself never proves completion.
     private static bool CompletedRemoval(GogArchivePackageReceipt receipt) =>
-        receipt.IsFullyRemoved && receipt.Pending == null && receipt.InstallCleanup is not { Completed: false } &&
+        receipt.IsFullyRemoved && receipt.Pending == null && receipt.InstallCleanup is not { IsOpen: true } &&
         (receipt.RemovalHistory is { UncertainParts.IsDefaultOrEmpty: true } ||
             receipt.Cleanup is { Block: GogArchiveCleanupBlock.None } cleanup &&
             cleanup.Steps.All(s => s.State == GogArchiveCleanupStepState.Removed && s.Failure == GogArchiveCleanupFailure.None));
 
     private static bool UnsettledPublication(GogArchivePackageReceipt receipt) =>
-        receipt.Pending != null || receipt.InstallCleanup is { Completed: false } ||
+        receipt.Pending != null || receipt.InstallCleanup is { IsOpen: true } ||
         receipt.OriginalPublications().Any(p => p.Originals.Any(link =>
             !NeutralClaim(receipt, p, link) && (link.Generation != null || !IsCompletedOriginalRemoval(link.Progress, link) ||
                 link.Progress!.Block != GogArchiveCleanupBlock.None)));
@@ -75,7 +75,7 @@ internal sealed partial class GogArchiveManifestStore
     private static bool NeutralClaim(GogArchivePackageReceipt receipt, GogOriginalPublication publication, GogOriginalReplacement link) =>
         link.Progress == null && (publication.CleanupAuthorityRetired ||
             publication.PreparedConsent == null && receipt.CleanupAuthorityRetired) &&
-        (publication.QueueCompleted || receipt.InstallCleanup?.Completed == true);
+        (publication.QueueCompleted || receipt.InstallCleanup is { IsOpen: false });
 
     private static bool UnsettledRemoval(GogArchivePackageReceipt receipt) => !CompletedRemoval(receipt) &&
         (receipt.HasRemoval || receipt.Cleanup is { Steps.IsEmpty: false } or { OriginalApproved: true } or
@@ -101,13 +101,13 @@ internal sealed partial class GogArchiveManifestStore
             var rest = completion.Predecessors.RemoveAll(id => id == generation);
             completion = rest.IsEmpty ? null : completion with { Predecessors = rest };
         }
-        var completedInstallation = links.IsEmpty && receipt.OriginalPublication == null && receipt.InstallCleanup is { Completed: true };
-        var consent = links.IsEmpty && receipt.OriginalPublication == null && !completedInstallation ? null : receipt.CleanupConsent;
+        var settledInstallation = links.IsEmpty && receipt.OriginalPublication == null && receipt.InstallCleanup is { IsOpen: false };
+        var consent = links.IsEmpty && receipt.OriginalPublication == null && !settledInstallation ? null : receipt.CleanupConsent;
         return receipt with
         {
             Predecessors = links.IsEmpty ? default : links,
             CleanupConsent = consent,
-            CleanupAuthorityRetired = receipt.CleanupAuthorityRetired || completedInstallation,
+            CleanupAuthorityRetired = receipt.CleanupAuthorityRetired || settledInstallation,
             ImportedCleanupConsent = links.IsEmpty ? null : receipt.ImportedCleanupConsent,
             InstallCleanup = consent == null ? null : receipt.InstallCleanup,
             DownloadCompletion = consent == null ? null : completion,
@@ -163,7 +163,7 @@ internal sealed partial class GogArchiveManifestStore
             var references = peers.Where(r => r.Replaces.Any(p => p.GenerationId == id) ||
                 r.OriginalPublications().Any(p => p.Originals.Any(link => link.Generation == id && NeutralClaim(r, p, link)))).ToArray();
             if (references.Any(r => r.Replaces.Any(p => p.GenerationId == id && p != GogArchivePredecessor.From(receipt)) ||
-                r.Replaces.Any(p => p.GenerationId == id) && !r.IsReplacementFor(receipt) || r.Pending != null || r.InstallCleanup is { Completed: false } ||
+                r.Replaces.Any(p => p.GenerationId == id) && !r.IsReplacementFor(receipt) || r.Pending != null || r.InstallCleanup is { IsOpen: true } ||
                 UnsettledRemoval(r)) ||
                 peers.Any(r => r.OriginalPublications().Any(p => p.Originals.Any(link => link.Generation == id && !NeutralClaim(r, p, link)))) ||
                 peers.Any(r => r.ModeObservation?.ReplacementGeneration == id && !r.IsFullyRemoved) ||
@@ -315,7 +315,7 @@ internal sealed partial class GogArchiveManifestStore
                 !decision.DirectPlans.IsDefaultOrEmpty || group.Any(c => c.Link.Revision != decision.Revision ||
                     c.Link.Generation != decision.Generation)) continue;
             var owners = group.Select(c => receipts[c.Owner]).DistinctBy(r => r.GenerationId).ToArray();
-            if (owners.Any(r => r.Pending != null || r.InstallCleanup is { Completed: false } ||
+            if (owners.Any(r => r.Pending != null || r.InstallCleanup is { IsOpen: true } ||
                 UnsettledRemoval(r) || r.OriginalPublications().Any(p => p.Originals.Any(o =>
                     o.Progress != null && !IsCompletedOriginalRemoval(o.Progress, o))) ||
                 HasRelevantCleanupIssue(overview, r.SourceDirectory, r.Assignment.RelativePath)))

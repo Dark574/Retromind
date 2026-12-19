@@ -26,10 +26,13 @@ internal sealed partial class GogArchiveManifestStore
         private readonly HashSet<string> _folders;
         private readonly Dictionary<string, GogArchivePackageReceipt> _packages = new(StringComparer.Ordinal);
         private readonly HashSet<string> _busy;
+        private readonly Dictionary<string, GogArchivePackageReceipt> _blockingCleanup = new(StringComparer.Ordinal);
         private readonly HashSet<string> _linked = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _openOriginalFolders = new(StringComparer.OrdinalIgnoreCase);
-        private readonly bool _manifestBoundReview;
-        private readonly HashSet<string> _pendingPublications = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, GogArchivePackageReceipt> _openOriginalFolders = new(StringComparer.OrdinalIgnoreCase);
+        private readonly GogArchivePackageReceipt? _manifestBoundReview;
+        private readonly Dictionary<string, List<GogArchivePackageReceipt>> _pendingPublications = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<GogArchivePackageReceipt>> _unstartedCleanups = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _knownWorkspaces = new(StringComparer.Ordinal);
 
         internal RemovalIndex(GogArchiveCleanupPreview preview) : this(preview.Overview, preview.References) { }
 
@@ -48,33 +51,129 @@ internal sealed partial class GogArchiveManifestStore
                 var id = receipt.GenerationId;
                 if (!_packages.TryAdd(id, receipt))
                     _busy.Add(id);
+                if (receipt.InstallCleanup is { IsOpen: true })
+                    AddOperation(_pendingPublications, id, receipt);
                 foreach (var predecessor in receipt.Replaces)
                 {
                     _linked.Add(predecessor.GenerationId);
-                    if (receipt.InstallCleanup is { Completed: false })
-                        _pendingPublications.Add(predecessor.GenerationId);
+                    if (receipt.InstallCleanup is { IsOpen: true })
+                        AddOperation(_pendingPublications, predecessor.GenerationId, receipt);
                 }
+                if (receipt.Cleanup?.Workspace is { } workspace)
+                    _knownWorkspaces.Add(workspace.Progress.Folder);
                 if (receipt.RemovalHistory is { } history)
                     foreach (var original in history.Originals.Where(o => !o.IsComplete))
-                        _openOriginalFolders.Add(original.Installer.Directory);
+                        _openOriginalFolders.TryAdd(original.Installer.Directory, receipt);
                 if (!receipt.IsFullyRemoved && (receipt.HasRemoval || receipt.Cleanup is
                     { Steps.IsEmpty: false } or { OriginalApproved: true } or { Block: not GogArchiveCleanupBlock.None }))
                 {
-                    _busy.Add(id);
-                    if (receipt.Cleanup != null) _busy.Add(receipt.Cleanup.Replacement);
+                    if (CanSupersedeCleanup(receipt))
+                    {
+                        AddOperation(_unstartedCleanups, id, receipt);
+                        AddOperation(_unstartedCleanups, receipt.Cleanup!.Replacement, receipt);
+                    }
+                    else
+                    {
+                        _busy.Add(id);
+                        _blockingCleanup.TryAdd(id, receipt);
+                        if (receipt.Cleanup != null)
+                        {
+                            _busy.Add(receipt.Cleanup.Replacement);
+                            _blockingCleanup.TryAdd(receipt.Cleanup.Replacement, receipt);
+                        }
+                    }
                 }
                 foreach (var publication in receipt.OriginalPublications())
                 foreach (var link in publication.Originals)
                 {
                     if (link.Generation != null) _linked.Add(link.Generation);
+                    if (link.Progress?.Workspace is { } originalWorkspace)
+                        _knownWorkspaces.Add(originalWorkspace.Progress.Folder);
                     if (link.Progress == null || IsCompletedOriginalRemoval(link.Progress, link)) continue;
                     // A legacy review may pin the manifest stamp across the entire archive.
-                    if (link.Reviewed != null) _manifestBoundReview = true;
+                    if (link.Reviewed != null) _manifestBoundReview = receipt;
                     _busy.Add(id);
+                    _blockingCleanup.TryAdd(id, receipt);
                     // An unregistered original may have additional parts without a receipt.
-                    _openOriginalFolders.Add(link.Installer.Directory);
+                    _openOriginalFolders.TryAdd(link.Installer.Directory, receipt);
                 }
             }
+        }
+
+        private static void AddOperation(Dictionary<string, List<GogArchivePackageReceipt>> index,
+            string generation, GogArchivePackageReceipt owner)
+        {
+            if (!index.TryGetValue(generation, out var entries))
+                index.Add(generation, entries = []);
+            entries.Add(owner);
+        }
+
+        // A Failed/Missing/Pending step can be the result of an earlier physical
+        // operation. Only the preflight states with no workspace are eligible.
+        private static bool CanSupersedeCleanup(GogArchivePackageReceipt receipt) =>
+            !receipt.HasRemoval && receipt.RemovalHistory == null && receipt.Pending == null &&
+            receipt.SourceIdentity != null && receipt.Cleanup is
+            { Workspace: null, OriginalRevision: null, OriginalApproved: false, ReviewedOriginal: false, ImportedConsent: null } cleanup &&
+            cleanup.Steps.All(s => s is { State: GogArchiveCleanupStepState.Changed or GogArchiveCleanupStepState.Shared,
+                Failure: GogArchiveCleanupFailure.None, ReviewedStamp: null });
+
+        private IEnumerable<GogArchivePackageReceipt> UnstartedCleanups(string generation) =>
+            _unstartedCleanups.GetValueOrDefault(generation) ?? [];
+
+        private IEnumerable<GogArchivePackageReceipt> PendingInstallations(string generation) =>
+            _pendingPublications.GetValueOrDefault(generation) ?? [];
+
+        private static ArchiveRemovalPlan Protect(ArchiveRemovalPlan plan, ArchiveRemovalBlock block, GogArchivePackageReceipt owner) =>
+            plan with { Block = block, ProtectionTitle = owner.Assignment.ProductTitle ?? owner.Assignment.ProductId,
+                ProtectionVersion = owner.VersionLabel };
+
+        private static ArchivePackageKey KeyFor(GogArchivePackageReceipt receipt) =>
+            new(DownloadStore.Gog, receipt.ArchiveId, receipt.Assignment.ProductId, receipt.GenerationId, receipt.PackageRevision);
+
+        private ArchiveRemovalPlan? CheckSupersession(Archive archive, ArchiveRemovalPlan plan,
+            GogRemovalJournal? journal, Func<ArchivePackageKey, ArchiveUse> usage, CancellationToken ct)
+        {
+            var cleanups = UnstartedCleanups(plan.Key.Package).ToArray();
+            var installs = PendingInstallations(plan.Key.Package).ToArray();
+            if (cleanups.Length == 0 && installs.Length == 0) return null;
+            // An unreferenced workspace is ambiguous, including a crash before
+            // the workspace could be recorded. Never infer safety from a file name.
+            if (archive.Directory.EnumerateNames().Any(name =>
+                name.StartsWith(".retromind-removal-", StringComparison.Ordinal) &&
+                name != journal?.Progress.Folder && !_knownWorkspaces.Contains(name)))
+                return plan with { Block = Uncertain };
+
+            foreach (var counterpart in cleanups.Select(r => _packages.GetValueOrDefault(r.Cleanup!.Replacement)).OfType<GogArchivePackageReceipt>()
+                .Where(r => r.GenerationId != plan.Key.Package))
+            {
+                var inUse = usage(KeyFor(counterpart));
+                if (inUse != ArchiveUse.None)
+                    return plan with { Block = PendingRemoval, Use = inUse,
+                        ProtectionTitle = counterpart.Assignment.ProductTitle ?? counterpart.Assignment.ProductId,
+                        ProtectionVersion = counterpart.VersionLabel };
+            }
+            foreach (var owner in cleanups.Concat(installs).DistinctBy(r => r.GenerationId))
+            {
+                ct.ThrowIfCancellationRequested();
+                bool removal = cleanups.Contains(owner);
+                var other = usage(KeyFor(owner));
+                if (other != ArchiveUse.None)
+                    return plan with { Block = removal ? PendingRemoval : PendingPublication,
+                        Use = other, ProtectionVersion = owner.VersionLabel, ProtectionTitle = owner.Assignment.ProductTitle ?? owner.Assignment.ProductId };
+                if (_busy.Contains(owner.GenerationId) || !removal && !owner.CanRetireInstallationIntent)
+                    return plan with { Block = removal ? PendingRemoval : PendingPublication,
+                        ProtectionVersion = owner.VersionLabel, ProtectionTitle = owner.Assignment.ProductTitle ?? owner.Assignment.ProductId };
+                // On resumption the durable manual journal already records the
+                // complete initial observation, before the first physical step.
+                if (journal?.Receipt.GenerationId == owner.GenerationId) continue;
+                if (!MatchesOverview(archive, _overview, ct, scope: [owner.Assignment.RelativePath]))
+                    return plan with { Block = StaleMetadata };
+                using var source = archive.OpenDirectory(owner.SourceDirectory);
+                if (source == null || !MatchesFiles(archive, source, owner, historicalReceipt: true))
+                    return plan with { Block = UnprovenIdentity,
+                        ProtectionVersion = owner.VersionLabel, ProtectionTitle = owner.Assignment.ProductTitle ?? owner.Assignment.ProductId };
+            }
+            return null;
         }
 
         internal Task<ArchiveRemovalPlan> PrepareAsync(DownloadSettings selection, string product, string generation,
@@ -114,26 +213,31 @@ internal sealed partial class GogArchiveManifestStore
             if (receipt == null || assignment == null || !SameBinding(assignment, receipt.Assignment) ||
                 receipt.ArchiveId != key.Archive) return plan;
             if (journal != null && journal.Receipt.GenerationId != generation)
-                return plan with { Block = PendingRemoval };
+                return Protect(plan, PendingRemoval, journal.Receipt);
             if (journal != null && IsCompletedRetirement(journal))
                 return InspectCompletedRetirement(selection, plan, journal, usage, ct);
             var path = receipt.SourceDirectory;
             if (!IsRelativeDirectory(path) || !ContainsDirectory(assignment.RelativePath, path) ||
                 receipt.Files.Any(p => !IsReceiptPart(p.RelativePath))) return plan with { Block = UnsafePath };
             if (receipt.IsFullyRemoved) return plan with { Block = AlreadyRemoved };
-            if (_manifestBoundReview || _busy.Contains(generation)) return plan with { Block = PendingRemoval };
-            if (receipt.InstallCleanup is { Completed: false } || receipt.Pending != null || _pendingPublications.Contains(generation))
-            {
-                // A library save can be the step still holding up an archive publication.
-                if (usage(key) == ArchiveUse.SavePending)
-                    return plan with { Block = InUse, Use = ArchiveUse.SavePending };
+            if (_manifestBoundReview != null || _busy.Contains(generation))
+                return Protect(plan, PendingRemoval, _manifestBoundReview ?? _blockingCleanup.GetValueOrDefault(generation) ?? receipt);
+            if (receipt.Pending != null)
                 return plan with { Block = PendingPublication };
+            foreach (var owner in PendingInstallations(generation))
+            {
+                var pendingUse = usage(KeyFor(owner));
+                if (owner.GenerationId == generation && pendingUse == ArchiveUse.SavePending)
+                    return plan with { Block = InUse, Use = pendingUse };
+                if (!owner.CanRetireInstallationIntent || pendingUse != ArchiveUse.None)
+                    return plan with { Block = PendingPublication, Use = pendingUse,
+                        ProtectionVersion = owner.VersionLabel, ProtectionTitle = owner.Assignment.ProductTitle ?? owner.Assignment.ProductId };
             }
             if (LocalInstallEntry(receipt) is not { } entry ||
                 receipt.Files.Any(p => p.RelativePath != entry && !GogArchiveInstallerParts.IsPart(p.RelativePath) ||
                     _ignored.Contains((path, p.RelativePath)))) return plan with { Block = ConflictingAssignment };
             var installer = new GogArchiveInstallerReference(path, entry);
-            if (_openOriginalFolders.Contains(path)) return plan with { Block = PendingRemoval };
+            if (_openOriginalFolders.TryGetValue(path, out var originalOwner)) return Protect(plan, PendingRemoval, originalOwner);
             foreach (var issue in _overview.Issues)
             {
                 var folder = issue.Problem == GogArchiveReceiptProblem.MissingDirectory ? issue.RelativePath :
@@ -172,6 +276,8 @@ internal sealed partial class GogArchiveManifestStore
                 if (!OwnersCurrent(archive, source, path, names, ct) ||
                     (ReceiptStamp(_overview, receipt) ?? (journal?.Progress.Phase == RemovalPhase.Metadata ? journal.Snapshot.Receipt : null)) is not { } metadata)
                     return plan with { Block = StaleMetadata };
+                if (CheckSupersession(archive, plan, journal, usage, ct) is { } blocked)
+                    return blocked;
                 var decisions = ReadDecisions(archive, out var decisionStamp, out var authority);
                 var decision = decisions.GetValueOrDefault(new(product, installer));
                 if (decisions.Values.Any(d => !d.DirectPlans.IsDefaultOrEmpty &&
@@ -215,6 +321,8 @@ internal sealed partial class GogArchiveManifestStore
                 plan = plan with
                 {
                     Block = block, Files = parts.MoveToImmutable(), Metadata = work,
+                    SupersedesCleanup = UnstartedCleanups(generation).Any(),
+                    AbandonsInstallation = PendingInstallations(generation).Any(),
                     Registration = FromDirectory(assignment.RelativePath, receipt.FileName),
                     Snapshot = new(binding.Directory, mount, binding.FileSystem, parent, manifestStamp, metadata,
                         decisionStamp, authority)

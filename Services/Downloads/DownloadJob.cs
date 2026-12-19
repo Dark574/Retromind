@@ -62,7 +62,8 @@ internal sealed record DownloadJob(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] GogStagingProtection GogStagingProtection = GogStagingProtection.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveImportedCleanupConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstallPlan? GogPlan = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocalArchiveInstallPlan? LocalArchive = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocalArchiveInstallPlan? LocalArchive = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ArchiveInstallAbandoned = false)
 {
     internal bool HasUnconfirmedGogInstallation => GogPlan?.HasPendingSave == true || PendingInstallation != null && Store == DownloadStore.Gog;
 
@@ -92,7 +93,15 @@ internal sealed record DownloadJob(
         (State == DownloadState.Cancelled || this is { State: DownloadState.Completed, Reason: DownloadReason.None,
             PendingInstallation: null } && ItchPackageTransfer.IsValidHash(Revision));
 
-    internal bool HasCleanupCompletion =>
+    internal bool HasArchiveAbandonment => this is
+    {
+        ArchiveInstallAbandoned: true, Store: DownloadStore.Gog, State: DownloadState.Cancelled,
+        ArchiveInstallConsent: not null, ArchiveTarget.IsConfirmed: true, Revision.Length: 64,
+        PayloadRevision.Length: 64, StoreGameId: not null, Platform: "windows" or "linux",
+        ArchiveInstallApplied: false, GogPlan: null, PendingInstallation: null
+    };
+
+    internal bool HasCleanupCompletion => HasArchiveAbandonment ||
         State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
         (ArchiveDownload?.CleanupConsent != null || ArchiveInstallConsent != null && OriginalScope != null) ||
         HasArchiveInstallCompletion || HasPreparedOriginalCompletion;

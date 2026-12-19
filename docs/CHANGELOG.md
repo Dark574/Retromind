@@ -97,6 +97,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 - Release completed GOG installer registrations and obsolete archive bindings when no longer needed, while retaining unfinished removals and individual approval decisions.
+- Remove older GOG installers after an abandoned update or a failed cleanup when their files can still be verified. Separately installed DLCs can settle unused archive operations, while interrupted removals and pending installations remain protected.
 - Completed GOG archive transfers can finish after automatic cleanup approval changes or is disabled. Superseded installers remain protected until a valid removal authorization exists.
 - Automatic GOG archive cleanup preserves the entire remaining installer set if any part fails verification, and safely resumes or returns protected files after an interruption.
 - Opening a selected GOG archive installer waits for the removal preview to release the archive, avoiding a misleading busy error.
