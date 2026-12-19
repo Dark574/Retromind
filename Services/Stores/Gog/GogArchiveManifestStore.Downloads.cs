@@ -189,7 +189,7 @@ internal sealed partial class GogArchiveManifestStore
         Action<GogArchivePackageReceipt>? publishedReceipt = null, string? installedRevision = null,
         GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
         Action<GogStagingArchiveProof>? confirmed = null, GogArchivePackageReceipt? confirmation = null,
-        Action<GogArchivePublicationStep, string>? checkpoint = null)
+        Action<GogArchivePublicationStep, string>? checkpoint = null, Action<GogStagingReceiptWrite>? stagingReceiptReplacing = null)
     {
         var names = GogInstallerArchive.GetSafeFileNames(package);
         if (package.GameId != destination.Product.Id || names.Any(name => !IsReceiptPart(name)) ||
@@ -399,7 +399,7 @@ internal sealed partial class GogArchiveManifestStore
             receipts.Any(previous => previous.Files.Any(part => !part.RecordedFileIdentity.HasMode) && receipt.IsReplacementFor(previous)))
         {
             await ObservePredecessorModesAsync(archive, destination.Settings, registered, directory, assignment.RelativePath, receipt.FileName,
-                receipts, order, installedRevision, RequireFiles, ct).ConfigureAwait(false);
+                receipts, order, installedRevision, RequireFiles, ct, stagingReceiptReplacing).ConfigureAwait(false);
         }
         if (checks != null &&
             VerifiedContent(prior ?? receipt, final.Identity, files.ToDictionary(file => file.RelativePath, file => file.FileIdentity,
@@ -718,7 +718,13 @@ internal sealed partial class GogArchiveManifestStore
                 if (!IsCurrentAssignment(archive, registered, assignment) ||
                     directory.ObserveFile(value.FileName) != expected)
                     throw new GogArchiveOfferChanged();
-            }, directory);
+            }, directory, stagingReceiptReplacing == null || expected == null ? null : prepared =>
+            {
+                if (directory.ObserveFile(value.FileName) != expected)
+                    throw new GogArchiveOfferChanged();
+                stagingReceiptReplacing(new(GogArchiveTarget.Capture(destination.Settings), FromDirectory(assignment.RelativePath, value.FileName),
+                    directory, expected.Value, prepared, bytes));
+            });
         }
 
         void RequireCurrent()

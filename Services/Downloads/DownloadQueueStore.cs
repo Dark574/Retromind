@@ -95,6 +95,15 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
         if (jobs.Count > Capacity)
             throw new InvalidDataException("The download queue exceeds its job limit.");
+        if (pendingGogStaging is { Count: > Capacity })
+            throw new GogQueueCapacityException();
+        var staging = (pendingGogStaging ?? []).Select(release =>
+            (release.JobId, release.Attempt, release.EvidenceId)).ToHashSet();
+        foreach (var component in jobs.Where(job => job.KeepsPreparedGogSources).SelectMany(job => job.GogPlan!.Components))
+            if (component.Staging is { } source && component.State is not (GogInstallComponentState.Applied or GogInstallComponentState.Skipped))
+                staging.Add((source.Owner, source.Attempt, source.Evidence));
+        if (staging.Count > Capacity)
+            throw new GogQueueCapacityException();
         VerifyLease();
         var state = new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);

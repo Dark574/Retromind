@@ -265,7 +265,10 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(preserve, owner.GogStagingCleanupProtected);
             if (preserve)
                 Assert.Equal(GogStagingProtection.ArchiveReceiptChanged, owner.GogStagingProtection);
-            Assert.Null(ReadQueue().PendingGogStaging);
+            if (preserve)
+                Assert.Equal(release.EvidenceId, Assert.Single(ReadQueue().PendingGogStaging!).EvidenceId);
+            else
+                Assert.Null(ReadQueue().PendingGogStaging);
         }
         else
             Assert.False(Directory.Exists(stage));

@@ -69,6 +69,8 @@ internal static class CometProbeProgram
                     return await ViewModels.DesktopGogQueuedInstallationTests.RunLocalArchiveFamilyProbeAsync(args[1], args[2]);
                 case "--gog-staging-release-probe":
                     return await GogInstallServiceDownloadIntegrityTests.RunStagingReleaseProbeAsync(args[1], args[2]);
+                case "--gog-queued-staging-resume-probe":
+                    return GogInstallServiceDownloadIntegrityTests.RunQueuedStagingResumeProbe(args[1], args[2]);
                 case "--gog-active-transfer-probe":
                     return await GogInstallServiceDownloadIntegrityTests.RunActiveTransferProbeAsync(args);
                 case "--gog-archive-desktop-completion-probe":

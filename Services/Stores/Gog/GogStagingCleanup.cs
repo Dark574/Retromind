@@ -19,19 +19,38 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
 {
     internal static GogStagingCleanup RemoveDirectory(string path, GogInstallerPackage? package = null,
         Guid? evidenceId = null, GogStagingArchiveProof? archive = null, Guid? queueJobId = null,
-        GogQueuedStagingRelease? approved = null, FileStamp? evidenceStamp = null)
+        GogQueuedStagingRelease? approved = null, FileStamp? evidenceStamp = null,
+        Func<EntryIdentity, bool>? beginRemoval = null)
     {
         try
         {
             if (StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path))
                 return new(path, GogStagingCleanupStatus.Protected);
             if (ReadEntryIdentity(path) == null)
+            {
+                if (approved != null && (ReadEntryIdentity(System.IO.Path.GetDirectoryName(path)!) is not { IsDirectory: true } parent ||
+                    parent.MountId != approved.EvidenceStamp.Identity.MountId ||
+                    parent.DeviceMajor != approved.EvidenceStamp.Identity.DeviceMajor || parent.DeviceMinor != approved.EvidenceStamp.Identity.DeviceMinor))
+                    return new(path, GogStagingCleanupStatus.Protected, Protection: GogStagingProtection.DownloadFilesUnconfirmed);
                 return new(path, GogStagingCleanupStatus.Missing);
+            }
             var identity = StoreDirectoryDeletionHelper.CaptureDirectory(path);
             using var directory = new DirectoryHandle(path, identity.Entry);
+            var remounted = approved?.StagingFileSystem is { } binding && directory.ReadExtFileSystemBinding() == binding;
+            if (approved?.StagingFileSystem != null && !remounted)
+                return new(path, GogStagingCleanupStatus.Protected);
+            var resumed = approved?.RemovalDirectory != null;
+            if (resumed && !GogArchiveRecordedFileStamp.MatchesArchiveIdentity(approved!.RemovalDirectory!.Value, directory.Identity, remounted))
+                return new(path, GogStagingCleanupStatus.Protected);
+            using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(archive?.Volume);
+            archive = archive?.ConfirmReplacement(archiveUse != null);
             if (archive == null && directory.ReadEntry(GogInstallerPayload.ArchiveRetryName, out _) != null)
                 return new(path, GogStagingCleanupStatus.Retained);
-            if (GogStagingEvidence.Read(directory) is not { } stored ||
+            // Evidence is removed last. A durable removal checkpoint permits finishing an empty
+            // directory if the process stopped after unlinking that evidence.
+            if (resumed && directory.ReadEntry(GogStagingEvidence.Name, out _) == null)
+                return RemoveEmptyDirectory();
+            if (GogStagingEvidence.Read(directory, remounted ? approved!.StagingFileSystem : null) is not { } stored ||
                 evidenceId.HasValue && stored.Evidence.Id != evidenceId ||
                 evidenceStamp.HasValue && stored.Stamp != evidenceStamp ||
                 stored.Evidence.QueueJobId != queueJobId ||
@@ -50,20 +69,28 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 removalOrder.Add(payloadName);
             }
             remaining.Add(GogStagingEvidence.Name, stored.Stamp);
-            removalOrder.Add(GogStagingEvidence.Name);
             if (stored.Evidence.ArchiveReservation is { } reservation)
             {
-                if (archive == null || GogInstallerPayload.ReadArchiveRetryRevision(path) != archive.PayloadRevision)
+                if (archive == null || (!(resumed && directory.ReadEntry(GogInstallerPayload.ArchiveRetryName, out _) == null) &&
+                    GogInstallerPayload.ReadArchiveRetryRevision(path) != archive.PayloadRevision))
                     return new(path, GogStagingCleanupStatus.Protected);
                 remaining.Add(GogInstallerPayload.ArchiveRetryName, reservation);
                 removalOrder.Add(GogInstallerPayload.ArchiveRetryName);
+            }
+            removalOrder.Add(GogStagingEvidence.Name);
+            if (resumed)
+            {
+                foreach (var name in removalOrder.Where(name => name != GogStagingEvidence.Name &&
+                    directory.ReadEntry(name, out _) == null).ToArray())
+                {
+                    remaining.Remove(name);
+                    removalOrder.Remove(name);
+                }
             }
 
             var opened = new Dictionary<string, FileStream>(StringComparer.Ordinal);
             try
             {
-                using var archiveUse = GogArchiveManifestStore.HoldArchiveInstallerUse(archive?.Volume);
-                archive = archive?.ConfirmReplacement(archiveUse != null);
                 if (!Current())
                     return new(path, GogStagingCleanupStatus.Protected);
                 foreach (var (name, stamp) in remaining)
@@ -71,13 +98,17 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
                 // A failed sync can leave a newly renamed receipt readable. Confirm that exact proof before unlinking.
                 GogArchivePublication.FlushFile(opened[GogStagingEvidence.Name], System.IO.Path.Combine(path, GogStagingEvidence.Name), null);
                 directory.Flush();
+                if (!resumed && beginRemoval != null && !beginRemoval(directory.Identity))
+                    return new(path, GogStagingCleanupStatus.Incomplete, Protection: GogStagingProtection.Io);
                 foreach (var name in removalOrder)
                 {
                     if (!Current() || remaining.Any(part => directory.ObserveOpenedFile(opened[part.Key]) != part.Value))
                         return new(path, GogStagingCleanupStatus.Protected);
                     var stamp = remaining[name];
-                    if (directory.RemoveVerifiedFile(name, stamp) != VerifiedFileRemoval.Removed ||
-                        !directory.WasUnlinked(opened[name], stamp.Identity))
+                    var removed = directory.RemoveVerifiedFile(name, stamp);
+                    if (removed is VerifiedFileRemoval.AccessDenied or VerifiedFileRemoval.Busy or VerifiedFileRemoval.Failed)
+                        return new(path, GogStagingCleanupStatus.Incomplete, Protection: GogStagingProtection.Io);
+                    if (removed != VerifiedFileRemoval.Removed || !directory.WasUnlinked(opened[name], stamp.Identity))
                         return new(path, GogStagingCleanupStatus.Protected);
                     remaining.Remove(name);
                 }
@@ -90,15 +121,26 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
 
             if (!Current())
                 return new(path, GogStagingCleanupStatus.Protected);
-            var parentPath = StoreDirectoryDeletionHelper.CaptureDirectory(System.IO.Path.GetDirectoryName(identity.Path)!);
-            using var parent = new DirectoryHandle(parentPath.Path, parentPath.Entry);
-            parentPath.Verify();
-            if (parent.Identity.MountId != directory.Identity.MountId)
-                return new(path, GogStagingCleanupStatus.Protected);
-            parent.RemoveEmptyChildDirectory(System.IO.Path.GetFileName(identity.Path), identity.Entry);
-            if (ReadEntryIdentity(path) != null)
-                return new(path, GogStagingCleanupStatus.Protected);
-            return new(path, GogStagingCleanupStatus.Removed);
+            return RemoveEmptyDirectory();
+
+            GogStagingCleanup RemoveEmptyDirectory()
+            {
+                identity.Verify();
+                archive?.Verify();
+                if (directory.EnumerateNames().Any())
+                    return new(path, GogStagingCleanupStatus.Protected);
+                directory.Flush();
+                var parentPath = StoreDirectoryDeletionHelper.CaptureDirectory(System.IO.Path.GetDirectoryName(identity.Path)!);
+                using var parent = new DirectoryHandle(parentPath.Path, parentPath.Entry);
+                parentPath.Verify();
+                if (parent.Identity.MountId != directory.Identity.MountId)
+                    return new(path, GogStagingCleanupStatus.Protected);
+                parent.RemoveEmptyChildDirectory(System.IO.Path.GetFileName(identity.Path), identity.Entry);
+                parent.Flush();
+                if (ReadEntryIdentity(path) != null)
+                    return new(path, GogStagingCleanupStatus.Protected);
+                return new(path, GogStagingCleanupStatus.Removed);
+            }
 
             bool Current()
             {
@@ -109,7 +151,8 @@ internal sealed record GogStagingCleanup(string Path, GogStagingCleanupStatus St
             }
 
             bool MatchesApproval(GogStagingEvidence evidence, FileStamp stamp) => approved != null
-                ? approved.EvidenceStamp == stamp && approved.Revision == evidence.PackageRevision &&
+                ? new GogArchiveRecordedFileStamp(approved.EvidenceStamp, true).MatchesArchiveObservation(stamp, remounted) &&
+                    approved.Revision == evidence.PackageRevision &&
                     approved.PayloadRevision == evidence.PayloadRevision && evidence.Parts.Count != 0
                 : package != null && evidence.MatchesPackage(package) &&
                     evidence.Parts.Count == GogInstallerArchive.GetSafeFileNames(package).Length;

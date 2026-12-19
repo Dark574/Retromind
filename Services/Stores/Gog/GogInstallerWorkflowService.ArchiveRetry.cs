@@ -14,7 +14,7 @@ public sealed partial class GogInstallerWorkflowService
 {
     internal async Task<GogArchiveRetryStatus> RetryCompletedArchiveAsync(DownloadJob job, DownloadSettings settings,
         StoreDirectoryDeletionHelper.DirectoryIdentity? ownedInstallation, Func<bool> current, CancellationToken ct,
-        Func<Task<bool>>? stillOwned = null)
+        Func<Task<bool>>? stillOwned = null, Action<GogQueuedStagingRelease>? releaseStaging = null)
     {
         if (!job.CanRetryGogArchive || job.ArchiveTarget != GogArchiveTarget.Capture(settings) || !current())
             throw new GogArchiveVolumeException(DownloadReason.ArchiveTargetChanged);
@@ -43,13 +43,13 @@ public sealed partial class GogInstallerWorkflowService
             var destination = await _installService.ResolveArchiveDestinationAsync(settings, volume, source.Package,
                 job.StoreGameId!, ct, install.Path, allowProviderLookup: false).ConfigureAwait(false);
             await archive.PublishDownloadAsync(destination, source.Package, source.Files, null, CurrentArchiveSelection, ct,
-                confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint).ConfigureAwait(false);
+                confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
+                stagingReceiptReplacing: _installService.StagingReceiptReplacing).ConfigureAwait(false);
             source.Lease.Verify();
             install.Verify();
             if (proof == null)
                 throw new IOException("The GOG installer archive was not confirmed.");
-            // The queue owns this staging source and may have other consumers.
-            return GogArchiveRetryStatus.StagingProtected;
+            return StatusWithRetainedQueueStaging(source.Package);
         }
 
         string? staged;
@@ -120,7 +120,8 @@ public sealed partial class GogInstallerWorkflowService
             var destination = await _installService.ResolveArchiveDestinationAsync(settings, volume, package, job.StoreGameId!, ct,
                 install.Path).ConfigureAwait(false);
             await archive.PublishDownloadAsync(destination, package, downloaded, null, CurrentArchiveSelection, ct,
-                confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint).ConfigureAwait(false);
+                confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
+                stagingReceiptReplacing: _installService.StagingReceiptReplacing).ConfigureAwait(false);
         }
         if (proof == null)
             throw new IOException("The GOG installer archive was not confirmed.");
@@ -136,6 +137,15 @@ public sealed partial class GogInstallerWorkflowService
             try { install.Verify(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
             _installService.ArchivePublicationCheckpoint?.Invoke(GogArchivePublicationStep.ReleasingStaging, staged);
+            if (_installService.StagingArchiveConfirmed?.Invoke(staged, proof, settings) is { } queued)
+            {
+                if (queued)
+                {
+                    use.TransferToQueue();
+                    cleanup = StatusWithRetainedQueueStaging();
+                }
+                return;
+            }
             if (use.Release().Status is GogStagingCleanupStatus.Removed or GogStagingCleanupStatus.Missing)
                 cleanup = StatusWithRetainedQueueStaging();
         }).ConfigureAwait(false);
@@ -144,11 +154,26 @@ public sealed partial class GogInstallerWorkflowService
         bool CurrentArchiveSelection() => current() ? true : throw new GogArchiveVolumeException(DownloadReason.ArchiveTargetChanged);
 
         GogArchiveRetryStatus HasConfirmedArchiveOrFail() => proof != null
-            ? GogArchiveRetryStatus.StagingProtected
+            ? TryCaptureQueuedRelease(package) ? GogArchiveRetryStatus.Confirmed : GogArchiveRetryStatus.StagingProtected
             : throw GogStagingEvidence.Protected();
 
-        GogArchiveRetryStatus StatusWithRetainedQueueStaging()
+        bool TryCaptureQueuedRelease(GogInstallerPackage? exact)
         {
+            var binding = job.GogPlan?.Base.Staging;
+            if (releaseStaging != null && proof != null && exact != null &&
+                GogQueuedStagingRelease.Capture(exact, binding?.Owner ?? job.Id, binding?.Attempt ?? job.GogRecoveryAttempt,
+                    binding?.Evidence, proof.PayloadRevision, proof, settings) is { } release)
+            {
+                releaseStaging(release);
+                return true;
+            }
+            return false;
+        }
+
+        GogArchiveRetryStatus StatusWithRetainedQueueStaging(GogInstallerPackage? preparedPackage = null)
+        {
+            if (TryCaptureQueuedRelease(preparedPackage ?? package))
+                return GogArchiveRetryStatus.Confirmed;
             if (GogInstallerArchive.GetKnownStagingDirectory(job) is not { } queued)
                 return GogArchiveRetryStatus.StagingProtected;
             try

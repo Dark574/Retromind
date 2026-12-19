@@ -263,6 +263,28 @@ internal sealed partial class GogArchiveManifestStore
         internal IReadOnlyDictionary<string, FileStamp> Parts => parts;
         internal bool ContentConfirmed => confirmed;
 
+        internal GogStagingArchiveProof CapturePublicationProof(GogArchiveVolume volume, GogArchivePackageReceipt package,
+            string payload, CancellationToken ct)
+        {
+            // ReadSource has already checked the complete recorded observations. Only a managed
+            // durable publication with complete stamps (or a current content check) can release staging.
+            if (!IsManagedPublishedGeneration(package) || !ContentConfirmed &&
+                (package.SchemaVersion != GogArchivePackageReceipt.PublicationSchema ||
+                    package.Files.Any(part => !part.RecordedFileIdentity.HasMode)))
+                throw SourceChanged();
+            Verify();
+            using var metadata = archive.OpenDirectory(receiptDirectory) ?? throw SourceChanged();
+            using var input = metadata.OpenRegularFile(receiptName, FileMode.Open, FileAccess.Read, receipt.Identity, out _);
+            if (metadata.ObserveOpenedFile(input) != receipt)
+                throw SourceChanged();
+            GogArchivePublication.FlushFile(input, receiptName, null);
+            GogArchivePublication.FlushDirectories(Path.Combine(archive.Root, directory), source.Identity, ct, volume: volume);
+            metadata.Flush();
+            Verify();
+            return new(Path.Combine(archive.Root, directory), source.Identity, package.PackageRevision, payload,
+                parts, volume, Path.Combine(archive.Root, receiptDirectory, receiptName), receipt);
+        }
+
         internal async Task<string> ReadDigestAsync(string name, byte[] buffer, CancellationToken ct)
         {
             var expected = parts[name];

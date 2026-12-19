@@ -11,6 +11,39 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
+    internal GogQueuedStagingRelease? RecoverCompletedStagingRelease(DownloadSettings selection, DownloadJob job, CancellationToken ct)
+    {
+        var binding = job.GogPlan?.Base.Staging;
+        var stage = binding == null ? GogInstallerArchive.GetKnownStagingDirectory(job) :
+            GogInstallerArchive.GetQueuedStagingDirectory(job.StoreGameId!, job.Platform!, job.Revision, binding.Owner, binding.Attempt);
+        if (stage == null || !System.IO.Directory.Exists(stage))
+            return null;
+        try
+        {
+            var volume = GogArchiveVolume.Validate(selection);
+            var receipt = FindCompletedInstallationArchive(selection, volume, job, ct);
+            if (receipt == null || job.PayloadRevision == null)
+                return null;
+            var package = PackageFromPreparedReceipt(receipt);
+            if (GogInstallerArchive.GetRevision(package) != job.Revision)
+                return null;
+            var proof = CaptureCompletedStagingProof(selection, volume, receipt, job.PayloadRevision, ct);
+            return GogQueuedStagingRelease.Capture(package, binding?.Owner ?? job.Id, binding?.Attempt ?? job.GogRecoveryAttempt,
+                binding?.Evidence, job.PayloadRevision, proof, selection);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal GogStagingArchiveProof CaptureCompletedStagingProof(DownloadSettings selection, GogArchiveVolume volume,
+        GogArchivePackageReceipt receipt, string payload, CancellationToken ct)
+    {
+        using var lease = ReadSource(selection, receipt, ct);
+        return lease.CapturePublicationProof(volume, receipt, payload, ct);
+    }
+
     internal GogArchivePackageReceipt? FindCompletedInstallationArchive(DownloadSettings selection, GogArchiveVolume volume,
         DownloadJob job, CancellationToken ct, bool requirePresent = false)
     {

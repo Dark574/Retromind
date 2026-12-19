@@ -72,6 +72,8 @@ internal sealed partial class DesktopDownloadWorkflow(
         _running = true;
         var settings = workspace.Settings.Downloads;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
+        gogDownloads.StagingReceiptReplacing = manager.PrepareGogStagingReceipt;
+        gogDownloads.StagingArchiveConfirmed = manager.ConfirmPendingStagingArchive;
         manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
             archiveHandoff: async (selection, completed, installs, current, stagingReceiptReplacing) =>
             {
@@ -89,6 +91,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
         gog.ArchiveInstallationApplied += manager.StageArchiveInstallation;
+        gog.StageDirectStaging = manager.StageDirectGogStaging;
         gogDownloads.ArchivePublished += manager.RequestArchiveCleanup;
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
@@ -164,12 +167,15 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
         gog.ArchiveInstallationApplied -= manager.StageArchiveInstallation;
+        gog.StageDirectStaging = null;
         gogDownloads.ArchivePublished -= manager.RequestArchiveCleanup;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();
         _checkCancellation?.Cancel();
         await Task.WhenAll(stopJobs, stopGog, _checks);
+        gogDownloads.StagingReceiptReplacing = null;
+        gogDownloads.StagingArchiveConfirmed = null;
         _checkCancellation?.Dispose();
         _checkCancellation = null;
     }

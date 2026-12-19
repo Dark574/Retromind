@@ -102,7 +102,7 @@ internal sealed partial class DesktopGogWorkflow
         GogArchiveInstallAuthorization? queuedArchiveAuthorization = null,
         GogPreparedInstallPlan? installPlan = null, Func<bool>? markPreparedStarted = null,
         GogComponentCheckpoint? checkpointComponent = null,
-        Func<bool, bool, bool>? confirmInstallMode = null)
+        Func<bool, bool, bool>? confirmInstallMode = null, Func<GogQueuedStagingRelease, bool>? checkpointStaging = null)
     {
         var stopped = new GogInstallationResult(GogInstallationPhase.StoppedBeforeExecution);
         var owner = ownerOverride ?? CurrentWindow;
@@ -288,7 +288,7 @@ internal sealed partial class DesktopGogWorkflow
 
         var failurePhase = GogInstallationPhase.StoppedBeforeExecution;
         var confirmedResult = stopped;
-        Guid? operationToken = family == null ? null : Guid.NewGuid();
+        var operationToken = Guid.NewGuid();
         try
         {
             try
@@ -325,11 +325,12 @@ internal sealed partial class DesktopGogWorkflow
                     {
                         var recorded = family == null ? markPreparedStarted?.Invoke() ?? true :
                             checkpointComponent?.Invoke(storeGameId, GogInstallComponentState.Started,
-                                attempt: new(operationToken!.Value.ToString("N"))) == true;
+                                attempt: new(operationToken.ToString("N"))) == true;
                         if (!recorded)
                             throw new IOException(OperationSavePendingMessage());
                         failurePhase = GogInstallationPhase.MayBeIncomplete;
-                    }, preparedSource);
+                    }, preparedSource, checkpointStaging: (use, pending) => ReserveDirectStaging(use, item, storeGameId,
+                        installRequest.InstallPath, revision, operationToken.ToString("N"), downloadSettings, false, pending));
                 if (family != null)
                     preparedSource!.Dispose();
                 if (!workflowResult.Success)
@@ -508,9 +509,12 @@ internal sealed partial class DesktopGogWorkflow
                 }
 
                 NotifyPlayAvailabilityChanged();
+                var directTransferred = false;
                 Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
                     ? () =>
                     {
+                        if (directTransferred)
+                            return;
                         try { launchDirectory.Verify(); }
                         catch (IOException) { return; }
                         catch (UnauthorizedAccessException) { return; }
@@ -523,7 +527,18 @@ internal sealed partial class DesktopGogWorkflow
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
                     confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation,
                     archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue, preparedInstall: installPlan != null,
-                    installationToken: operationToken);
+                    installationToken: operationToken, beforeSave: applied =>
+                    {
+                        if (family != null && (applied.Receipt == null || checkpointComponent?.Invoke(storeGameId,
+                            GogInstallComponentState.AppliedPendingSave, applied.Receipt, workflowResult.QueuedStagingRelease) != true))
+                            return false;
+                        if (family == null && workflowResult.QueuedStagingRelease != null &&
+                            checkpointStaging?.Invoke(workflowResult.QueuedStagingRelease) == false)
+                            return false;
+                        return TransferDirectStaging(workflowResult.StagingUse, item,
+                            storeGameId, installedDirectory.Path, applied.Receipt, downloadSettings, false, workflowResult.ArchivePending,
+                            out directTransferred);
+                    });
                 var installation = StoreInstallationReceipt.Read(item);
                 if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation,
                     ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null,
@@ -533,8 +548,6 @@ internal sealed partial class DesktopGogWorkflow
                     AppendProcessLog(progressLogVm, OperationSavePendingMessage());
                     if (family != null)
                     {
-                        if (installation?.Receipt is { } baseReceipt)
-                            checkpointComponent?.Invoke(storeGameId, GogInstallComponentState.AppliedPendingSave, baseReceipt, null);
                         return new(GogInstallationPhase.PartiallyApplied, installation, workflowResult.ArchivePending);
                     }
                     return new(GogInstallationPhase.SavePending, installation, workflowResult.ArchivePending,
@@ -550,6 +563,9 @@ internal sealed partial class DesktopGogWorkflow
                     if (workflowResult.QueuedStagingRelease is { } queuedRelease)
                         AppendProcessLog(progressLogVm, FormatStagingCleanup(
                             new(queuedRelease.Path, GogStagingCleanupStatus.Deferred)));
+                    if (directTransferred)
+                        AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                            new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Deferred)));
                 }
                 else
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));

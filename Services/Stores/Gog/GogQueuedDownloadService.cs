@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Models;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog.Auth;
 
@@ -11,6 +12,16 @@ namespace Retromind.Services.Stores.Gog;
 public sealed partial class GogQueuedDownloadService(GogInstallService installer)
 {
     internal Task WithInstallerTransferAsync(Action action) => installer.WithInstallerTransferAsync(action);
+
+    internal Action<GogStagingReceiptWrite>? StagingReceiptReplacing
+    {
+        set => installer.StagingReceiptReplacing = value;
+    }
+
+    internal Func<string, GogStagingArchiveProof, DownloadSettings, bool?>? StagingArchiveConfirmed
+    {
+        set => installer.StagingArchiveConfirmed = value;
+    }
 
     internal event Action? ArchivePublished
     {
@@ -162,7 +173,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                     DeferArchive(ex);
                     deferredArchive = null;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not GogQueueCapacityException && ex is IOException or UnauthorizedAccessException)
                 {
                     archiveVolume = null;
                     registeredArchive = null;
@@ -206,6 +217,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
             if (archive != null)
             {
                 publishing = true;
+                CheckpointPublication(downloaded.LocalPayload?.Revision ?? revision, downloaded.StagingEvidenceId);
                 await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: !request.QueueManagesGogStaging,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
@@ -220,6 +232,10 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
             return WithPreparedPlan(Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
                 offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null, deferredArchive,
                 KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease }, CapturePlan(downloaded.LocalPayload?.Revision ?? revision));
+        }
+        catch (GogQueueCapacityException)
+        {
+            return await RetainedPayloadAsync(DownloadState.Failed, DownloadReason.GogPreparationCapacity).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && downloaded != null)
         {
@@ -298,6 +314,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
             }
             if (existing is { } verified)
             {
+                CheckpointPublication(verified.PayloadRevision);
                 if (registeredArchive != null)
                 {
                     publishing = true;
@@ -343,6 +360,18 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                 proof.PayloadRevision, proof, request.Settings);
             if (stagingRelease == null && Directory.Exists(staging))
                 stagingCleanup = new(staging, GogStagingCleanupStatus.Protected);
+            if (stagingRelease != null && request.CheckpointGogStaging?.Invoke(stagingRelease) == false)
+                throw new GogQueueCapacityException();
+        }
+
+        void CheckpointPublication(string payload, Guid? evidence = null)
+        {
+            if (request.CheckpointGogStaging == null)
+                return;
+            var pending = GogQueuedStagingRelease.Capture(package, request.Job.Id, attempt, evidence,
+                payload, settings: request.Settings, awaitingArchive: true);
+            if (pending != null && !request.CheckpointGogStaging(pending))
+                throw new GogQueueCapacityException();
         }
 
         Task<GogDownloadedInstallerPackage> PrepareDownloadAsync() => installer.DownloadInstallerPackageAsync(package,
@@ -415,9 +444,14 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                 using var source = store.OpenPreparedArchive(request.Settings, plan.Base, ct);
                 if (package.GroupId != source.Package.GroupId || package.BaseProductId != source.Package.BaseProductId)
                     return null;
-                return WithPreparedPlan(Ready(false, revision, payload, null), plan);
+                // A restart may rediscover the publication before the original queue result was
+                // saved. Recover the exact staging release from the already confirmed receipt.
+                if (archiveVolume != null && Directory.Exists(staging))
+                    PrepareRelease(GogArchiveManifestStore.CapturePreparedStagingProof(source, archiveVolume, payload, ct));
+                return WithPreparedPlan(Ready(false, revision, payload, null, stagingProtected: KeptStaging(stagingCleanup))
+                    with { GogStagingRelease = stagingRelease }, plan);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is not GogQueueCapacityException && ex is IOException or UnauthorizedAccessException)
             {
                 return null;
             }

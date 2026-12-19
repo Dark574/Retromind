@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -234,6 +235,383 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.Equal(GogStagingCleanupStatus.Removed, Assert.IsType<GogInstallerStagingUse>(result.StagingUse).Release().Status);
         Assert.True(File.Exists(Path.Combine(GogInstallerArchive.GetKnownStagingDirectory(ready)!, "setup.sh")));
         Assert.Equal(1, downloads);
+    }
+
+    [Theory]
+    [InlineData("Rogue Trader", "1.7.2.2442", 9, true, true)]
+    [InlineData("Odd Realm", "1.2.3", 1, true, false)]
+    [InlineData("Core Keeper", "1.3.1.3-35bc", 1, true, false)]
+    [InlineData("Two parts", "1", 2, true, true)]
+    [InlineData("Single installer", "1", 1, true, false)]
+    [InlineData("Four parts", "1", 4, true, true)]
+    [InlineData("Small installer A", "1", 1, false, false)]
+    [InlineData("Small installer B", "1", 1, false, false)]
+    public async Task DurableReleaseResumesAfterAnInterruptedRemoval(string title, string version, int count, bool reserved, bool windows)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (package, http) = CreateStagingPackage(title, version, count, windows);
+        using (http)
+        {
+            var installer = CreateService(http);
+            var settings = new DownloadSettings();
+            var owner = Guid.NewGuid();
+            var stage = GogInstallerArchive.GetStagingDirectory(package, owner);
+            var downloaded = await installer.DownloadInstallerPackageAsync(package, stage, null, null, null, default,
+                protectArchiveStaging: reserved, queueJobId: owner);
+            Assert.Equal(reserved, GogInstallerPayload.HasArchiveRetry(stage));
+            var archive = GogInstallerArchive.GetPackageDirectory(settings, package);
+            var payload = downloaded.LocalPayload?.Revision ?? GogInstallerArchive.GetRevision(package);
+            GogStagingArchiveProof? proof = null;
+            await installer.ArchivePackageAsync(package, archive, downloaded, default, archiveVolume: GogArchiveVolume.Validate(settings),
+                confirmedStaging: value => proof = value);
+            var release = Assert.IsType<GogQueuedStagingRelease>(GogQueuedStagingRelease.Capture(package, owner, 0,
+                downloaded.StagingEvidenceId, payload, Assert.IsType<GogStagingArchiveProof>(proof), settings));
+            var queuePath = root.GetPath("queue", "queue.json");
+            using (var queue = new DownloadQueueStore(queuePath))
+            {
+                _ = queue.Load();
+                queue.Save([], pendingGogStaging: [release]);
+                Assert.Equal(GogStagingCleanupStatus.Incomplete, release.Remove(settings, _ => false).Status);
+                Assert.All(downloaded.DownloadedFiles, path => Assert.True(File.Exists(path)));
+                // Stop immediately after the durable removal intent is written, then simulate
+                // the first successful unlink before the next process takes over.
+                Assert.Equal(GogStagingCleanupStatus.Incomplete, release.Remove(settings, directory =>
+                {
+                    queue.Save([], pendingGogStaging: [release with { RemovalDirectory = directory }]);
+                    return false;
+                }).Status);
+            }
+            File.Delete(downloaded.DownloadedFiles[0]);
+            using (var queue = new DownloadQueueStore(queuePath))
+            {
+                var resumed = Assert.Single(queue.Load().PendingGogStaging!);
+                Assert.NotNull(resumed.RemovalDirectory);
+                var foreign = Path.Combine(stage, "foreign.txt");
+                File.WriteAllText(foreign, "foreign");
+                Assert.Equal(GogStagingCleanupStatus.Protected, resumed.Remove(settings).Status);
+                Assert.Equal("foreign", File.ReadAllText(foreign));
+                Assert.All(downloaded.DownloadedFiles.Skip(1), path => Assert.True(File.Exists(path)));
+                File.Delete(foreign);
+                if (count != 9)
+                {
+                    Assert.Equal(GogStagingCleanupStatus.Removed, resumed.Remove(settings).Status);
+                    Assert.Equal(GogStagingCleanupStatus.Missing, resumed.Remove(settings).Status);
+                    queue.Save([]);
+                }
+            }
+            if (count == 9)
+            {
+                var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+                {
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                start.ArgumentList.Add(typeof(GogInstallServiceDownloadIntegrityTests).Assembly.Location);
+                start.ArgumentList.Add("--gog-queued-staging-resume-probe");
+                start.ArgumentList.Add(root.RootPath);
+                start.ArgumentList.Add(queuePath);
+                using var process = Process.Start(start)!;
+                try
+                {
+                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                    Assert.True(process.ExitCode == 0, await process.StandardError.ReadToEndAsync());
+                    Assert.Equal("Removed", (await process.StandardOutput.ReadToEndAsync()).Trim());
+                }
+                finally
+                {
+                    if (!process.HasExited) { process.Kill(); await process.WaitForExitAsync(); }
+                }
+            }
+            Assert.False(Directory.Exists(stage));
+            proof!.Verify();
+        }
+    }
+
+    internal static int RunQueuedStagingResumeProbe(string profile, string queuePath)
+    {
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", Path.Combine(profile, "Retromind.AppImage")));
+        using var queue = new DownloadQueueStore(queuePath);
+        var state = queue.Load();
+        var release = Assert.Single(state.PendingGogStaging!);
+        var result = release.Remove(new DownloadSettings());
+        Console.WriteLine(result.Status);
+        if (result.Status != GogStagingCleanupStatus.Removed)
+            return 1;
+        queue.Save(state.Jobs, state.IsPaused);
+        return 0;
+    }
+
+    [Fact]
+    public async Task PublicationWithoutQueueResultRecoversTheDurableReleaseWithoutReadingArchivePayload()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (raw, http) = CreateStagingPackage("Publication", "1", 9, true);
+        using (http)
+        {
+            var package = raw with { Language = "en", GroupId = "fixture-group" };
+            var installer = CreateService(http);
+            var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = root.CreateDirectory("Archive") });
+            var volume = GogArchiveVolume.Validate(settings);
+            var store = new GogArchiveManifestStore();
+            var destination = await store.ResolveDestinationAsync(settings, volume, new(package.GameId, package.InstallerName, null), null, default);
+            var owner = Guid.NewGuid();
+            var stage = GogInstallerArchive.GetStagingDirectory(package, owner);
+            var downloaded = await installer.DownloadInstallerPackageAsync(package, stage, null, null, null, default,
+                protectArchiveStaging: true, queueJobId: owner);
+            var revision = GogInstallerArchive.GetRevision(package);
+            var release = Assert.IsType<GogQueuedStagingRelease>(GogQueuedStagingRelease.Capture(package, owner, 0,
+                downloaded.StagingEvidenceId, revision, settings: settings, awaitingArchive: true));
+            Assert.Null(release.ConfirmArchive(settings));
+            Assert.Equal(GogStagingCleanupStatus.Protected, release.Remove(settings).Status);
+            var queuePath = root.GetPath("queue", "queue.json");
+            using (var queue = new DownloadQueueStore(queuePath))
+            {
+                _ = queue.Load();
+                queue.Save([], pendingGogStaging: [release]);
+            }
+            var published = await store.PublishDownloadAsync(destination, package, downloaded, null, null, default);
+            using var opens = new GogArchiveManifestTests.OpenMonitor(package.Files.Select(part => Path.Combine(published, part.FileName!)).ToArray());
+            using (var queue = new DownloadQueueStore(queuePath))
+            {
+                var pending = Assert.Single(queue.Load().PendingGogStaging!);
+                var confirmed = Assert.IsType<GogQueuedStagingRelease>(pending.ConfirmArchive(settings));
+                Assert.Null(confirmed.AwaitingArchive);
+                Assert.NotNull(confirmed.Archive);
+                queue.Save([], pendingGogStaging: [confirmed]);
+                Assert.Equal(GogStagingCleanupStatus.Removed, confirmed.Remove(settings).Status);
+                var archiveOpens = opens.CountOpens().Values.Sum();
+                Console.WriteLine($"E8.3 nine-part release: awaiting={System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pending).Length} B; " +
+                    $"confirmed={System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(confirmed).Length} B; " +
+                    $"archive opens={archiveOpens}");
+                Assert.Equal(0, archiveOpens);
+                queue.Save([]);
+            }
+            Assert.False(Directory.Exists(stage));
+        }
+    }
+
+    [Fact]
+    public async Task PendingStagingCapacityPreservesEveryPreviouslySavedRelease()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (package, http) = CreateStagingPackage("Capacity", "1", 1, false);
+        using (http)
+        {
+            var installer = CreateService(http);
+            var owner = Guid.NewGuid();
+            var downloaded = await installer.DownloadInstallerPackageAsync(package, GogInstallerArchive.GetStagingDirectory(package, owner),
+                null, null, null, default, queueJobId: owner);
+            var release = Assert.IsType<GogQueuedStagingRelease>(GogQueuedStagingRelease.Capture(package, owner, 0,
+                downloaded.StagingEvidenceId, downloaded.LocalPayload?.Revision ?? GogInstallerArchive.GetRevision(package)));
+            var queuePath = root.GetPath("queue", "queue.json");
+            using var queue = new DownloadQueueStore(queuePath);
+            _ = queue.Load();
+            var releases = Enumerable.Range(0, DownloadQueueStore.Capacity).Select(attempt => release with { Attempt = attempt }).ToArray();
+            queue.Save([], pendingGogStaging: releases);
+            var bytes = File.ReadAllBytes(queuePath);
+            Assert.Throws<GogQueueCapacityException>(() => queue.Save([], pendingGogStaging:
+                [.. releases, release with { Attempt = DownloadQueueStore.Capacity }]));
+            Assert.Equal(bytes, File.ReadAllBytes(queuePath));
+            Console.WriteLine($"E8.3 {releases.Length} persisted release tickets: {bytes.Length} B");
+        }
+    }
+
+    [Fact]
+    public async Task DirectReleaseWaitsForPublishedLibraryAfterQueueRestart()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (package, http) = CreateStagingPackage("Direct game", "1", 1, false);
+        using (http)
+        {
+            var installer = CreateService(http);
+            var install = root.CreateDirectory("Library", "game");
+            var owner = new MediaItem { Id = "owner", CustomFields = new() { [CustomFieldKeyHelper.StoreGameId] = package.GameId } };
+            GogInstallDirectorySafety.WriteMarker(install, owner);
+            var revision = GogInstallerArchive.GetRevision(package);
+            var stage = Path.Combine(install, ".retromind-gog-installers", package.GameId, "linux", revision);
+            var use = GogInstallerStagingUse.Begin(stage);
+            var downloaded = await installer.DownloadInstallerPackageAsync(package, stage, null, null, null, default);
+            use.Capture(downloaded, package, null);
+            var receipt = new StoreInstallationReceipt(Guid.NewGuid().ToString("N"), revision, StoreInstallationReceipt.Hash(install));
+            var settings = new DownloadSettings();
+            var release = Assert.IsType<GogQueuedStagingRelease>(use.CaptureRelease(owner, package.GameId, install, receipt, settings, false));
+            var queuePath = root.GetPath("queue", "queue.json");
+            using (var queue = new DownloadQueueStore(queuePath))
+            {
+                _ = queue.Load();
+                queue.Save([], pendingGogStaging: [release]);
+            }
+            use.TransferToQueue();
+            Assert.Equal(GogStagingCleanupStatus.Protected, release.Remove(settings).Status);
+            var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
+            var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                manager.Start(settings, (_, _) => throw new InvalidOperationException("No transfer expected."),
+                    gogStagingTransfer: async action =>
+                    {
+                        await installer.WithInstallerTransferAsync(action);
+                        removed.TrySetResult();
+                    });
+                Assert.True(File.Exists(downloaded.EntryFilePath));
+                manager.SetPublishedInstallations([new(owner.Id, DownloadStore.Gog, package.GameId, revision, "linux", Receipt: receipt)]);
+                await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(Directory.Exists(stage));
+            }
+            finally { await manager.StopAsync(); manager.Release(); }
+            using var persisted = new DownloadQueueStore(queuePath);
+            Assert.Null(persisted.Load().PendingGogStaging);
+        }
+    }
+
+    [Fact]
+    public async Task ArchiveRetryConfirmsAnExistingDirectReleaseBeforeRemovingItsStaging()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (raw, http) = CreateStagingPackage("Direct retry", "1", 1, false);
+        using (http)
+        {
+            var package = raw with { Language = "en", GroupId = "fixture-group" };
+            var installer = CreateService(http);
+            var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = root.CreateDirectory("Archive") });
+            var target = root.CreateDirectory("Library", "game");
+            var item = new MediaItem { Id = "owner", CustomFields = new() { [CustomFieldKeyHelper.StoreGameId] = package.GameId } };
+            GogInstallDirectorySafety.WriteMarker(target, item);
+            var revision = GogInstallerArchive.GetRevision(package);
+            var stagedPath = Path.Combine(target, ".retromind-gog-installers", package.GameId, "linux", revision);
+            var use = GogInstallerStagingUse.Begin(stagedPath);
+            var staged = await installer.DownloadInstallerPackageAsync(package, stagedPath, null, null, null, default,
+                protectArchiveStaging: true);
+            use.Capture(staged, package, null);
+            var receipt = new StoreInstallationReceipt(Guid.NewGuid().ToString("N"), revision, StoreInstallationReceipt.Hash(target));
+            var pending = Assert.IsType<GogQueuedStagingRelease>(use.CaptureRelease(item, package.GameId, target, receipt, settings,
+                isDlc: false, awaitingArchive: true));
+            var queuePath = root.GetPath("queue", "queue.json");
+            var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
+            var removal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                manager.Start(settings, (_, _) => throw new InvalidOperationException("No transfer expected."), gogStagingTransfer: async action =>
+                {
+                    await installer.WithInstallerTransferAsync(action);
+                    removal.TrySetResult();
+                });
+                Assert.True(manager.StageDirectGogStaging(pending));
+                use.TransferToQueue();
+                var store = new GogArchiveManifestStore();
+                var volume = GogArchiveVolume.Validate(settings);
+                var destination = await store.ResolveDestinationAsync(settings, volume, new(package.GameId, package.InstallerName, null), null, default);
+                GogStagingArchiveProof? captured = null;
+                await store.PublishDownloadAsync(destination, package, staged, null, null, default, confirmed: proof => captured = proof);
+                var archive = Assert.IsType<GogStagingArchiveProof>(captured);
+                Assert.False(manager.ConfirmPendingStagingArchive(stagedPath, archive with { PayloadRevision = new string('A', 64) }, settings));
+                Assert.True(manager.ConfirmPendingStagingArchive(stagedPath, archive, settings));
+                var saved = System.Text.Json.JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllBytes(queuePath))!;
+                var confirmed = Assert.Single(saved.PendingGogStaging!);
+                Assert.Null(confirmed.AwaitingArchive);
+                Assert.NotNull(confirmed.Archive);
+                Assert.True(File.Exists(staged.EntryFilePath));
+                manager.SetPublishedInstallations([new(item.Id, DownloadStore.Gog, package.GameId, revision, "linux", Receipt: receipt)]);
+                await removal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(Directory.Exists(stagedPath));
+                archive.Verify();
+            }
+            finally { await manager.StopAsync(); manager.Release(); }
+        }
+    }
+
+    [Fact]
+    public async Task PrivateMount_StagingReleaseRebindsOnlyTheConfirmedFilesystems()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var (raw, http) = CreateStagingPackage("Remount fixture", "1", 2, true);
+        using (http)
+        {
+            var package = raw with { Language = "en", GroupId = "fixture-group" };
+            var installer = CreateService(http);
+            var disk = root.CreateDirectory("disk");
+            var portal = root.CreateDirectory("archive");
+            var wrongDisk = root.CreateDirectory("wrong-disk");
+            var queueRoot = GogInstallerArchive.QueueRoot;
+            Directory.CreateDirectory(queueRoot);
+            GogArchiveManifestTests.MountCommand("mount", "--bind", disk, portal);
+            GogArchiveManifestTests.MountCommand("mount", "--bind", queueRoot, queueRoot);
+            var mounted = true;
+            var stageMounted = true;
+            try
+            {
+                var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = portal });
+                var volume = GogArchiveVolume.Validate(settings);
+                var store = new GogArchiveManifestStore();
+                var destination = await store.ResolveDestinationAsync(settings, volume, new(package.GameId, package.InstallerName, null), null, default);
+                var owner = Guid.NewGuid();
+                var path = GogInstallerArchive.GetStagingDirectory(package, owner);
+                var staged = await installer.DownloadInstallerPackageAsync(package, path, null, null, null, default,
+                    protectArchiveStaging: true, queueJobId: owner);
+                var revision = GogInstallerArchive.GetRevision(package);
+                GogStagingArchiveProof? proof = null;
+                await store.PublishDownloadAsync(destination, package, staged, null, null, default, confirmed: confirmed => proof = confirmed);
+                var release = Assert.IsType<GogQueuedStagingRelease>(GogQueuedStagingRelease.Capture(package, owner, 0,
+                    staged.StagingEvidenceId, revision, proof, settings));
+                Assert.NotNull(release.StagingFileSystem);
+                Assert.NotNull(release.Archive!.FileSystem);
+                GogArchiveManifestTests.MountCommand("umount", portal);
+                mounted = false;
+                Assert.Equal(GogStagingProtection.ArchiveUnavailable, release.Remove(settings).Protection);
+                GogArchiveManifestTests.MountCommand("mount", "--bind", wrongDisk, portal);
+                mounted = true;
+                Assert.Equal(GogStagingProtection.ArchiveUnavailable, release.Remove(settings).Protection);
+                Assert.All(staged.DownloadedFiles, file => Assert.True(File.Exists(file)));
+                GogArchiveManifestTests.MountCommand("umount", portal);
+                mounted = false;
+                GogArchiveManifestTests.MountCommand("umount", queueRoot);
+                stageMounted = false;
+                var spare = root.CreateDirectory("spare");
+                var spare2 = root.CreateDirectory("spare-2");
+                GogArchiveManifestTests.MountCommand("mount", "--bind", spare, spare);
+                GogArchiveManifestTests.MountCommand("mount", "--bind", spare2, spare2);
+                try
+                {
+                    GogArchiveManifestTests.MountCommand("mount", "--bind", disk, portal);
+                    mounted = true;
+                    GogArchiveManifestTests.MountCommand("mount", "--bind", queueRoot, queueRoot);
+                    stageMounted = true;
+                }
+                finally
+                {
+                    GogArchiveManifestTests.MountCommand("umount", spare2);
+                    GogArchiveManifestTests.MountCommand("umount", spare);
+                }
+                Assert.NotEqual(release.EvidenceStamp.Identity.MountId, LinuxFileSystemHelper.ReadEntryIdentity(path)!.Value.MountId);
+                Assert.NotEqual(release.Archive.Directory.MountId, LinuxFileSystemHelper.ReadEntryIdentity(portal)!.Value.MountId);
+                Assert.Equal(GogStagingCleanupStatus.Removed, release.Remove(settings).Status);
+                Assert.False(Directory.Exists(path));
+                Assert.All(proof!.Files.Keys, file => Assert.True(File.Exists(Path.Combine(proof.Path, file))));
+            }
+            finally
+            {
+                if (stageMounted) GogArchiveManifestTests.MountCommand("umount", queueRoot);
+                if (mounted) GogArchiveManifestTests.MountCommand("umount", portal);
+            }
+        }
+    }
+
+    private static (GogInstallerPackage Package, HttpClient Http) CreateStagingPackage(string title, string version, int count, bool windows)
+    {
+        var names = Enumerable.Range(0, count).Select(index => index == 0 ? (windows ? "setup.exe" : "setup.sh") : $"setup-{index}.bin").ToArray();
+        var bytes = names.ToDictionary(name => name, name => Encoding.UTF8.GetBytes(title + version + name));
+        var package = new GogInstallerPackage("123", windows ? GogInstallPlatform.Windows : GogInstallPlatform.Linux, title, version,
+            names.Select(name => new GogInstallerDownloadFile("https://cdn.gog.test/" + name, name, bytes[name].Length)
+            {
+                Checksum = new GogDownloadChecksum(bytes[name].Length, Convert.ToHexString(System.Security.Cryptography.MD5.HashData(bytes[name])))
+            }).ToArray());
+        return (package, new HttpClient(new StubHandler(request => BytesResponse(bytes[Path.GetFileName(request.RequestUri!.AbsolutePath)]))));
     }
 
     private static HttpClient QueueOwnershipFixture(Action? downloaded = null)

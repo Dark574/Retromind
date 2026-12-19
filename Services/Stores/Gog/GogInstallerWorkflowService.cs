@@ -120,7 +120,8 @@ public sealed partial class GogInstallerWorkflowService
         Action<string> appendLog,
         CancellationToken cancellationToken = default,
         Action? installationStarted = null,
-        GogPreparedInstallSource? preparedSource = null)
+        GogPreparedInstallSource? preparedSource = null,
+        Func<GogInstallerStagingUse, bool, bool>? checkpointStaging = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(appendLog);
@@ -425,6 +426,8 @@ public sealed partial class GogInstallerWorkflowService
         stagingUse?.Capture(downloadedPackage, package, confirmedArchive);
         try
         {
+            if (stagingUse != null && checkpointStaging?.Invoke(stagingUse, archivePending) == false)
+                throw new GogQueueCapacityException();
             VerifyPreparedSource();
             installationStarted?.Invoke();
         }
@@ -444,9 +447,10 @@ public sealed partial class GogInstallerWorkflowService
                 install,
                 cancellationToken, preparedSource == null ? null : VerifyPreparedSource, nativeSource)
             .ConfigureAwait(false);
-        var queuedRelease = executionResult.Success && !archivePending && queuedEvidenceId != Guid.Empty &&
+        var queuedRelease = executionResult.Success && queuedEvidenceId != Guid.Empty &&
             request.QueuedJob is { } job && request.PreparedPayloadRevision is { } payload
-            ? GogQueuedStagingRelease.Capture(package, job, request.QueuedRecoveryAttempt, queuedEvidenceId, payload, confirmedArchive, settings)
+            ? GogQueuedStagingRelease.Capture(package, job, request.QueuedRecoveryAttempt, queuedEvidenceId, payload,
+                archivePending ? null : confirmedArchive, settings, awaitingArchive: archivePending)
             : null;
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
             ArchiveCompletion = executionResult.Success && !archivePending ? archiveCompletion : null,
@@ -564,7 +568,13 @@ public sealed partial class GogInstallerWorkflowService
             GogStagingArchiveProof? confirmed = null;
             await _installService.ArchivePackageAsync(package, destination, staged, ct, archiveVolume: volume,
                 registeredArchive: registered, confirmedStaging: proof => confirmed = proof).ConfigureAwait(false);
-            var cleanup = DeleteStagingDirectoryBestEffort(directory, package, archive: confirmed);
+            var queued = confirmed == null ? null : _installService.StagingArchiveConfirmed?.Invoke(directory, confirmed, settings);
+            var cleanup = queued switch
+            {
+                true => new GogStagingCleanup(directory, GogStagingCleanupStatus.Deferred),
+                false => new GogStagingCleanup(directory, GogStagingCleanupStatus.Protected, Protection: GogStagingProtection.ArchiveUnconfirmed),
+                null => DeleteStagingDirectoryBestEffort(directory, package, archive: confirmed)
+            };
             onCleanup?.Invoke(cleanup);
             count++;
         }

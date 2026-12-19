@@ -288,7 +288,7 @@ internal sealed partial class DesktopGogWorkflow
 
                 var dlcAuthorization = preparedDlcs?.Authorize(installerPackage, baseGameId, downloadSettings, archiveAuthorization)
                     ?? archiveAuthorization;
-                var operationToken = component == null ? null : Guid.NewGuid().ToString("N");
+                var operationToken = Guid.NewGuid().ToString("N");
                 var previousBinding = installed == null ? null : CaptureDlcBinding(installed);
                 var workflowResult = await _gogInstallerWorkflowService.RunAsync(
                     new GogInstallerWorkflowRequest(
@@ -317,7 +317,8 @@ internal sealed partial class DesktopGogWorkflow
                         if (checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.Started,
                                 attempt: new(operationToken!, CaptureGogTarget(target), previousBinding)) != true)
                             throw new IOException(OperationSavePendingMessage());
-                    }, preparedSource);
+                    }, preparedSource, checkpointStaging: (use, pending) => ReserveDirectStaging(use, item, baseGameId,
+                        installPath, GogInstallerArchive.GetRevision(installerPackage), operationToken, downloadSettings, true, pending));
                 if (!workflowResult.Success && workflowResult.FailureStage != GogInstallerWorkflowFailureStage.Cancelled && component != null)
                     checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.Failed, problem:
                         workflowResult.FailureStage == GogInstallerWorkflowFailureStage.Storage ? GogInstallProblem.Storage :
@@ -370,16 +371,21 @@ internal sealed partial class DesktopGogWorkflow
                     updatedCount++;
                 else
                     installedCount++;
+                var directTransferred = false;
                 Action? release = workflowResult is { ArchivePending: false, StagingUse: { } staged }
-                    ? () => AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()))
+                    ? () => { if (!directTransferred) AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release())); }
                     : null;
-                if (component != null || workflowResult.ArchiveCompletion != null)
-                    applied.InstallationReceipt = operationToken ?? Guid.NewGuid().ToString("N");
-                if (component != null && applied.InstalledProviderSignature == null)
-                    applied.InstalledLocalRevision = component.Revision;
+                if (component != null || workflowResult.ArchiveCompletion != null || workflowResult.StagingUse != null)
+                    applied.InstallationReceipt = operationToken;
+                if ((component != null || workflowResult.StagingUse != null) && applied.InstalledProviderSignature == null)
+                    applied.InstalledLocalRevision = component?.Revision ?? GogInstallerArchive.GetRevision(installerPackage);
                 var completion = StoreInstallationReceipt.ReadDlc(item, applied);
                 if (component != null && (completion?.Receipt == null ||
-                    checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.AppliedPendingSave, completion.Receipt, null) != true))
+                    checkpointComponent?.Invoke(entry.ProductId, GogInstallComponentState.AppliedPendingSave, completion.Receipt,
+                        workflowResult.QueuedStagingRelease) != true))
+                    return BuildSavePendingResult();
+                if (!TransferDirectStaging(workflowResult.StagingUse, item, baseGameId,
+                    target.Path, completion?.Receipt, downloadSettings, true, workflowResult.ArchivePending, out directTransferred))
                     return BuildSavePendingResult();
                 if (workflowResult.ArchiveCompletion is { } archiveCompletion && completion?.CanMatchUpdateRevision == true)
                 {
@@ -398,6 +404,9 @@ internal sealed partial class DesktopGogWorkflow
                 if (workflowResult.ArchivePending)
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(
                         new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
+                else if (directTransferred)
+                    AppendProcessLog(progressLogVm, FormatStagingCleanup(
+                        new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Deferred)));
 
                 AppendProcessLog(
                     progressLogVm,

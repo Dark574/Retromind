@@ -21,7 +21,7 @@ internal sealed record GogStagingEvidence(int Version, Guid Id, EntryIdentity Di
     internal static GogStagingEvidence Begin(DirectoryHandle directory, string revision, Guid? queueJobId = null) =>
         new(1, Guid.NewGuid(), directory.Identity, revision, null, new(StringComparer.Ordinal), QueueJobId: queueJobId);
 
-    internal static (GogStagingEvidence Evidence, FileStamp Stamp)? Read(DirectoryHandle directory)
+    internal static (GogStagingEvidence Evidence, FileStamp Stamp)? Read(DirectoryHandle directory, string? confirmedFileSystem = null)
     {
         if (directory.ObserveFile(Name) is not { Size: > 0 and <= 262144 } stamp)
             return null;
@@ -29,6 +29,25 @@ internal sealed record GogStagingEvidence(int Version, Guid Id, EntryIdentity Di
         try
         {
             var value = JsonSerializer.Deserialize<GogStagingEvidence>(stream);
+            if (value is { Parts: not null } && value.Directory != directory.Identity && confirmedFileSystem != null &&
+                directory.ReadExtFileSystemBinding() == confirmedFileSystem &&
+                value.Parts.Values.All(part => part.Identity.MountId == value.Directory.MountId) &&
+                (value.Transfers == null || value.Transfers.Values.All(part => part.Identity.MountId == value.Directory.MountId)) &&
+                GogArchiveRecordedFileStamp.MatchesArchiveIdentity(value.Directory, directory.Identity, allowMountChange: true))
+            {
+                // A release pins this exact filesystem and directory. Rebind only the mount
+                // number; all device, inode, timestamp, size and mode checks remain exact.
+                FileStamp Rebind(FileStamp part) => part.Identity.MountId == value.Directory.MountId
+                    ? part with { Identity = part.Identity with { MountId = directory.Identity.MountId } } : part;
+                value = value with
+                {
+                    Directory = directory.Identity,
+                    Parts = value.Parts.ToDictionary(part => part.Key, part => Rebind(part.Value), StringComparer.Ordinal),
+                    PayloadReceipt = value.PayloadReceipt is { } receipt ? Rebind(receipt) : null,
+                    ArchiveReservation = value.ArchiveReservation is { } marker ? Rebind(marker) : null,
+                    Transfers = value.Transfers?.ToDictionary(part => part.Key, part => Rebind(part.Value), StringComparer.Ordinal)
+                };
+            }
             return value is { Version: 1, Parts: not null } && value.Id != Guid.Empty &&
                 value.Directory == directory.Identity && IsRevision(value.PackageRevision) &&
                 (value.PayloadRevision == null || IsRevision(value.PayloadRevision)) &&

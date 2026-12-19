@@ -37,10 +37,10 @@ internal sealed partial class DesktopGogWorkflow
             }
 
             var libraryVersion = Workspace.GetLibraryVersion?.Invoke();
-            await manager.RetryCompletedGogArchiveAsync(job, (settings, current) => Task.Run(() =>
+            await manager.RetryCompletedGogArchiveAsync(job, (settings, current, release) => Task.Run(() =>
                 _gogInstallerWorkflowService.RetryCompletedArchiveAsync(job, settings, installation, current, CancellationToken.None,
                     () => UiThreadHelper.InvokeAsync(() => item != null && Workspace.FindParentNode(item) != null &&
-                        Workspace.GetLibraryVersion?.Invoke() == libraryVersion && StoreInstallationReceipt.Read(item) == applied))));
+                        Workspace.GetLibraryVersion?.Invoke() == libraryVersion && StoreInstallationReceipt.Read(item) == applied), release)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or
             InvalidOperationException or OperationCanceledException)
@@ -58,6 +58,7 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal event Action<GogArchiveLibraryCompletion>? ArchiveInstallationApplied;
+    internal Func<GogQueuedStagingRelease, bool>? StageDirectStaging { get; set; }
 
     internal async Task<DownloadOutcome> RunQueuedDownloadAsync(GogQueuedDownloadService service, MediaItem item,
         DownloadExecution execution, CancellationToken ct)
@@ -166,7 +167,8 @@ internal sealed partial class DesktopGogWorkflow
                 queuedPayload: queuedPayload, queuedSettings: execution.Settings,
                 queuedArchiveAuthorization: job.ArchiveInstallAuthorization, installPlan: plan,
                 markPreparedStarted: plan == null ? null : execution.MarkPreparedGogStarted,
-                checkpointComponent: execution.CheckpointGogComponent, confirmInstallMode: execution.ConfirmGogInstallMode);
+                checkpointComponent: execution.CheckpointGogComponent, confirmInstallMode: execution.ConfirmGogInstallMode,
+                checkpointStaging: execution.CheckpointGogStaging);
             return result.Phase switch
             {
                 GogInstallationPhase.StoppedBeforeExecution when !job.RepairRequested =>
@@ -232,7 +234,7 @@ internal sealed partial class DesktopGogWorkflow
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
         GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null,
         GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false, bool preparedInstall = false,
-        Guid? installationToken = null)
+        Guid? installationToken = null, Func<InstalledGameVersion, bool>? beforeSave = null)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
         if (providerVerified || confirmsRepair || preparedInstall)
@@ -242,13 +244,40 @@ internal sealed partial class DesktopGogWorkflow
                 ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation,
                 ArchiveGeneration: fromQueue ? archiveCompletion?.Generation : null), release,
                 onApplied: !fromQueue && archiveCompletion != null ? installed => StageArchiveInstallation(archiveCompletion, installed, isDlc: false) : null,
-                installationToken: installationToken);
+                installationToken: installationToken, beforeSave: beforeSave);
 
         StampInstallation(item);
         var proof = StoreInstallationReceipt.Read(item);
         if (proof != null && release != null)
             Workspace.StorePersistence.TrackBase(item, proof, Workspace.GetLibraryVersion?.Invoke() ?? 0, release);
+        if (proof != null && beforeSave?.Invoke(proof) == false)
+            return false;
         return await Workspace.SaveStoreMetadata();
+    }
+
+    private bool TransferDirectStaging(GogInstallerStagingUse? use, MediaItem item, string baseProduct, string installRoot,
+        StoreInstallationReceipt? installation, DownloadSettings settings, bool isDlc, bool awaitingArchive, out bool transferred)
+    {
+        transferred = false;
+        if (StageDirectStaging == null || use == null || installation == null ||
+            use.CaptureRelease(item, baseProduct, installRoot, installation, settings, isDlc, awaitingArchive) is not { } release)
+            return true;
+        if (!StageDirectStaging(release))
+            return false;
+        use.TransferToQueue();
+        transferred = true;
+        return true;
+    }
+
+    private bool ReserveDirectStaging(GogInstallerStagingUse use, MediaItem item, string baseProduct, string installRoot,
+        string revision, string token, DownloadSettings settings, bool isDlc, bool awaitingArchive)
+    {
+        if (StageDirectStaging == null)
+            return true;
+        var storedPath = GogInstallPathHelper.ToStoredPath(installRoot, Workspace.Settings.PreferPortableLaunchPaths);
+        var receipt = new StoreInstallationReceipt(token, revision, StoreInstallationReceipt.Hash(storedPath));
+        var pending = use.CaptureRelease(item, baseProduct, installRoot, receipt, settings, isDlc, awaitingArchive);
+        return pending == null || StageDirectStaging(pending);
     }
 
     private void StageArchiveInstallation(GogArchiveInstallCompletion archive, InstalledGameVersion? installed, bool isDlc)

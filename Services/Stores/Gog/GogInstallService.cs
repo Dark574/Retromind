@@ -732,7 +732,7 @@ public sealed partial class GogInstallService
                     ArchivePublicationCheckpoint, confirm).ConfigureAwait(false)
                 : await new GogArchiveManifestStore(checks: ArchiveChecks).PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
                     publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm,
-                    checkpoint: ArchivePublicationCheckpoint)
+                    checkpoint: ArchivePublicationCheckpoint, stagingReceiptReplacing: StagingReceiptReplacing)
                     .ConfigureAwait(false);
             if (releaseQueueStaging && downloaded.StagingDirectory ==
                 GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt) && archive != null)
@@ -773,6 +773,8 @@ public sealed partial class GogInstallService
     }
 
     internal event Action? ArchivePublished;
+    internal Action<GogStagingReceiptWrite>? StagingReceiptReplacing { get; set; }
+    internal Func<string, GogStagingArchiveProof, DownloadSettings, bool?>? StagingArchiveConfirmed { get; set; }
 
     internal async Task WithInstallerTransferAsync(Action action)
     {

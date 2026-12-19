@@ -128,7 +128,8 @@ internal sealed record DownloadExecution(
     Func<GogPreparedInstallPlan, bool>? BeginPreparedGogInstallation = null, Func<bool>? MarkPreparedGogStarted = null,
     Func<GogPreparedInstallPlan, bool>? CheckpointGogPlan = null,
     GogComponentCheckpoint? CheckpointGogComponent = null,
-    Func<bool, bool, bool>? ConfirmGogInstallMode = null);
+    Func<bool, bool, bool>? ConfirmGogInstallMode = null,
+    Func<GogQueuedStagingRelease, bool>? CheckpointGogStaging = null);
 
 internal delegate bool GogComponentCheckpoint(string product, GogInstallComponentState state,
     StoreInstallationReceipt? receipt = null, GogQueuedStagingRelease? release = null,

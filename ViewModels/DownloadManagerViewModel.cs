@@ -486,7 +486,9 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 if (Job.Reason == DownloadReason.None)
                     return JoinNotices(Job.GogArchiveRetry switch
                     {
-                        GogArchiveRetryStatus.Confirmed => T("Downloads.Gog.ArchiveConfirmedAfterRetry", "Archive package confirmed."),
+                        GogArchiveRetryStatus.Confirmed => JoinNotices(T("Downloads.Gog.ArchiveConfirmedAfterRetry", "Archive package confirmed."), protectedStaging),
+                        GogArchiveRetryStatus.StagingProtected when protectedStaging != null => JoinNotices(
+                            T("Downloads.Gog.ArchiveConfirmedAfterRetry", "Archive package confirmed."), protectedStaging),
                         GogArchiveRetryStatus.StagingProtected => T("Downloads.Gog.ArchiveConfirmedStagingProtected",
                             "Archive package confirmed. The installer files in staging remain protected."),
                         _ when Job.GogArchivePendingAfterInstall && _archivePresent == true => T("Downloads.Gog.ArchivePresentPendingConfirmation",

@@ -101,7 +101,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Opening a selected GOG archive installer waits for the removal preview to release the archive, avoiding a misleading busy error.
 - Completed GOG updates no longer prevent deleting unrelated or unused archived installers. The archive now explains which operation still needs an installer and how to proceed.
 
-- Completed GOG updates release eligible temporary installer downloads and keep the affected local archive status current. The Download Manager explains why protected downloads were kept, and the archive shows when removing an imported installer requires separate consent.
+- Completed GOG downloads and installations release eligible temporary installers after their last use, including after an interruption or restart, and keep the affected local archive status current. The Download Manager explains why protected downloads were kept, and the archive shows when removing an imported installer requires separate consent.
 - GOG archive downloads record a verified replacement from the installer picker as well as from the update search. The archive overview shows archived variants and keeps the original GOG check date when it recognizes the completed update.
 - Install a selected GOG offline installer directly from the archive, including older versions and add-ons for an existing game.
 

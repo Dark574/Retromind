@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Retromind.Helpers;
+using Retromind.Models;
+using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -55,6 +58,62 @@ internal sealed class GogInstallerStagingUse
 
             Latest.Remove(_path);
             return GogInstallerWorkflowService.DeleteStagingDirectoryBestEffort(_path, _package, _evidenceId, _archive, _evidenceStamp);
+        }
+    }
+
+    internal GogQueuedStagingRelease? CaptureRelease(MediaItem item, string baseProduct, string installRoot,
+        StoreInstallationReceipt installation, DownloadSettings settings, bool isDlc, bool awaitingArchive = false)
+    {
+        if (_package == null || _evidenceId == Guid.Empty || !Guid.TryParseExact(installation.Token, "N", out var operation))
+            return null;
+        try
+        {
+            var root = StoreDirectoryDeletionHelper.CaptureDirectory(installRoot);
+            using var install = new LinuxFileSystemHelper.DirectoryHandle(root.Path, root.Entry);
+            var direct = new GogDirectStagingSource(item.Id, baseProduct,
+                StoreInstallPathHelper.ToStoredPath(root.Path, preferPortablePath: true), root.Entry,
+                Path.GetFileName(_path), installation, isDlc, FileSystem: install.ReadExtFileSystemBinding());
+            using var directory = new LinuxFileSystemHelper.DirectoryHandle(_path,
+                StoreDirectoryDeletionHelper.CaptureDirectory(_path).Entry);
+            if (GogStagingEvidence.ReadComplete(directory, _package, null, null) is not { } current ||
+                current.Evidence.Id != _evidenceId || _evidenceStamp != null && current.Stamp != _evidenceStamp ||
+                _archive != null && (_archive.PackageRevision != current.Evidence.PackageRevision ||
+                    _archive.PayloadRevision != current.Evidence.PayloadRevision))
+                return null;
+            var archive = _archive == null || awaitingArchive ? null : GogQueuedStagingArchive.Capture(_archive, settings);
+            if (_archive != null && archive == null && !awaitingArchive)
+                return null;
+            var release = new GogQueuedStagingRelease(operation, _package.GameId,
+                GogInstallerArchive.GetPlatformName(_package.Platform), current.Evidence.PackageRevision,
+                current.Evidence.PayloadRevision!, 0, current.Evidence.Id, current.Stamp, archive, Direct: direct,
+                StagingFileSystem: directory.ReadExtFileSystemBinding(),
+                AwaitingArchive: awaitingArchive ? GogArchiveTarget.Capture(settings) : null);
+            return release.IsValid && FileSystemPathIdentity.Equals(release.Path, _path) &&
+                GogInstallDirectorySafety.HasOwnershipMarker(root.Path, item) ? release : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // Called after the queue has durably accepted the exact release. A newer workflow
+    // taking the same directory invalidates the old in-memory handoff.
+    internal void TransferToQueue()
+    {
+        lock (Gate)
+            if (Latest.TryGetValue(_path, out var current) && current.TryGetTarget(out var use) && ReferenceEquals(use, this))
+                Latest.Remove(_path);
+    }
+
+    internal static GogStagingCleanup ReleasePending(string path, Func<GogStagingCleanup> release)
+    {
+        lock (Gate)
+        {
+            if (Latest.TryGetValue(path, out var current) && current.TryGetTarget(out _))
+                return new(path, GogStagingCleanupStatus.Deferred);
+            Latest.Remove(path);
+            return release();
         }
     }
 }

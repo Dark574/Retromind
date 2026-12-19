@@ -111,7 +111,8 @@ public sealed partial class DownloadManagerService
                     return ArchiveUse.Completion;
                 if (_pendingGogStaging.Any(r => r.Archive is { } a && Matches(a.Target) &&
                     (a.RelativeReceipt == null ? SameRevision(r.GameId, r.Revision) :
-                        a.RelativeReceipt.EndsWith(GogArchivePackageReceipt.Prefix + key.Package + ".json", StringComparison.Ordinal))))
+                        a.RelativeReceipt.EndsWith(GogArchivePackageReceipt.Prefix + key.Package + ".json", StringComparison.Ordinal)) ||
+                    r.AwaitingArchive is { } target && Matches(target) && SameRevision(r.GameId, r.Revision)))
                     return ArchiveUse.Staging;
             }
 

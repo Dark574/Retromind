@@ -1658,6 +1658,17 @@ using their own current handles, package receipts and approval documents.
   product, revision and generation before saving the library. The saved library's installation token
   confirms the exact installation, with a separate token for each DLC. The library directory is synced
   before publication is reported and when recovery loads a saved snapshot.
+  The same queue persists GOG staging releases before archive publication and at installation
+  checkpoints. A release identifies the exact staging evidence, its owner and attempt, and the
+  intended or confirmed archive source. Direct installation sources also bind the owned install
+  directory and the published library receipt. Family components retain their own releases during
+  preparation and library persistence. The scheduler checks all prepared-source users and verifies
+  the confirmed archive and remaining staging entries under the existing transfer and archive leases.
+  Before the first unlink it persists the exact directory identity in the release. The evidence file
+  is removed last, allowing an interrupted removal to finish against the same directory and file
+  observations. Protected or incomplete releases stay durable after visible history is removed.
+  A confirmed filesystem binding permits reobserving the same objects after a remount. Archive-only
+  retry and receipt metadata updates participate in the same persisted release protocol.
   The existing scheduler transfers these completions under the archive lease and syncs the receipt
   directory before clearing the pending records. The package receipt retains the completion across
   restart and the existing file-step journal tracks actual removals. The scheduler retries a busy

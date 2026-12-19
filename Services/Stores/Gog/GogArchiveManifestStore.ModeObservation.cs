@@ -48,7 +48,7 @@ internal sealed partial class GogArchiveManifestStore
     private async Task ObservePredecessorModesAsync(Archive archive, DownloadSettings settings,
         GogArchiveManifestSnapshot registered, LinuxFileSystemHelper.DirectoryHandle folder, string gamePath, string publishedName,
         IReadOnlyList<GogArchivePackageReceipt> priorReceipts, GogArchiveDownload? order, string? installedRevision,
-        Action verifyPublication, CancellationToken ct)
+        Action verifyPublication, CancellationToken ct, Action<GogStagingReceiptWrite>? stagingReceiptReplacing = null)
     {
         GogArchivePackageReceipt? previous = null;
         var metadataRenamed = false;
@@ -169,7 +169,14 @@ internal sealed partial class GogArchiveManifestStore
             if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, predecessor.Assignment.RelativePath, updated.FileName))
                 return GogArchiveModeObservationIssue.Unavailable;
             GogArchivePublication.RequirePersistentFileSystem(folder);
-            Write(archive, updated.FileName, expectedReceipt.Identity, bytes, () => metadataRenamed = true, RequireCurrent, folder);
+            Write(archive, updated.FileName, expectedReceipt.Identity, bytes, () => metadataRenamed = true, RequireCurrent, folder,
+                stagingReceiptReplacing == null ? null : prepared =>
+                {
+                    if (folder.ObserveFile(updated.FileName) != expectedReceipt)
+                        throw new GogArchiveOfferChanged();
+                    stagingReceiptReplacing(new(GogArchiveTarget.Capture(settings), FromDirectory(gamePath, updated.FileName),
+                        folder, expectedReceipt, prepared, bytes));
+                });
             if (checks != null && VerifiedContent(updated, source.Identity, updated.Files.Select((part, index) =>
                     (part.RelativePath, Stamp: observations[index]))
                 .ToDictionary(file => file.RelativePath, file => file.Stamp, StringComparer.Ordinal),

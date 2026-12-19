@@ -169,6 +169,15 @@ internal sealed partial class GogArchiveManifestStore
         return new(package, new(folder, GogInstallService.SelectPrimaryInstallerFile(files, package.Platform), files), lease, receipt);
     }
 
+    internal static GogStagingArchiveProof CapturePreparedStagingProof(GogPreparedInstallSource source,
+        GogArchiveVolume volume, string payload, CancellationToken ct)
+    {
+        if (source.Lease is not ArchiveInstallerLease lease || source.Receipt is not { } receipt ||
+            !MatchesPreparedPayload(receipt, payload))
+            throw new GogInstallerPayloadUnavailableException();
+        return lease.CapturePublicationProof(volume, receipt, payload, ct);
+    }
+
     private static bool MatchesPreparedReceipt(GogArchivePackageReceipt receipt, GogPreparedInstallComponent component) =>
         receipt.Pending == null && !receipt.HasRemoval && receipt.Assignment.ProductId == component.Product &&
         (component.Parent == null || receipt.Assignment.BaseProductId == component.Parent) &&
