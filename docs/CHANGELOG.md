@@ -96,6 +96,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Completed GOG archive transfers can finish after automatic cleanup approval changes or is disabled. Superseded installers remain protected until a valid removal authorization exists.
 - Automatic GOG archive cleanup preserves the entire remaining installer set if any part fails verification, and safely resumes or returns protected files after an interruption.
 - Opening a selected GOG archive installer waits for the removal preview to release the archive, avoiding a misleading busy error.
 - Completed GOG updates no longer prevent deleting unrelated or unused archived installers. The archive now explains which operation still needs an installer and how to proceed.

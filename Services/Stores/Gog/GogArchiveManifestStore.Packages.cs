@@ -644,7 +644,8 @@ internal sealed partial class GogArchiveManifestStore
                     (receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation),
                 _ => receipt.InstallCleanup?.Operation == publication.Operation
             }) &&
-            !publication.Originals.IsDefaultOrEmpty &&
+            (!publication.Originals.IsDefaultOrEmpty || publication is
+                { Completion: GogOriginalCompletion.PreparedInstallation, CleanupAuthorityRetired: true, Originals.IsEmpty: true }) &&
             publication.Originals.All(link => link?.Installer != null && link.Revision != Guid.Empty && link.FileCount > 0 &&
                 IsRelativeDirectory(link.Installer.Directory) && IsReceiptPart(link.Installer.FileName) &&
                 ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&

@@ -601,10 +601,18 @@ public sealed partial class DownloadManagerService
     internal bool CanRunArchiveCleanup(DownloadSettings requested)
     {
         lock (_gate)
+            return _settings.ConfirmedGogCleanupConsent != null && CanRunArchiveHandoff(requested);
+    }
+
+    private bool CanRunArchiveHandoff(DownloadSettings requested)
+    {
+        lock (_gate)
             return _loaded && !_stopping && !_persistenceFailed && !_queuePaused &&
-                _settings.ConfirmedGogCleanupConsent is { } consent && consent == requested.ConfirmedGogCleanupConsent &&
+                _settings.ConfirmedGogCleanupConsent == requested.ConfirmedGogCleanupConsent &&
                 _settings.ConfirmedGogImportedCleanupConsent == requested.ConfirmedGogImportedCleanupConsent &&
                 _settings.GogCleanupExplicitConfirmation == requested.GogCleanupExplicitConfirmation &&
+                _settings.GogCleanupFileSystem == requested.GogCleanupFileSystem &&
+                GogArchiveTarget.Capture(requested).IsConfirmed &&
                 GogArchiveTarget.Capture(_settings) == GogArchiveTarget.Capture(requested);
     }
 
@@ -1056,15 +1064,18 @@ public sealed partial class DownloadManagerService
                     if (_stopping || _persistenceFailed)
                         return;
                     settings = _settings;
-                    if (_archiveCleanupRequested && !_queuePaused && settings.ConfirmedGogCleanupConsent != null)
+                    var archiveTarget = GogArchiveTarget.Capture(settings);
+                    if (_archiveCleanupRequested && !_queuePaused && archiveTarget.IsConfirmed &&
+                        (settings.ConfirmedGogCleanupConsent != null ||
+                         _pendingArchiveJobs.Any(job => job.ArchiveTarget == archiveTarget) ||
+                         _pendingArchiveInstalls.Any(proof => proof.Published && proof.Archive.Target == archiveTarget)))
                     {
                         var now = _time.GetUtcNow();
                         if (_archiveRetryAt <= now)
                         {
                             probeVolume = _probeArchiveVolume;
-                            var target = GogArchiveTarget.Capture(settings);
-                            completed = _pendingArchiveJobs.Where(job => job.ArchiveTarget == target).ToArray();
-                            installs = _pendingArchiveInstalls.Where(proof => proof.Published && proof.Archive.Target == target).ToArray();
+                            completed = _pendingArchiveJobs.Where(job => job.ArchiveTarget == archiveTarget).ToArray();
+                            installs = _pendingArchiveInstalls.Where(proof => proof.Published && proof.Archive.Target == archiveTarget).ToArray();
                             if (_gogStagingTransfer != null)
                                 gogStaging = _pendingGogStaging.FirstOrDefault(release => IsGogStagingReady(release, ref wait) &&
                                     (completed.Any(job => job.Id == release.JobId) ||
@@ -1230,7 +1241,7 @@ public sealed partial class DownloadManagerService
                 ? write => PrepareGogStagingReceipt(settings, write) : null;
         var run = probeVolume && !IsArchivePresent(settings)
             ? new GogArchiveCompletionRun(GogArchiveCleanupRun.VolumeUnavailable, [], [])
-            : await _archiveHandoff!(settings, completed, installations, () => CanRunArchiveCleanup(settings),
+            : await _archiveHandoff!(settings, completed, installations, () => CanRunArchiveHandoff(settings),
                 stagingReceiptReplacing).ConfigureAwait(false);
         lock (_gate)
         {
@@ -1240,13 +1251,19 @@ public sealed partial class DownloadManagerService
                 // operation for an otherwise generation-less installation proof.
                 var acknowledged = run.Jobs.Where(job => !job.HasArchiveInstallCompletion ||
                     job.InstalledArchiveGeneration != null || !_jobs.Any(other => !IsHistory(other.State) &&
-                        (other.CombinedInstallation == job.Id || other.ArchiveDownload?.CleanupInstallation == job.Id)));
+                        (other.CombinedInstallation == job.Id || other.ArchiveDownload?.CleanupInstallation == job.Id))).ToArray();
                 var remaining = _pendingArchiveJobs.Except(acknowledged).ToArray();
                 var pendingInstalls = _pendingArchiveInstalls.Except(run.Installations).ToArray();
-                if (Persist(_jobs, _queuePaused, remaining, pendingInstalls))
+                var next = _jobs.Select(job => job.GogArchivePendingAfterInstall &&
+                    acknowledged.Contains(ArchiveCompletionJob(job))
+                    ? job with { GogArchivePendingAfterInstall = false, GogArchiveRetry = GogArchiveRetryStatus.Confirmed }
+                    : job).ToList();
+                if ((acknowledged.Length != 0 || run.Installations.Count != 0) &&
+                    Persist(next, _queuePaused, remaining, pendingInstalls))
                 {
                     _pendingArchiveJobs = remaining;
                     _pendingArchiveInstalls = pendingInstalls;
+                    SetJobs(next);
                     PublishChanged();
                 }
             }
@@ -1266,7 +1283,7 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
-            if (!CanRunArchiveCleanup(settings) || write.Target != GogArchiveTarget.Capture(_settings))
+            if (!CanRunArchiveHandoff(settings) || write.Target != GogArchiveTarget.Capture(_settings))
                 throw new IOException("The GOG archive completion is no longer current.");
 
             var pending = _pendingGogStaging.ToArray();
@@ -1305,7 +1322,7 @@ public sealed partial class DownloadManagerService
         try
         {
             var volume = GogArchiveVolume.Validate(settings);
-            return volume.HasCleanupConsent(settings);
+            return volume.ArchiveId != null && (settings.ConfirmedGogCleanupConsent == null || volume.HasCleanupConsent(settings));
         }
         catch (GogArchiveVolumeException) { return false; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }

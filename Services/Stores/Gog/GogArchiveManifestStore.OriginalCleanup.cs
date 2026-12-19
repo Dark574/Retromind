@@ -52,7 +52,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var publication = batch;
                 if (publication.Completion == GogOriginalCompletion.ReviewedRemoval ||
-                    (publication.PreparedConsent ?? receipt.CleanupConsent) != consent) continue;
+                    !publication.AuthorizesCleanup(receipt, consent)) continue;
                 if (publication.Completion is not (GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation) &&
                     receipt.InstallCleanup is { Completed: false }) continue;
                 if (publication.Completion == GogOriginalCompletion.ReappliedDlc && receipt.InstallCleanup?.Completed != true) continue;
@@ -462,7 +462,7 @@ internal sealed partial class GogArchiveManifestStore
         progress.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed);
 
     private static GogArchivePackageReceipt? RecordPreparedOriginals(Archive archive, GogArchiveOverview overview,
-        GogArchivePackageReceipt[] receipts, GogArchivePackageReceipt receipt, DownloadJob job, Guid consent, out bool resolved)
+        GogArchivePackageReceipt[] receipts, GogArchivePackageReceipt receipt, DownloadJob job, Guid consent, out bool resolved, bool retireAuthority = false)
     {
         resolved = false;
         var prepared = job.PreparedOriginals!;
@@ -474,10 +474,19 @@ internal sealed partial class GogArchiveManifestStore
             prepared.Scope.For(receipt.Assignment.ProductId, new(receipt.Platform, language, group)) is not { } applicable ||
             !IsCurrentReceiptAssignment(archive, overview.Manifest, receipt) ||
             receipt.OriginalPublications().Any(p => p.Operation == prepared.Scope.Operation) ||
-            receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId) ||
+            !retireAuthority && receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId) ||
                 r.GenerationId != receipt.GenerationId && r.Origin == GogArchiveReceiptOrigin.Downloaded &&
                 r.Assignment.ProductId == receipt.Assignment.ProductId && r.Platform == receipt.Platform &&
                 r.Language == language && r.GroupId == group && ByteEvidence(r).SequenceEqual(ByteEvidence(receipt)))) return null;
+        if (retireAuthority)
+        {
+            // No new original links are authorized. Remember the completed operation so
+            // a restart cannot execute its captured claims under a resurrected consent.
+            resolved = true;
+            var retired = new GogOriginalPublication(applicable.Operation, GogOriginalCompletion.PreparedInstallation, [],
+                QueueCompleted: true, PreparedConsent: consent, CleanupAuthorityRetired: true);
+            return receipt with { PreparedPublications = receipt.PreparedPublications.IsDefault ? [retired] : receipt.PreparedPublications.Add(retired) };
+        }
         var recorded = receipt.OriginalPublications().SelectMany(p => p.Originals).Select(l => l.Revision).ToHashSet();
         var candidates = ApprovedOriginalLinks(archive, receipt, receipts, applicable, requireReadableDecisions: true);
         if (candidates.IsDefault) return null;
@@ -617,7 +626,7 @@ internal sealed partial class GogArchiveManifestStore
                         progress?.Workspace == null &&
                         setsByKey.GetValueOrDefault(key)?.ApprovalStatus == GogOriginalApprovalStatus.ReconfirmationRequired)
                     reason = OriginalApprovalBlock(decisions.GetValueOrDefault(key), setsByKey.GetValueOrDefault(key));
-                else if (!manual && (publication.PreparedConsent ?? receipt.CleanupConsent) != preview.Consent) reason = "Cleanup.Reason.NoCurrentConsent";
+                else if (!manual && !publication.AuthorizesCleanup(receipt, preview.Consent)) reason = "Cleanup.Reason.NoCurrentConsent";
                 else if (receipt.Cleanup?.HasRemoval == true || superseded.Contains(receipt.GenerationId))
                     reason = "Cleanup.Block.Replacement";
                 else if (manual && progress?.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending)
@@ -639,7 +648,7 @@ internal sealed partial class GogArchiveManifestStore
                 // a different journal must stay protected even when the approval is still present.
                 Guid? retry = !manual && state != "Cleaned" && active.ContainsKey(link.Revision) &&
                     (progress?.Workspace != null || setsByKey.GetValueOrDefault(key)?.ApprovalStatus != GogOriginalApprovalStatus.ReconfirmationRequired) &&
-                    (publication.PreparedConsent ?? receipt.CleanupConsent) == preview.Consent &&
+                    publication.AuthorizesCleanup(receipt, preview.Consent) &&
                     !superseded.Contains(receipt.GenerationId) && receipt.Cleanup?.HasRemoval != true &&
                     (publication.Completion is GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation ||
                         receipt.InstallCleanup?.Completed != false) &&

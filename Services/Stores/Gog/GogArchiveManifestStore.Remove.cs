@@ -46,19 +46,22 @@ internal sealed partial class GogArchiveManifestStore
         IReadOnlyList<GogArchiveCleanupApproval>? approvals, GogArchiveManualCleanupRow? reviewed, CancellationToken ct,
         CompletionHandoff? handoff = null)
     {
-        if (!current() || reviewed == null && selection.ConfirmedGogCleanupConsent == null)
+        if (!current() || reviewed == null && handoff == null && selection.ConfirmedGogCleanupConsent == null)
             return GogArchiveCleanupRun.Protected;
 
         try
         {
             using var archive = Open(selection);
             var consent = selection.CleanupConsentFor(archive.Id).GetValueOrDefault();
-            if (reviewed == null && consent == Guid.Empty)
+            if (reviewed == null && handoff == null && consent == Guid.Empty)
                 return GogArchiveCleanupRun.Protected;
+            var completionOnly = reviewed == null && (consent == Guid.Empty || handoff?.TransferOnly == true);
+            if (completionOnly && completedJobs.Count == 0 && handoff?.PendingInstalls.Count is not > 0)
+                return GogArchiveCleanupRun.Finished;
             var fileSystem = archive.Directory.ReadExtFileSystemBinding();
             var canRebind = selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem == fileSystem;
             if (selection.GogCleanupFileSystem != null && !canRebind ||
-                reviewed == null && !GogArchiveVolume.MatchesCleanupMedium(selection, archive.Directory, fileSystem))
+                reviewed == null && consent != Guid.Empty && !GogArchiveVolume.MatchesCleanupMedium(selection, archive.Directory, fileSystem))
                 return GogArchiveCleanupRun.VolumeUnavailable;
             using var lease = archive.TryExistingLease(exclusive: true, out var exists);
             if (lease == null)
@@ -82,9 +85,29 @@ internal sealed partial class GogArchiveManifestStore
             try
             {
                 if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
-                    ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent,
-                        SaveReceipt, RequireCurrent, path => changedFolders.Add(path));
-                if (handoff?.TransferOnly != true)
+                {
+                    try
+                    {
+                        ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent,
+                            receipt =>
+                            {
+                                scope = [receipt.Assignment.RelativePath];
+                                SaveReceipt(receipt);
+                            }, RequireCurrent, path => changedFolders.Add(path));
+                        // The lease covers the whole batch. Revalidate the complete overview
+                        // before acknowledging any handoff to the queue or using its authority.
+                        RequireCurrent();
+                        if (!MatchesOverview(archive, overview, ct)) throw new CleanupStateException();
+                    }
+                    catch
+                    {
+                        handoff?.Jobs.Clear();
+                        handoff?.Installations.Clear();
+                        throw;
+                    }
+                    finally { scope = null; }
+                }
+                if (!completionOnly)
                     RecordInterruptedCleanup(archive, selection, receipts, canRebind, SaveReceipt, path => TrackDirectory(path), ct);
             }
             catch
@@ -92,7 +115,7 @@ internal sealed partial class GogArchiveManifestStore
                 RecordChecks();
                 throw;
             }
-            if (handoff?.TransferOnly == true)
+            if (completionOnly)
             {
                 RecordChecks();
                 return GogArchiveCleanupRun.Finished;

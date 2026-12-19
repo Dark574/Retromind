@@ -63,7 +63,11 @@ internal sealed partial class GogArchiveManifestStore
                     step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
                         ? receipt.Files[step.Index].FileIdentity : null),
                     receipt.SourceIdentity, intermediate => save(updated = updated with { Cleanup = intermediate }),
-                    recorded.OriginalRevision is { } revision && !DecisionStillApproved(revision));
+                    recorded.OriginalRevision is { } revision && !DecisionStillApproved(revision) ||
+                    recorded.JobId != recorded.Consent && receipts.Any(replacement => replacement.GenerationId == recorded.Replacement &&
+                        (replacement.CleanupAuthorityRetired && replacement.CleanupConsent == recorded.Consent ||
+                         replacement.OriginalPublications().Any(publication => publication.Operation == recorded.JobId &&
+                             publication.CleanupAuthorityRetired))));
                 if (inspected != recorded)
                     updated = updated with { Cleanup = inspected };
             }
@@ -89,7 +93,8 @@ internal sealed partial class GogArchiveManifestStore
                         {
                             originals[index] = link with { Progress = intermediate };
                             save(updated = updated.WithOriginalPublication(publication with { Originals = originals.ToImmutable() }));
-                        }, link.Reviewed == null && !DecisionStillApproved(link.Revision));
+                        }, link.Reviewed == null && (!DecisionStillApproved(link.Revision) ||
+                            !publication.AuthorizesCleanup(receipt, progress.Consent)));
                     if (inspected != progress)
                         originals[index] = link with { Progress = inspected };
                 }

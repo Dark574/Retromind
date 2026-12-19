@@ -50,7 +50,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         granted = default;
         if (decisions == null || selection.ConfirmedGogImportedCleanupConsent is not { } consent ||
-            replacement.ImportedCleanupConsent != consent || replacement.OriginalPublication?.OriginalsOnly == true ||
+            replacement.CleanupAuthorityRetired || replacement.ImportedCleanupConsent != consent || replacement.OriginalPublication?.OriginalsOnly == true ||
             previous.Cleanup is { } progress && progress.ImportedConsent != consent ||
             !IsReviewableAdoptedReceipt(previous) || !HasNewerVersion(replacement, previous) ||
             replacement.InstallCleanup is not { Completed: true } &&

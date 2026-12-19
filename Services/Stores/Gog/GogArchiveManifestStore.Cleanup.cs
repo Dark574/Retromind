@@ -67,7 +67,7 @@ internal sealed partial class GogArchiveManifestStore
                     break;
                 }
                 previous = candidates[0].receipt;
-                currentConsent &= previous.CleanupConsent == consent && previous.OriginalPublication?.OriginalsOnly != true;
+                currentConsent &= previous.EffectiveCleanupConsent == consent && previous.OriginalPublication?.OriginalsOnly != true;
                 awaitingInstallation |= previous.InstallCleanup is { Completed: false };
             }
 

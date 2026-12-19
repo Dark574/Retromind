@@ -37,7 +37,12 @@ internal enum GogOriginalCompletion { DirectInstallation, QueuedInstallation, Ar
 internal sealed record GogOriginalPublication(Guid Operation, GogOriginalCompletion Completion,
     ImmutableArray<GogOriginalReplacement> Originals, bool QueueCompleted = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PreparedConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalsOnly = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalsOnly = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CleanupAuthorityRetired = false)
+{
+    internal bool AuthorizesCleanup(GogArchivePackageReceipt receipt, Guid? consent) =>
+        !CleanupAuthorityRetired && consent != null && (PreparedConsent ?? receipt.EffectiveCleanupConsent) == consent;
+}
 
 // A manual installation owns its own approval snapshot, independent of the earlier download.
 internal sealed record GogPreparedOriginalInstall(Guid Consent, string? Generation, DateTimeOffset? VerifiedUtc, GogOriginalScope Scope,

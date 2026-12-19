@@ -534,6 +534,8 @@ public sealed partial class GogArchiveCleanupTests
             return await RunCompletedUpdateRemovalAsync(root, selection, oldId, newId);
         if (args is [_, _, "automatic-handoff"])
             return await RunAutomaticHandoffAsync(root, selection);
+        if (args is [_, _, "neutral-handoff-exit", var boundaryExit])
+            return await RunNeutralHandoffExitAsync(root, selection, boundaryExit);
         if (args is [_, _, "automatic-exit", var point])
             return await RunAutomaticExitAsync(root, selection, point);
         if (args is [_, _, "manual-removal", var generation, var boundary])

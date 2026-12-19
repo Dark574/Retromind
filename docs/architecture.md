@@ -1662,7 +1662,11 @@ using their own current handles, package receipts and approval documents.
   directory before clearing the pending records. The package receipt retains the completion across
   restart and the existing file-step journal tracks actual removals. The scheduler retries a busy
   lease a bounded number of times. While the confirmed archive is absent it checks the volume identity
-  before scheduling another transfer. Queue pause and the current cleanup consent still govern execution.
+  before scheduling another transfer. Queue pause governs transfer scheduling. A valid completion
+  can be transferred even if automatic cleanup is disabled or its consent has changed. A neutral
+  acknowledgement retains the historical operation and consent in the receipt but retires its
+  cleanup authority. The ordinary cleanup path continues to require current consent; prepared
+  original scopes are retired independently of the receipt’s predecessor permission.
   The optional imported-installer consent is captured separately when the update is queued or a direct
   installation is prepared. A new provider-verified package can record it with its ordinary cleanup
   authority. Only the completed, directly linked, newer replacement of its own product and variant
