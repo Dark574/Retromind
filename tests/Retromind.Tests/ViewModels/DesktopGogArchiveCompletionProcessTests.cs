@@ -103,8 +103,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         foreach (var receipt in overview.Receipts)
         {
             Assert.All(receipt.Files, file => Assert.True(File.Exists(root.GetPath("Offline", receipt.SourceDirectory, file.RelativePath))));
-            Assert.Equal(expected.Contains(receipt.Assignment.ProductId), receipt.OriginalPublications().Any(publication =>
-                publication.Originals.Any(link => link.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed) == true)));
+            Assert.Equal(expected.Contains(receipt.Assignment.ProductId),
+                HasCompletedOriginalRemoval(overview, receipt, originals[receipt.Assignment.ProductId]));
         }
         using (var queue = new DownloadQueueStore(QueuePath(root)))
         {
@@ -172,9 +172,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var overview = last = await store.LoadOverviewAsync(selection);
             if (overview.Issues.Count == 0 && removed.All(id => !File.Exists(originals[id]) &&
                 overview.Receipts.Any(receipt => receipt.Assignment.ProductId == id &&
-                    receipt.OriginalPublications().Any(publication => publication.Originals.Any(link =>
-                        link.Progress is { Workspace: null } progress && progress.Steps.Length == link.FileCount &&
-                        progress.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed))))))
+                    HasCompletedOriginalRemoval(overview, receipt, originals[id]))))
                 break;
             await Task.Delay(20);
         }
@@ -190,6 +188,21 @@ public sealed partial class DesktopGogQueuedInstallationTests
         }));
         foreach (var (id, path) in originals)
             Assert.Equal(!removed.Contains(id), File.Exists(path));
+    }
+
+    private static bool HasCompletedOriginalRemoval(GogArchiveOverview overview, GogArchivePackageReceipt receipt, string original)
+    {
+        if (receipt.OriginalPublications().Any(publication => publication.Originals.Any(link =>
+            link.Progress is { Workspace: null } progress && progress.Steps.Length == link.FileCount &&
+            progress.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed)))) return true;
+        if (overview.Manifest.Root is not { } root) return false;
+        var path = Path.Combine(root, GogArchiveManifestStore.OriginalsFile);
+        if (!File.Exists(path)) return false;
+        var doc = JsonSerializer.Deserialize<GogOriginalDocument>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        return doc?.Entries.Any(decision => decision.Kind == GogOriginalDecisionKind.Consumed &&
+            decision.Key.ProductId == receipt.Assignment.ProductId &&
+            Path.Combine(root, decision.Key.Installer.Directory, decision.Key.Installer.FileName) == original &&
+            decision.CompletedFiles.Contains(decision.Key.Installer.FileName)) == true;
     }
 
     internal static async Task<int> RunDesktopArchiveCompletionProbeAsync(string[] args)

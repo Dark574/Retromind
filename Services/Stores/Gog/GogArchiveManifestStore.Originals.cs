@@ -65,8 +65,10 @@ internal sealed partial class GogArchiveManifestStore
     {
         foreach (var item in saved.Values)
         {
+            if (item.Kind == GogOriginalDecisionKind.Consumed && decisions.GetValueOrDefault(item.Key)?.Kind == GogOriginalDecisionKind.Revoked)
+                continue;
             if (item.Kind != GogOriginalDecisionKind.Approved ||
-                decisions.GetValueOrDefault(item.Key)?.Kind != GogOriginalDecisionKind.Revoked)
+                decisions.GetValueOrDefault(item.Key)?.Kind is not (GogOriginalDecisionKind.Revoked or GogOriginalDecisionKind.Consumed))
                 decisions[item.Key] = item;
         }
         foreach (var item in decisions.Values.Where(item => item.Kind == GogOriginalDecisionKind.Approved).ToArray())
@@ -104,6 +106,11 @@ internal sealed partial class GogArchiveManifestStore
                     p.Stamp.ChangeNanoseconds >= 1_000_000_000 || p.Stamp.WriteNanoseconds >= 1_000_000_000 ||
                     p.Sha256 == null || !IsHex(p.Sha256, 64)) ||
                 item.LocalParts.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != item.LocalParts.Length ||
+                (item.Kind == GogOriginalDecisionKind.Consumed ?
+                    !item.LocalParts.IsEmpty || !item.DirectPlans.IsDefaultOrEmpty || item.CompletedFiles.IsDefaultOrEmpty ||
+                    item.CompletedFiles.Any(name => !IsReceiptPart(name)) ||
+                    item.CompletedFiles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != item.CompletedFiles.Length ||
+                    !item.CompletedFiles.Contains(item.Key.Installer.FileName, StringComparer.Ordinal) : !item.CompletedFiles.IsDefaultOrEmpty) ||
                 item.Kind == GogOriginalDecisionKind.Approved && (item.Variant?.IsValid != true ||
                     item.Generation == null && !item.LocalParts.Any(p => p.Name == item.Key.Installer.FileName)) ||
                 !result.TryAdd(item.Key, item))
@@ -687,7 +694,7 @@ internal sealed partial class GogArchiveManifestStore
                 var selected = choice.Set;
                 if (!current.TryGetValue(selected.Key, out var set) || choice.Kind != GogOriginalDecisionKind.Revoked && set.Fingerprint != selected.Fingerprint ||
                     !SameDecision(decisions.GetValueOrDefault(set.Key), selected.Decision) ||
-                    !Enum.IsDefined(choice.Kind))
+                    !Enum.IsDefined(choice.Kind) || choice.Kind == GogOriginalDecisionKind.Consumed)
                     throw new IOException("The reviewed installer set changed.");
                 var approve = choice.Kind == GogOriginalDecisionKind.Approved;
                 if (approve && (set.Protected || choice.Variant?.IsValid != true || !choice.Variant.Respects(set.ApprovalVariant)))

@@ -1678,6 +1678,16 @@ using their own current handles, package receipts and approval documents.
   acknowledgement retains the historical operation and consent in the receipt but retires its
   cleanup authority. The ordinary cleanup path continues to require current consent; prepared
   original scopes are retired independently of the receipt’s predecessor permission.
+  Completed removals release their historical package references after the queue and archive
+  leases confirm that the receipts are no longer in use. The cleanup path can retain a
+  non-executable `RemovalHistory` while another generation still needs the exact package identity.
+  Once the remaining references can be detached, the E7d manifest journal covers the metadata-only
+  removal of explicit bindings and receipts. Directory-wide assignments retain their existing scope.
+  A consumed individual original approval retains its decision revision and completed names in the
+  existing decision and authority documents, without file digests or executable permission.
+  An active replacement can retain its neutral installation or publication completion for queue
+  replay. The queue requests targeted finalization after acknowledging archive handoffs and releasing
+  staging. The existing archive overview remains a reader of the persisted state.
   The optional imported-installer consent is captured separately when the update is queued or a direct
   installation is prepared. A new provider-verified package can record it with its ordinary cleanup
   authority. Only the completed, directly linked, newer replacement of its own product and variant

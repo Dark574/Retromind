@@ -177,7 +177,8 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, completed, replacement).Block);
         Assert.Equal(ArchiveRemovalBlock.None, await Delete(fixture, replacement));
         Assert.False(File.Exists(ReceiptPath(fixture, replacement)));
-        Assert.True(File.Exists(ReceiptPath(fixture, old))); // E8 owns completed legacy journals.
+        Assert.False(File.Exists(ReceiptPath(fixture, old)));
+        Assert.Empty((await ReadRemovalOverview(fixture)).Receipts);
     }
 
     private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacement(

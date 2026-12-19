@@ -125,8 +125,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         while (true)
         {
             var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
-            if (overview.Receipts.Count == 3 && overview.Receipts.Count(receipt => receipt.OriginalPublications().Any(publication =>
-                    publication.Originals.Any(link => link.Progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed) == true)))
+            if (overview.Receipts.Count == 3 && overview.Receipts.Count(receipt =>
+                    HasCompletedOriginalRemoval(overview, receipt, files[receipt.Assignment.ProductId]))
                 == 1 + (removeOtherDlc ? 1 : 0) + (removeBase ? 1 : 0))
                 break;
             await Task.Delay(20, timeout.Token);

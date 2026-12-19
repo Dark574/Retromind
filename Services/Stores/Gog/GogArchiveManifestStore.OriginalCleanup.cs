@@ -558,6 +558,7 @@ internal sealed partial class GogArchiveManifestStore
             }
 
             var removedGenerations = overview.Receipts.Where(receipt => receipt.IsFullyRemoved &&
+                overview.Manifest.Document?.Removal?.Receipt.GenerationId != receipt.GenerationId &&
                 RemovedFilesStillAbsent(archive, receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath)))
                 .Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal);
             var removedOriginals = JournaledOriginalRemovals(overview).Where(removed =>

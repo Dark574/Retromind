@@ -19,7 +19,32 @@ internal sealed partial class GogArchiveManifestStore
 {
     internal sealed partial class RemovalIndex
     {
-        internal Task<ArchiveRemovalBlock> RemoveAsync(GogArchiveManifestStore store, DownloadSettings settings,
+        internal async Task<ArchiveRemovalBlock> RemoveAsync(GogArchiveManifestStore store, DownloadSettings settings,
+            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current)
+        {
+            var finalizer = store.WithRemovalQueue(queue);
+            if (_overview.Manifest.Document?.Removal is { } retirement && IsCompletedRetirement(retirement))
+            {
+                var inspected = await PrepareAsync(settings, confirmed.Key.Product, confirmed.Key.Package, queue.GetArchiveUse).ConfigureAwait(false);
+                if (!inspected.SamePreview(confirmed) || !current()) return StaleMetadata;
+                return (await finalizer.FinishCompletedRemovalsAsync(settings, [confirmed.Key.Product], current,
+                    expectedRetirement: confirmed.Operation).ConfigureAwait(false)) switch
+                {
+                    GogArchiveCleanupRun.Finished => None,
+                    GogArchiveCleanupRun.Busy => InUse,
+                    GogArchiveCleanupRun.VolumeUnavailable => VolumeUnavailable,
+                    GogArchiveCleanupRun.PersistenceFailed => StorageFailure,
+                    _ => StaleMetadata
+                };
+            }
+            var removed = await RemoveConfirmedAsync(store, settings, confirmed, queue, current).ConfigureAwait(false);
+            if (removed == None && confirmed.CanPlan && !confirmed.CanReturn &&
+                await finalizer.FinishCompletedRemovalsAsync(settings, [confirmed.Key.Product], current).ConfigureAwait(false) ==
+                GogArchiveCleanupRun.PersistenceFailed) return StorageFailure;
+            return removed;
+        }
+
+        private Task<ArchiveRemovalBlock> RemoveConfirmedAsync(GogArchiveManifestStore store, DownloadSettings settings,
             ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current) => Task.Run(() =>
         {
             if (!confirmed.CanPlan && !confirmed.CanReturn || !current()) return StaleMetadata;
@@ -99,12 +124,7 @@ internal sealed partial class GogArchiveManifestStore
         private static GogArchiveManifest ReleaseBinding(GogArchiveManifest manifest, ArchiveRemovalPlan plan)
         {
             if (!plan.Metadata.HasFlag(ArchiveMetadataWork.ReleaseEntryBinding)) return manifest;
-            var assignment = manifest.Assignments.Single(a => a.ProductId == plan.Key.Product);
-            var remaining = assignment.BoundInstallers.Remove(new(plan.Directory, plan.Files.Single(f => f.EntryPoint).Name));
-            // An empty explicit set would silently widen ownership to the whole directory.
-            return manifest with { Assignments = remaining.IsEmpty && !assignment.HasDirectoryScope
-                ? manifest.Assignments.Remove(assignment)
-                : manifest.Assignments.Replace(assignment, assignment with { InstallerSets = remaining }) };
+            return ReleaseBindings(manifest, plan.Key.Product, [new(plan.Directory, plan.Files.Single(f => f.EntryPoint).Name)]);
         }
 
         private IEnumerable<GogArchivePackageReceipt> RelatedReceipts(GogArchivePackageReceipt selected)
@@ -157,6 +177,21 @@ internal sealed partial class GogArchiveManifestStore
                 }
             }
         }
+    }
+
+    private GogArchiveManifestStore WithRemovalQueue(DownloadManagerService queue) =>
+        new(checkpoint, checks, queue.IsGogArchiveSourceInUse, queue.ReserveRemoval, queue.GetArchiveUse);
+
+    private static GogArchiveManifest ReleaseBindings(GogArchiveManifest manifest, string product,
+        IReadOnlyCollection<GogArchiveInstallerReference> released)
+    {
+        var assignment = manifest.Assignments.Single(a => a.ProductId == product);
+        var remaining = assignment.BoundInstallers.RemoveAll(released.Contains);
+        if (remaining.SequenceEqual(assignment.BoundInstallers)) return manifest;
+        // An empty explicit set would silently widen ownership to the whole directory.
+        return manifest with { Assignments = remaining.IsEmpty && !assignment.HasDirectoryScope
+            ? manifest.Assignments.Remove(assignment)
+            : manifest.Assignments.Replace(assignment, assignment with { InstallerSets = remaining }) };
     }
 
     private void ExecuteRemoval(DownloadSettings settings, Archive archive, DirectoryHandle source, DirectoryHandle metadata,
@@ -261,16 +296,7 @@ internal sealed partial class GogArchiveManifestStore
             decisions.Remove(key);
             WriteDecisions(archive, decisions, decisionsStamp, VerifyManifest);
         }
-        VerifyManifest();
-        if (metadata.ObserveFile(receipt.FileName) is { } present)
-        {
-            Require(present == plan.Snapshot.Receipt);
-            using var held = metadata.PinFile(receipt.FileName, present);
-            Require(metadata.RemoveVerifiedFile(receipt.FileName, present) == VerifiedFileRemoval.Removed &&
-                metadata.WasUnlinked(held, present.Identity));
-        }
-        metadata.Flush();
-        Check(GogArchiveManifestCheckpoint.RemovalReceipt);
+        RemoveRetiredReceipt(archive, metadata, receipt, plan.Snapshot.Receipt, VerifyManifest);
         CloseWorkspace();
         Require(metadata.ReadEntry(receipt.FileName, out _) == null);
         Commit(next, null);

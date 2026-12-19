@@ -538,6 +538,8 @@ public sealed partial class GogArchiveCleanupTests
             return await RunNeutralHandoffExitAsync(root, selection, boundaryExit);
         if (args is [_, _, "automatic-exit", var point])
             return await RunAutomaticExitAsync(root, selection, point);
+        if (args is [_, _, "completed-retirement", var product, var retirementBoundary])
+            return await RunCompletedRetirementProbeAsync(root, selection, product, retirementBoundary);
         if (args is [_, _, "manual-removal", var generation, var boundary])
             return await RunRemovalProbe(root, selection, generation, boundary);
         if (args is [_, _, "archive-identity", var action, var predecessor])

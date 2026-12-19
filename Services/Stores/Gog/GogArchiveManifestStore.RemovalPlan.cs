@@ -115,6 +115,8 @@ internal sealed partial class GogArchiveManifestStore
                 receipt.ArchiveId != key.Archive) return plan;
             if (journal != null && journal.Receipt.GenerationId != generation)
                 return plan with { Block = PendingRemoval };
+            if (journal != null && IsCompletedRetirement(journal))
+                return InspectCompletedRetirement(selection, plan, journal, usage, ct);
             var path = receipt.SourceDirectory;
             if (!IsRelativeDirectory(path) || !ContainsDirectory(assignment.RelativePath, path) ||
                 receipt.Files.Any(p => !IsReceiptPart(p.RelativePath))) return plan with { Block = UnsafePath };
@@ -236,6 +238,34 @@ internal sealed partial class GogArchiveManifestStore
                 return plan with { Block = ex is UnauthorizedAccessException or IOException { HResult: 1 or 13 }
                     ? AccessDenied : ReadFailure };
             }
+        }
+
+        private ArchiveRemovalPlan InspectCompletedRetirement(DownloadSettings settings, ArchiveRemovalPlan plan,
+            GogRemovalJournal journal, Func<ArchivePackageKey, ArchiveUse> usage, CancellationToken ct)
+        {
+            var use = usage(plan.Key);
+            if (use != ArchiveUse.None) return plan with { Block = InUse, Use = use };
+            try
+            {
+                using var archive = Open(settings);
+                using var lease = archive.TryExistingLease(exclusive: true, out var exists);
+                if (lease == null) return plan with { Block = exists ? ArchiveBusy : MissingLease };
+                var binding = ObserveCheckBinding(archive);
+                if (binding != _overview.CheckBinding || binding.Mount == null || !MatchesOverview(archive, _overview, ct))
+                    return plan with { Block = StaleMetadata };
+                using var metadata = archive.OpenDirectory(journal.Receipt.Assignment.RelativePath);
+                if (metadata == null) return plan with { Block = DirectoryUnavailable };
+                return plan with
+                {
+                    Block = None, Files = journal.Selection, Operation = journal.Progress.Operation,
+                    Registration = FromDirectory(journal.Receipt.Assignment.RelativePath, journal.Receipt.FileName),
+                    Metadata = ArchiveMetadataWork.RetirePackage | ArchiveMetadataWork.ReleaseEntryBinding | ArchiveMetadataWork.InvalidateChecks,
+                    Snapshot = new(binding.Directory, binding.Mount.Value, binding.FileSystem, metadata.ObserveDirectory(),
+                        _overview.ManifestStamp!.Value, metadata.ObserveFile(journal.Receipt.FileName) ?? journal.Snapshot.Receipt,
+                        archive.Directory.ObserveFile(OriginalsFile), archive.Directory.ObserveFile(OriginalAuthorityFile))
+                };
+            }
+            catch (Exception ex) when (IsFileError(ex)) { return plan with { Block = ReadFailure }; }
         }
 
         // ValidateReceipt requires every owner to store its receipt in an assigned

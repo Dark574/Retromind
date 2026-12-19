@@ -7,7 +7,7 @@ using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal enum GogOriginalDecisionKind { Approved = 1, Excluded, Later, Revoked }
+internal enum GogOriginalDecisionKind { Approved = 1, Excluded, Later, Revoked, Consumed }
 internal sealed record GogOriginalKey(string ProductId, GogArchiveInstallerReference Installer);
 internal sealed record GogOriginalVariant(GogInstallPlatform Platform, string? Language, string? Group)
 {
@@ -37,7 +37,9 @@ internal sealed record GogOriginalDecisionPart(string Name,
 internal sealed record GogOriginalDecision(GogOriginalKey Key, Guid Revision, GogOriginalDecisionKind Kind,
     string Fingerprint, string? Generation, GogOriginalVariant? Variant, ImmutableArray<GogOriginalDecisionPart> LocalParts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    ImmutableArray<Guid> DirectPlans = default)
+    ImmutableArray<Guid> DirectPlans = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    ImmutableArray<string> CompletedFiles = default)
 {
     internal bool HasRecordedModes => LocalParts.All(part => part.RecordedStamp.HasMode);
     [System.Text.Json.Serialization.JsonIgnore]
@@ -80,6 +82,7 @@ internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? 
         GogOriginalDecisionKind.Revoked => GogOriginalApprovalStatus.Revoked,
         GogOriginalDecisionKind.Excluded => GogOriginalApprovalStatus.Excluded,
         GogOriginalDecisionKind.Later => GogOriginalApprovalStatus.Later,
+        GogOriginalDecisionKind.Consumed => GogOriginalApprovalStatus.NotApplicable,
         GogOriginalDecisionKind.Approved when Approved => GogOriginalApprovalStatus.Valid,
         GogOriginalDecisionKind.Approved when Decision.AuthorityProtected => GogOriginalApprovalStatus.ReconfirmationRequired,
         GogOriginalDecisionKind.Approved when !Protected && AppliesToVariant &&

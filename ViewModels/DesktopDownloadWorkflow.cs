@@ -33,7 +33,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private AutomaticUpdateMode _automaticUpdateMode;
     private readonly GogArchiveManifestStore _cleanupArchive = new(checks: gogArchive?.CheckStore,
         installerDirectoryInUse: (archive, directory) => manager?.IsGogArchiveSourceInUse(archive, directory) == true,
-        reserveCleanup: (key, completed, installations, replacement) => manager?.ReserveRemoval(key, completed, installations, replacement));
+        reserveCleanup: (key, completed, installations, replacement) => manager?.ReserveRemoval(key, completed, installations, replacement),
+        archiveUse: key => manager?.GetArchiveUse(key) ?? Services.ArchiveRemoval.ArchiveUse.QueueUnavailable);
     private readonly LibraryHealthService _archiveHealth = libraryHealth ??
         new(AppPaths.DataRoot, AppPaths.LibraryRoot, gogArchive?.CheckStore);
     private event Action<GogArchiveCleanupRun>? CleanupChanged;
@@ -84,7 +85,15 @@ internal sealed partial class DesktopDownloadWorkflow(
                     errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,
                         nameof(DesktopDownloadWorkflow), "GOG archive cleanup could not safely record its progress."));
                 return result;
-            }, gogStagingTransfer: gogDownloads.WithInstallerTransferAsync);
+            }, gogStagingTransfer: gogDownloads.WithInstallerTransferAsync,
+            archiveRetirement: async (selection, products, current) =>
+            {
+                var result = await _cleanupArchive.FinishCompletedRemovalsAsync(selection, products, current).ConfigureAwait(false);
+                CleanupChanged?.Invoke(result);
+                if (result == GogArchiveCleanupRun.PersistenceFailed)
+                    errors.Report(new ErrorReport("Downloads.ArchiveCleanupFailed", ErrorSeverity.Warning,
+                        nameof(DesktopDownloadWorkflow), "GOG archive cleanup could not safely record its progress."));
+            });
         gog.UpdateFound += EnqueueKnownUpdate;
         epic.UpdateFound += EnqueueKnownUpdate;
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;

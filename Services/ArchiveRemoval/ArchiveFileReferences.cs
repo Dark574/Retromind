@@ -39,6 +39,11 @@ internal sealed class ArchiveFileReferences
         _paths.GetValueOrDefault(path)?.Any(claim => claim.Owner != owner) == true ||
         _objects.GetValueOrDefault(identity with { MountId = 0 })?.Any(claim => claim.Owner != owner) == true;
 
+    // A durably removed object may have had its inode reused. Retirement of its
+    // metadata only needs to preserve the names still owned by active sets.
+    internal bool ActivePathClaimedByAnother(string owner, string path) =>
+        _paths.GetValueOrDefault(path)?.Any(claim => claim.Active && claim.Owner != owner) == true;
+
     // Only the exact same path AND object can safely be retained on another owner's behalf.
     internal int? OtherOwners(string owner, string path, EntryIdentity identity)
     {

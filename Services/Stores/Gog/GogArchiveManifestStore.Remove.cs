@@ -69,6 +69,13 @@ internal sealed partial class GogArchiveManifestStore
 
             var clock = Stopwatch.StartNew();
             var overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
+            if (overview.Manifest.Status == GogArchiveManifestStatus.UnsupportedVersion && archiveUse != null && reserveCleanup != null &&
+                Read(archive, verifyDirectories: false, showRemoval: true).Document is { Removal: { } retirement } &&
+                IsCompletedRetirement(retirement))
+            {
+                if (!ResumeCompletedRetirement(selection, archive, retirement, current, ct)) return GogArchiveCleanupRun.Busy;
+                overview = await LoadOverviewAsync(selection, ct).ConfigureAwait(false);
+            }
             if (overview.Manifest.Status is GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.VolumeMissing)
                 return GogArchiveCleanupRun.VolumeUnavailable;
             if (overview.Manifest.Status != GogArchiveManifestStatus.Ready || reviewed == null && overview.Issues.Count != 0 ||
@@ -82,6 +89,9 @@ internal sealed partial class GogArchiveManifestStore
             IReadOnlyCollection<string>? scope = null;
             var changedFolders = new HashSet<string>(StringComparer.Ordinal);
             var checkedSets = new Dictionary<string, GogArchiveContentObservation>(StringComparer.Ordinal);
+            var completedProducts = new HashSet<string>(StringComparer.Ordinal);
+            if (retry != null && receipts.FirstOrDefault(r => r.GenerationId == retry) is { } retried)
+                completedProducts.Add(retried.Assignment.ProductId);
             try
             {
                 if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
@@ -117,6 +127,8 @@ internal sealed partial class GogArchiveManifestStore
             }
             if (completionOnly)
             {
+                CompactCompletedRemovals(selection, archive, overview with { Receipts = receipts }, observations,
+                    completedProducts, current, changedFolders, ct);
                 RecordChecks();
                 return GogArchiveCleanupRun.Finished;
             }
@@ -151,6 +163,8 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (!ReviewedRemovalCompleted(archive, receipts, reviewed))
                         return GogArchiveCleanupRun.Protected;
+                    CompactCompletedRemovals(selection, archive, overview with { Receipts = receipts }, observations,
+                        completedProducts, current, changedFolders, ct);
                     return GogArchiveCleanupRun.Finished;
                 }
                 foreach (var group in candidates.Where(group => !finishedGroups.Contains(group.Key)))
@@ -159,6 +173,8 @@ internal sealed partial class GogArchiveManifestStore
                     using var replacement = new HeldCleanupReplacement(archive, group.First().Replacement!, canRebind);
                     await CleanRecordedPredecessors(group.Key, replacement).ConfigureAwait(false);
                 }
+                CompactCompletedRemovals(selection, archive, overview with { Receipts = receipts }, observations,
+                    completedProducts, current, changedFolders, ct);
 
                 async Task CleanRecordedPredecessors(string generation, HeldCleanupReplacement replacement)
                 {
@@ -408,6 +424,10 @@ internal sealed partial class GogArchiveManifestStore
                     receipts[index] = WriteCleanupReceipt(archive, overview, observations, receipt, replacing,
                         replacing == null ? null : GogArchiveTarget.Capture(selection), scope);
                     changedFolders.Add(receipt.Assignment.RelativePath);
+                    if (CompletedRemoval(receipt) || previous.InstallCleanup != receipt.InstallCleanup ||
+                        previous.DownloadCompletion != receipt.DownloadCompletion ||
+                        receipt.OriginalPublications().Any(p => p.Originals.Any(link => IsCompletedOriginalRemoval(link.Progress, link))))
+                        completedProducts.Add(receipt.Assignment.ProductId);
                 }
                 catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
                 {

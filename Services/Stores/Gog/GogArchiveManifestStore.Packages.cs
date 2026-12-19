@@ -480,7 +480,8 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Replaces.Any(link => link == null || !IsHex(link.GenerationId, 64) ||
                 link.GenerationId == receipt.GenerationId || !IsHex(link.PackageRevision, 64) || !IsHex(link.PayloadRevision, 64)) ||
             receipt.Replaces.Select(link => link.GenerationId).Distinct(StringComparer.Ordinal).Count() != receipt.Replaces.Length ||
-            receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null ||
+            receipt.CleanupConsent == Guid.Empty || receipt.CleanupConsent != null && receipt.Replaces.IsEmpty && receipt.OriginalPublication == null &&
+                receipt is not { CleanupAuthorityRetired: true, InstallCleanup.Completed: true } ||
             receipt.ImportedCleanupConsent is { } imported && (imported == Guid.Empty || receipt.CleanupConsent == null ||
                 receipt.Replaces.IsEmpty || receipt.Pending != null || receipt.Origin != GogArchiveReceiptOrigin.Downloaded ||
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
@@ -644,8 +645,9 @@ internal sealed partial class GogArchiveManifestStore
                     (receipt.InstallCleanup == null || receipt.InstallCleanup.Operation == publication.Operation),
                 _ => receipt.InstallCleanup?.Operation == publication.Operation
             }) &&
-            (!publication.Originals.IsDefaultOrEmpty || publication is
-                { Completion: GogOriginalCompletion.PreparedInstallation, CleanupAuthorityRetired: true, Originals.IsEmpty: true }) &&
+            (!publication.Originals.IsDefaultOrEmpty || publication is { CleanupAuthorityRetired: true, Originals.IsEmpty: true } &&
+                publication.Completion != GogOriginalCompletion.ReviewedRemoval &&
+                (publication.QueueCompleted || receipt.InstallCleanup?.Completed == true)) &&
             publication.Originals.All(link => link?.Installer != null && link.Revision != Guid.Empty && link.FileCount > 0 &&
                 IsRelativeDirectory(link.Installer.Directory) && IsReceiptPart(link.Installer.FileName) &&
                 ContainsDirectory(receipt.Assignment.RelativePath, link.Installer.Directory) &&
