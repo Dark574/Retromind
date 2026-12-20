@@ -121,7 +121,30 @@ internal static class GameArchiveConfiguration
         if (settings.GameArchiveRoot != null)
         {
             if (!FileSystemPathIdentity.Equals(path, Resolve(settings.GameArchiveRoot, dataRoot)))
-                throw new GameArchiveConfigurationException(GameArchiveConnection.Different);
+            {
+                // A new path may identify the original directory, but never a copy or a
+                // replacement. Only an independently matching persistent/live position
+                // permits relocation. The old path must no longer identify an available archive.
+                if (Observe(settings, dataRoot) is not (GameArchiveConnection.Missing or GameArchiveConnection.Different) ||
+                    ReadEntryIdentity(path) == null)
+                    throw new GameArchiveConfigurationException(GameArchiveConnection.Different);
+                ValidateLocation(path, dataRoot);
+                ct.ThrowIfCancellationRequested();
+                var existing = StoreDirectoryDeletionHelper.CaptureDirectory(path);
+                using var observed = new DirectoryHandle(path, existing.Entry);
+                if (Position(observed) != settings.GameArchivePosition)
+                    throw new GameArchiveConfigurationException(GameArchiveConnection.Different);
+                var rebound = settings.ProtectExistingInstallers() with
+                {
+                    GameArchiveRoot = StoreInstallPathHelper.ToStoredPath(path, portable || !Path.IsPathRooted(selected), dataRoot),
+                    GameArchiveMountDepth = GogArchiveVolume.MountBoundaryDepth(existing)
+                };
+                ValidateExistingProviders(rebound, path, dataRoot);
+                expectedAnchor?.Verify();
+                existing.Verify();
+                ct.ThrowIfCancellationRequested();
+                return rebound;
+            }
             try { Validate(settings, dataRoot); return settings; }
             catch (GameArchiveConfigurationException ex) when (ex.Connection == GameArchiveConnection.Different &&
                 settings.GameArchivePosition?.StartsWith("M", StringComparison.Ordinal) == true)
@@ -139,10 +162,7 @@ internal static class GameArchiveConfiguration
                 {
                     GameArchivePosition = position, GameArchiveMountDepth = GogArchiveVolume.MountBoundaryDepth(existing)
                 };
-                Validate(rebound, dataRoot);
-                _ = GogArchiveVolume.Validate(rebound with { GameArchiveRoot = path });
-                _ = new ItchArchiveStore(dataRoot).Current(rebound);
-                new LocalArchiveStore(dataRoot, sharedSettings: rebound).ValidateConnection();
+                ValidateExistingProviders(rebound, path, dataRoot);
                 existing.Verify();
                 return rebound with { ArchiveRemovalLimited = !ProbeNoReplace(observed) };
             }
@@ -198,6 +218,14 @@ internal static class GameArchiveConfiguration
         anchor.Verify();
         Validate(confirmed, dataRoot);
         return confirmed;
+    }
+
+    private static void ValidateExistingProviders(DownloadSettings settings, string path, string dataRoot)
+    {
+        Validate(settings, dataRoot);
+        _ = GogArchiveVolume.Validate(settings with { GameArchiveRoot = path });
+        _ = new ItchArchiveStore(dataRoot).Current(settings);
+        new LocalArchiveStore(dataRoot, sharedSettings: settings).ValidateConnection();
     }
 
     private static string Position(DirectoryHandle root)

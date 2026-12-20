@@ -15,7 +15,9 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
-    internal const int BackupFileLimit = 8192;
+    // Keep an explicit entry bound while supporting large inventories with several
+    // generations per product. The byte and encoded index limits remain independent.
+    internal const int BackupFileLimit = 32768;
     internal const int BackupBytesLimit = 128 * 1024 * 1024;
     private const int MaxLegacyReceiptBytes = 262144;
     private static readonly JsonSerializerOptions HistoricalJsonOptions = new()
@@ -430,7 +432,9 @@ internal sealed partial class GogArchiveManifestStore
             // Count the entry name in the budget as well as file bytes.
             var nameBytes = System.Text.Encoding.UTF8.GetByteCount(file.Path);
             _bytes += file.Bytes.Length + nameBytes * 2L + 160;
-            _indexBytes += nameBytes * 6L + 160;
+            // The archive index uses the default JSON encoder. Budget the actual
+            // escaped path plus a conservative allowance for the digest and framing.
+            _indexBytes += JsonEncodedText.Encode(file.Path).EncodedUtf8Bytes.Length + 160L;
             if (file.Path != GogArchiveVolume.MarkerName)
                 _count++;
             if (_count > BackupFileLimit || _bytes > BackupBytesLimit || _indexBytes > MetadataBackupService.MaximumArchiveIndexBytes)

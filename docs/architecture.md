@@ -347,7 +347,10 @@ keyring writers are coordinated across multiple Retromind processes.
   before ZIP publication. The backup manager retains the last complete ZIP per archive ID through
   automatic rotation. Archive-only restore requires a confirmed current medium and an explicit selection
   of missing entries. Library and settings restore use the existing transaction and preserve an existing live archive binding.
-  Archive section version 2 records the volume marker and directory binding. Version 1 remains readable.
+  Archive section version 3 records the volume marker and directory binding and current V6 receipts.
+  The archive section is bounded to 32,768 metadata files, 128 MiB of metadata and an 8 MiB index.
+  The writer budgets the encoded JSON path length, preserving the index limit without the former
+  sixfold estimate for every path. Public format-1 library/settings ZIPs remain readable.
   A missing marker can be restored separately after confirmation, with a matching configured archive ID,
   a valid surviving manifest and a matching directory binding. The ext filesystem binding can confirm a
   remount. Otherwise the recorded unique Linux mount, boot and directory identities must still match.
@@ -1655,8 +1658,11 @@ using their own current handles, package receipts and approval documents.
   initializes the existing markers and manifests independently. A root filesystem/directory binding
   (ext or unique live mount) protects all three derived paths in addition to the provider identities.
   The shared local archive uses its configured identity rather than creating a second profile binding.
-  The root is never recreated after a missing or changed medium. Legacy fields and the older fixed
-  local profile binding remain readable until the explicit migration stage. No existing package or
+  The root is never recreated after a missing or changed medium. When its former location is
+  unavailable, explicit confirmation can reconnect the original directory at a new path only if its
+  saved ext or unique live-mount position and all three provider markers still match. This changes
+  the stored path and clears automatic cleanup consent without rewriting archive metadata.
+  Legacy fields and the older fixed local profile binding remain readable. No existing package or
   cleanup proof is rewritten by changing the presentation. Queue targets include the effective provider
   path and its existing identity. GOG targets additionally pin the shared position when present.
   Confirmation is separate from saving and no archive access is required by unrelated settings tabs.

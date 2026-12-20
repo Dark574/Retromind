@@ -81,9 +81,10 @@ public partial class SettingsViewModel
     }
 
     public bool HasLegacyGameArchive => _archiveConnection == GameArchiveConnection.Legacy;
-    public bool CanEditGameArchive => !_archiveChecking && !_archiveConfirming && !HasLegacyGameArchive && DownloadOptions.GameArchiveRoot == null;
-    public bool CanConfirmGameArchive => CanEditGameArchive || !_archiveChecking && !_archiveConfirming &&
-        _archiveConnection == GameArchiveConnection.Different && DownloadOptions.GameArchivePosition?.StartsWith("M", StringComparison.Ordinal) == true;
+    private bool CanSelectArchiveLocation => !HasLegacyGameArchive && (DownloadOptions.GameArchiveRoot == null ||
+        _archiveConnection is GameArchiveConnection.Missing or GameArchiveConnection.Different);
+    public bool CanEditGameArchive => !_archiveChecking && !_archiveConfirming && CanSelectArchiveLocation;
+    public bool CanConfirmGameArchive => CanEditGameArchive;
     public bool ArchiveRootConfirmed => DownloadOptions.GameArchiveRoot != null;
     public bool ShowLegacyGogConfirmation => HasLegacyGameArchive && DownloadOptions.GogArchiveIdentity == null &&
         _legacyGogTarget;
@@ -209,7 +210,7 @@ public partial class SettingsViewModel
     {
         // Returning from the native folder picker can activate the window and
         // start a new read-only observation. That must not discard the selection.
-        if (path != null && !_disposed && !_archiveConfirming && !HasLegacyGameArchive && DownloadOptions.GameArchiveRoot == null)
+        if (path != null && !_disposed && !_archiveConfirming && CanSelectArchiveLocation)
             GameArchiveInput = StoreInstallPathHelper.ToStoredPath(path, PreferPortableLaunchPaths, AppPaths.DataRoot);
     }
 

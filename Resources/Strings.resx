@@ -5393,8 +5393,8 @@ Destination
   <data name="GameArchive.Configuration.Failed" xml:space="preserve"><value>The archive could not be set up. Check the directory, drive, and permissions.</value></data>
   <data name="GameArchive.Configuration.Available" xml:space="preserve"><value>Archive target confirmed and connected.</value></data>
   <data name="GameArchive.Configuration.AvailableShort" xml:space="preserve"><value>Available</value></data>
-  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>The confirmed archive drive is unavailable. Reconnect it to continue.</value></data>
-  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>A different archive or drive is present at this location. Reconnect the original archive.</value></data>
+  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>The confirmed archive drive is unavailable. Reconnect it or select the new path of the original archive.</value></data>
+  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>A different archive or drive is present at this location. Reconnect the original archive or select its new path.</value></data>
   <data name="GameArchive.Configuration.Invalid" xml:space="preserve"><value>The archive could not be verified. Check the folder and provider status.</value></data>
   <data name="GameArchive.Configuration.Unconfigured" xml:space="preserve"><value>Confirm the archive target to set up the archive.</value></data>
   <data name="GameArchive.Configuration.Empty" xml:space="preserve"><value>No packages registered</value></data>

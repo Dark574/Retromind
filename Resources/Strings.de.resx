@@ -5395,8 +5395,8 @@ Zielordner
   <data name="GameArchive.Configuration.Failed" xml:space="preserve"><value>Das Archiv konnte nicht eingerichtet werden. Prüfe den Ordner, den Datenträger und die Zugriffsrechte.</value></data>
   <data name="GameArchive.Configuration.Available" xml:space="preserve"><value>Archivziel bestätigt und verbunden.</value></data>
   <data name="GameArchive.Configuration.AvailableShort" xml:space="preserve"><value>Verfügbar</value></data>
-  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>Der bestätigte Archivdatenträger ist nicht verbunden. Verbinde ihn erneut.</value></data>
-  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>An diesem Ort befindet sich ein abweichendes Archiv oder ein fremder Datenträger. Verbinde das ursprüngliche Archiv erneut.</value></data>
+  <data name="GameArchive.Configuration.Missing" xml:space="preserve"><value>Der bestätigte Archivdatenträger ist nicht verbunden. Verbinde ihn erneut oder wähle den neuen Pfad des ursprünglichen Archivs.</value></data>
+  <data name="GameArchive.Configuration.Different" xml:space="preserve"><value>An diesem Ort befindet sich ein abweichendes Archiv oder ein fremder Datenträger. Verbinde das ursprüngliche Archiv erneut oder wähle seinen neuen Pfad.</value></data>
   <data name="GameArchive.Configuration.Invalid" xml:space="preserve"><value>Das Archiv konnte nicht geprüft werden. Prüfe den Ordner und den Anbieterstatus.</value></data>
   <data name="GameArchive.Configuration.Unconfigured" xml:space="preserve"><value>Bestätige das Archivziel, um das Archiv einzurichten.</value></data>
   <data name="GameArchive.Configuration.Empty" xml:space="preserve"><value>Noch keine Pakete registriert</value></data>

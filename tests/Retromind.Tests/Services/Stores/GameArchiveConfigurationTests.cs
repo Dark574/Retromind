@@ -164,6 +164,46 @@ public sealed class GameArchiveConfigurationTests
     }
 
     [Fact]
+    public async Task ExplicitReconnectionAtNewPathPreservesOnlyTheOriginalArchive()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var settings = GameArchiveConfiguration.Confirm(new(), "Archive", temp.RootPath, true);
+        settings = GogArchiveVolume.Validate(settings).AllowFutureCleanup(settings);
+        var old = temp.GetPath("Archive");
+        var moved = temp.GetPath("Moved Archive");
+        var foreign = temp.CreateDirectory("Other Archive");
+        temp.CreateFile("Archive/GOG/installer.sh", "original");
+        Directory.Move(old, moved);
+        Assert.Equal(GameArchiveConnection.Missing, GameArchiveConfiguration.Observe(settings, temp.RootPath));
+        Assert.Throws<GameArchiveConfigurationException>(() => GameArchiveConfiguration.Confirm(settings, foreign, temp.RootPath, true));
+        Assert.Empty(Directory.GetFileSystemEntries(foreign));
+        // Even a complete copy of all three providers does not have the root identity.
+        foreach (var directory in Directory.EnumerateDirectories(moved, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(foreign, Path.GetRelativePath(moved, directory)));
+        foreach (var file in Directory.EnumerateFiles(moved, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(foreign, Path.GetRelativePath(moved, file)));
+        Assert.Throws<GameArchiveConfigurationException>(() => GameArchiveConfiguration.Confirm(settings, foreign, temp.RootPath, true));
+        var marker = Path.Combine(moved, DownloadSettings.GogArchiveFolder, GogArchiveVolume.MarkerName);
+        var token = File.ReadAllText(marker);
+        File.WriteAllText(marker, Guid.NewGuid().ToString("N"));
+        Assert.Throws<GogArchiveVolumeException>(() => GameArchiveConfiguration.Confirm(settings, moved, temp.RootPath, true));
+        File.WriteAllText(marker, token);
+        var confirmed = GameArchiveConfiguration.Confirm(settings, moved, temp.RootPath, true);
+        var restarted = JsonSerializer.Deserialize<DownloadSettings>(JsonSerializer.Serialize(confirmed))!;
+        Assert.Equal("Moved Archive", restarted.GameArchiveRoot);
+        Assert.Equal(settings.GameArchivePosition, restarted.GameArchivePosition);
+        Assert.Equal(GameArchiveConnection.Available, GameArchiveConfiguration.Observe(restarted, temp.RootPath));
+        Assert.Equal(settings.GogArchiveIdentity, restarted.GogArchiveIdentity);
+        Assert.Equal(settings.ItchArchiveIdentity, new ItchArchiveStore(temp.RootPath).Current(restarted).Id);
+        Assert.Equal(settings.LocalArchiveIdentity, (await new LocalArchiveStore(temp.RootPath, sharedSettings: restarted).BrowseAsync())!.Archive);
+        Assert.Null(restarted.ConfirmedGogCleanupConsent);
+        Assert.False(GogArchiveVolume.Validate(restarted).HasCleanupConsent(restarted));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(moved, "GOG", "installer.sh")));
+        Assert.False(Directory.Exists(old));
+    }
+
+    [Fact]
     public void PrivateMountDistinguishesDisconnectedAndForeignMediaAndRecognizesExtRemount()
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
@@ -193,6 +233,38 @@ public sealed class GameArchiveConfigurationTests
             else Assert.Equal(GameArchiveConnection.Different, GameArchiveConfiguration.Observe(settings, temp.RootPath));
         }
         finally { GogArchiveManifestTests.MountCommand("umount", mount); }
+    }
+
+    [Fact]
+    public void PrivateMountOriginalArchiveReconnectedAtDifferentMountPoint()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var medium = temp.CreateDirectory("Medium");
+        var first = temp.CreateDirectory("First Mount");
+        var second = temp.CreateDirectory("Second Mount");
+        GogArchiveManifestTests.MountCommand("mount", "--bind", medium, first);
+        DownloadSettings settings;
+        try { settings = GameArchiveConfiguration.Confirm(new(), Path.Combine(first, "Archive"), temp.RootPath, false); }
+        finally { GogArchiveManifestTests.MountCommand("umount", first); }
+        GogArchiveManifestTests.MountCommand("mount", "--bind", medium, second);
+        try
+        {
+            var path = Path.Combine(second, "Archive");
+            if (settings.GameArchivePosition!.StartsWith("E"))
+            {
+                var rebound = GameArchiveConfiguration.Confirm(settings, path, temp.RootPath, false);
+                Assert.Equal(path, rebound.GameArchiveRoot);
+                Assert.Equal(GameArchiveConnection.Available, GameArchiveConfiguration.Observe(rebound, temp.RootPath));
+                Assert.Equal(settings.GogArchiveIdentity, rebound.GogArchiveIdentity);
+                Assert.Equal(settings.ItchArchiveIdentity, new ItchArchiveStore(temp.RootPath).Current(rebound).Id);
+                Assert.Equal(settings.LocalArchiveIdentity, rebound.LocalArchiveIdentity);
+            }
+            else
+                Assert.Throws<GameArchiveConfigurationException>(() => GameArchiveConfiguration.Confirm(settings, path, temp.RootPath, false));
+        }
+        finally { GogArchiveManifestTests.MountCommand("umount", second); }
     }
 
     [Fact]

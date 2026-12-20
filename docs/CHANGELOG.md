@@ -97,6 +97,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Include large GOG archives with up to 15,000 products and additional installer generations in metadata backups, within the existing metadata size limits.
+- Reconnect the original game archive at a new path in Settings when its previous location is unavailable. The existing provider identities remain in use and automatic GOG cleanup requires renewed consent.
 - Removing an intermediate GOG installer version keeps earlier completed originals retired. If an old missing original registration remains, review and remove that individual registration from its local finding.
 - Release completed GOG installer registrations and obsolete archive bindings when no longer needed, while retaining unfinished removals and individual approval decisions.
 - Remove an older GOG installer after an abandoned update or an unsuccessful preflight check, including when a previously observed installer part is missing. Actual interrupted removals and installers needed by pending installations remain protected. A failed retry reports that the removal is still protected.

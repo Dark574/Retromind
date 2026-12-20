@@ -553,6 +553,44 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
             $"peak={new[] { afterCapture, afterPreview, afterRestore }.Max()}; zero payload opens/hash passes/bytes/API requests");
     }
 
+    [Fact]
+    public async Task BackupOf15000ProductsSupportsCompleteCaptureAndSelectiveRestore()
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateDirectory("archive");
+        var settings = Confirm(root);
+        var assignments = new List<GogArchiveAssignment>();
+        GogArchiveBackupFile? first = null;
+        for (var index = 0; index < 15000; index++)
+        {
+            var directory = $"Library/Äther 世界 {index / 2:D5}";
+            var product = (100000 + index).ToString();
+            var assignment = new GogArchiveAssignment(product, $"Title {index}", directory,
+                index % 2 == 0 ? null : (99999 + index).ToString());
+            var receipt = WriteReceipt(root, settings, assignment, directory, product + ".sh", "payload");
+            first ??= receipt;
+            assignments.Add(assignment);
+        }
+        WriteManifest(root, settings, assignments);
+        var service = new MetadataBackupService(root.RootPath);
+        var missing = first!;
+        var payload = PathInArchive(root, assignments[0].RelativePath + "/100000.sh");
+        using var monitor = new OpenMonitor([payload]);
+        var backup = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
+        Assert.Equal(assignments.Count, backup.Archive.Assignments);
+        Assert.Equal(assignments.Count, backup.Archive.PackageReceipts);
+        Assert.True(Assert.Single(await service.GetBackupsAsync()).IsValid);
+        File.Delete(PathInArchive(root, missing.Path));
+        var reviewed = Assert.IsType<PreparedArchiveRestore>(await service.PreviewArchiveRestoreAsync(backup.FilePath, settings));
+        Assert.Contains(reviewed.Plan.Entries, row => row.Key == missing.Path && row.CanSelect);
+        var restored = await service.RestoreArchiveMetadataAsync(reviewed, settings, [missing.Path]);
+        Assert.Equal(GogArchiveRestoreStatus.Finished, restored.Status);
+        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(restored.Entries).Outcome);
+        Assert.Equal(missing.Bytes, File.ReadAllBytes(PathInArchive(root, missing.Path)));
+        Assert.False(monitor.HasActivity());
+    }
+
     internal sealed record Fixture(DownloadSettings Settings, MetadataBackupService Service, GogArchiveBackupFile[] Files);
 
     internal static Fixture MakeFixture(TemporaryDirectory root, string? backupRoot = null)
